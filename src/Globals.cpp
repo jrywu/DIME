@@ -47,13 +47,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 
 static SRWLOCK debugLogLock = SRWLOCK_INIT;
-static FILE* debugLogFile = nullptr;
+// 只快取日誌檔路徑；每次寫入都重新開啟、寫完立即關閉。
+// 原因：原本快取 FILE* 的做法，第一次可能在 DllMain 的載入鎖中開啟串流，
+// 之後整個程序的寫入全部失效（日誌檔只剩 3 bytes 的 BOM），
+// 而且程序活著時外部讀不到內容，無法即時診斷遊戲內的問題。
+static WCHAR debugLogPath[MAX_PATH] = {};
 
 void debugPrint(const WCHAR* format, ...)
 {
     AcquireSRWLockExclusive(&debugLogLock);
 
-    if (debugLogFile == nullptr)
+    if (debugLogPath[0] == L'\0')
     {
         WCHAR appData[MAX_PATH] = {};
         if (!SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE))
@@ -83,10 +87,14 @@ void debugPrint(const WCHAR* format, ...)
         WCHAR logPath[MAX_PATH] = {};
         StringCchPrintfW(logPath, ARRAYSIZE(logPath), L"%s\\debug-%s-%lu.txt",
             logDirectory, executableName, GetCurrentProcessId());
-        _wfopen_s(&debugLogFile, logPath, L"a, ccs=UTF-8");
+        // 只快取路徑；真正的開檔／寫檔／關檔在下方每次呼叫時才做。
+        StringCchCopyW(debugLogPath, ARRAYSIZE(debugLogPath), logPath);
     }
 
-    if (debugLogFile != nullptr)
+    FILE* debugLogFile = nullptr;
+    if (debugLogPath[0] != L'\0' &&
+        _wfopen_s(&debugLogFile, debugLogPath, L"a, ccs=UTF-8") == 0 &&
+        debugLogFile != nullptr)
     {
         WCHAR message[4096] = {};
         va_list args;
@@ -102,6 +110,9 @@ void debugPrint(const WCHAR* format, ...)
             timestamp.wHour, timestamp.wMinute, timestamp.wSecond, timestamp.wMilliseconds,
             GetCurrentProcessId(), GetCurrentThreadId(), message);
         fflush(debugLogFile);
+        // 寫完立即關閉：讓仍在運行的程序（例如 WoW.exe）日誌可以被即時讀取，
+        // 不必等程序結束才看到內容。
+        fclose(debugLogFile);
     }
 
     ReleaseSRWLockExclusive(&debugLogLock);

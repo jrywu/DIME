@@ -453,6 +453,8 @@
       <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
       <ImageHasSafeExceptionHandlers>
       </ImageHasSafeExceptionHandlers>
+      <!-- 除錯用：產生 DIME.map（對照崩潰報告的 RVA 找函式）。正式版發佈前可移除。 -->
+      <AdditionalOptions>/MAP %(AdditionalOptions)</AdditionalOptions>
     </Link>
     <PreBuildEvent>
       <Command>BuildInfo.cmd</Command>
