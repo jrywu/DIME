@@ -138,10 +138,9 @@ switch ($Action) {
         if (-not (Test-Path $baseFile)) { Write-Log '先跑 -Action Init 再註冊排程' }
         $setup = Get-SetupExe
         $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $action = New-ScheduledTaskAction -Execute $ps -Argument @(
-            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-            '-File', "`"$PSCommandPath`"", '-Action', 'Check'
-        )
+        # -Argument 必須是「單一字串」（排程工作的 CIM 介面只收 String，傳陣列會報引數轉換錯誤）
+        $argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Action Check' -f $PSCommandPath
+        $action = New-ScheduledTaskAction -Execute $ps -Argument $argLine
         $triggers = @(
             (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME),
             (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) `
