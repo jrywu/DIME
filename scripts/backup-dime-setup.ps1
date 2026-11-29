@@ -70,9 +70,9 @@ if ($NoPfx) {
         Write-Host "[警告] 找不到憑證 $CertThumbprint" -ForegroundColor Yellow
     } else {
         $pfxPath = Join-Path $BackupDir 'DIME-Debug.pfx'
-        $pwd = Read-Host '請輸入 PFX 保護密碼（之後 Import-PfxCertificate 要用）'
-        $sec = ConvertTo-SecureString $pwd -AsPlainText -Force
-        Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $sec -FriendlyName 'DIME Debug' | Out-Null
+        # -AsSecureString：輸入時不會把密碼顯示在螢幕上（避免被旁人或終端機記錄看到）
+        $sec = Read-Host '請輸入 PFX 保護密碼（之後 Import-PfxCertificate 要用）' -AsSecureString
+        Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $sec | Out-Null
         $lines += "    PFX     : DIME-Debug.pfx（含私鑰，thumbprint $CertThumbprint）"
 
         $cerSrc = Join-Path $repoRoot 'scripts\DIME-Debug.cer'
