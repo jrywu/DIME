@@ -79,6 +79,7 @@ namespace DimeGameModeSetup
 
                 // 5) 註冊 COM（與官方安裝檔相同做法）
                 RegisterCom(installDir);
+                ProfileEnabler.EnableForCurrentUser();
 
                 Console.WriteLine();
                 Console.WriteLine("-----------------------------------------------------------------");
@@ -111,9 +112,12 @@ namespace DimeGameModeSetup
                 TryDeleteDir(_tempDir);
             }
 
-            Console.WriteLine();
-            Console.WriteLine("按 Enter 結束…");
-            Console.ReadLine();
+            if (!ProfileEnabler.IsQuiet(args))
+            {
+                Console.WriteLine();
+                Console.WriteLine("按 Enter 結束…");
+                Console.ReadLine();
+            }
             return 0;
         }
 

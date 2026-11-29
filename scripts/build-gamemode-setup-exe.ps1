@@ -39,6 +39,17 @@ $csc        = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.ex
 $signtool   = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe'
 
 function Get-BuildVersion {
+    # 優先：直接讀正式 build 的 DIME.dll 檔案版本（最準確，不會因 BuildInfo.h 被還原而錯亂）
+    param([string] $DllPath)
+    try {
+        if ($DllPath -and (Test-Path $DllPath)) {
+            $vi = (Get-Item $DllPath).VersionInfo
+            foreach ($cand in @($vi.ProductVersion, $vi.FileVersion)) {
+                if ($cand -match '^(\d+)\.(\d+)\.(\d+)') { return "$($matches[1]).$($matches[2]).$($matches[3])" }
+            }
+        }
+    } catch { }
+    # 退備：BuildInfo.h 的 BUILD_VERSION_STR_SHORT
     $h = Join-Path $srcDir 'BuildInfo.h'
     if (Test-Path $h) {
         $m = (Get-Content $h -Raw) | Select-String -Pattern 'BUILD_VERSION_STR_SHORT\s+"([^"]+)"'
@@ -100,7 +111,7 @@ Copy-Item $settings (Join-Path $payloadDir 'DIMESettings.exe') -Force
 Copy-Item $cer     (Join-Path $payloadDir 'DIME-Debug.cer') -Force
 Get-ChildItem $installerDir -Filter '*.cin' | ForEach-Object { Copy-Item $_.FullName (Join-Path $payloadDir "dictionaries\$($_.Name)") -Force }
 
-$version = Get-BuildVersion
+$version = Get-BuildVersion -DllPath $dll64
 $info = @(
     "  版本         : $($version)-gamemode-$flavor",
     "  打包時間     : $(Get-Date -Format 'yyyy/MM/dd HH:mm:ss')",
@@ -155,7 +166,8 @@ $cscArgs = @(
     '/r:System.IO.Compression.dll',
     '/r:System.IO.Compression.FileSystem.dll',
     "/out:$exePath",
-    $csPath
+    $csPath,
+    (Join-Path $gmDir 'SetupProfiles.cs')
 )
 Write-Host '編譯安裝程式 …' -ForegroundColor Yellow
 & $csc @cscArgs
