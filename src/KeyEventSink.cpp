@@ -114,9 +114,42 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
     }
 
     // if the keyboard is disabled, we don't eat keys.
-    if (_IsKeyboardDisabled())
+    // 但「空 context（遊戲／舊式 non-TSF host）」是降级路徑而非真的停用：
+    // 此時仍要吃鍵走 Game Mode，讓下方英文模式守衛照常生效（英數原字直通）。
+    BOOL isEmptyContext = FALSE;
+    BOOL oldGameMode = _isGameMode; // 記錄切換前狀態，供下方同步清除降级組字用
+    if (_IsKeyboardDisabled(&isEmptyContext))
     {
-        return FALSE;
+        if (!isEmptyContext)
+        {
+            // 真的停用鍵盤（無 focus document manager / 無 top context）：維持原行為，不吃鍵。
+            _isGameMode = FALSE;
+            return FALSE;
+        }
+        // 空 context：進入遊戲／舊式 non-TSF host 的降级輸入模式（Game Mode），繼續往下判斷吃鍵。
+        _isGameMode = TRUE;
+    }
+    else
+    {
+        // 正常 TSF host（Notepad／Word／Edge）：維持原行為。
+        _isGameMode = FALSE;
+    }
+
+    // 模式切換時必須同步清除降级組字狀態：
+    // _isGameMode 每次按鍵都會重算，但 _isGameComposing 只有正常結尾才會清，
+    // 殘留會造成「_isGameComposing = TRUE、_isGameMode = FALSE、_pComposition = nullptr」，
+    // 於是所有以 _IsComposing() 當守衛的非 game 分支都會解參考 null 而当機。
+    if (_isGameMode != oldGameMode && _isGameComposing)
+    {
+        debugPrint(L"CDIME::_IsKeyEaten() game mode changed (%d -> %d), clear game composing",
+                   oldGameMode, _isGameMode);
+        _isGameComposing = FALSE;
+        _HideGameComposing();
+        if (_pCompositionProcessorEngine != nullptr)
+        {
+            // 順帶清掉尚未送出的字根緩衝，避免切回一般程式時多出一串殘留字根。
+            _pCompositionProcessorEngine->PurgeVirtualKey();
+        }
     }
 
     //
@@ -300,11 +333,17 @@ WCHAR CDIME::ConvertVKey(UINT code)
 //
 //----------------------------------------------------------------------------
 
-BOOL CDIME::_IsKeyboardDisabled()
+BOOL CDIME::_IsKeyboardDisabled(_Out_opt_ BOOL* pIsEmptyContext)
 {
     ITfDocumentMgr* pDocMgrFocus = nullptr;
     ITfContext* pContext = nullptr;
     BOOL isDisabled = FALSE;
+    BOOL isEmptyContext = FALSE;
+
+    if (pIsEmptyContext)
+    {
+        *pIsEmptyContext = FALSE;
+    }
 
     if ((_pThreadMgr && _pThreadMgr->GetFocus(&pDocMgrFocus) != S_OK) ||
         (pDocMgrFocus == nullptr))
@@ -324,8 +363,17 @@ BOOL CDIME::_IsKeyboardDisabled()
         CCompartment CompartmentKeyboardDisabled(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_KEYBOARD_DISABLED);
         CompartmentKeyboardDisabled._GetCompartmentBOOL(isDisabled);
 
+        // 上游 SampleIME 同型行為：empty context 旗標無條件覆蓋 isDisabled，
+        // 這裡維持最終語意不變（不回退）。若 empty context 為 TRUE，
+        // 用 out 參數告知呼叫端「停用原因是空 text store」而非真的停用。
         CCompartment CompartmentEmptyContext(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_EMPTYCONTEXT);
         CompartmentEmptyContext._GetCompartmentBOOL(isDisabled);
+        if (isDisabled)
+        {
+            // isDisabled 被 EMPTYCONTEXT 覆蓋為 TRUE：代表 host 沒有可用的 text store，
+            // 這正是遊戲／舊式 non-TSF host 的降级路徑。
+            isEmptyContext = TRUE;
+        }
     }
 
     if (pContext)
@@ -338,7 +386,12 @@ BOOL CDIME::_IsKeyboardDisabled()
         pDocMgrFocus->Release();
     }
 
-	debugPrint(L" CDIME::_IsKeyboardDisabled(), isDisabled = %d", isDisabled);
+	if (pIsEmptyContext)
+	{
+		*pIsEmptyContext = isEmptyContext;
+	}
+
+	debugPrint(L" CDIME::_IsKeyboardDisabled(), isDisabled = %d, isEmptyContext = %d", isDisabled, isEmptyContext);
 
     return isDisabled;
 }

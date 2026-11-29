@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -200,7 +200,16 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	else
 	{
-		hr = _AddComposingAndChar(ec, pContext, &convertedString);
+		if (_isGameMode)
+		{
+			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
+			// 把選好的字用 PostMessage(WM_CHAR) 直接送給遊戲視窗。
+			hr = _AddCharAndFinalize(ec, pContext, &convertedString);
+		}
+		else
+		{
+			hr = _AddComposingAndChar(ec, pContext, &convertedString);
+		}
 		if (FAILED(hr))	return hr;
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
 		_HandleComplete(ec,pContext);
@@ -321,7 +330,9 @@ HRESULT CDIME::_HandlePhraseFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
     if (phraseLen)
     {
 
-        if ((hr = _AddComposingAndChar(ec, pContext, &phraseString)) != S_OK)
+        // 遊戲降级模式：聯想詞同樣沒有 text store 可寫，改走降级提交分支送進遊戲。
+        if ((hr = _isGameMode ? _AddCharAndFinalize(ec, pContext, &phraseString)
+                              : _AddComposingAndChar(ec, pContext, &phraseString)) != S_OK)
         {
             return hr;
         }
@@ -390,13 +401,23 @@ HRESULT CDIME::_CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompo
 	if ((_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE) && (_pUIPresenter))
     {
  
+		// 遊戲降级模式（空 text store）：沒有真正的 ITfComposition，
+		// 改用 _GameStartCandidateList（null range 啟動，定位交給 GetGUIThreadInfo／快取 rect）。
+		// 原本在此直接呼叫 _pComposition->GetRange() 會解參考 null 而当機。
+		if (_pComposition == nullptr)
+		{
+			return _GameStartCandidateList(ec, pContext);
+		}
+
 		// we don't cache the document manager object. So get it from pContext.
 		ITfDocumentMgr* pDocumentMgr = nullptr;
 		if (SUCCEEDED(pContext->GetDocumentMgr(&pDocumentMgr)))
 		{
 			// get the composition range.
 			ITfRange* pRange = nullptr;
-			if (SUCCEEDED(_pComposition->GetRange(&pRange)))
+			// 遊戲降级模式（空 text store）沒有真正的 ITfComposition，_pComposition 恆為 nullptr；
+			// 原本直接呼叫 _pComposition->GetRange() 會解參考 null 而当機，故先判空。
+			if (_pComposition != nullptr && SUCCEEDED(_pComposition->GetRange(&pRange)))
 			{
 				hr = _pUIPresenter->_StartCandidateList(_tfClientId, pDocumentMgr, pContext, ec, pRange, pCompositionProcessorEngine->GetCandidateWindowWidth());
 				pRange->Release();

@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -239,7 +239,19 @@ private:
 	
     void _StartComposition(_In_ ITfContext *pContext);
     void _EndComposition(_In_opt_ ITfContext *pContext);
-    BOOL _IsKeyboardDisabled();
+    // 多一個 out 參數說明「停用原因是否為空 text store（empty context）」，
+    // 讓 _IsKeyEaten 能區分「真的停用鍵盤」與「遊戲／舊式 non-TSF host 的降级路徑」。
+    BOOL _IsKeyboardDisabled(_Out_opt_ BOOL* pIsEmptyContext);
+
+    // 遊戲／舊式 non-TSF host 降级模式（Game Mode）專用：
+    // host 沒有 text store 但按鍵仍收得到時，改以自繪通知列顯示字根、
+    // 用 PostMessage(WM_CHAR) 把選好的字送給遊戲。
+    void _ShowGameComposingString(_In_ CStringRange* pstrAddString);
+    void _HideGameComposing();
+    void _SendGameTextToApp(_In_ const WCHAR* pchText, UINT cchText);
+    // 空 context 沒有 _pComposition，無法用 GetRange 取得候選窗錨點；
+    // 改以 null range 啟動候選窗（_StartCandidateList 允許 pRangeComposition 為 null）。
+    HRESULT _GameStartCandidateList(TfEditCookie ec, _In_ ITfContext *pContext);
 
     
     HRESULT _AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
@@ -400,6 +412,10 @@ private:
 	BOOL _isShiftedEnglish;
 	BOOL _pendingWildcardInput;
 	BOOL _lastKeyboardMode;
+	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
+	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。
+	BOOL _isGameMode;
+	BOOL _isGameComposing;
 	
 	CStringRange lastReadingString;
 
