@@ -1,4 +1,4 @@
-# protect-dime-gamemode.ps1
+﻿# protect-dime-gamemode.ps1
 #
 # 用途：讓「遊戲模式修改版」在你本機**獨立自保**，不依賴官方 DIME 更新行為。
 #       偵測 C:\Program Files\DIME 裡的檔案被換掉（例如你安裝了官方新版 DIME），
@@ -140,7 +140,7 @@ switch ($Action) {
         $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         # -Argument 必須是「單一字串」（排程工作的 CIM 介面只收 String，傳陣列會報引數轉換錯誤）
         $argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Action Check' -f $PSCommandPath
-        $action = New-ScheduledTaskAction -Execute $ps -Argument $argLine
+        $taskAction = New-ScheduledTaskAction -Execute $ps -Argument $argLine
         $triggers = @(
             (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME),
             (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) `
@@ -150,7 +150,7 @@ switch ($Action) {
             -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)
         $identity = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 
-        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers `
+        Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $triggers `
             -Settings $settings -Principal $identity `
             -Description "偵測 C:\Program Files\DIME 是否被官方新版覆蓋，若是則自動重跑 $([IO.Path]::GetFileName($setup))" -Force | Out-Null
 
