@@ -233,6 +233,7 @@ enum class NOTIFY_TYPE
 	NOTIFY_BEEP,               // sound only — slot reserved but no window instantiated
 	NOTIFY_REVERSE_LOOKUP,     // 反查根 / wildcard key code
 	NOTIFY_SPECIAL_CODE,       // Array 特別碼
+	NOTIFY_COMPOSING,          // 遊戲降级模式的自繪組字列（host 無 text store 時，字根改顯示在此通知插槽）
 	NOTIFY_COUNT               // sentinel — array size, not a real type
 };
 

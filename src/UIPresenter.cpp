@@ -395,10 +395,16 @@ STDAPI CUIPresenter::GetPageIndex(UINT *pIndex, UINT uSize, UINT *puPageCnt)
 
 STDAPI CUIPresenter::SetPageIndex(UINT *pIndex, UINT uPageCnt)
 {
-	debugPrint(L"CUIPresenter::SetPageIndex(), index = %d, page count =%d", *pIndex, uPageCnt  );
+    // 修正：原本 debugPrint 的引數先解參考 *pIndex，而 _pCandidateWnd 的 null 檢查寫在之後。
+    // debugPrint 只在 DiagnosticLogging 版（定義 DEBUG_PRINT）才會編譯進去，
+    // 這是「檢查寫在使用之後」的同類地雷（與 GetCurrentPage 当機同一模式）。
     if (_pCandidateWnd == nullptr)
     {
         return E_FAIL;
+    }
+    if (pIndex != nullptr)
+    {
+        debugPrint(L"CUIPresenter::SetPageIndex(), index = %d, page count = %d", *pIndex, uPageCnt);
     }
     return _pCandidateWnd->_SetPageIndex(pIndex, uPageCnt);
 }
@@ -411,13 +417,25 @@ STDAPI CUIPresenter::SetPageIndex(UINT *pIndex, UINT uPageCnt)
 
 STDAPI CUIPresenter::GetCurrentPage(UINT *puPage)
 {
-	debugPrint(L"CUIPresenter::GetCurrentPage(), puPage =%d", _pCandidateWnd->_GetCurrentPage(puPage) );
+    // 修正：原本 debugPrint 的引數裡直接呼叫 _pCandidateWnd->_GetCurrentPage()，
+    // 等於在 null 檢查「之前」就解參考 _pCandidateWnd。
+    // 只在使用者開除錯日誌（/p:DiagnosticLogging=true，會定義 DEBUG_PRINT）時才會炸：
+    // 《魔獸世界》內 CUIPresenter::BeginUIElement() 會同步回呼本函式，而那時候
+    // MakeCandidateWindow() 還沒跑，_pCandidateWnd 仍是 nullptr
+    // → ACCESS_VIOLATION（讀取 0x0000000000000088）。兩份崩潰報告（pid 3968／6392）
+    // 都是同一個位置（DIME.dll RVA 0x61760）。
     if (_pCandidateWnd == nullptr)
     {
-        *puPage = 0;
+        debugPrint(L"CUIPresenter::GetCurrentPage(), _pCandidateWnd = nullptr");
+        if (puPage != nullptr)
+        {
+            *puPage = 0;
+        }
         return S_OK;
     }
-    return _pCandidateWnd->_GetCurrentPage(puPage);
+    HRESULT hr = _pCandidateWnd->_GetCurrentPage(puPage);
+    debugPrint(L"CUIPresenter::GetCurrentPage(), hresult = %d", hr);
+    return hr;
 }
 
 //+---------------------------------------------------------------------------
@@ -627,12 +645,16 @@ void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandi
 	CConfig::ApplyIMEColorSet(this, isPhraseMode);
 
 #ifdef DEBUG_PRINT
-	for (UINT i = 0; i < pCandidateList->Count(); i++)
+	// 守衛：除錯迴圈會解參考 pCandidateList（正式版因 DEBUG_PRINT 未定義而不執行）。
+	if (pCandidateList != nullptr)
 	{
-		WCHAR key[255], value[255];
-		StringCchCopyNW(key, 255, pCandidateList->GetAt(i)->_ItemString.Get(), pCandidateList->GetAt(i)->_ItemString.GetLength());
-		StringCchCopyNW(value, 255, pCandidateList->GetAt(i)->_FindKeyCode.Get(), pCandidateList->GetAt(i)->_FindKeyCode.GetLength());
-		debugPrint(L"Cand item %d:%s:%s", i, key, value);
+		for (UINT i = 0; i < pCandidateList->Count(); i++)
+		{
+			WCHAR key[255], value[255];
+			StringCchCopyNW(key, 255, pCandidateList->GetAt(i)->_ItemString.Get(), pCandidateList->GetAt(i)->_ItemString.GetLength());
+			StringCchCopyNW(value, 255, pCandidateList->GetAt(i)->_FindKeyCode.Get(), pCandidateList->GetAt(i)->_FindKeyCode.GetLength());
+			debugPrint(L"Cand item %d:%s:%s", i, key, value);
+		}
 	}
 #endif
 
@@ -908,8 +930,10 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect)
 }
 VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 {
+	// 修正：null 檢查必須寫在 debugPrint 之前——debugPrint 的引數會先解參考 lpRect，
+	// 而只有 DiagnosticLogging 版才會編譯進去（同 GetCurrentPage 的当機模式）。
+	if (lpRect == nullptr) return;
 	debugPrint(L"CUIPresenter::_LayoutChangeNotification(), top = %d, bottom = %d, right = %d, left = %d", lpRect->top, lpRect->bottom, lpRect->right, lpRect->left);
-	if(lpRect == nullptr) return;
 
 	RECT compRect = * lpRect;
     RECT candRect = {0, 0, 0, 0};
@@ -1500,7 +1524,11 @@ BOOL CUIPresenter::_AnyHintSlotVisible() const
 {
 	auto& rl = _pNotifyWnds[(size_t)NOTIFY_TYPE::NOTIFY_REVERSE_LOOKUP];
 	auto& sc = _pNotifyWnds[(size_t)NOTIFY_TYPE::NOTIFY_SPECIAL_CODE];
-	return ((rl && rl->_IsWindowVisible()) || (sc && sc->_IsWindowVisible())) ? TRUE : FALSE;
+	// 遊戲降级模式的自繪組字列也是「組合性提示插槽」，須一併納入守衛判斷：
+	// 否則切英數時 CHN_ENG 通知會蓋掉正在顯示的組字列（見 ShowNotifyText 的 CHN_ENG 守衛）。
+	auto& gc = _pNotifyWnds[(size_t)NOTIFY_TYPE::NOTIFY_COMPOSING];
+	return ((rl && rl->_IsWindowVisible()) || (sc && sc->_IsWindowVisible())
+		|| (gc && gc->_IsWindowVisible())) ? TRUE : FALSE;
 }
 
 BOOL CUIPresenter::_DecideStackGrowUp() const

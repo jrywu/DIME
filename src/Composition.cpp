@@ -83,7 +83,9 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
 
 BOOL CDIME::_IsComposing()
 {
-    return _pComposition != nullptr;
+    // 遊戲降级模式沒有真正的 ITfComposition，改用 _isGameComposing 旗標代表「正在組字」，
+    // 讓既有按鍵狀態機（依賴 _IsComposing 判斷）在降级模式下仍能正確運作。
+    return _pComposition != nullptr || _isGameComposing;
 }
 
 //+---------------------------------------------------------------------------
@@ -100,14 +102,137 @@ void CDIME::_SetComposition(_In_ ITfComposition *pComposition)
 
 //+---------------------------------------------------------------------------
 //
+// _ShowGameComposingString
+//
+// 遊戲降级模式：把字根顯示到自繪通知列（NOTIFY_COMPOSING 插槽），
+// 因為空 text store 上無法用 TSF composition 顯示組字內容。
+//----------------------------------------------------------------------------
+
+void CDIME::_ShowGameComposingString(_In_ CStringRange* pstrAddString)
+{
+    if (_pUIPresenter == nullptr)
+    {
+        return;
+    }
+
+    // 字根清空 → 隱藏組字列。
+    if (pstrAddString == nullptr || pstrAddString->GetLength() == 0)
+    {
+        _HideGameComposing();
+        return;
+    }
+
+    // 沿用專案既有自繪通知列慣例（DIME.cpp 的 showChnEngNotify 也是走
+    // MakeNotifyWindow／ShowNotifyText）：先建好視窗，再顯示。
+    // delayShow=0、timeToHide=0 = 立即顯示、不自動隱藏（組字列要持續可見，
+    // 直到下一次 ClearNotify／_HideGameComposing）。
+    _pUIPresenter->MakeNotifyWindow(nullptr, pstrAddString, NOTIFY_TYPE::NOTIFY_COMPOSING);
+    _pUIPresenter->ShowNotifyText(pstrAddString, 0, 0, NOTIFY_TYPE::NOTIFY_COMPOSING);
+
+    lastReadingString = *pstrAddString;
+}
+
+//+---------------------------------------------------------------------------
+//
+// _HideGameComposing
+//
+// 遊戲降级模式：隱藏自繪組字列。
+//----------------------------------------------------------------------------
+
+void CDIME::_HideGameComposing()
+{
+    if (_pUIPresenter == nullptr)
+    {
+        return;
+    }
+
+    // 只用 ShowNotify(FALSE) 讓組字列不可見（保留視窗物件給下次重用）。
+    // 刻意不用 ClearNotify()——它會釋放全部插槽（含反查根／特別碼）；
+    // 而 DisposeNotifyWindow(NOTIFY_COMPOSING)（僅釋放單一分插槽）是 private，
+    // 無法在此直接呼叫，故以 ShowNotify(FALSE) 作為安全的隱藏手段。
+    _pUIPresenter->ShowNotify(FALSE, 0, 0, NOTIFY_TYPE::NOTIFY_COMPOSING);
+}
+
+//+---------------------------------------------------------------------------
+//
+// _SendGameTextToApp
+//
+// 遊戲降级模式：把選好的中文字送進遊戲。
+//----------------------------------------------------------------------------
+
+void CDIME::_SendGameTextToApp(_In_ const WCHAR* pchText, UINT cchText)
+{
+    if (pchText == nullptr || cchText == 0)
+    {
+        return;
+    }
+
+    // 本 DLL 就載入在遊戲程序內，可直接取「本執行緒的聚焦視窗」，
+    // 把字一個 UTF-16 code unit 一個 code unit 用 PostMessageW(WM_CHAR) 送出。
+    GUITHREADINFO gti = {};
+    gti.cbSize = sizeof(GUITHREADINFO);
+    HWND hwndFocus = nullptr;
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &gti) && gti.hwndFocus != nullptr)
+    {
+        hwndFocus = gti.hwndFocus;
+    }
+    else
+    {
+        hwndFocus = GetFocus(); // GetGUIThreadInfo 失敗時退回 GetFocus()
+    }
+
+    if (hwndFocus != nullptr)
+    {
+        for (UINT i = 0; i < cchText; ++i)
+        {
+            // lParam 的 sent-count=1：讓 Win32 EDIT／遊戲聊天框視為「一鍵一字」。
+            // surrogate pair（非 BMP 字元）就連續 post 兩個 code unit
+            // （high surrogate 在前），這是 Win32 送非 BMP 字元的標準做法。
+            PostMessageW(hwndFocus, WM_CHAR, (WPARAM)pchText[i], (LPARAM)1);
+        }
+        return;
+    }
+
+    // 拿不到 hwndFocus 才退回 SendInput 的 unicode 注入方案（VK_PACKET 語意的
+    // KEYEVENTF_UNICODE，wVk=0、wScan=code unit，由系統合成 WM_CHAR）。
+    for (UINT i = 0; i < cchText; ++i)
+    {
+        INPUT inputs[2] = {};
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].ki.wVk = 0;
+        inputs[0].ki.wScan = pchText[i];
+        inputs[0].ki.dwFlags = KEYEVENTF_UNICODE;
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].ki.wVk = 0;
+        inputs[1].ki.wScan = pchText[i];
+        inputs[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+        SendInput(2, inputs, sizeof(INPUT));
+    }
+}
+
+//+---------------------------------------------------------------------------
+//
 // _AddComposingAndChar
 //
 //----------------------------------------------------------------------------
 
 HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString)
 {
+	// 守衛：debugPrint 的引數會先解參考 pstrAddString（只有 DiagnosticLogging 版會編譯進去）。
+	if (pstrAddString == nullptr)
+	{
+		return S_FALSE;
+	}
 	debugPrint(L"CDIME::_AddComposingAndChar() reading string = %s", pstrAddString->Get());
     HRESULT hr = S_OK;
+
+    // 遊戲降级模式分支：完全不做 text store 操作（空 context 上 GetSelection 會失敗），
+    // 改把字根顯示到自繪組字列。
+    if (_isGameMode)
+    {
+        _ShowGameComposingString(pstrAddString);
+        return S_OK;
+    }
 
     ULONG fetched = 0;
     TF_SELECTION tfSelection;
@@ -161,6 +286,20 @@ HRESULT CDIME::_AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext, _
 {
 	debugPrint(L"CDIME::_AddCharAndFinalize()");
     HRESULT hr = E_FAIL;
+
+    // 遊戲降级模式分支：把選好的字用 PostMessage(WM_CHAR) 送給遊戲，
+    // 然後隱藏組字列並清掉降级組字旗標（沒有 text store 可寫）。
+    if (_isGameMode)
+    {
+        if (pstrAddString == nullptr)
+        {
+            return E_FAIL;
+        }
+        _SendGameTextToApp(pstrAddString->Get(), (UINT)pstrAddString->GetLength());
+        _HideGameComposing();
+        _isGameComposing = FALSE;
+        return S_OK;
+    }
 
     ULONG fetched = 0;
     TF_SELECTION tfSelection;
