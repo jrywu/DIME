@@ -132,19 +132,219 @@ namespace DIMEIntegratedTests
         {
             CComPtr<CDIME> ime;
             ime.Attach(new CDIME());
-            wcscpy_s(ime->_processName, L"editor.exe");
-            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, FALSE));
+            HWND target = reinterpret_cast<HWND>(ime.p);
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, FALSE, nullptr));
             Assert::IsFalse(ime->_isGameMode);
-            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE));
-            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE));
+            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE, target));
+            Assert::IsFalse(ime->_ApplyKeyboardState(FALSE, TRUE, nullptr));
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE, target));
             Assert::IsTrue(ime->_isGameMode);
-            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, TRUE));
+            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE, target));
             Assert::IsFalse(ime->_isGameMode);
-            wcscpy_s(ime->_processName, L"WOW.EXE");
-            Assert::IsTrue(ime->_ApplyKeyboardState(TRUE, TRUE));
+        }
+
+        TEST_METHOD(Issue156_EmptyContextWorksWithoutAnExecutableList)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            wcscpy_s(ime->_processName, L"sample-host.exe");
+            Assert::IsTrue(ime->_ApplyKeyboardState(TRUE, TRUE, reinterpret_cast<HWND>(ime.p)));
             Assert::IsTrue(ime->_isGameMode);
-            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE));
+        }
+
+        TEST_METHOD(Issue156_FlagsBelongToTheTextContext)
+        {
+            CComPtr<ITfThreadMgr> manager;
+            Assert::IsTrue(SUCCEEDED(manager.CoCreateInstance(CLSID_TF_ThreadMgr)));
+            TfClientId client = TF_CLIENTID_NULL;
+            Assert::IsTrue(SUCCEEDED(manager->Activate(&client)));
+            struct DeactivateManager
+            {
+                ITfThreadMgr* manager;
+                ~DeactivateManager() { manager->Deactivate(); }
+            } cleanup = { manager };
+            CComPtr<ITfDocumentMgr> document;
+            Assert::AreEqual(S_OK, manager->CreateDocumentMgr(&document));
+            CComPtr<ITfContext> first, second;
+            TfEditCookie cookie = 0;
+            Assert::AreEqual(S_OK, document->CreateContext(client, 0, nullptr, &first, &cookie));
+            Assert::AreEqual(S_OK, document->CreateContext(client, 0, nullptr, &second, &cookie));
+            CCompartment disabled(first, client, GUID_COMPARTMENT_KEYBOARD_DISABLED);
+            CCompartment empty(first, client, GUID_COMPARTMENT_EMPTYCONTEXT);
+            CCompartment otherKeyboard(second, client, GUID_COMPARTMENT_KEYBOARD_DISABLED);
+            CCompartment otherStore(second, client, GUID_COMPARTMENT_EMPTYCONTEXT);
+            Assert::AreEqual(S_OK, disabled._SetCompartmentBOOL(TRUE));
+            Assert::AreEqual(S_OK, empty._SetCompartmentBOOL(FALSE));
+            Assert::AreEqual(S_OK, otherKeyboard._SetCompartmentBOOL(FALSE));
+            Assert::AreEqual(S_OK, otherStore._SetCompartmentBOOL(TRUE));
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            BOOL d = FALSE, e = FALSE;
+            Assert::IsTrue(ime->_ReadContextFlags(first, d, e));
+            Assert::IsTrue(d && !e);
+            Assert::IsTrue(ime->_ReadContextFlags(second, d, e));
+            Assert::IsTrue(!d && e);
+        }
+
+        TEST_METHOD(Issue156_ChangingControlsDiscardsPendingGameInput)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            StubTfContext other;
+            HWND first = reinterpret_cast<HWND>(ime.p);
+            HWND second = reinterpret_cast<HWND>(&other);
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE, first));
+            ime->_isGameComposing = TRUE;
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+            ime->_gameQueued = 1;
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE, second));
+            Assert::IsFalse(ime->_IsComposing());
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            Assert::AreEqual(0u, ime->_gameQueued);
+            Assert::IsTrue(ime->_gameTarget == second);
+            ime->_isGameComposing = TRUE;
+            ime->OnKillThreadFocus();
+            Assert::IsFalse(ime->_IsComposing());
             Assert::IsFalse(ime->_isGameMode);
+        }
+
+        TEST_METHOD(Issue156_EmptyContextPreservesOrdinaryCandidates)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+            ime->_isCandidateWithWildcard = TRUE;
+            Assert::IsFalse(ime->_ApplyKeyboardState(FALSE, TRUE, reinterpret_cast<HWND>(ime.p)));
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, FALSE, nullptr));
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_INCREMENTAL);
+            Assert::IsTrue(ime->_isCandidateWithWildcard);
+        }
+
+        TEST_METHOD(Issue156_FirstCommitCannotChangeControl)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            StubTfContext other;
+            ime->_isGameMode = TRUE;
+            ime->_isGameComposing = TRUE;
+            ime->_gameTarget = reinterpret_cast<HWND>(ime.p);
+            auto accept = [](HWND, WCHAR) -> BOOL { return TRUE; };
+            Assert::IsTrue(FAILED(ime->_SendGameTextToApp(
+                reinterpret_cast<HWND>(&other), L"中", 1, accept)));
+        }
+
+        TEST_METHOD(Issue156_DeclinedCompositionReachesKeySink)
+        {
+            class DeclinedContext : public StubTfContext
+            {
+            public:
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    *result = S_FALSE;
+                    return S_OK;
+                }
+            } context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            _KEYSTROKE_STATE input = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_INPUT };
+            BOOL eaten = TRUE;
+            Assert::AreEqual(S_FALSE, ime->_InvokeKeyHandler(&context, 'A', L'a', 0, input, &eaten));
+            Assert::IsFalse(eaten);
+        }
+
+        TEST_METHOD(Issue156_PendingSessionKeepsTheKey)
+        {
+            class PendingContext : public StubTfContext
+            {
+            public:
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    *result = TF_S_ASYNC;
+                    return S_OK;
+                }
+            } context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            _KEYSTROKE_STATE input = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_INPUT };
+            BOOL eaten = TRUE;
+            Assert::AreEqual(TF_S_ASYNC, ime->_InvokeKeyHandler(&context, 'A', L'a', 0, input, &eaten));
+            Assert::IsTrue(eaten);
+        }
+
+        TEST_METHOD(Issue156_ActiveCompositionSurvivesEmptyContext)
+        {
+            class ActiveComposition : public ITfComposition
+            {
+            public:
+                STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
+                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+                STDMETHODIMP_(ULONG) Release() override { return 1; }
+                STDMETHODIMP GetRange(ITfRange**) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP EndComposition(TfEditCookie) override { ended = true; return S_OK; }
+                bool ended = false;
+            } active;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_pComposition = &active;
+            Assert::IsFalse(ime->_ApplyKeyboardState(FALSE, TRUE, reinterpret_cast<HWND>(ime.p)));
+            Assert::IsFalse(ime->_isGameMode);
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, FALSE, nullptr));
+            Assert::IsTrue(ime->_pComposition == &active && !active.ended);
+            ime->_pComposition = nullptr;
+        }
+
+        TEST_METHOD(Issue156_DeferredEditCannotEnterFallback)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            StubTfContext context;
+            _KEYSTROKE_STATE input = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_INPUT };
+            CComPtr<ITfEditSession> pending;
+            pending.Attach(new CKeyHandlerEditSession(ime, &context, 'A', L'a', input));
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE, reinterpret_cast<HWND>(ime.p)));
+            Assert::AreEqual(S_FALSE, pending->DoEditSession(1));
+            Assert::IsFalse(ime->_IsComposing());
+        }
+
+        TEST_METHOD(Issue156_RejectedStartPassesThroughWithoutConversion)
+        {
+            class RejectStart : public StubTfContext
+            {
+            public:
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession* edit, DWORD flags, HRESULT* result) override
+                {
+                    if (flags & TF_ES_SYNC)
+                    {
+                        refused = true;
+                        *result = TF_E_READONLY;
+                    }
+                    else
+                    {
+                        *result = edit->DoEditSession(1);
+                    }
+                    return S_OK;
+                }
+                bool refused = false;
+            } context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CCompositionProcessorEngine engine(ime);
+            ime->_pCompositionProcessorEngine = &engine;
+            _KEYSTROKE_STATE input = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_INPUT_AND_CONVERT };
+            BOOL eaten = TRUE;
+            HRESULT result = ime->_InvokeKeyHandler(&context, 'A', L'a', 0, input, &eaten);
+            ime->_pCompositionProcessorEngine = nullptr;
+            Assert::IsTrue(context.refused);
+            Assert::AreEqual(S_FALSE, result);
+            Assert::IsFalse(eaten);
+            Assert::IsFalse(ime->_isGameMode);
+            Assert::IsTrue(engine.GetVirtualKeyLength() == 0);
         }
 
         TEST_METHOD(Issue156_CandidatePageBeforeWindowCreation)
@@ -173,6 +373,7 @@ namespace DIMEIntegratedTests
             CComPtr<CDIME> ime;
             ime.Attach(new CDIME());
             HWND target = reinterpret_cast<HWND>(ime.p);
+            ime->_gameTarget = target;
             auto firstOnly = [](HWND, WCHAR ch) -> BOOL { return ch == L'日'; };
             auto secondOnly = [](HWND, WCHAR ch) -> BOOL { return ch == L'月'; };
             Assert::IsTrue(FAILED(ime->_SendGameTextToApp(nullptr, L"日月", 2, firstOnly)));

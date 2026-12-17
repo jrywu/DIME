@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -53,6 +53,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
 {
+    // A deferred TSF key must never become input for a newly focused fallback control.
+    if (_fallbackTarget != _pTextService->_gameTarget ||
+        (_fallbackTarget && GetFocus() != _fallbackTarget))
+    {
+        return S_FALSE;
+    }
     HRESULT hResult = S_OK;
 
     CKeyStateCategoryFactory* pKeyStateCategoryFactory = CKeyStateCategoryFactory::Instance();

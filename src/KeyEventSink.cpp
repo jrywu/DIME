@@ -90,7 +90,6 @@ __inline UINT VKeyFromVKPacketAndWchar(UINT vk, WCHAR wch)
 BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut, _Out_writes_(1) WCHAR *pwch, _Inout_opt_ _KEYSTROKE_STATE *pKeyState)
 {
 	debugPrint(L"CDIME::_IsKeyEaten(), codein = %d", codeIn);
-    pContext;
     *pCodeOut = codeIn;
 
 
@@ -113,7 +112,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
         *pwch = L'\0';
     }
 
-    if (!_ReadKeyboardState())
+    if (!_ReadKeyboardState(pContext, isOpen))
     {
         return FALSE;
     }
@@ -297,20 +296,38 @@ WCHAR CDIME::ConvertVKey(UINT code)
 // Read the two TSF flags independently. An unset compartment returns S_FALSE.
 //----------------------------------------------------------------------------
 
-BOOL CDIME::_ReadKeyboardState()
+BOOL CDIME::_ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty)
+{
+    if (!context) return FALSE;
+    CCompartment keyboard(context, _tfClientId, GUID_COMPARTMENT_KEYBOARD_DISABLED);
+    CCompartment store(context, _tfClientId, GUID_COMPARTMENT_EMPTYCONTEXT);
+    return SUCCEEDED(keyboard._GetCompartmentBOOL(disabled)) &&
+           SUCCEEDED(store._GetCompartmentBOOL(empty));
+}
+
+BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen)
 {
     ITfDocumentMgr* focus = nullptr;
     ITfContext* context = nullptr;
     BOOL disabled = FALSE;
     BOOL empty = FALSE;
-    BOOL valid = FALSE;
-    if (_pThreadMgr && _pThreadMgr->GetFocus(&focus) == S_OK && focus &&
-        focus->GetTop(&context) == S_OK && context)
+    HWND target = nullptr;
+    BOOL valid = _pThreadMgr && _pThreadMgr->GetFocus(&focus) == S_OK && focus &&
+        focus->GetTop(&context) == S_OK && _ReadContextFlags(context, disabled, empty);
+
+    // Only an empty context can use the fallback. Keep normal TSF input independent of HWNDs.
+    if (valid && empty && isOpen && !_IsSecureMode() && context == keyContext)
     {
-        CCompartment keyboard(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_KEYBOARD_DISABLED);
-        CCompartment store(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_EMPTYCONTEXT);
-        valid = SUCCEEDED(keyboard._GetCompartmentBOOL(disabled)) &&
-                SUCCEEDED(store._GetCompartmentBOOL(empty));
+        TF_STATUS status = {};
+        GUITHREADINFO info = {};
+        info.cbSize = sizeof(info);
+        HWND window = GetFocus();
+        if (window && GetGUIThreadInfo(0, &info) && info.hwndFocus == window &&
+            GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() &&
+            context->GetStatus(&status) == S_OK && !(status.dwDynamicFlags & TF_SD_READONLY))
+        {
+            target = window;
+        }
     }
     if (context) context->Release();
     if (focus) focus->Release();
@@ -319,25 +336,28 @@ BOOL CDIME::_ReadKeyboardState()
         _LeaveGameMode();
         return FALSE;
     }
-    return _ApplyKeyboardState(disabled, empty);
+    return _ApplyKeyboardState(disabled, empty, target);
 }
 
-BOOL CDIME::_ApplyKeyboardState(BOOL disabled, BOOL empty)
+BOOL CDIME::_ApplyKeyboardState(BOOL disabled, BOOL empty, HWND target)
 {
-    // World of Warcraft reports both flags when its chat box has focus.
-    if (disabled && !(empty && _wcsicmp(_processName, L"Wow.exe") == 0))
+    if (!empty)
+    {
+        _LeaveGameMode();
+        return !disabled;
+    }
+
+    // The empty text store can also set KEYBOARD_DISABLED. Never borrow a TSF buffer.
+    if (_isGameMode && _gameTarget != target) _LeaveGameMode();
+    if (!target || _pComposition || (!_isGameMode &&
+        (_candidateMode != CANDIDATE_MODE::CANDIDATE_NONE ||
+         (_pCompositionProcessorEngine && _pCompositionProcessorEngine->GetVirtualKeyLength()))))
     {
         _LeaveGameMode();
         return FALSE;
     }
-    if (!empty)
-    {
-        _LeaveGameMode();
-    }
-    else
-    {
-        _isGameMode = TRUE;
-    }
+    _gameTarget = target;
+    _isGameMode = TRUE;
     return TRUE;
 }
 
@@ -349,7 +369,7 @@ void CDIME::_LeaveGameMode()
     _gameQueued = 0;
     _gameTarget = nullptr;
     _HideGameComposing();
-    _DeleteCandidateList(TRUE, nullptr);
+    if (!_pComposition) _DeleteCandidateList(TRUE, nullptr);
 }
 
 //+---------------------------------------------------------------------------
@@ -473,7 +493,8 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
 
         if (needInvokeKeyHandler)
         {
-            _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState);
+            _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState, pIsEaten);
+            if (!*pIsEaten) return S_OK;
         }
     }
     else if (KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_INVOKE_COMPOSITION_EDIT_SESSION)

@@ -240,8 +240,10 @@ private:
 	
     void _StartComposition(_In_ ITfContext *pContext);
     void _EndComposition(_In_opt_ ITfContext *pContext);
-    BOOL _ReadKeyboardState();
-    BOOL _ApplyKeyboardState(BOOL disabled, BOOL empty);
+    friend class CKeyHandlerEditSession;
+    BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen);
+    BOOL _ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty);
+    BOOL _ApplyKeyboardState(BOOL disabled, BOOL empty, HWND target);
     void _LeaveGameMode();
     void _ShowGameComposingString(_In_ CStringRange* pstrAddString);
     void _HideGameComposing();
@@ -263,7 +265,7 @@ private:
     HRESULT _RemoveDummyCompositionForComposing(TfEditCookie ec, _In_ ITfComposition *pComposition);
 
     // Invoke key handler edit session
-    HRESULT _InvokeKeyHandler(_In_ ITfContext *pContext, UINT code, WCHAR wch, DWORD flags, _KEYSTROKE_STATE keyState);
+    HRESULT _InvokeKeyHandler(_In_ ITfContext *pContext, UINT code, WCHAR wch, DWORD flags, _KEYSTROKE_STATE keyState, _Inout_opt_ BOOL* eaten = nullptr);
 
     // function for the language property
     BOOL _SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *pContext);

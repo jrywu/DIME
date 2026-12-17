@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -73,7 +73,8 @@ STDAPI CDIME::OnSetThreadFocus()
 
 STDAPI CDIME::OnKillThreadFocus()
 {
-	debugPrint(L"CDIME::OnSetThreadFocus()\n");
+    debugPrint(L"CDIME::OnKillThreadFocus()\n");
+    _LeaveGameMode();
     if (_pUIPresenter)
     {
         ITfDocumentMgr* pCandidateListDocumentMgr = nullptr;

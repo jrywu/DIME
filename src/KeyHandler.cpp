@@ -87,7 +87,6 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
     if (_isGameMode)
     {
         _gameQueued = 0;
-        _gameTarget = nullptr;
         _HideGameComposing();
         _isGameComposing = FALSE;
         return S_OK;
@@ -118,7 +117,6 @@ HRESULT CDIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext)
     if (_isGameMode)
     {
         _gameQueued = 0;
-        _gameTarget = nullptr;
         _HideGameComposing();
         _isGameComposing = FALSE;
         return S_OK;
@@ -190,6 +188,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     if (!_IsComposing())
     {
         _StartComposition(pContext);
+        if (!_pComposition) return S_FALSE;
     }
 
     // first, test where a keystroke would go in the document if we did an insert
@@ -198,8 +197,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
         return S_FALSE;
     }
 
-    // _StartComposition() 可能失敗（host 不允許 composition，或降级模式殘留旗標），
-    // 此时 _pComposition 仍是 nullptr，直接解參考会当機 → 歸還 range 後讓按鍵直通。
+    // The host can end composition during GetSelection.
     if (_pComposition == nullptr)
     {
         debugPrint(L"CDIME::_HandleCompositionInput() _pComposition = nullptr, key passthrough");
@@ -452,7 +450,7 @@ HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pCo
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
-        return S_OK;
+        return S_FALSE;
     }
 
     // 遊戲降级模式分支：跳過 GetSelection／coverage 檢查（空 context 會失敗），
@@ -774,42 +772,40 @@ HRESULT CDIME::_HandleCompositionAddressChar(TfEditCookie ec, _In_ ITfContext *p
 //    [in] dwKeyFunction - Function regarding virtual key
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_InvokeKeyHandler(_In_ ITfContext *pContext, UINT code, WCHAR wch, DWORD flags, _KEYSTROKE_STATE keyState)
+HRESULT CDIME::_InvokeKeyHandler(_In_ ITfContext *pContext, UINT code, WCHAR wch, DWORD flags, _KEYSTROKE_STATE keyState, _Inout_opt_ BOOL* eaten)
 {
-    flags;
-
-    CKeyHandlerEditSession* pEditSession = nullptr;
-    HRESULT hr = E_FAIL;
-
-    // we'll insert a char ourselves in place of this keystroke
-    pEditSession = new (std::nothrow) CKeyHandlerEditSession(this, pContext, code, wch, keyState);
-    if (pEditSession == nullptr)
+    UNREFERENCED_PARAMETER(flags);
+    auto session = new (std::nothrow) CKeyHandlerEditSession(this, pContext, code, wch, keyState, _gameTarget);
+    if (!session)
     {
-        goto Exit;
+        if (eaten) *eaten = FALSE;
+        return E_OUTOFMEMORY;
     }
-
-    //
-    // Call CKeyHandlerEditSession::DoEditSession().
-    //
-    // Do not specify TF_ES_SYNC so edit session is not invoked on WinWord
-    //
     if (_isGameMode)
     {
-        // 遊戲降级模式：空 text store 的 host 上 RequestEditSession 可能無法執行
-        // （TSF 可能根本不回呼 DoEditSession），改為在目前 UI 執行緒直接同步呼叫。
-        // 傳 ec=0 沒問題：game mode 下所有 text store 操作都已跳過，
-        // ec 在整條 KeyStateCategory / KeyHandler 路徑上不會被真正使用到。
-        hr = pEditSession->DoEditSession(0);
-        pEditSession->Release();
-        goto Exit;
+        HRESULT result = session->DoEditSession(0);
+        if (eaten && result == S_FALSE) *eaten = FALSE;
+        session->Release();
+        return result;
     }
 
-    hr = pContext->RequestEditSession(_tfClientId, pEditSession, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hr);
+    // TSF reports the request and the edit session separately. Pending edits still own the key.
+    HRESULT result = E_FAIL;
+    HRESULT request = pContext->RequestEditSession(_tfClientId, session,
+        TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
+    session->Release();
+    if (FAILED(request))
+    {
+        if (eaten) *eaten = FALSE;
+        return request;
+    }
 
-    pEditSession->Release();
-
-Exit:
-    return hr;
+    if (eaten && (result == TF_E_SYNCHRONOUS || result == TF_E_READONLY ||
+        (result == S_FALSE && keyState.Category == KEYSTROKE_CATEGORY::CATEGORY_COMPOSING)))
+    {
+        *eaten = FALSE;
+    }
+    return result;
 }
 
 //+---------------------------------------------------------------------------

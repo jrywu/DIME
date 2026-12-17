@@ -594,6 +594,7 @@ ExitError:
 
 STDAPI CDIME::Deactivate()
 {
+    _LeaveGameMode();
 	debugPrint(L"CDIME::Deactivate()");
     if (_pCompositionProcessorEngine)
     {

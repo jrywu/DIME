@@ -176,7 +176,7 @@ HRESULT CDIME::_SendGameTextToApp(HWND target, const WCHAR* text, UINT length, P
     {
         return E_INVALIDARG;
     }
-    if (!target || (_gameQueued && (target != _gameTarget || length <= _gameQueued ||
+    if (!target || target != _gameTarget || (_gameQueued && (length <= _gameQueued ||
         wmemcmp(text, _gamePrefix, _gameQueued) != 0)))
     {
         return E_FAIL;
@@ -188,12 +188,10 @@ HRESULT CDIME::_SendGameTextToApp(HWND target, const WCHAR* text, UINT length, P
         {
             return E_FAIL;
         }
-        _gameTarget = target;
         _gamePrefix[_gameQueued] = text[_gameQueued];
         ++_gameQueued;
     }
     _gameQueued = 0;
-    _gameTarget = nullptr;
     return S_OK;
 }
 

@@ -1112,6 +1112,7 @@ void CDIME::KeyboardOpenCompartmentUpdated(_In_ ITfThreadMgr *pThreadMgr, _In_ R
 
 void CDIME::OnKeyboardClosed()
 {
+    _LeaveGameMode();
 	debugPrint(L"CDIME::OnKeyboardClosed()\n");
 	// switching to English (native) mode delete the phrase candidate window before exiting.
 	_isChinese = FALSE;
@@ -1131,6 +1132,7 @@ void CDIME::OnKeyboardOpen()
 
 void CDIME::OnSwitchedToFullShape()
 {
+    _LeaveGameMode();
 	debugPrint(L"CDIME::OnSwitchedToFullShape()\n");
 	_isFullShape = TRUE;
 	if(_IsComposing()) 
@@ -1144,6 +1146,7 @@ void CDIME::OnSwitchedToFullShape()
 
 void CDIME::OnSwitchedToHalfShape()
 {
+    _LeaveGameMode();
 	debugPrint(L"CDIME::OnSwitchedToHalfShape()\n");
 	_isFullShape = FALSE;
 	if(_IsComposing()) 

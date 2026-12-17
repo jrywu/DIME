@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -40,17 +40,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 class CKeyHandlerEditSession : public CEditSessionBase
 {
 public:
-    CKeyHandlerEditSession(CDIME *pTextService, ITfContext *pContext, UINT uCode, WCHAR wch, _KEYSTROKE_STATE keyState) : CEditSessionBase(pTextService, pContext)
+    CKeyHandlerEditSession(CDIME *pTextService, ITfContext *pContext, UINT uCode, WCHAR wch, _KEYSTROKE_STATE keyState, HWND fallbackTarget = nullptr) : CEditSessionBase(pTextService, pContext)
     {
 		_uCode = uCode;
         _wch = wch;
         _KeyState = keyState;
+        _fallbackTarget = fallbackTarget;
     }
 
     // ITfEditSession
     STDMETHODIMP DoEditSession(TfEditCookie ec);
 
 private:
+    HWND _fallbackTarget;
     UINT _uCode;    // virtual key code
     WCHAR _wch;      // character code
     _KEYSTROKE_STATE _KeyState;     // key function regarding virtual key
