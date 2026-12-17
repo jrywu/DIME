@@ -113,12 +113,10 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
         *pwch = L'\0';
     }
 
-    // if the keyboard is disabled, we don't eat keys.
-    if (_IsKeyboardDisabled())
+    if (!_ReadKeyboardState())
     {
         return FALSE;
     }
-
     //
     // Map virtual key to character code
     //
@@ -296,51 +294,62 @@ WCHAR CDIME::ConvertVKey(UINT code)
 
 //+---------------------------------------------------------------------------
 //
-// _IsKeyboardDisabled
-//
+// Read the two TSF flags independently. An unset compartment returns S_FALSE.
 //----------------------------------------------------------------------------
 
-BOOL CDIME::_IsKeyboardDisabled()
+BOOL CDIME::_ReadKeyboardState()
 {
-    ITfDocumentMgr* pDocMgrFocus = nullptr;
-    ITfContext* pContext = nullptr;
-    BOOL isDisabled = FALSE;
-
-    if ((_pThreadMgr && _pThreadMgr->GetFocus(&pDocMgrFocus) != S_OK) ||
-        (pDocMgrFocus == nullptr))
+    ITfDocumentMgr* focus = nullptr;
+    ITfContext* context = nullptr;
+    BOOL disabled = FALSE;
+    BOOL empty = FALSE;
+    BOOL valid = FALSE;
+    if (_pThreadMgr && _pThreadMgr->GetFocus(&focus) == S_OK && focus &&
+        focus->GetTop(&context) == S_OK && context)
     {
-        // if there is no focus document manager object, the keyboard 
-        // is disabled.
-        isDisabled = TRUE;
+        CCompartment keyboard(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_KEYBOARD_DISABLED);
+        CCompartment store(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_EMPTYCONTEXT);
+        valid = SUCCEEDED(keyboard._GetCompartmentBOOL(disabled)) &&
+                SUCCEEDED(store._GetCompartmentBOOL(empty));
     }
-    else if ((pDocMgrFocus && pDocMgrFocus->GetTop(&pContext) != S_OK) ||
-        (pContext == nullptr))
+    if (context) context->Release();
+    if (focus) focus->Release();
+    if (!valid)
     {
-        // if there is no context object, the keyboard is disabled.
-        isDisabled = TRUE;
+        _LeaveGameMode();
+        return FALSE;
+    }
+    return _ApplyKeyboardState(disabled, empty);
+}
+
+BOOL CDIME::_ApplyKeyboardState(BOOL disabled, BOOL empty)
+{
+    // World of Warcraft reports both flags when its chat box has focus.
+    if (disabled && !(empty && _wcsicmp(_processName, L"Wow.exe") == 0))
+    {
+        _LeaveGameMode();
+        return FALSE;
+    }
+    if (!empty)
+    {
+        _LeaveGameMode();
     }
     else
     {
-        CCompartment CompartmentKeyboardDisabled(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_KEYBOARD_DISABLED);
-        CompartmentKeyboardDisabled._GetCompartmentBOOL(isDisabled);
-
-        CCompartment CompartmentEmptyContext(_pThreadMgr, _tfClientId, GUID_COMPARTMENT_EMPTYCONTEXT);
-        CompartmentEmptyContext._GetCompartmentBOOL(isDisabled);
+        _isGameMode = TRUE;
     }
+    return TRUE;
+}
 
-    if (pContext)
-    {
-        pContext->Release();
-    }
-
-    if (pDocMgrFocus)
-    {
-        pDocMgrFocus->Release();
-    }
-
-	debugPrint(L" CDIME::_IsKeyboardDisabled(), isDisabled = %d", isDisabled);
-
-    return isDisabled;
+void CDIME::_LeaveGameMode()
+{
+    if (!_isGameMode && !_isGameComposing) return;
+    _isGameMode = FALSE;
+    _isGameComposing = FALSE;
+    _gameQueued = 0;
+    _gameTarget = nullptr;
+    _HideGameComposing();
+    _DeleteCandidateList(TRUE, nullptr);
 }
 
 //+---------------------------------------------------------------------------
@@ -352,8 +361,10 @@ BOOL CDIME::_IsKeyboardDisabled()
 
 STDAPI CDIME::OnSetFocus(BOOL fForeground)
 {
-	fForeground;
-
+    if (!fForeground)
+    {
+        _LeaveGameMode();
+    }
     return S_OK;
 }
 

@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -44,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Forward declaration for integration tests
 namespace DIMEIntegratedTests {
     class TSFIntegrationTest;
+    class TSFCoreLogicIntegrationTest;
 }
 #endif
 
@@ -239,7 +240,18 @@ private:
 	
     void _StartComposition(_In_ ITfContext *pContext);
     void _EndComposition(_In_opt_ ITfContext *pContext);
-    BOOL _IsKeyboardDisabled();
+    BOOL _ReadKeyboardState();
+    BOOL _ApplyKeyboardState(BOOL disabled, BOOL empty);
+    void _LeaveGameMode();
+    void _ShowGameComposingString(_In_ CStringRange* pstrAddString);
+    void _HideGameComposing();
+    using PostGameChar = BOOL (*)(HWND, WCHAR);
+    HRESULT _SendGameTextToApp(HWND target, const WCHAR* text, UINT length, PostGameChar post);
+    // A retry must resume at the first character that Windows did not queue.
+    UINT _gameQueued = 0;
+    HWND _gameTarget = nullptr;
+    WCHAR _gamePrefix[MAX_COMMIT_LENGTH] = {};
+    HRESULT _GameStartCandidateList(TfEditCookie ec, _In_ ITfContext *pContext);
 
     
     HRESULT _AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
@@ -300,6 +312,7 @@ private:
 #ifdef DIME_UNIT_TESTING
 	// Friend declaration for integration tests - allows access to private members for testing
 	friend class DIMEIntegratedTests::TSFIntegrationTest;
+    friend class DIMEIntegratedTests::TSFCoreLogicIntegrationTest;
 #endif
 
 	// function for process candidate
@@ -400,6 +413,10 @@ private:
 	BOOL _isShiftedEnglish;
 	BOOL _pendingWildcardInput;
 	BOOL _lastKeyboardMode;
+	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
+	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。
+	BOOL _isGameMode;
+	BOOL _isGameComposing;
 	
 	CStringRange lastReadingString;
 

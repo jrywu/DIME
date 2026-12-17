@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -66,6 +66,15 @@ STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadO
         // composition in one context object.
         if (_IsComposing())
         {
+            // 遊戲降级模式：_IsComposing() 因 _isGameComposing 而為 TRUE，但此時
+            // 並沒有真正的 ITfComposition（_pComposition == nullptr），下面的
+            // GetRange／coverage 檢查會解參考 null（讀 [null+0x88]）。
+            // 降级組字的結束由按鍵流程（Enter／空白鍵／選字／Esc）負責，這裡直接return。
+            if (_pComposition == nullptr)
+            {
+                return S_OK;
+            }
+
             TF_SELECTION tfSelection;
             ULONG fetched = 0;
 

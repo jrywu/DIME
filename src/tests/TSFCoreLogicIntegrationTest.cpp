@@ -1,4 +1,4 @@
-// TSFCoreLogicIntegrationTest.cpp - IT-05: TSF Core Logic Tests
+﻿// TSFCoreLogicIntegrationTest.cpp - IT-05: TSF Core Logic Tests
 // Tests core IME logic: key processing, composition, candidate selection, mode switching
 // Target Coverage: Core logic paths in KeyEventSink.cpp, Composition.cpp, CandidateHandler.cpp
 // Target Functions: OnTestKeyDown(), OnKeyDown(), composition management, candidate handling
@@ -11,8 +11,11 @@
 #include <atlcom.h>
 
 // Define DIME_UNIT_TESTING to expose internal test hooks
+#ifndef DIME_UNIT_TESTING
 #define DIME_UNIT_TESTING
+#endif
 #include "../DIME.h"
+#include "../UIPresenter.h"
 #include "../Globals.h"
 #include "../Config.h"
 #include "../CompositionProcessorEngine.h"
@@ -124,6 +127,101 @@ namespace DIMEIntegratedTests
         // IT-06-01: Key Event Processing
         // Tests OnTestKeyDown and key handling
         // ========================================
+
+        TEST_METHOD(Issue156_KeyboardAndEmptyFlagsRemainIndependent)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            wcscpy_s(ime->_processName, L"editor.exe");
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, FALSE));
+            Assert::IsFalse(ime->_isGameMode);
+            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE));
+            Assert::IsTrue(ime->_ApplyKeyboardState(FALSE, TRUE));
+            Assert::IsTrue(ime->_isGameMode);
+            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, TRUE));
+            Assert::IsFalse(ime->_isGameMode);
+            wcscpy_s(ime->_processName, L"WOW.EXE");
+            Assert::IsTrue(ime->_ApplyKeyboardState(TRUE, TRUE));
+            Assert::IsTrue(ime->_isGameMode);
+            Assert::IsFalse(ime->_ApplyKeyboardState(TRUE, FALSE));
+            Assert::IsFalse(ime->_isGameMode);
+        }
+
+        TEST_METHOD(Issue156_CandidatePageBeforeWindowCreation)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter presenter(ime, nullptr);
+            UINT page = 42;
+            Assert::AreEqual(S_OK, presenter.GetCurrentPage(&page));
+            Assert::AreEqual(0u, page);
+        }
+
+        TEST_METHOD(Issue156_FocusCallbackEndsGameMode)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_isGameMode = TRUE;
+            ime->_isGameComposing = TRUE;
+            Assert::AreEqual(S_OK, ime->OnSetFocus(FALSE));
+            Assert::IsFalse(ime->_isGameMode);
+            Assert::IsFalse(ime->_IsComposing());
+        }
+
+        TEST_METHOD(Issue156_RetrySkipsQueuedCharacters)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            HWND target = reinterpret_cast<HWND>(ime.p);
+            auto firstOnly = [](HWND, WCHAR ch) -> BOOL { return ch == L'日'; };
+            auto secondOnly = [](HWND, WCHAR ch) -> BOOL { return ch == L'月'; };
+            Assert::IsTrue(FAILED(ime->_SendGameTextToApp(nullptr, L"日月", 2, firstOnly)));
+            Assert::IsTrue(FAILED(ime->_SendGameTextToApp(target, L"日月", 2, firstOnly)));
+            Assert::AreEqual(1u, ime->_gameQueued);
+            Assert::IsTrue(FAILED(ime->_SendGameTextToApp(target, L"明月", 2, secondOnly)));
+            Assert::AreEqual(S_OK, ime->_SendGameTextToApp(target, L"日月", 2, secondOnly));
+            Assert::AreEqual(0u, ime->_gameQueued);
+        }
+
+        TEST_METHOD(Issue156_MissingPresenterFailsCandidateSetup)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            StubTfContext context;
+            Assert::IsTrue(FAILED(ime->_GameStartCandidateList(0, &context)));
+            Assert::IsTrue(FAILED(ime->_CreateAndStartCandidate(nullptr, 0, &context)));
+        }
+
+        TEST_METHOD(Issue156_FocusLossClearsGameComposition)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_isGameMode = TRUE;
+            ime->_isGameComposing = TRUE;
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+            ime->_isCandidateWithWildcard = TRUE;
+            UINT code = 0;
+            WCHAR ch = 0;
+            StubTfContext context;
+            Assert::IsFalse(ime->_IsKeyEaten(&context, 'A', &code, &ch, nullptr));
+            Assert::IsFalse(ime->_isGameMode);
+            Assert::IsFalse(ime->_IsComposing());
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            Assert::IsFalse(ime->_isCandidateWithWildcard);
+        }
+
+        TEST_METHOD(Issue156_EmptyCommitKeepsGameComposition)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_isGameMode = TRUE;
+            ime->_isGameComposing = TRUE;
+            CStringRange empty;
+            empty.Set(L"", 0);
+            StubTfContext context;
+            Assert::IsTrue(FAILED(ime->_AddCharAndFinalize(0, &context, &empty)));
+            Assert::IsTrue(ime->_IsComposing());
+        }
 
         TEST_METHOD(IT05_01_ProcessPrintableKey_UpdatesComposition)
         {

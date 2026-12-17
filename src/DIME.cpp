@@ -258,6 +258,9 @@ CDIME::CDIME()
 	_isFullShape = FALSE;
 	_isShiftedEnglish = FALSE;
 	_pendingWildcardInput = FALSE;
+	// 遊戲降级模式旗標：建構子集中清零，後續由 _IsKeyEaten 依 host 狀態動態設定。
+	_isGameMode = FALSE;
+	_isGameComposing = FALSE;
 
 	// Get Process Integrity level
 	DWORD err = 0;
@@ -316,7 +319,11 @@ CDIME::CDIME()
 		debugPrint(L"Error %d", err);
 	}
 	//Retrieve current process name
-	GetModuleBaseName(GetCurrentProcess(), NULL, _processName, MAX_PATH);
+	if (!GetModuleBaseName(GetCurrentProcess(), NULL, _processName, MAX_PATH))
+    {
+        _processName[0] = 0;
+    }
+    _processName[MAX_PATH - 1] = 0;
 
 	_newlyActivated = FALSE;
 
@@ -505,6 +512,12 @@ STDAPI CDIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClientId, DWORD 
 
     _tfClientId = tfClientId;
     _dwActivateFlags = dwFlags;
+
+    // 每次啟動都重置降级模式旗標，確保不同 host（遊戲 vs 一般 TSF app）間不會殘留狀態。
+    _isGameMode = FALSE;
+    _isGameComposing = FALSE;
+    _gameTarget = nullptr;
+    _gameQueued = 0;
 
 
 	debugPrint(L"CDIME::ActivateEx(); _InitThreadMgrEventSink.");
