@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -43,8 +43,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "File.h"
 #include "define.h"
 
+#ifdef DIME_UNIT_TESTING
+namespace DIMEUnitTests { class TableDictionaryEngineTest; }
+#endif
+
 class CCompositionProcessorEngine
 {
+#ifdef DIME_UNIT_TESTING
+    friend class DIMEUnitTests::TableDictionaryEngineTest;
+#endif
 public:
     CCompositionProcessorEngine(_In_ CDIME *pTextService);
     ~CCompositionProcessorEngine(void);

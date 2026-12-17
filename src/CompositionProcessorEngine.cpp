@@ -391,22 +391,19 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 			pMainEngine->SortListItemByFindKeyCode(pCandidateList);
 		}
 
-		// Incremental search would show keystroke data from all candidate list items
-		// but wont show identical keystroke data for user inputted.
+		const DWORD_PTR typedLength = _keystrokeBuffer.GetLength();
 		for (UINT index = 0; index < pCandidateList->Count(); index++)
 		{
 			CCandidateListItem *pLI = pCandidateList->GetAt(index);
-			DWORD_PTR keystrokeBufferLen = 0;
+			if (!pLI)
+				continue;
 
-			keystrokeBufferLen = _keystrokeBuffer.GetLength();
-			
-
-			if (pLI)
-			{
-				CStringRange newFindKeyCode;
-				newFindKeyCode.Set(pLI->_FindKeyCode.Get() + keystrokeBufferLen, pLI->_FindKeyCode.GetLength() - keystrokeBufferLen);
-				pLI->_FindKeyCode.Set(newFindKeyCode);
-			}
+			// A wildcard can match zero characters. Only display the remaining keys.
+			CStringRange& key = pLI->_FindKeyCode;
+			if (key.GetLength() <= typedLength)
+				key.Clear();
+			else
+				key.Set(key.Get() + typedLength, key.GetLength() - typedLength);
 		}
 
 		delete[] pwch;

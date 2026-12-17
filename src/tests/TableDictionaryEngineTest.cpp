@@ -40,7 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 *
 * Test Categories:
 *   UT-06-01: CollectWord Operations (4 tests)
-*   UT-06-02: Wildcard Search Operations (4 tests)
+*   UT-06-02: Wildcard Search Operations (5 tests)
 *   UT-06-03: Reverse Lookup Operations (4 tests)
 *   UT-06-04: Sorting Algorithm Tests (6 tests)
 *   UT-06-05: Word Frequency Sorting Tests (4 tests)
@@ -52,6 +52,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "pch.h"
 #include "CppUnitTest.h"
 #include "../TableDictionaryEngine.h"
+#include "../DIME.h"
+#include "../CompositionProcessorEngine.h"
 #include "../File.h"
 #include "../Globals.h"
 #include "../BaseStructure.h"
@@ -402,10 +404,52 @@ namespace DIMEUnitTests
         }
 
         // ====================================================================
-        // UT-06-02: Wildcard Search Operations (4 tests)
+        // UT-06-02: Wildcard Search Operations (5 tests)
         // Target: CTableDictionaryEngine::CollectWordForWildcard() - lines 138-197
         // Coverage Goal: 95%+
         // ====================================================================
+
+        TEST_METHOD(IncrementalWildcardKeepsShorterCandidateKeysInBounds)
+        {
+            const auto mode = IME_MODE::IME_MODE_GENERIC;
+            const auto slot = static_cast<UINT>(mode);
+            CreateTestCINFile(L"incremental.cin",
+                L"%gen_inp\r\n%ename TestDict\r\n%selkey 1234567890\r\n"
+                L"%keyname begin\r\na\t日\r\nb\t月\r\n%keyname end\r\n"
+                L"%chardef begin\r\na\t日\r\naba\t明\r\n%chardef end\r\n");
+
+            CFile file;
+            const auto path = testDir + L"incremental.cin";
+            Assert::IsTrue(file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine table(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+            table.ParseConfig(mode);
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetImeMode(mode);
+            engine._pTableDictionaryEngine[slot] = &table;
+            struct RestoreMode
+            {
+                IME_MODE previous = Global::imeMode;
+                ~RestoreMode() { Global::imeMode = previous; }
+            } restoreMode;
+            Global::imeMode = mode;
+
+            for (const auto keys : { L"a*", L"*a", L"a**" })
+            {
+                engine._keystrokeBuffer.Set(keys, wcslen(keys));
+                CDIMEArray<CCandidateListItem> candidates;
+                engine.GetCandidateList(&candidates, TRUE, TRUE);
+                Assert::AreEqual(2u, static_cast<UINT>(candidates.Count()));
+                for (UINT i = 0; i < candidates.Count(); ++i)
+                {
+                    const auto item = candidates.GetAt(i);
+                    const auto& suffix = item->_FindKeyCode;
+                    const bool hasSuffix = item->_ItemString.Get()[0] == L'明' && wcslen(keys) == 2;
+                    Assert::IsTrue(suffix.GetLength() == (hasSuffix ? 1u : 0u));
+                    if (hasSuffix)
+                        Assert::AreEqual(L'a', suffix.Get()[0]);
+                }
+            }
+        }
 
         TEST_METHOD(TableEngine_WildcardSearch_BasicPattern)
         {
