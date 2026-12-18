@@ -401,6 +401,81 @@ namespace DIMEIntegratedTests
             Logger::WriteMessage("UIPresenterIntegrationTest: Cleanup\n");
         }
 
+        TEST_METHOD(Issue140_ModeIndicatorFollowsWorksheetSelection)
+        {
+            struct Grid
+            {
+                HINSTANCE instance = GetModuleHandleW(nullptr);
+                HWND previous = GetFocus();
+                HWND window = nullptr;
+                ATOM atom = 0;
+                ~Grid()
+                {
+                    if (window)
+                    {
+                        DestroyCaret();
+                        SetFocus(previous);
+                        DestroyWindow(window);
+                    }
+                    if (atom) UnregisterClassW(MAKEINTATOM(atom), instance);
+                }
+            } grid;
+
+            WNDCLASSW wc = {};
+            wc.lpfnWndProc = DefWindowProcW;
+            wc.hInstance = grid.instance;
+            wc.lpszClassName = L"EXCEL7";
+            grid.atom = RegisterClassW(&wc);
+            Assert::IsTrue(grid.atom != 0);
+            grid.window = CreateWindowExW(0, wc.lpszClassName, L"", WS_POPUP,
+                20, 160, 600, 320, nullptr, nullptr, grid.instance, nullptr);
+            Assert::IsTrue(grid.window != nullptr);
+            SetFocus(grid.window);
+            Assert::IsTrue(GetFocus() == grid.window);
+            Assert::IsTrue(CreateCaret(grid.window, nullptr, 120, 24) != FALSE);
+            Assert::IsTrue(SetCaretPos(120, 40) != FALSE);
+
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            const auto mode = NOTIFY_TYPE::NOTIFY_CHN_ENG;
+            auto& indicator = ui._pNotifyWnds[static_cast<size_t>(mode)];
+            struct Indicator : CNotifyWindow
+            {
+                Indicator() : CNotifyWindow(nullptr, nullptr, NOTIFY_TYPE::NOTIFY_CHN_ENG) {}
+                BOOL _GetClientRect(LPRECT rect) override
+                {
+                    return SetRect(rect, 0, 0, 48, 24);
+                }
+            };
+            indicator = std::make_unique<Indicator>();
+            indicator->_Resize(0, 0, 48, 24);
+            ui.ShowNotify(TRUE, 0, 0, mode);
+            RECT first = {};
+            indicator->_GetWindowRect(&first);
+
+            RECT bar = { 80, 60, 620, 90 };
+            for (POINT point : { POINT{120, 40}, POINT{120, 140}, POINT{320, 140} })
+            {
+                Assert::IsTrue(SetCaretPos(point.x, point.y) != FALSE);
+                ClientToScreen(grid.window, &point);
+                ui._LayoutChangeNotification(&bar);
+                RECT actual = {};
+                indicator->_GetWindowRect(&actual);
+                Assert::AreEqual(point.y + 24 + SHADOW_SPREAD / 2, actual.top);
+                Assert::AreEqual(point.x, actual.left);
+            }
+            Assert::AreEqual(160L + 40 + 24 + SHADOW_SPREAD / 2, first.top);
+            Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
+
+            DestroyCaret();
+            ui._candLocation.y = bar.bottom;
+            ui._LayoutChangeNotification(&bar);
+            RECT fallback = {};
+            indicator->_GetWindowRect(&fallback);
+            Assert::AreEqual(bar.bottom + SHADOW_SPREAD / 2, fallback.top);
+        }
+
         TEST_METHOD(Issue140_FirstPaintUsesSelectedCellForRepeatedFormulaBarReads)
         {
             CUIPresenter::WorksheetAnchor anchor;

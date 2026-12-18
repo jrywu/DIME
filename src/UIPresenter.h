@@ -203,6 +203,7 @@ private:
 	BOOL _AnyHintSlotVisible() const;
 	BOOL _DecideStackGrowUp() const;
 	POINT _ComputeStackPosForNewSlot(_In_ NOTIFY_TYPE newSlot, _In_ BOOL growUp) const;
+    bool _MoveWorksheetIndicator(CNotifyWindow& window);
 	void _RestackVisibleSlots(_In_ BOOL growUp);
 
     void AddCandidateToUI(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isAddFindKeyCode);

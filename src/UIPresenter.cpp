@@ -1578,12 +1578,39 @@ void CUIPresenter::SetNotifyText(_In_ CStringRange *pNotifyText, _In_opt_ NOTIFY
 		_pNotifyWnds[idx]->_SetString(pNotifyText);
 	}
 }
+bool CUIPresenter::_MoveWorksheetIndicator(CNotifyWindow& window)
+{
+    if (window.GetNotifyType() != NOTIFY_TYPE::NOTIFY_CHN_ENG ||
+        (_pCandidateWnd && _pCandidateWnd->_IsWindowVisible()))
+        return false;
+
+    // Excel can report the formula bar while the grid still owns the selection.
+    // Read the current cell without changing the candidate or composition state.
+    WorksheetAnchor selection;
+    selection.Capture();
+    if (!selection.grid)
+        return false;
+
+    RECT bounds = {};
+    POINT position = {};
+    if (!window._GetClientRect(&bounds) ||
+        FAILED(window._GetWindowExtent(&selection.cell, &bounds, &position)))
+        return false;
+
+    window._Move(position.x, position.y);
+    return true;
+}
+
 void CUIPresenter::ShowNotify(_In_ BOOL showMode,  _In_opt_ UINT delayShow, _In_opt_ UINT timeToHide, _In_opt_ NOTIFY_TYPE notifyType)
 {
 	debugPrint(L"CUIPresenter::ShowNotify(slot=%d)", (int)notifyType);
 	size_t idx = (size_t)notifyType;
 	if (idx < _pNotifyWnds.size() && _pNotifyWnds[idx])
+	{
+		if (showMode && delayShow == 0)
+			_MoveWorksheetIndicator(*_pNotifyWnds[idx]);
 		_pNotifyWnds[idx]->_Show(showMode, delayShow, timeToHide);
+	}
 }
 void CUIPresenter::ClearAll()
 {
@@ -1691,7 +1718,8 @@ void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp)
 		                        : _notifyLocation.x;
 		int slotY = growUp ? (anchorY - h - offset)
 		                   : (anchorY + offset);
-		w->_Move(slotX, slotY);
+		if (!_MoveWorksheetIndicator(*w))
+			w->_Move(slotX, slotY);
 		offset += h + SHADOW_SPREAD / 2;
 	}
 }
