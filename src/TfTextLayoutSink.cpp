@@ -46,7 +46,6 @@ CTfTextLayoutSink::CTfTextLayoutSink(_In_ CDIME *pTextService)
 
     _pRangeComposition = nullptr;
     _pContextDocument = nullptr;
-    _tfEditCookie = TF_INVALID_EDIT_COOKIE;
 
     _dwCookieTextLayoutSink = TF_INVALID_COOKIE;
 
@@ -57,6 +56,7 @@ CTfTextLayoutSink::CTfTextLayoutSink(_In_ CDIME *pTextService)
 
 CTfTextLayoutSink::~CTfTextLayoutSink()
 {
+    _CancelLayoutRead();
 	debugPrint(L"CTfTextLayoutSink::~CTfTextLayoutSink() destructor");
     if (_pTextService)
     {
@@ -115,7 +115,7 @@ STDAPI_(ULONG) CTfTextLayoutSink::Release()
 //
 //----------------------------------------------------------------------------
 
-STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode lcode, _In_ ITfContextView *pContextView)
+STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode lcode, _In_ ITfContextView *)
 {
     // we're interested in only document context.
     if (pContext != _pContextDocument)
@@ -126,18 +126,7 @@ STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode
     switch (lcode)
     {
     case TF_LC_CHANGE:
-        {
-			debugPrint(L"CTfTextLayoutSink::OnLayoutChange() TF_LC_CHANGE");
-            CGetTextExtentEditSession* pEditSession = nullptr;
-            pEditSession = new (std::nothrow) CGetTextExtentEditSession(_pTextService, pContext, pContextView, _pRangeComposition, this);
-            if (pEditSession && pContext && _pTextService)
-            {
-                HRESULT hr = S_OK;
-                 pContext->RequestEditSession(_pTextService->_GetClientId(), pEditSession, TF_ES_SYNC | TF_ES_READ, &hr);
-
-                pEditSession->Release();
-            }
-        }
+        _RequestLayout();
         break;
 
     case TF_LC_DESTROY:
@@ -149,39 +138,57 @@ STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode
     return S_OK;
 }
 
-HRESULT CTfTextLayoutSink::_StartLayout(_In_ ITfContext *pContextDocument, TfEditCookie ec, _In_opt_ ITfRange *pRangeComposition)
+HRESULT CTfTextLayoutSink::_RequestLayout(DWORD timing)
 {
-	debugPrint(L"CTfTextLayoutSink::_StartLayout()\n");
-	if(_pContextDocument != pContextDocument )
-	{
-		_pContextDocument = pContextDocument;
-		if(_pContextDocument)
-			_pContextDocument->AddRef();
+    if (!_pContextDocument || !_pTextService || !_pRangeComposition)
+        return S_FALSE;
+    if (_pendingRead)
+        return TF_S_ASYNC;
 
-		_pRangeComposition = pRangeComposition;
-		if(_pRangeComposition)
-			_pRangeComposition->AddRef();
+    auto* read = new (std::nothrow) CGetTextExtentEditSession(_pTextService, _pContextDocument, this);
+    if (!read)
+        return E_OUTOFMEMORY;
 
-		_tfEditCookie = ec;
+    _pendingRead = read;
+    HRESULT session = E_FAIL;
+    HRESULT hr = _pContextDocument->RequestEditSession(_pTextService->_GetClientId(), read,
+        timing | TF_ES_READ, &session);
+    read->Release();
+    return FAILED(hr) ? hr : session;
+}
 
-		return _AdviseTextLayoutSink();
-	}
-	else
-	{
-		// Same context — update range and edit cookie in case they changed
-		// (e.g. phrase candidates reusing the same context with null range).
-		if (_pRangeComposition)
-			_pRangeComposition->Release();
-		_pRangeComposition = pRangeComposition;
-		if (_pRangeComposition)
-			_pRangeComposition->AddRef();
-		_tfEditCookie = ec;
-		return S_OK;
-	}
+void CTfTextLayoutSink::_CancelLayoutRead()
+{
+    if (_pendingRead)
+    {
+        _pendingRead->Cancel();
+        _pendingRead = nullptr;
+    }
+}
+
+HRESULT CTfTextLayoutSink::_StartLayout(_In_ ITfContext *pContextDocument, _In_opt_ ITfRange *pRangeComposition)
+{
+    _CancelLayoutRead();
+    const bool changed = _pContextDocument != pContextDocument;
+    if (changed)
+    {
+        _EndLayout();
+        _pContextDocument = pContextDocument;
+        if (_pContextDocument)
+            _pContextDocument->AddRef();
+    }
+
+    if (pRangeComposition)
+        pRangeComposition->AddRef();
+    if (_pRangeComposition)
+        _pRangeComposition->Release();
+    _pRangeComposition = pRangeComposition;
+    return changed ? _AdviseTextLayoutSink() : S_OK;
 }
 
 VOID CTfTextLayoutSink::_EndLayout()
 {
+    _CancelLayoutRead();
 	debugPrint(L"CTfTextLayoutSink::_EndLayout()\n");
     if (_pRangeComposition)
     {
@@ -249,37 +256,24 @@ HRESULT CTfTextLayoutSink::_UnadviseTextLayoutSink()
     return hr;
 }
 
-HRESULT CTfTextLayoutSink::_GetTextExt(_Inout_ RECT *lpRect)
+HRESULT CTfTextLayoutSink::_GetTextExt(TfEditCookie ec, _Out_ RECT *lpRect)
 {
-	debugPrint (L"CTfTextLayoutSink::_GetTextExt()");
+    if (!lpRect || !_pContextDocument || !_pRangeComposition)
+        return E_ABORT;
 
-	if(lpRect == nullptr || _pContextDocument == nullptr) return E_ABORT;
-    HRESULT hr = S_OK;
-    BOOL isClipped = TRUE;
-    ITfContextView* pContextView = nullptr;
-
-
-    hr = _pContextDocument->GetActiveView(&pContextView);
-    if (FAILED(hr))
+    // The host can change focus while TSF calls into the text store.
+    ITfRange* range = _pRangeComposition;
+    range->AddRef();
+    ITfContextView* view = nullptr;
+    HRESULT hr = _pContextDocument->GetActiveView(&view);
+    if (SUCCEEDED(hr) && view)
     {
-        return hr;
+        BOOL clipped = FALSE;
+        hr = view->GetTextExt(ec, range, lpRect, &clipped);
+        view->Release();
     }
-
-    if (_pRangeComposition == nullptr)
-    {
-        // No composition range to measure (e.g. phrase candidates after commit).
-        // Force failure so callers fall back to _rectCompRange / GetCaretPos
-        // instead of using the zero rect this function never populated.
-        pContextView->Release();
-        return E_FAIL;
-    }
-    if (FAILED(hr = pContextView->GetTextExt(_tfEditCookie, _pRangeComposition, lpRect, &isClipped)))
-    {
-        pContextView->Release();
-        return hr;
-    }
-	debugPrint (L"CTfTextLayoutSink::_GetTextExt(); top=%d, bottom=%d, left =%d, righ=%d",lpRect->top, lpRect->bottom, lpRect->left, lpRect->right);
-    pContextView->Release();
-
-    return S_OK;
+    else if (SUCCEEDED(hr))
+        hr = E_FAIL;
+    range->Release();
+    return hr;
 }

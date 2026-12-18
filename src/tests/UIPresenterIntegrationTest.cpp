@@ -297,6 +297,87 @@ namespace DIMEIntegratedTests
         }
     };
 
+    // Excel can change the layout and expire the key handler's cookie before focus returns.
+    class CellLayoutContext final : public StubTfContext, public ITfSource, public ITfContextView, public ITfRange
+    {
+    public:
+        CComPtr<ITfEditSession> pending;
+        RECT bounds = { 457, 375, 2818, 413 };
+        TfEditCookie validCookie = 1;
+        int reads = 0;
+        int requests = 0;
+        bool defer = false;
+        HRESULT result = S_OK;
+
+        STDMETHODIMP_(ULONG) AddRef() override { return StubTfContext::AddRef(); }
+        STDMETHODIMP_(ULONG) Release() override { return StubTfContext::Release(); }
+        STDMETHODIMP QueryInterface(REFIID iid, void** out) override
+        {
+            if (iid == IID_ITfSource) *out = static_cast<ITfSource*>(this);
+            else if (iid == IID_ITfContextView) *out = static_cast<ITfContextView*>(this);
+            else if (iid == IID_ITfRange) *out = static_cast<ITfRange*>(this);
+            else return StubTfContext::QueryInterface(iid, out);
+            AddRef();
+            return S_OK;
+        }
+        STDMETHODIMP AdviseSink(REFIID, IUnknown*, DWORD* cookie) override { *cookie = 1; return S_OK; }
+        STDMETHODIMP UnadviseSink(DWORD) override { return S_OK; }
+        STDMETHODIMP GetActiveView(ITfContextView** view) override
+        {
+            *view = this;
+            AddRef();
+            return S_OK;
+        }
+        STDMETHODIMP GetWnd(HWND* window) override { *window = nullptr; return S_OK; }
+        STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession* edit, DWORD flags, HRESULT* hr) override
+        {
+            ++requests;
+            if (defer && (flags & TF_ES_SYNC))
+                *hr = TF_E_SYNCHRONOUS;
+            else if (defer || (flags & TF_ES_ASYNC))
+            {
+                pending = edit;
+                *hr = TF_S_ASYNC;
+            }
+            else
+                *hr = edit->DoEditSession(validCookie);
+            return S_OK;
+        }
+        STDMETHODIMP GetTextExt(TfEditCookie ec, ITfRange*, RECT* rect, BOOL* clipped) override
+        {
+            ++reads;
+            if (ec != validCookie) return TF_E_NOLOCK;
+            *rect = bounds;
+            *clipped = FALSE;
+            return result;
+        }
+
+        STDMETHODIMP GetText(TfEditCookie, DWORD, WCHAR*, ULONG, ULONG*) override { return E_NOTIMPL; }
+        STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return E_NOTIMPL; }
+        STDMETHODIMP GetFormattedText(TfEditCookie, IDataObject**) override { return E_NOTIMPL; }
+        STDMETHODIMP GetEmbedded(TfEditCookie, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+        STDMETHODIMP InsertEmbedded(TfEditCookie, DWORD, IDataObject*) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftStart(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP IsEmpty(TfEditCookie, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
+        STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP IsEqualEnd(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP CompareStart(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+        STDMETHODIMP CompareEnd(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+        STDMETHODIMP AdjustForInsert(TfEditCookie, ULONG, BOOL*) override { return E_NOTIMPL; }
+        STDMETHODIMP GetGravity(TfGravity*, TfGravity*) override { return E_NOTIMPL; }
+        STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override { return E_NOTIMPL; }
+        STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
+        STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
+        STDMETHODIMP GetRangeFromPoint(TfEditCookie, const POINT*, DWORD, ITfRange**) override { return E_NOTIMPL; }
+        STDMETHODIMP GetScreenExt(RECT*) override { return E_NOTIMPL; }
+    };
+
     TEST_CLASS(UIPresenterIntegrationTest)
     {
     public:
@@ -318,6 +399,146 @@ namespace DIMEIntegratedTests
         TEST_CLASS_CLEANUP(ClassCleanup)
         {
             Logger::WriteMessage("UIPresenterIntegrationTest: Cleanup\n");
+        }
+
+        TEST_METHOD(Issue140_FirstPaintUsesSelectedCellForRepeatedFormulaBarReads)
+        {
+            CUIPresenter::WorksheetAnchor anchor;
+            anchor.gridTop = 430;
+            anchor.cell = { 1331, 682, 1460, 719 };
+            const RECT bar = { 457, 375, 2200, 413 };
+            const RECT editor = { 1358, 682, 1458, 718 };
+            for (const RECT& text : { bar, bar, editor, editor })
+            {
+                RECT placement = anchor.Resolve(text);
+                Assert::AreEqual(1460L, placement.right);
+                Assert::AreEqual(719L, placement.bottom);
+            }
+
+            // A new line must resume tracking the actual range.
+            RECT next = { 1358, 718, 1458, 754 };
+            RECT placement = anchor.Resolve(next);
+            Assert::IsTrue(EqualRect(&placement, &next) != FALSE);
+            Assert::IsTrue(IsRectEmpty(&anchor.cell) != FALSE);
+        }
+
+        TEST_METHOD(Issue140_FormulaBarCanMissTheSelectedColumn)
+        {
+            const RECT bar = { 457, 375, 2200, 413 };
+            const RECT firstColumn = { 51, 466, 180, 503 };
+            const RECT lastColumn = { 2099, 1258, 2228, 1295 };
+            for (const RECT& selection : { firstColumn, lastColumn })
+            {
+                CUIPresenter::WorksheetAnchor anchor;
+                anchor.gridTop = 430;
+                anchor.cell = selection;
+                RECT placement = anchor.Resolve(bar);
+                Assert::IsTrue(EqualRect(&selection, &placement) != FALSE);
+            }
+        }
+
+        TEST_METHOD(Issue140_OnlyUseMatchingGridSelection)
+        {
+            CUIPresenter::WorksheetAnchor anchor;
+            const RECT bar = { 457, 375, 2200, 413 };
+            RECT placement = anchor.Resolve(bar);
+            Assert::IsTrue(EqualRect(&placement, &bar) != FALSE);
+
+            const RECT cell = { 819, 754, 948, 791 };
+            const RECT caret = { 846, 756, 846, 790 };
+            const RECT otherRow = { 1331, 682, 1460, 719 };
+            const RECT insideGrid = { 457, 430, 2200, 468 };
+            for (const RECT& text : { caret, otherRow, insideGrid })
+            {
+                anchor.gridTop = 430;
+                anchor.cell = cell;
+                placement = anchor.Resolve(text);
+                Assert::IsTrue(EqualRect(&placement, &text) != FALSE);
+                Assert::IsTrue(IsRectEmpty(&anchor.cell) != FALSE);
+            }
+        }
+
+        TEST_METHOD(Issue140_CancelAndFocusLossDiscardSelection)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            ui._worksheet.cell = { 819, 754, 948, 791 };
+            ui.OnKillThreadFocus();
+            Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
+            ui._worksheet.cell = { 819, 754, 948, 791 };
+            ui.OnDocumentFocusLost();
+            Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
+            ui._worksheet.cell = { 1331, 682, 1460, 719 };
+            ui._EndCandidateList();
+            Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
+        }
+
+        TEST_METHOD(Issue140_FocusReadsCellWithFreshCookie)
+        {
+            CellLayoutContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            Assert::AreEqual(S_OK, ui._StartLayout(&context, &context));
+            ui._MoveUIWindowsToTextExt();
+            Assert::AreEqual(375L, ui._rectCompRange.top);
+
+            ui.ResetCompRange();
+            context.validCookie = 2;
+            context.defer = true;
+            ui.OnSetThreadFocus();
+            Assert::IsNotNull(context.pending.p);
+            context.bounds = { 846, 754, 946, 790 };
+            context.pending->DoEditSession(context.validCookie);
+            Assert::AreEqual(754L, ui._rectCompRange.top);
+            Assert::AreEqual(2, context.reads);
+        }
+
+        TEST_METHOD(Issue140_IgnoreLateReadAfterFocusLossAndTeardown)
+        {
+            CellLayoutContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            context.defer = true;
+            {
+                CUIPresenter ui(ime, nullptr);
+                ui._StartLayout(&context, &context);
+                ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+                ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+                Assert::AreEqual(1, context.requests);
+                Assert::IsNotNull(context.pending.p);
+                CComPtr<ITfEditSession> old = context.pending;
+                ui.OnKillThreadFocus();
+                ui.OnSetThreadFocus();
+                Assert::AreEqual(2, context.requests);
+                old->DoEditSession(2);
+                Assert::AreEqual(0, context.reads);
+            }
+            context.pending->DoEditSession(3);
+            Assert::AreEqual(0, context.reads);
+        }
+
+        TEST_METHOD(Issue140_KeepValidCaretUntilLayoutIsReady)
+        {
+            CellLayoutContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            ui._StartLayout(&context, &context);
+            context.bounds = { -200, 0, -200, 22 };
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            Assert::AreEqual(-200L, ui._rectCompRange.left);
+            context.bounds = {};
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            Assert::AreEqual(22L, ui.GetCompRangeHeight());
+            context.result = TS_E_NOLAYOUT;
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            Assert::AreEqual(22L, ui.GetCompRangeHeight());
+            context.result = S_OK;
+            context.bounds = { 0, 0, 0, 18 };
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            Assert::AreEqual(18L, ui.GetCompRangeHeight());
         }
 
         // IT-06-01: UIPresenter Construction and Initialization

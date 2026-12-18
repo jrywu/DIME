@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -44,13 +44,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 //----------------------------------------------------------------------------
 
-CGetTextExtentEditSession::CGetTextExtentEditSession(_In_ CDIME *pTextService, _In_ ITfContext *pContext, _In_ ITfContextView *pContextView, _In_ ITfRange *pRangeComposition, _In_ CTfTextLayoutSink *pTfTextLayoutSink) : CEditSessionBase(pTextService, pContext)
+CGetTextExtentEditSession::CGetTextExtentEditSession(CDIME* service, ITfContext* context, CTfTextLayoutSink* sink)
+    : CEditSessionBase(service, context), _pTfTextLayoutSink(sink)
 {
-	debugPrint(L"CGetTextExtentEditSession::CGetTextExtentEditSession(): pContext = %x, pTfTextLayoutSink = %x \n",pContext, pTfTextLayoutSink);
-	_pTextService = pTextService;
-    _pContextView = pContextView;
-    _pRangeComposition = pRangeComposition;
-    _pTfTextLayoutSink = pTfTextLayoutSink;
+}
+
+CGetTextExtentEditSession::~CGetTextExtentEditSession()
+{
+    // TSF can release a request without calling DoEditSession.
+    if (_pTfTextLayoutSink)
+        _pTfTextLayoutSink->_pendingRead = nullptr;
 }
 
 //+---------------------------------------------------------------------------
@@ -61,17 +64,17 @@ CGetTextExtentEditSession::CGetTextExtentEditSession(_In_ CDIME *pTextService, _
 
 STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
 {
-	debugPrint(L"CGetTextExtentEditSession::DoEditSession() ec = %x \n", ec);
-    RECT rc = {0, 0, 0, 0};
-    BOOL isClipped = TRUE;
-	
+    if (!_pTfTextLayoutSink)
+        return S_FALSE;
 
-    if (SUCCEEDED(_pContextView->GetTextExt(ec, _pRangeComposition, &rc, &isClipped)))
-    {
-		if(_pTfTextLayoutSink)
-			_pTfTextLayoutSink->_LayoutChangeNotification(&rc);
-        
-    }
+    RECT rc = {};
+    HRESULT hr = _pTfTextLayoutSink->_GetTextExt(ec, &rc);
+    if (!_pTfTextLayoutSink)
+        return S_FALSE;
 
-    return S_OK;
+    auto* sink = _pTfTextLayoutSink;
+    sink->_CancelLayoutRead();
+    if (hr == S_OK && rc.bottom > rc.top && rc.right >= rc.left)
+        sink->_LayoutChangeNotification(&rc);
+    return hr;
 }

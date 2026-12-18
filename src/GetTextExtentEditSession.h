@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -54,14 +54,11 @@ class CTfTextLayoutSink;
 class CGetTextExtentEditSession : public CEditSessionBase
 {
 public:
-    CGetTextExtentEditSession(_In_ CDIME *pTextService, _In_ ITfContext *pContext, _In_ ITfContextView *pContextView, _In_ ITfRange *pRangeComposition, _In_ CTfTextLayoutSink *pTextLayoutSink);
-
-    // ITfEditSession
-    STDMETHODIMP DoEditSession(TfEditCookie ec);
+    CGetTextExtentEditSession(CDIME* service, ITfContext* context, CTfTextLayoutSink* sink);
+    ~CGetTextExtentEditSession() override;
+    void Cancel() { _pTfTextLayoutSink = nullptr; }
+    STDMETHODIMP DoEditSession(TfEditCookie ec) override;
 
 private:
-	CDIME*  _pTextService;
-    ITfContextView* _pContextView;
-    ITfRange* _pRangeComposition;
     CTfTextLayoutSink* _pTfTextLayoutSink;
 };

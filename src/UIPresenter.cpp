@@ -547,6 +547,73 @@ STDAPI CUIPresenter::FinalizeExactCompositionString()
 }
 
 
+static bool IsWorksheetWindow(HWND window, const WCHAR* expected)
+{
+    WCHAR name[32] = {};
+    return window && GetClassNameW(window, name, ARRAYSIZE(name)) && wcscmp(name, expected) == 0;
+}
+
+static bool ReadGridSelection(HWND window, RECT& selection)
+{
+    GUITHREADINFO info = {};
+    info.cbSize = sizeof(info);
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &info) ||
+        info.hwndFocus != window || info.hwndCaret != window || IsRectEmpty(&info.rcCaret))
+        return false;
+
+    selection = info.rcCaret;
+    SetLastError(ERROR_SUCCESS);
+    return MapWindowPoints(window, nullptr, reinterpret_cast<POINT*>(&selection), 2) ||
+        GetLastError() == ERROR_SUCCESS;
+}
+
+void CUIPresenter::WorksheetAnchor::Capture()
+{
+    HWND focus = GetFocus();
+    RECT bounds = {};
+    if (IsWorksheetWindow(focus, L"EXCEL7") && ReadGridSelection(focus, cell) &&
+        GetWindowRect(focus, &bounds) && cell.top >= bounds.top && cell.bottom <= bounds.bottom)
+    {
+        grid = focus;
+        gridTop = bounds.top;
+    }
+}
+
+bool CUIPresenter::WorksheetAnchor::MatchesFocus() const
+{
+    HWND focus = GetFocus();
+    if (focus == grid)
+    {
+        RECT current = {};
+        return ReadGridSelection(grid, current) && EqualRect(&current, &cell);
+    }
+    return IsWorksheetWindow(focus, L"EXCEL6") &&
+        GetAncestor(focus, GA_ROOT) == GetAncestor(grid, GA_ROOT);
+}
+
+RECT CUIPresenter::WorksheetAnchor::Resolve(const RECT& text)
+{
+    if (IsRectEmpty(&cell))
+        return text;
+
+    // The formula bar is above the worksheet. Its width can miss either edge column.
+    if (IsRectEmpty(&editor) && text.bottom <= gridTop && text.right > text.left)
+        return cell;
+
+    // Ignore the cell border inset while the editor reports the same range.
+    if (IsRectEmpty(&editor) && text.right > text.left && text.left >= cell.left &&
+        text.top >= cell.top && text.right <= cell.right && text.bottom <= cell.bottom &&
+        cell.right - text.right <= GetSystemMetrics(SM_CXEDGE) &&
+        cell.bottom - text.bottom <= GetSystemMetrics(SM_CYEDGE))
+        editor = text;
+
+    if (!IsRectEmpty(&editor) && EqualRect(&text, &editor))
+        return cell;
+
+    *this = {};
+    return text;
+}
+
 //+---------------------------------------------------------------------------
 //
 // _StartCandidateList
@@ -561,7 +628,11 @@ HRESULT CUIPresenter::_StartCandidateList(TfClientId tfClientId, _In_ ITfDocumen
 	CStringRange notify;
 	RECT rcTextExt = { 0,0,0,0 };
 
-    if (FAILED(_StartLayout(pContextDocument, ec, pRangeComposition)))
+    _worksheet = {};
+    if (pRangeComposition && !_pCandidateWnd)
+        _worksheet.Capture();
+
+    if (FAILED(_StartLayout(pContextDocument, pRangeComposition)))
     {
         goto Exit;
     }
@@ -592,16 +663,10 @@ HRESULT CUIPresenter::_StartCandidateList(TfClientId tfClientId, _In_ ITfDocumen
 	Show(_isShowMode);
 
 
-    if (SUCCEEDED(_GetTextExt(&rcTextExt)))
-    {
+    // Only this edit session owns ec. Later updates request their own read access.
+    if (pRangeComposition && _GetTextExt(ec, &rcTextExt) == S_OK &&
+        rcTextExt.bottom > rcTextExt.top && rcTextExt.right >= rcTextExt.left)
         _LayoutChangeNotification(&rcTextExt);
-    }
-    else
-    {
-        // No composition range (e.g. phrase candidates after commit).
-        // Reuse the last saved composition rect — the caret hasn't moved.
-        _LayoutChangeNotification(&_rectCompRange, TRUE);
-    }
 
 Exit:
     if (FAILED(hr))
@@ -621,6 +686,7 @@ Exit:
 void CUIPresenter::_EndCandidateList()
 {
 	debugPrint(L"CUIPresenter::_EndCandidateList()");
+    _worksheet = {};
     
 	EndUIElement();
 	_ClearCandidateList();
@@ -904,16 +970,10 @@ BOOL CUIPresenter::_MoveCandidatePage(_In_ int offSet)
 
 void CUIPresenter::_MoveUIWindowsToTextExt()
 {
-	debugPrint(L"CUIPresenter::_MoveUIWindowToTextExt()");
-	RECT compRect = { 0,0,0,0 };
-
-	if (SUCCEEDED(_GetTextExt(&compRect)))
-	{
-		debugPrint(L"CUIPresenter::_MoveUIWindowToTextExt(), top = %d, bottom = %d, right = %d, left = %d", compRect.top, compRect.bottom, compRect.right, compRect.left);
-		_LayoutChangeNotification(&compRect, true);
-	}
-	else
-		_LayoutChangeNotification(&_rectCompRange, true);
+    if (_HasCompositionRange())
+        _RequestLayout();
+    else if (_rectCompRange.bottom > _rectCompRange.top)
+        _LayoutChangeNotification(&_rectCompRange, true); // Phrase candidates after commit.
 
 	
 	
@@ -974,7 +1034,11 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 			if (((compRect.right - compRect.left) > (candRect.right - candRect.left)) && caretPt.x < compRect.right && caretPt.x >= compRect.left)
 				compRect.left = caretPt.x;
 
-			_pCandidateWnd->_GetWindowExtent(&compRect, &candRect, &candPt);
+            // Keep the temporary cell position out of the TSF range cache.
+            if (_worksheet.grid && !_worksheet.MatchesFocus())
+                _worksheet = {};
+            const RECT placement = _worksheet.grid ? _worksheet.Resolve(compRect) : compRect;
+            _pCandidateWnd->_GetWindowExtent(&placement, &candRect, &candPt);
 			_pCandidateWnd->_Move(candPt.x, candPt.y);
 			_candLocation.x = candPt.x;
 			_candLocation.y = candPt.y;
@@ -1288,10 +1352,33 @@ HRESULT CUIPresenter::OnSetThreadFocus()
 	debugPrint(L"CUIPresenter::OnSetThreadFocus()");
     if (_isShowMode)
     {
+        // Excel creates the in-cell editor after the focus callback (#140).
+        if (_HasCompositionRange() && _rectCompRange.bottom <= _rectCompRange.top)
+            _RequestLayout(TF_ES_ASYNC);
         Show(TRUE);
     }
 	_inFocus = TRUE;
     return S_OK;
+}
+
+void CUIPresenter::OnDocumentFocusLost()
+{
+    // Excel briefly detaches the grid document before the editor creates its caret.
+    // A real thread focus loss still goes through OnKillThreadFocus.
+    if (_worksheet.grid && IsRectEmpty(&_worksheet.editor) &&
+        _pCandidateWnd && _pCandidateWnd->_IsWindowVisible() && _HasCompositionRange())
+    {
+        GUITHREADINFO info = {};
+        info.cbSize = sizeof(info);
+        if (GetGUIThreadInfo(0, &info) && !info.hwndCaret && info.hwndFocus &&
+            info.hwndFocus != _worksheet.grid && info.hwndFocus == GetFocus() &&
+            _worksheet.MatchesFocus())
+        {
+            _CancelLayoutRead();
+            return;
+        }
+    }
+    OnKillThreadFocus();
 }
 
 //+---------------------------------------------------------------------------
@@ -1302,6 +1389,8 @@ HRESULT CUIPresenter::OnSetThreadFocus()
 
 HRESULT CUIPresenter::OnKillThreadFocus()
 {
+    _worksheet = {};
+    _CancelLayoutRead();
 	debugPrint(L"CUIPresenter::OnKillThreadFocus()");
 
 #ifdef CANCEL_CAND_ON_KILL_FOCUS
@@ -1608,6 +1697,7 @@ void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp)
 }
 void CUIPresenter::ResetCompRange()
 {
+    _CancelLayoutRead();
 	SetRect(&_rectCompRange, 0, 0, 0, 0);
 	_notifyLocation = { UI::DEFAULT_WINDOW_X, UI::DEFAULT_WINDOW_Y };
 	debugPrint(L"ResetCompRange: _notifyLocation reset to DEFAULT_WINDOW");

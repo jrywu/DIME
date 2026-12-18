@@ -144,6 +144,7 @@ public:
     // Event for ITfThreadFocusSink
     virtual HRESULT OnSetThreadFocus();
     virtual HRESULT OnKillThreadFocus();
+    void OnDocumentFocusLost();
 
     void RemoveSpecificCandidateFromList(_In_ LCID Locale, _Inout_ CDIMEArray<CCandidateListItem> &candidateList, _In_ CStringRange &srgCandidateString);
     void AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey);
@@ -162,6 +163,20 @@ public:
 
 	BOOL isUILessMode() const {return !_isShowMode;}
 private:
+    // Excel can expose the formula bar until it creates the in-cell editor.
+    struct WorksheetAnchor
+    {
+        HWND grid = nullptr;
+        LONG gridTop = 0;
+        RECT cell = {};
+        RECT editor = {};
+
+        void Capture();
+        bool MatchesFocus() const;
+        RECT Resolve(const RECT& text);
+    };
+    WorksheetAnchor _worksheet;
+
 	VOID _LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall);
     virtual HRESULT CALLBACK _CandidateChangeNotification(_In_ enum CANDWND_ACTION action);
 	virtual HRESULT CALLBACK _NotifyChangeNotification(_In_ enum NOTIFY_WND action, _In_ WPARAM wParam, _In_ LPARAM lParam);

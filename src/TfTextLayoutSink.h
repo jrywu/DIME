@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma once
 
 class CDIME;
+class CGetTextExtentEditSession;
 
 class CTfTextLayoutSink : public ITfTextLayoutSink
 {
@@ -50,10 +51,13 @@ public:
     // ITfTextLayoutSink
     STDMETHODIMP OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode lcode, _In_ ITfContextView *pContextView);
 
-    HRESULT _StartLayout(_In_ ITfContext *pContextDocument, TfEditCookie ec, _In_opt_ ITfRange *pRangeComposition);
+    HRESULT _StartLayout(_In_ ITfContext *pContextDocument, _In_opt_ ITfRange *pRangeComposition);
     VOID _EndLayout();
 
-    HRESULT _GetTextExt(_Inout_ RECT *lpRect);
+    HRESULT _GetTextExt(TfEditCookie ec, _Out_ RECT *lpRect);
+    HRESULT _RequestLayout(DWORD timing = TF_ES_ASYNCDONTCARE);
+    void _CancelLayoutRead();
+    bool _HasCompositionRange() const { return _pRangeComposition != nullptr; }
     ITfContext* _GetContextDocument() { return _pContextDocument; };
 
 	virtual VOID _LayoutChangeNotification(_In_ RECT *lpRect) = 0;
@@ -67,7 +71,9 @@ private:
 private:
     ITfRange* _pRangeComposition;
     ITfContext* _pContextDocument;
-    TfEditCookie _tfEditCookie;
+    // TSF owns a queued session. Disconnect it before replacing the range or presenter.
+    friend class CGetTextExtentEditSession;
+    CGetTextExtentEditSession* _pendingRead = nullptr;
     CDIME* _pTextService;
     DWORD _dwCookieTextLayoutSink;
     LONG _refCount;

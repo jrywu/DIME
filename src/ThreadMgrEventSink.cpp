@@ -175,7 +175,7 @@ STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocument
         {
             if (pCandidateListDocumentMgr != pDocMgrFocus)
             {
-                _pUIPresenter->OnKillThreadFocus();
+                _pUIPresenter->OnDocumentFocusLost();
             }
             else 
 			{
