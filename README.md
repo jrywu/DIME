@@ -1,4 +1,4 @@
-# DIME 輸入法
+﻿# DIME 輸入法
 
 [![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
 [![Windows](https://img.shields.io/badge/Windows-8%20%7C%2010%20%7C%2011-blue)](https://github.com/jrywu/DIME)
@@ -157,7 +157,14 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
     >
     > ✅ **社群驗證**：開源社群可以驗證程式碼的安全性
 
-5. 如不需要全部輸入法，可在「設定」→「時間與語言」→「語言」→「中文(台灣)」→「選項」中，點選不需要的輸入法旁的「⋯」選單，選擇「移除」
+5. 如需移除部分 DIME 輸入法，請開啟「設定」→「時間與語言」，再依 Windows 版本開啟中文（台灣）的語言選項。
+
+   - **Windows 11**：選擇「語言與地區」，點選「中文（台灣）」旁的「⋯」，再選擇「語言選項」。
+   - **Windows 10**：選擇「語言」，點選「中文（台灣）」，再選擇「選項」。
+
+   **如果「鍵盤」清單是空的**，請先點選「新增鍵盤」，逐一加入「DIME大易」、「DIME行列」、「DIME傳統注音」和「DIME自建」四種輸入法。
+
+   在「鍵盤」清單中，點選不需要的 DIME 輸入法旁的「⋯」（Windows 10 請直接點選該輸入法），再選擇「移除」。
 
 > **v1.3+ 全新安裝程式**
 >
@@ -796,17 +803,66 @@ DIME is an open-source project. Developers are welcome to fork and build derivat
 
 **從原始碼建置 DIME / Building DIME from Source:**
 
-如果您想要自行編譯 DIME 或修改原始碼，請參閱完整的編譯指南：
+📖 **[建置指南 / Build guide](docs/HOW_TO_BUILD.md)**
 
-If you want to build DIME yourself or modify the source code, please refer to the complete build guide:
+請參閱建置指南，安裝 Visual Studio 元件、取得完整的 Git 紀錄、編譯各平台版本並製作安裝程式。
 
-📖 **[HOW_TO_BUILD](docs/HOW_TO_BUILD.md)**
+Follow the build guide to install Visual Studio components, clone the full Git history, compile each target and package the installer.
 
-此文件包含詳細的編譯步驟、開發環境設定、多平台建置說明。
+📖 **[建置與測試環境設定指南 / Build and test environment setup](docs/BUILD_TEST_ENV.md)**
 
-This document contains detailed build instructions, development environment setup, multi-platform build guidance.
+請依照指南設定繁體中文（臺灣）輸入環境、執行自動化測試、驗證本機安裝結果，並在常用應用程式中測試 DIME。
+
+Use the test guide to set up Traditional Chinese (Taiwan) input, run automated tests, verify a local installation and check DIME in common applications.
+
+## 貢獻與 Pull Request 指南 / Contributing and pull requests
+
+### 檔案位置 / File locations
+
+| 路徑 / Path | 用途 | Contents |
+| --- | --- | --- |
+| `src/` | 輸入法原始碼 | Input method source code |
+| `src/DIMESettings/` | 設定工具 | Settings utility |
+| `src/tests/` | 自動化測試與回歸測試 | Automated tests, including regression tests |
+| `Tables/` | 原始碼表 | Source input tables |
+| `installer/` | 安裝程式與隨附碼表 | Installer files and bundled input tables |
+| `docs/` | 技術文件與問題修正紀錄 | Technical guides and bug fix reports |
+
+### 問題修正紀錄 / Bug fix reports
+
+每個修正錯誤的 PR 都要新增或更新 `docs/#xxx_ISSUE.md`。請保留檔名中的 `#`，將 `xxx` 換成 GitHub 的 Issue 編號。例如，Issue #152 的修正紀錄是 [`docs/#152_ISSUE.md`](docs/%23152_ISSUE.md)。請將同一問題的分析與測試結果整合到這份文件。
+
+For each bug fix, include `docs/#xxx_ISSUE.md` in the PR. Keep the `#` and replace `xxx` with the GitHub issue number. For example, see [`docs/#152_ISSUE.md`](docs/%23152_ISSUE.md). If the report exists, update it with your findings and test results.
+
+| 章節 / Section | 內容 | What to include |
+| --- | --- | --- |
+| Problem Statement | 重現步驟、預期結果與實際結果 | Steps to reproduce the bug, expected result, and actual result |
+| RC Analysis | 問題根因與佐證 | Root cause and supporting evidence |
+| Proposed Solution | 修正方式與影響範圍 | How the fix works and which behavior it affects |
+| Regression Tests / Verification | 回歸測試、手動驗證步驟與結果 | Regression tests, manual checks, and results |
+| Files Changed | 修改的檔案與各項變更的目的 | Files changed and the purpose of each change |
+
+### 提交前檢查 / PR checklist
+
+- 每個 PR 聚焦一項變更，以 `master` 為目標分支。若有相關 Issue，請在 PR 標題加上編號，並在說明中連結該 Issue。
+- 請允許維護者直接修改 PR 的來源分支。從個人帳號的 fork 提交時，請勾選 [Allow edits from maintainers](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork)。若選項提及存取機密資訊（secrets），請先檢查 fork 中的機密資訊與工作流程。
+- 請將新增的檔案放在專案現有的資料夾中。請勿在 PR 中新增資料夾。
+- 修正錯誤時，請加入回歸測試。確認測試在修正前失敗，修正後通過。若只能手動驗證，請寫出重現步驟與驗證結果。
+- 依照[建置指南](docs/HOW_TO_BUILD.md)建置 DIME，再依照[測試指南](docs/BUILD_TEST_ENV.md)執行現有測試。若變更影響輸入或候選字視窗，請在受影響的應用程式中實測。
+- 在 PR 說明中列出測試環境、結果與未測項目。若操作方式有變更，請更新使用說明。請勿提交本機記錄檔、建置產物或無關檔案。
+
+- Keep each PR focused on one change. Target `master`. If an issue applies, include its number in the PR title and link to it in the description.
+- Allow maintainers to edit the PR branch. For a personal fork, select [Allow edits from maintainers](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork). If the option mentions access to secrets, review the workflows and secrets in your fork before granting access.
+- Put new files in existing project folders. Do not add new folders to the PR.
+- Add a regression test for each bug fix. Check that it fails before the fix and passes after it. If the check requires manual testing, document the steps and results.
+- Follow the [build guide](docs/HOW_TO_BUILD.md) to build DIME. Run the existing tests in the [test guide](docs/BUILD_TEST_ENV.md). For input or candidate window changes, test in the affected applications.
+- List the test environment, results, and any skipped checks in the PR description. Update the user guide if the steps change. Exclude local logs, build output, and unrelated files.
 
 ## For AI Agents
+
+We recommend a Windows virtual machine (VM) for building and testing DIME. You can also build and test directly on a compatible Windows PC. Follow [HOW_TO_BUILD.md](docs/HOW_TO_BUILD.md) to install the build tools, compile DIME and package the installer. Use [BUILD_TEST_ENV.md](docs/BUILD_TEST_ENV.md) to prepare the test environment, run automated tests and verify input in Office, browsers and editors.
+
+Before you make changes or open a pull request, follow [Contributing and pull requests](#貢獻與-pull-request-指南--contributing-and-pull-requests). For bug fixes, document the fix and test results in `docs/#xxx_ISSUE.md`.
 
 DIME provides a headless CLI via `DIMESettings.exe` for AI Agents to install, configure, and manage the IME without GUI interaction.
 

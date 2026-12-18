@@ -1,66 +1,128 @@
-# DIME 編譯指南 / Build Guide
+﻿# DIME 編譯指南 / Build Guide
 
-本文件說明如何從原始碼編譯 DIME 輸入法。
+本指南說明如何建置 DIME 與製作安裝程式。若要設定繁體中文（臺灣）輸入環境或驗證輸入法，請參閱[建置與測試環境指南](BUILD_TEST_ENV.md)。
 
-This document describes how to build DIME IME from source code.
+Use this guide to build DIME and package the installer. See the [test environment guide](BUILD_TEST_ENV.md) for Chinese input setup, automated tests and application checks.
 
 ## 系統需求 / System Requirements
 
 ### 必要軟體 / Required Software
 
-- **Windows 10/11** (建議使用 Windows 10 1809 或更新版本 / Recommended Windows 10 1809 or later)
-- **Visual Studio 2019 或更新版本** / Visual Studio 2019 or later
-  - 需安裝「使用 C++ 的桌面開發」Workload / Workload: "Desktop development with C++"
-  - 需安裝 Windows SDK (建議 10.0.19041.0 或更新版本) / Windows SDK (Recommended 10.0.19041.0 or later)
-  - 需安裝 ARM64 建置工具 (若要編譯 ARM64 版本) / ARM64 build tools (for ARM64 build)
-- **Git** (用於版本控制與自動版號生成 / For version control and auto versioning)
-- **PowerShell 5.0 或更新版本** (用於自動產生安裝包 / For automated installer packaging)
-- **WiX 4 CLI** (v1.3+ MSI 安裝程式所需 / Required for v1.3+ MSI installer)
-  - 安裝方式 / Install: `dotnet tool install --global wix`
-  - 需安裝擴充套件 / Required extensions: `WixToolset.UI.wixext`, `WixToolset.Util.wixext`, `WixToolset.BootstrapperApplications.wixext`
-- **NSIS (Nullsoft Scriptable Install System)** (僅舊版安裝程式需要 / Only required for legacy installer)
-  - 必須加入系統 PATH / Must be added to system PATH
-  - 下載位置 / Download: [https://nsis.sourceforge.io/](https://nsis.sourceforge.io/)
+在 Windows 上安裝 Git、PowerShell 和 Visual Studio。請選取「使用 C++ 的桌面開發」、Windows SDK、ATL、Spectre 防護程式庫及 C++ 原生測試工具。製作安裝程式另需 .NET SDK 與 WiX。
 
+Install Git, PowerShell and Visual Studio on Windows. Select Desktop development with C++, the Windows SDK, ATL, Spectre libraries and native C++ test tools. Packaging also requires the .NET SDK and WiX.
+
+| 專案 / Project | 工具組 / Toolset | 用途 / Purpose |
+| --- | --- | --- |
+| [DIME](../src/DIME.vcxproj) | v145 | 輸入法核心 / IME DLLs for Win32, x64 and ARM64EC |
+| [DIMESettings](../src/DIMESettings/DIMESettings.vcxproj) | v145 | 設定程式 / Win32 settings application |
+| [DIMETests](../src/tests/DIMETests.vcxproj) | v143, v145 | 自動化測試 / Automated tests for Win32, x64 and ARM64 |
+| [DIMEInstallerCA](../installer/wix/DIMEInstallerCA/DIMEInstallerCA.vcxproj) | v143 | MSI 自訂動作 / MSI custom actions for Win32 and x64 |
+
+### Visual Studio Community
+
+以下是製作通用安裝程式及執行測試的元件清單。如已安裝 Visual Studio，請用「Visual Studio Installer」的「修改」功能補齊元件。若只建置單一平台，請依目標平台選取元件。
+
+The reference system used Visual Studio Community 2026 18.13.2, Windows SDK 10.0.26100.0, MSVC 14.52 and 14.44, and .NET SDK 10.0.405. Use **Visual Studio Installer → Modify** for an existing installation. Adjust the component list for your edition and targets.
+
+```powershell
+$components = @(
+    'Microsoft.VisualStudio.Workload.NativeDesktop'
+    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+    'Microsoft.VisualStudio.Component.Windows11SDK.26100'
+    'Microsoft.VisualStudio.Component.VC.Tools.ARM64EC'
+    'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+    'Microsoft.VisualStudio.Component.VC.ATL'
+    'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.ARM64'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64EC.Spectre'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL.ARM64'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+)
+```
+
+首次安裝可使用下列 WinGet 指令。請保留 `$components` 供後續檢查。
+
+For a new installation using WinGet, run the following block. Keep the component list for verification.
+
+```powershell
+$add = ($components | ForEach-Object { "--add $_" }) -join ' '
+winget install --id Microsoft.VisualStudio.Community --exact --source winget `
+    --override "--wait --passive --norestart $add"
+if ($LASTEXITCODE -ne 0) { throw "Check Visual Studio setup ($LASTEXITCODE)" }
+```
+
+安裝完成後，請開啟新的 PowerShell 視窗。重新執行元件清單區塊，再檢查安裝結果。
+
+Open a new shell after installation. Reload `$components` and check the result.
+
+```powershell
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -version '[18.0,19.0)' -products * -requires $components -property installationPath
+if (!$vs) { throw 'Check the Visual Studio workloads and individual components' }
+Get-ChildItem "$vs\VC\Tools\MSVC" -Name
+git --version
+dotnet --list-sdks
+```
+
+### WiX
+
+請用製作安裝程式的帳號安裝 WiX 6.0.2 與三個擴充套件。版本須與[安裝程式工作流程](../.github/workflows/build_installer.yml)一致。若已安裝相同版本，請略過安裝指令。
+
+Install the WiX CLI in the account that will package the installer. If `dotnet tool list --global` already lists WiX 6.0.2, skip the install line. Resolve any conflicting tool version in the test account before continuing.
+
+```powershell
+dotnet tool install --global wix --version 6.0.2
+$env:Path = "$HOME\.dotnet\tools;$env:Path"
+foreach ($ext in 'Util','UI','BootstrapperApplications') {
+    wix extension add "WixToolset.$ext.wixext/6.0.2" --global
+}
+wix --version
+wix extension list --global
+```
+
+Check that the CLI and all three extensions report 6.0.2. The packaging script also requests those extensions. Run it from the same Windows account.
 
 ## 編譯步驟 / Build Steps
 
 ### 1. 取得原始碼 / Get Source Code
 
-#### 方法 A：使用 Git 複製 / Clone with Git
+請使用含完整提交紀錄的 Git 儲存庫。若已有本機副本，請將 `$repo` 設為該目錄。GitHub Desktop、編輯器和 PowerShell 應使用同一份副本。
 
-```bash
-git clone https://github.com/jrywu/DIME.git
-cd DIME
+Use a full Git clone. If you already have a clone, set `$repo` to its location. In GitHub Desktop, use **File → Add local repository** to open the same folder. Check the branch and local changes before syncing.
+
+```powershell
+$repo = Join-Path $HOME 'Documents\GitHub\DIME'
+if (!(Test-Path -LiteralPath $repo)) {
+    git clone https://github.com/jrywu/DIME.git $repo
+    if ($LASTEXITCODE) { throw 'Clone failed' }
+}
+Set-Location -LiteralPath $repo
+git rev-parse --show-toplevel
+git status --short --branch
+git rev-parse HEAD
+git rev-parse --is-shallow-repository
+git rev-list HEAD --count
 ```
 
-#### 方法 B：下載 ZIP 檔案 / Download ZIP
+若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。切換版本後請重新建置所有安裝程式所需的目標。
 
-從 [GitHub](https://github.com/jrywu/DIME) 下載原始碼 ZIP 檔案並解壓縮。
-
-Download the source code ZIP file from [GitHub](https://github.com/jrywu/DIME) and extract it.
+If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
 
 ### 2. 開啟專案 / Open Project
 
-1. 啟動 Visual Studio
-2. 開啟 `DIME.sln` 方案檔
+使用 Visual Studio 開啟 [src/DIME.sln](../src/DIME.sln)。若系統提示變更工具組，請先檢查已安裝的元件。
+
+Open [src/DIME.sln](../src/DIME.sln) in Visual Studio. If Visual Studio prompts you to retarget a project, check the installed components first.
 
 ### 3. 選擇建置組態 / Select Build Configuration
 
-DIME 支援以下建置組態：
+方案包含 DIME、DIMESettings 和 DIMETests。ARM64 組態會建置原生 ARM64 測試程式庫。通用安裝程式使用 ARM64EC 版的 DIME.dll。
 
-DIME supports the following build configurations:
-
-| 組態 Configuration | 平台 Platform | 說明 Description |
-|-------------------|--------------|-----------------|
-| Debug | Win32 | 32 位元除錯版本 / 32-bit debug build |
-| Debug | x64 | 64 位元除錯版本 / 64-bit debug build |
-| Debug | ARM64 | ARM64 除錯版本 / ARM64 debug build |
-| Debug | ARM64EC | ARM64EC 除錯版本 / ARM64EC debug build |
-| Release | Win32 | 32 位元正式版本 / 32-bit release build |
-| Release | x64 | 64 位元正式版本 / 64-bit release build |
-| Release | ARM64 | ARM64 正式版本 / ARM64 release build |
-| Release | ARM64EC | ARM64EC 正式版本 / ARM64EC release build |
+The solution contains DIME, DIMESettings and DIMETests. Use ARM64 for native ARM64 tests. The universal installer uses the ARM64EC build of `DIME.dll`.
 
 **建議：** 日常開發使用 Debug 組態，正式發布使用 Release 組態。
 
@@ -68,105 +130,86 @@ DIME supports the following build configurations:
 
 ### 4. 編譯專案 / Build Project
 
+#### PowerShell
+
+請在原生 PowerShell 中執行下列區塊。若儲存庫位於其他目錄，請修改 `$repo`。每次開啟新的工作階段都要重新執行此區塊。保留同一個視窗以執行測試和封裝。`$run` 儲存本機記錄檔與測試結果。
+
+Use the native version of PowerShell for your Windows architecture. Adjust `$repo` to your clone. Run this block in each new session. Keep this session open for tests and packaging. Save the printed `$run` path for logs and test results. The project files control binary output paths.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$repo = Join-Path $HOME 'Documents\GitHub\DIME'
+Set-Location -LiteralPath $repo
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+if (!$vs) { throw 'Check the Visual Studio installation and MSBuild component' }
+$osArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+$bin = Join-Path $vs 'MSBuild\Current\Bin'
+$msbuild = Join-Path $bin 'MSBuild.exe'
+if ($osArch -eq 'Arm64' -and (Test-Path "$bin\arm64\MSBuild.exe")) {
+    $msbuild = "$bin\arm64\MSBuild.exe"
+} elseif ($osArch -eq 'X64' -and (Test-Path "$bin\amd64\MSBuild.exe")) {
+    $msbuild = "$bin\amd64\MSBuild.exe"
+}
+if (!(Test-Path $msbuild)) { throw "Missing $msbuild" }
+$testTools = "$vs\Common7\IDE\Extensions\TestPlatform"
+$osArch
+$msbuild
+$run = Join-Path $repo ('txt\TestResults\{0}-{1}' -f (git rev-parse --short HEAD),(Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $run -Force | Out-Null
+$run
+
+function Build-DimeTarget($Target, $Platform, $Configuration = 'Release') {
+    $log = Join-Path $run "$Target-$Platform-$Configuration.log"
+    & $msbuild src\DIME.sln "/t:$Target" "/p:Platform=$Platform" `
+        "/p:Configuration=$Configuration" /m:3 /verbosity:minimal /nologo *> $log
+    if ($LASTEXITCODE) { throw "Build failed. Inspect $log" }
+    Get-Content $log -Tail 1
+}
+```
+
 #### 編譯單一平台 / Build Single Platform
 
-1. 在工具列選擇組態（Debug/Release）和平台（Win32/x64/ARM64/ARM64EC）
-2. 選擇 **建置 → 建置方案** (Ctrl+Shift+B)
+在 Visual Studio 選取組態和平台，再以滑鼠右鍵點選要建置的專案，選擇「建置」。也可以在上述 PowerShell 工作階段執行下列範例。
 
-或使用命令列：
+In Visual Studio, select the configuration and platform. Right-click the project and select **Build**. To build only the x64 Debug DLL from PowerShell, run this example.
 
-Or use command line:
-
-```bash
-# 建置 x64 Release 版本
-msbuild DIME.sln /p:Configuration=Release /p:Platform=x64
-
-# 建置 Win32 Release 版本
-msbuild DIME.sln /p:Configuration=Release /p:Platform=Win32
-
-# 建置 ARM64EC Release 版本
-msbuild DIME.sln /p:Configuration=Release /p:Platform=ARM64EC
+```powershell
+Build-DimeTarget DIME x64 Debug
 ```
 
 #### 編譯所有平台 / Build All Platforms
 
-**建置安裝程式所需檔案：**
+通用安裝程式需要下列四個 Release 目標。各平台共用 `src\BuildInfo.h`，請依序建置。完成後請核對組建編號與 `git rev-list HEAD --count` 的結果。
 
-Building the installer requires at least the following Release builds:
-- **DIME 專案 (DIME project):**
-  - Release Win32 → `DIME.dll`
-  - Release x64 → `DIME.dll`
-  - Release ARM64EC → `DIME.dll`
-- **DIMESettings 專案 (DIMESettings project):**
-  - Release Win32 → `DIMESettings.exe` (僅支援 Win32 / Win32 only)
+Build these four Release targets in sequence. The DLL builds share `src\BuildInfo.h`. Check that `BUILD_COMMIT_COUNT` matches `git rev-list HEAD --count`.
 
-使用批次建置功能：
-
-Use Batch Build feature:
-
-1. 選擇 **建置 → 批次建置** (Build → Batch Build)
-2. 勾選以下組態 / Select the following configurations:
-   - **DIME** - Release Win32
-   - **DIME** - Release x64
-   - **DIME** - Release ARM64EC
-   - **DIMESettings** - Release Win32
-3. 點選 **建置** (Build)
-
-**說明：** DIME.sln 方案包含兩個專案：**DIME** 專案建置輸入法核心 `DIME.dll`（支援多平台），**DIMESettings** 專案建置設定程式 `DIMESettings.exe`（僅支援 Win32）。
-
-**Note:** The DIME.sln solution contains two projects: **DIME** project builds the IME core `DIME.dll` (multi-platform support), and **DIMESettings** project builds the settings program `DIMESettings.exe` (Win32 only).
-
-或使用命令列編譯所有 Release 組態：
-
-Or build all required Release configurations via command line:
-
-```bash
-# 建置 DIME 專案的所有平台 / Build DIME project for all platforms
-msbuild DIME.sln /p:Configuration=Release /p:Platform=Win32 /t:DIME
-msbuild DIME.sln /p:Configuration=Release /p:Platform=x64 /t:DIME
-msbuild DIME.sln /p:Configuration=Release /p:Platform=ARM64EC /t:DIME
-
-# 建置 DIMESettings 專案 (僅 Win32) / Build DIMESettings project (Win32 only)
-msbuild DIME.sln /p:Configuration=Release /p:Platform=Win32 /t:DIMESettings
+```powershell
+Build-DimeTarget DIME ARM64EC
+Build-DimeTarget DIME x64
+Build-DimeTarget DIME Win32
+Build-DimeTarget DIMESettings Win32
+Select-String -Path src\BuildInfo.h -Pattern 'BUILD_COMMIT_COUNT|BUILD_VERSION_STR '
 ```
 
 ### 5. 建置輸出 / Build Output
 
-編譯完成後，輸出檔案位於：
+| 專案與平台 / Target | 輸出檔案 / Output | 用途 / Use |
+| --- | --- | --- |
+| DIME ARM64EC | `src\Release\ARM64EC\DIME.dll` | Windows on ARM |
+| DIME x64 | `src\Release\x64\DIME.dll` | 64 位元 Windows / AMD64 Windows |
+| DIME Win32 | `src\Release\Win32\DIME.dll` | 32 位元應用程式 / x86 applications |
+| DIMESettings Win32 | `src\Release\DIMESettings.exe` | 所有平台共用 / Settings UI and CLI for all platforms |
 
-After building, output files are located at:
+若要驗證變更，請在同一個 PowerShell 工作階段執行[自動化測試](BUILD_TEST_ENV.md#4-run-automated-tests)，再製作安裝程式。
 
-```
-DIME/
-├── src/
-│   └── Release/
-│       ├── Win32/
-│       │   ├── DIME.dll          # DIME 專案：32 位元輸入法核心
-│       │   └── DIMESettings.exe  # DIMESettings 專案：設定程式 (所有平台共用)
-│       ├── x64/
-│       │   └── DIME.dll          # DIME 專案：64 位元輸入法核心
-│       └── ARM64EC/
-│           └── DIME.dll          # DIME 專案：ARM64EC 輸入法核心
-```
-
-**注意：** DIME.sln 包含兩個專案。**DIME** 專案建置 `DIME.dll` (支援 Win32/x64/ARM64EC)，**DIMESettings** 專案建置 `DIMESettings.exe` (僅支援 Win32，供所有平台共用)。
-
-**Note:** DIME.sln contains two projects. **DIME** project builds `DIME.dll` (supports Win32/x64/ARM64EC), and **DIMESettings** project builds `DIMESettings.exe` (Win32 only, shared across all platforms).
+To verify a change, run the [automated tests](BUILD_TEST_ENV.md#4-run-automated-tests) in this PowerShell session before packaging.
 
 ## 編譯安裝程式 / Build Installer
 
-DIME 有兩套安裝程式系統：
+DIME v1.3 起使用 [WiX 封裝指令碼](../installer/deploy-wix-installer.ps1)。v1.2 及更早版本使用 [NSIS](../installer/deploy-installer.ps1)。
 
-DIME has two installer systems:
-
-| 安裝程式 Installer | 版本 Version | 技術 Technology | 自動化腳本 Script |
-| --- | --- | --- | --- |
-| WiX 4 MSI (建議 / Recommended) | v1.3+ | WiX 4 / Burn bundle | `installer\deploy-wix-installer.ps1` |
-| NSIS (舊版 / Legacy) | v1.2 及更早 | NSIS | `installer\deploy-installer.ps1` |
-
-**v1.3 起建議使用 WiX MSI 安裝程式。** NSIS 安裝程式仍可編譯，但不再用於正式發布。
-
-**WiX MSI installer is recommended starting from v1.3.** The NSIS installer can still be built but is no longer used for official releases.
+Use the [WiX packaging script](../installer/deploy-wix-installer.ps1) for DIME v1.3 and later. The [legacy NSIS script](../installer/deploy-installer.ps1) applies to v1.2 and earlier.
 
 ### 準備安裝程式檔案 / Prepare Installer Files
 
@@ -180,7 +223,7 @@ installer/
 ├── Array40.cin            # 行列 40 主碼表
 ├── Array-Ext-B.cin        # 行列 CJK Ext-B
 ├── Array-Ext-CD.cin       # 行列 CJK Ext-CD
-├── Array-Ext-EF.cin       # 行列 CJK Ext-EF
+├── Array-Ext-EF.cin       # 行列 CJK 擴充碼表
 ├── Array-Phrase.cin       # 行列詞庫
 ├── Array-shortcode.cin    # 行列簡碼
 ├── Array-special.cin      # 行列特別碼
@@ -189,9 +232,9 @@ installer/
 └── TCSC.cin               # 繁簡轉換表
 ```
 
-**重要：** 所有 `.cin` 字典檔案必須使用 **UTF-16 LE (Little Endian)** 編碼格式。
+請保留 `installer/` 中隨附碼表的 UTF-16LE 編碼與位元組順序記號（BOM）。
 
-**Important:** All `.cin` dictionary files must use **UTF-16 LE (Little Endian)** encoding.
+Keep the bundled `.cin` files in `installer/` in UTF-16LE with a byte order mark (BOM).
 
 ---
 
@@ -204,45 +247,53 @@ The WiX installer produces a Burn bundle (`DIME-Universal.exe`) containing two M
 - `DIME-64bit.msi` — 64 位元 Windows (AMD64 + ARM64)
 - `DIME-32bit.msi` — 32 位元 Windows
 
-#### 額外需求 / Additional Requirements
+#### 本機測試套件 / Local test package
 
-- **WiX 4 CLI** — 透過 .NET tool 安裝 / Install via .NET tool:
+在建置時使用的 PowerShell 工作階段執行下列指令。指令碼會建置 x64 與 Win32 的 MSI 自訂動作。測試套件存放在 `$run\installer`，並略過 ZIP 與 README 校驗碼更新。
 
-  ```powershell
-  dotnet tool install --global wix
-  ```
-
-- **WiX Extensions** — 需要以下擴充套件 / Required extensions:
-
-  ```powershell
-  wix extension add WixToolset.UI.wixext
-  wix extension add WixToolset.Util.wixext
-  wix extension add WixToolset.BootstrapperApplications.wixext
-  ```
-- **Custom Action DLL** — `installer\wix\DIMEInstallerCA\DIMEInstallerCA.vcxproj` 須先編譯（腳本會自動處理）/ Must be built first (the script handles this automatically)
-
-#### 自動建置 / Automated Build
+Run this block in the build session. The script uses paths relative to `installer`. It builds the x64 and Win32 custom actions and stages files under `installer`. The options below put the bundle and both MSIs in `$run\installer` and skip ZIP creation and README checksum updates.
 
 ```powershell
-cd installer
-.\deploy-wix-installer.ps1
+$package = Join-Path $run 'installer'
+Push-Location (Join-Path $repo 'installer')
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 `
+        -NonInteractive -SkipChecksumUpdate -OutputDir $package *> "$run\package.log"
+    if ($LASTEXITCODE) { throw "Inspect $run\package.log" }
+} finally {
+    Pop-Location
+}
+Get-FileHash "$package\DIME-Universal.exe","$package\DIME-64bit.msi","$package\DIME-32bit.msi"
+$repo
+$package
+git status --short
 ```
 
-此腳本會自動執行以下步驟：
+記下 `$package` 和 `$repo` 路徑。請依照[安裝驗證步驟](BUILD_TEST_ENV.md#5-verify-a-local-installation)檢查已安裝的檔案。
 
-This script automatically performs the following steps:
+Save the `$package` and `$repo` paths. Continue with [local installation checks](BUILD_TEST_ENV.md#5-verify-a-local-installation).
 
-1. 複製建置產出物（DLL、EXE）到安裝程式目錄 / Copies build artifacts (DLLs, EXE) to the installer directory
-2. 編譯 Custom Action DLL (`DIMEInstallerCA.dll`) 的 x64 與 Win32 版本 / Builds Custom Action DLL (`DIMEInstallerCA.dll`) for x64 and Win32
-3. 編譯 WiX MSI (`DIME-64bit.msi`、`DIME-32bit.msi`) 與 Burn bundle (`DIME-Universal.exe`) / Builds WiX MSIs and Burn bundle
-4. 建立 `DIME-Universal.zip` 壓縮檔 / Creates ZIP archive
-5. 計算 SHA-256 校驗和並更新 `README.md` / Calculates SHA-256 checksums and updates `README.md`
+#### 發行套件 / Distribution package
+
+[建置工作流程](../.github/workflows/build_installer.yml)會製作發行套件。若要在本機重現此步驟，請從儲存庫根目錄執行下列指令。這會覆寫 `installer` 中的發行檔案並更新 README 的 SHA-256 校驗碼。
+
+The [build workflow](../.github/workflows/build_installer.yml) packages developer downloads. To reproduce this step locally, run the following commands from the repository root. They replace the distribution files in `installer` and update the SHA-256 checksums in the README.
+
+```powershell
+Push-Location (Join-Path $repo 'installer')
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 -NonInteractive
+    if ($LASTEXITCODE) { throw 'Packaging failed' }
+} finally {
+    Pop-Location
+}
+```
 
 **可選參數 / Optional Parameters:**
 
 | 參數 Parameter | 說明 Description |
 | --- | --- |
-| `-ProductVersionOverride "1.3.500.0"` | 覆蓋版號（跳過 BuildInfo.h 解析）/ Override version (skip BuildInfo.h parsing) |
+| `-ProductVersionOverride "1.3.500.0"` | 指定套件版本 / Override the package version |
 | `-OutputDir "path"` | 指定輸出目錄 / Specify output directory |
 | `-NonInteractive` | 無人值守模式（CI/CD 用）/ Unattended mode (for CI/CD) |
 | `-SkipChecksumUpdate` | 跳過 ZIP 與校驗和步驟 / Skip ZIP and checksum steps |
@@ -257,58 +308,6 @@ installer/
 └── DIME-Universal.zip    # 安裝程式壓縮檔
 ```
 
-詳細的 MSI 安裝程式架構與機制，請參閱 `docs/MSI_INSTALLER.md`。
+安裝程式架構請參閱 [MSI_INSTALLER.md](MSI_INSTALLER.md)。
 
-For detailed MSI installer architecture and mechanism, see `docs/MSI_INSTALLER.md`.
-
----
-
-### NSIS 安裝程式 (舊版) / NSIS Installer (Legacy)
-
-NSIS 安裝程式用於 v1.2 及更早版本。v1.3 的 WiX 安裝程式包含自動 NSIS 遷移功能，可偵測並移除舊版 NSIS 安裝。
-
-The NSIS installer was used for v1.2 and earlier. The v1.3 WiX installer includes automatic NSIS migration that detects and removes legacy NSIS installations.
-
-#### NSIS 需求 / NSIS Requirements
-
-- **NSIS (Nullsoft Scriptable Install System)** — 必須加入系統 PATH / Must be added to system PATH
-  - 下載位置 / Download: [https://nsis.sourceforge.io/](https://nsis.sourceforge.io/)
-- **NSIS Registry Plugin** — 用於安裝程式的註冊表操作 / For registry operations in the installer
-  - 下載位置 / Download: [https://nsis.sourceforge.io/Registry_plug-in](https://nsis.sourceforge.io/Registry_plug-in)
-
-#### 手動複製建置檔案 / Manual Copy of Build Files
-
-```bash
-copy src\Release\Win32\DIME.dll installer\system32.x86\
-copy src\Release\x64\DIME.dll installer\system32.x64\
-copy src\Release\ARM64EC\DIME.dll installer\system32.arm64\
-copy src\Release\Win32\DIMESettings.exe installer\
-```
-
-#### NSIS 自動建置 / NSIS Automated Build
-
-```powershell
-cd installer
-.\deploy-installer.ps1
-```
-
-此腳本會自動執行以下步驟：
-
-This script automatically performs the following steps:
-
-1. 複製建置產出物到安裝程式目錄 / Copies build artifacts to installer directory
-2. 使用 NSIS 編譯 `DIME-Universal.exe` 安裝程式 / Builds `DIME-Universal.exe` using NSIS
-3. 建立 `DIME-Universal.zip` 壓縮檔 / Creates ZIP archive
-4. 計算 SHA-256 校驗和並更新 `README.md` / Calculates SHA-256 checksums and updates `README.md`
-
-**輸出檔案 / Output Files:**
-
-```
-installer/
-├── DIME-Universal.exe    # NSIS 通用安裝程式
-└── DIME-Universal.zip    # 安裝程式壓縮檔
-```
-
----
-
-**最後更新 / Last Updated:** 2026-03-18
+See [MSI_INSTALLER.md](MSI_INSTALLER.md) for the installer architecture.
