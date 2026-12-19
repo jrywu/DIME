@@ -119,6 +119,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.doBeepNotify            = CConfig::GetDoBeepNotify();
     snap.doBeepOnCandi           = CConfig::GetDoBeepOnCandi();
     snap.makePhrase              = CConfig::GetMakePhrase();
+    snap.preselectCandidate              = CConfig::GetPreselectCandidate();
     snap.customTablePriority     = CConfig::getCustomTablePriority();
     snap.arrowKeySWPages         = CConfig::GetArrowKeySWPages();
     snap.spaceAsPageDown         = CConfig::GetSpaceAsPageDown();
@@ -127,6 +128,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.arrayNotifySP           = CConfig::GetArrayNotifySP();
     snap.arrayForceSP            = CConfig::GetArrayForceSP();
     snap.arraySingleQuoteCustomPhrase = CConfig::GetArraySingleQuoteCustomPhrase();
+    snap.arrayAutoCommit = CConfig::GetArrayAutoCommit();
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
     snap.doHanConvert            = CConfig::GetDoHanConvert();
     snap.activatedKeyboardMode   = CConfig::GetActivatedKeyboardMode();
@@ -164,6 +166,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetDoBeepNotify(snap.doBeepNotify);
     CConfig::SetDoBeepOnCandi(snap.doBeepOnCandi);
     CConfig::SetMakePhrase(snap.makePhrase);
+    CConfig::SetPreselectCandidate(snap.preselectCandidate);
     CConfig::setCustomTablePriority(snap.customTablePriority);
     CConfig::SetArrowKeySWPages(snap.arrowKeySWPages);
     CConfig::SetSpaceAsPageDown(snap.spaceAsPageDown);
@@ -172,6 +175,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetArrayNotifySP(snap.arrayNotifySP);
     CConfig::SetArrayForceSP(snap.arrayForceSP);
     CConfig::SetArraySingleQuoteCustomPhrase(snap.arraySingleQuoteCustomPhrase);
+    CConfig::SetArrayAutoCommit(snap.arrayAutoCommit);
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
     CConfig::SetDoHanConvert(snap.doHanConvert);
     CConfig::SetActivatedKeyboardMode(snap.activatedKeyboardMode);
@@ -196,6 +200,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_AUTO_COMPOSE:        s.autoCompose = isOn; break;
     case CTRL_CLEAR_ON_BEEP:       s.clearOnBeep = isOn; break;
     case CTRL_MAKE_PHRASE:         s.makePhrase = isOn; break;
+    case CTRL_PRESELECT_CANDIDATE:         s.preselectCandidate = isOn; break;
     case CTRL_CUSTOM_TABLE_PRIORITY: s.customTablePriority = isOn; break;
     case CTRL_ARROW_KEY_SW_PAGES:  s.arrowKeySWPages = isOn; break;
     case CTRL_SPACE_AS_PAGEDOWN:   s.spaceAsPageDown = isOn; break;
@@ -206,6 +211,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_ARRAY_FORCE_SP:      s.arrayForceSP = isOn; break;
     case CTRL_ARRAY_NOTIFY_SP:     s.arrayNotifySP = isOn; break;
     case CTRL_ARRAY_SINGLE_QUOTE:  s.arraySingleQuoteCustomPhrase = isOn; break;
+    case CTRL_ARRAY_AUTO_COMMIT:  s.arrayAutoCommit = isOn; break;
     default: break;
     }
 }

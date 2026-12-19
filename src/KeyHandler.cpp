@@ -106,6 +106,7 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
 
 HRESULT CDIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext)
 {
+    _autoSpaceContext = nullptr;
 	debugPrint(L"CDIME::_HandleCancel()");
 
     _RemoveDummyCompositionForComposing(ec, _pComposition);
@@ -167,7 +168,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
         if (pCompositionProcessorEngine->AddVirtualKey(wch))
         {
             debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
-            _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext);
+            _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
         }
         else
         {
@@ -187,6 +188,19 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
+        _preselectAtInsertion = false;
+        if (CConfig::GetPreselectCandidate())
+        {
+            TF_SELECTION selection = {};
+            ULONG count = 0;
+            if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) == S_OK &&
+                count == 1 && selection.range)
+            {
+                BOOL empty = FALSE;
+                _preselectAtInsertion = selection.range->IsEmpty(ec, &empty) == S_OK && empty;
+                selection.range->Release();
+            }
+        }
         _StartComposition(pContext);
         if (!_pComposition) return S_FALSE;
     }
@@ -225,7 +239,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 	if (pCompositionProcessorEngine->AddVirtualKey(wch))
 	{
 		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
-		_HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext);
+		_HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
 	}
 	else
 	{
@@ -256,7 +270,7 @@ Exit:
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext)
+HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added)
 {
 	debugPrint(L"CDIME::_HandleCompositionInputWorker()");
     HRESULT hr = S_OK;
@@ -279,6 +293,10 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
     //
     // Get candidate string from composition processor engine
     //
+    if (added && CConfig::FourCodeMode(Global::imeMode) && !isWildcardIncluded &&
+        pCompositionProcessorEngine->GetVirtualKeyLength() == 4 && !pCompositionProcessorEngine->IsEscapeInput())
+        return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
+
 	if (CConfig::GetAutoCompose())  // auto composing mode: show candidates while composition updated imeediately.
 	{
 		CDIMEArray<CCandidateListItem> candidateList;
@@ -376,13 +394,49 @@ HRESULT CDIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pCon
 
     return S_OK;}
 
+UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates)
+{
+    TF_STATUS status = {};
+    if (!_preselectAtInsertion || !_pComposition || !context || FAILED(context->GetStatus(&status)) ||
+        (status.dwDynamicFlags & TF_SD_READONLY)) return 0;
+    HWND focus = GetFocus();
+    WCHAR name[32] = {};
+    if (focus && GetClassNameW(focus, name, ARRAYSIZE(name)) &&
+        (!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
+        (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return 0;
+
+    ITfRange* range = nullptr;
+    if (FAILED(_pComposition->GetRange(&range)) || !range) return 0;
+    WCHAR previous[3] = {};
+    LONG moved = 0;
+    ULONG read = 0;
+    const bool ok = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
+        SUCCEEDED(range->ShiftStart(ec, -2, &moved, nullptr)) && moved < 0 &&
+        SUCCEEDED(range->GetText(ec, 0, previous, 2, &read)) && read == ULONG(-moved);
+    range->Release();
+    if (!ok || read == 0 || read > 2) return 0;
+    ULONG len = 1;
+    if (IS_LOW_SURROGATE(previous[read - 1]))
+    {
+        if (read != 2 || !IS_HIGH_SURROGATE(previous[0])) return 0;
+        len = 2;
+    }
+    else if (IS_HIGH_SURROGATE(previous[read - 1])) return 0;
+
+    CStringRange key;
+    key.Set(previous + read - len, len);
+    CDIMEArray<CCandidateListItem> phrases;
+    _pCompositionProcessorEngine->GetCandidateStringInConverted(key, &phrases, true);
+    return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, _pCompositionProcessorEngine->GetCandidatePageSize());
+}
+
 //+---------------------------------------------------------------------------
 //
 // _HandleCompositionConvert
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding)
+HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding, bool automatic)
 {
     debugPrint(L"CDIME::_HandleCompositionConvert() isWildcardSearch = %d, isArrayPhraseEnding =%d. ", isWildcardSearch, isArrayPhraseEnding);
     HRESULT hr = S_OK;
@@ -396,23 +450,30 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
     pCompositionProcessorEngine = _pCompositionProcessorEngine;
     pCompositionProcessorEngine->GetCandidateList(&candidateList, FALSE, isWildcardSearch, isArrayPhraseEnding);
 
-    // If there is no candlidate listing the current reading string, we don't do anything. Just wait for
-    // next char to be ready for the conversion with it.
-    int nCount = candidateList.Count();
+    const UINT nCount = candidateList.Count();
     if (nCount)
     {
-		 if (SUCCEEDED(_isGameMode ? _GameStartCandidateList(ec, pContext) : _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext)))
-		 {
-			_candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
-			 _isCandidateWithWildcard = isWildcardSearch;
-			 _pUIPresenter->_ClearCandidateList();
-			 _pUIPresenter->_SetCandidateText(&candidateList, _pCompositionProcessorEngine->GetCandidateListIndexRange(),
-							TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
-		 }
-		
+        hr = _isGameMode ? _GameStartCandidateList(ec, pContext) : _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
+        if (hr != S_OK || !_pUIPresenter) return S_FALSE;
+        _candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
+        _isCandidateWithWildcard = isWildcardSearch;
+        _pUIPresenter->_ClearCandidateList();
+        _pUIPresenter->_SetCandidateText(&candidateList, pCompositionProcessorEngine->GetCandidateListIndexRange(),
+            TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
+        if (nCount > 1 && CConfig::GetPreselectCandidate() && !_isGameMode &&
+            !isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput())
+        {
+            UINT index = _Preselect(ec, pContext, candidateList);
+            if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE);
+        }
     }
-	else
-	{
+    else
+    {
+        if (automatic && _pUIPresenter)
+        {
+            _pUIPresenter->_ClearCandidateList();
+            _pUIPresenter->Show(FALSE);
+        }
 		if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else
@@ -423,10 +484,8 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
 		}
 		
 	}
-	if(nCount==1 )  //finalized with the only candidate without showing cand.
-	{
-		_HandleCandidateFinalize(ec, pContext);
-	}
+    if (nCount == 1)
+        hr = _HandleCandidateWorker(ec, pContext, automatic);
 	else if (Global::imeMode == IME_MODE::IME_MODE_DAYI && CConfig::GetDoBeepOnCandi())
 	{
 		DoBeep(BEEP_TYPE::BEEP_ON_CANDI);

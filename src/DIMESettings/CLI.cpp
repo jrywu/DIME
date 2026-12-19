@@ -32,6 +32,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"DoBeepOnCandi",                BOOL_T,   0,   1,   CLI_MASK_DAYI      },
     { L"ActivatedKeyboardMode",        BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"MakePhrase",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
+    { L"PreselectCandidate",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"ShowNotifyDesktop",            BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"DoHanConvert",                 BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"FontItalic",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
@@ -40,6 +41,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"ArrayForceSP",                 BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArrayNotifySP",                BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArraySingleQuoteCustomPhrase", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
+    { L"ArrayAutoCommit", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"Big5Filter",                   BOOL_T,   0,   1,   CLI_MASK_NOT_ARRAY },
     // Integer / enum keys
     { L"MaxCodes",                     INT_T,    1,  20,   CLI_MASK_ALL       },
@@ -194,6 +196,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetActivatedKeyboardMode() ? 1 : 0);
     else if (_wcsicmp(n, L"MakePhrase") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetMakePhrase() ? 1 : 0);
+    else if (_wcsicmp(n, L"PreselectCandidate") == 0)
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetPreselectCandidate() ? 1 : 0);
     else if (_wcsicmp(n, L"ShowNotifyDesktop") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetShowNotifyDesktop() ? 1 : 0);
     else if (_wcsicmp(n, L"DoHanConvert") == 0)
@@ -210,6 +214,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayNotifySP() ? 1 : 0);
     else if (_wcsicmp(n, L"ArraySingleQuoteCustomPhrase") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArraySingleQuoteCustomPhrase() ? 1 : 0);
+    else if (_wcsicmp(n, L"ArrayAutoCommit") == 0)
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayAutoCommit() ? 1 : 0);
     else if (_wcsicmp(n, L"Big5Filter") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetBig5Filter() ? 1 : 0);
     // --- Integer / enum ---
@@ -344,6 +350,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"DoBeepOnCandi") == 0)            CConfig::SetDoBeepOnCandi((BOOL)v);
         else if (_wcsicmp(n, L"ActivatedKeyboardMode") == 0)    CConfig::SetActivatedKeyboardMode((BOOL)v);
         else if (_wcsicmp(n, L"MakePhrase") == 0)               CConfig::SetMakePhrase((BOOL)v);
+        else if (_wcsicmp(n, L"PreselectCandidate") == 0)               CConfig::SetPreselectCandidate((BOOL)v);
         else if (_wcsicmp(n, L"ShowNotifyDesktop") == 0)        CConfig::SetShowNotifyDesktop((BOOL)v);
         else if (_wcsicmp(n, L"DoHanConvert") == 0)             CConfig::SetDoHanConvert((BOOL)v);
         else if (_wcsicmp(n, L"FontItalic") == 0)               CConfig::SetFontItalic((BOOL)v);
@@ -352,6 +359,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"ArrayForceSP") == 0)             CConfig::SetArrayForceSP((BOOL)v);
         else if (_wcsicmp(n, L"ArrayNotifySP") == 0)            CConfig::SetArrayNotifySP((BOOL)v);
         else if (_wcsicmp(n, L"ArraySingleQuoteCustomPhrase") == 0) CConfig::SetArraySingleQuoteCustomPhrase((BOOL)v);
+        else if (_wcsicmp(n, L"ArrayAutoCommit") == 0) CConfig::SetArrayAutoCommit((BOOL)v);
         else if (_wcsicmp(n, L"Big5Filter") == 0)               CConfig::SetBig5Filter((BOOL)v);
         else if (_wcsicmp(n, L"MaxCodes") == 0)                 CConfig::SetMaxCodes((UINT)v);
         else if (_wcsicmp(n, L"FontSize") == 0)                 CConfig::SetFontSize((UINT)v);

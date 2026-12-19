@@ -50,6 +50,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_AUTO_COMPOSE,          RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打字時同步組字",       nullptr,                                SM_MODE_ALL,       false, L'\xE8D3' },
     { CTRL_CLEAR_ON_BEEP,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"錯誤組字時清除字根",   nullptr,                                SM_MODE_ALL,       false, L'\xE894' },
     { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         nullptr,                                SM_MODE_ALL,       false, L'\xE82F' },
+    { CTRL_PRESELECT_CANDIDATE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"重碼字預選",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
     { CTRL_CUSTOM_TABLE_PRIORITY, RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"自建詞優先",           nullptr,                                SM_MODE_ALL,       false, L'\xE82E' },
     // --- Switching ---
     { CTRL_IME_SHIFT_MODE,        RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"中英切換熱鍵",         nullptr,                                SM_MODE_ALL,       false, L'\xE8AB' },
@@ -62,6 +63,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_ARRAY_FORCE_SP,        RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"僅接受輸入特別碼",     nullptr,                                SM_MODE_ARRAY,     false, L'\xE73E' },
     { CTRL_ARRAY_NOTIFY_SP,       RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"特別碼提示",           nullptr,                                SM_MODE_ARRAY,     false, L'\xE7E7' },
     { CTRL_ARRAY_SINGLE_QUOTE,    RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"以'鍵查詢自建詞庫",    nullptr,                                SM_MODE_ARRAY,     false, L'\xE848' },
+    { CTRL_ARRAY_AUTO_COMMIT,    RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打滿四碼自動上字",    nullptr,                                SM_MODE_ARRAY,     false, L'\xE8FB' },
 };
 
 // ============================================================================

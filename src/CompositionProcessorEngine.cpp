@@ -247,6 +247,7 @@ void CCompositionProcessorEngine::GetReadingString(_Inout_ CStringRange *pReadin
 
 void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding)
 {
+	if (isArrayPhraseEnding && CConfig::FourCodeMode(Global::imeMode)) return;
 	debugPrint(L"CCompositionProcessorEngine::GetCandidateList(), isIncrementalWordSearch = %d, isWildcardSearch = %d, isArrayPhraseEnding =%d ", isIncrementalWordSearch, isWildcardSearch, isArrayPhraseEnding);
 	if (!IsDictionaryAvailable(Global::imeMode) || pCandidateList == nullptr || _keystrokeBuffer.Get() == nullptr)
 	{
@@ -599,13 +600,32 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		_hasWildcardIncludedInKeystrokeBuffer = FALSE; //remove has wildcard flag anyway
 }
 
+UINT CCompositionProcessorEngine::FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize)
+{
+    for (UINT i = 0; i < pageSize && i < candidates.Count(); ++i)
+    {
+        const auto& item = candidates.GetAt(i)->_ItemString;
+        const WCHAR* s = item.Get();
+        const auto n = item.GetLength();
+        if (!s || !((n == 1 && !IS_HIGH_SURROGATE(s[0]) && !IS_LOW_SURROGATE(s[0])) ||
+            (n == 2 && IS_SURROGATE_PAIR(s[0], s[1])))) continue;
+        for (UINT j = 0; j < phrases.Count(); ++j)
+        {
+            const auto& suffix = phrases.GetAt(j)->_ItemString;
+            if (suffix.GetLength() == n && suffix.Get() && !wmemcmp(s, suffix.Get(), n))
+                return i;
+        }
+    }
+    return 0;
+}
+
 //+---------------------------------------------------------------------------
 //
 // GetCandidateStringInConverted
 //
 //----------------------------------------------------------------------------
 
-void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &searchString, _In_ CDIMEArray<CCandidateListItem> *pCandidateList)
+void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &searchString, _In_ CDIMEArray<CCandidateListItem> *pCandidateList, bool lookupOnly)
 {
 	debugPrint(L"CCompositionProcessorEngine::GetCandidateStringInConverted() ");
 
@@ -614,7 +634,7 @@ void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &se
 		return;
 	}
 
-	_pActiveCandidateListIndexRange = &_phraseCandidateListIndexRange;  // Reset the active cand list range
+	if (!lookupOnly) _pActiveCandidateListIndexRange = &_phraseCandidateListIndexRange;  // Reset the active cand list range
 
 	// Search phrase from SECTION_TEXT's converted string list
 	CStringRange searchText;
@@ -644,6 +664,11 @@ void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &se
 			_pPhraseTableDictionaryEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_PHRASE);
 		}
 		_pPhraseTableDictionaryEngine->CollectWord(&searchText, pCandidateList);
+	}
+	if (lookupOnly)
+	{
+		delete[] pwch;
+		return;
 	}
 	//else // no phrase section, do wildcard text search
 	//	_pPhraseTableDictionaryEngine->CollectWordFromConvertedStringForWildcard(&searchText, pCandidateList);

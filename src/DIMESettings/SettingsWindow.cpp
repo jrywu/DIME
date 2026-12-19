@@ -1053,7 +1053,7 @@ bool SettingsWindow::HandleCardListClick(int y, HWND hWnd, HWND hParent, WindowD
                 if (y >= childY && y < childY + cRowH) {
                     if (lr.type == RowType::Toggle) {
                         HWND hCtrl = FindControl(wd, lr.id);
-                        if (hCtrl) {
+                        if (hCtrl && IsWindowEnabled(hCtrl)) {
                             BOOL checked = (SendMessage(hCtrl, BM_GETCHECK, 0, 0) == BST_CHECKED);
                             bool newState = !checked;
                             SendMessage(hCtrl, BM_SETCHECK, newState ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -1122,7 +1122,7 @@ bool SettingsWindow::HandleRowCardClick(int y, HWND hWnd, WindowData* wd,
                         }
                         if (card.rows[ri].type == RowType::Toggle) {
                             HWND hCtrl = FindControl(wd, card.rows[ri].id);
-                            if (hCtrl) {
+                            if (hCtrl && IsWindowEnabled(hCtrl)) {
                                 BOOL checked = (SendMessage(hCtrl, BM_GETCHECK, 0, 0) == BST_CHECKED);
                                 bool newState = !checked;
                                 SendMessage(hCtrl, BM_SETCHECK, newState ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -1253,8 +1253,20 @@ HWND SettingsWindow::FindControl(WindowData* wd, SettingsControlId id)
 // Map toggle control ID → snapshot bool field, update snapshot from checkbox state
 // SyncToggleToSnapshot moved to SettingsController.cpp — use SettingsModel::SyncToggleToSnapshot()
 
+static void UpdateArrayOptions(SettingsWindow::WindowData* wd)
+{
+    if (wd->currentMode != IME_MODE::IME_MODE_ARRAY) return;
+    const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(wd->snapshot.arrayScope));
+    if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_AUTO_COMMIT))
+        EnableWindow(h, big5);
+    if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_SINGLE_QUOTE))
+        EnableWindow(h, !(big5 && wd->snapshot.arrayAutoCommit));
+    if (wd->hContentArea) InvalidateRect(wd->hContentArea, nullptr, FALSE);
+}
+
 void SettingsWindow::ApplyAndSave(WindowData* wd)
 {
+    UpdateArrayOptions(wd);
     SettingsModel::ApplyToConfig(wd->snapshot);
     CConfig::WriteConfig(wd->currentMode);
 }
@@ -1722,7 +1734,8 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
     // Label + description
     if (lr.type != RowType::ColorGrid) {
         SelectObject(hdc, isChild ? wd->hFontBody : wd->hFontCardHeader);
-        SetTextColor(hdc, tc.textPrimary);
+        HWND toggle = lr.type == RowType::Toggle ? FindControl(wd, lr.id) : nullptr;
+        SetTextColor(hdc, toggle && !IsWindowEnabled(toggle) ? GetSysColor(COLOR_GRAYTEXT) : tc.textPrimary);
         int lt = curY + ScaleForDpi(lr.description ? g_geo.rowLabelTopOff : 0, dpi);
         int lb = lr.description ? curY + thisH / 2 + ScaleForDpi(g_geo.rowLabelMidOff, dpi) : curY + thisH;
         // Label extends to ctrlRightEdge — WS_CLIPCHILDREN prevents label from
@@ -1769,7 +1782,10 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
         HWND hCtrl = FindControl(wd, lr.id);
         bool isOn = hCtrl ? (SendMessage(hCtrl, BM_GETCHECK, 0, 0) == BST_CHECKED) : false;
         RECT rcTog = { tx, ty, tx + tw, ty + th };
-        SettingsWindow::PaintToggleSwitch(hdc, rcTog, isOn, false, tc);
+        ThemeColors toggleColors = tc;
+        if (hCtrl && !IsWindowEnabled(hCtrl))
+            toggleColors.toggleOnTrack = toggleColors.toggleOffBorder = toggleColors.toggleOffKnob = GetSysColor(COLOR_GRAYTEXT);
+        SettingsWindow::PaintToggleSwitch(hdc, rcTog, isOn, false, toggleColors);
         SetTextColor(hdc, tc.textPrimary);
         SelectObject(hdc, wd->hFontBody);
         RECT rcSt = { tx - ScaleForDpi(g_geo.toggleLabelW, dpi), ty, tx - ScaleForDpi(g_geo.toggleLabelGapR, dpi), ty + th };
@@ -2743,6 +2759,8 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.clearOnBeep ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_MAKE_PHRASE)))
         SendMessage(h, BM_SETCHECK, s.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
+    if ((h = FindControl(wd, CTRL_PRESELECT_CANDIDATE)))
+        SendMessage(h, BM_SETCHECK, s.preselectCandidate ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_CUSTOM_TABLE_PRIORITY)))
         SendMessage(h, BM_SETCHECK, s.customTablePriority ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_DO_BEEP)))
@@ -2794,6 +2812,9 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.arrayNotifySP ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_ARRAY_SINGLE_QUOTE)))
         SendMessage(h, BM_SETCHECK, s.arraySingleQuoteCustomPhrase ? BST_CHECKED : BST_UNCHECKED, 0);
+    if ((h = FindControl(wd, CTRL_ARRAY_AUTO_COMMIT)))
+        SendMessage(h, BM_SETCHECK, s.arrayAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
+    UpdateArrayOptions(wd);
 }
 
 // ============================================================================

@@ -266,8 +266,8 @@ BOOL CFile::IsFileUpdated()
 //
 //---------------------------------------------------------------------
 
-CMemoryFile::CMemoryFile(CFile* pSrcFile)
-    : CFile(), _pSrcFile(pSrcFile)
+CMemoryFile::CMemoryFile(CFile* pSrcFile, bool fourCodeArray)
+    : CFile(), _fourCodeArray(fourCodeArray), _pSrcFile(pSrcFile)
 {
     // Eagerly build the filtered buffer so that DebugDumpBuffer fires at
     // construction time rather than being delayed until the first dictionary
@@ -446,6 +446,20 @@ BOOL CMemoryFile::SetupReadBuffer()
     return TRUE;
 }
 
+bool CMemoryFile::IsOriginalBig5Han(WCHAR ch)
+{
+    BYTE bytes[4] = {};
+    char* encoded = reinterpret_cast<char*>(bytes);
+    if (WideCharToMultiByte(950, 0, &ch, 1, encoded, sizeof(bytes), nullptr, nullptr) != 2)
+        return false;
+    const UINT code = (bytes[0] << 8) | bytes[1];
+    if (!((code >= 0xA440 && code <= 0xC67E) || (code >= 0xC940 && code <= 0xF9D5)))
+        return false;
+    if (code == 0xC94A || code == 0xDDFC) return false;
+    WCHAR decoded = 0;
+    return MultiByteToWideChar(950, 0, encoded, 2, &decoded, 1) == 1 && decoded == ch;
+}
+
 //---------------------------------------------------------------------
 //
 // CMemoryFile::FilterLine
@@ -471,6 +485,7 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
     // ── 2. Empty lines and directives always pass through ─────────────────
     if (q >= end || *q == L'%') return TRUE;
 
+    const WCHAR* key = q + (*q == L'"' ? 1 : 0);
     // ── 3. Skip keycode token (optionally double-quoted) ──────────────────
     // Supported separators: space, tab, or '=' (TTS format uses "key"="char").
     // keycode and character may or may not be wrapped in double-quotes.
@@ -484,6 +499,9 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
     {
         while (q < end && *q != L' ' && *q != L'\t' && *q != L'=') ++q;
     }
+
+    const WCHAR* keyEnd = q;
+    if (keyEnd > key && keyEnd[-1] == L'"') --keyEnd;
 
     // ── 4. Skip separator (one or more spaces, tabs, or '=' signs) ────────
     while (q < end && (*q == L' ' || *q == L'\t' || *q == L'=')) ++q;
@@ -506,6 +524,17 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
     }
 
     DWORD_PTR valLen = (DWORD_PTR)(valEnd - valStart);
+    if (_fourCodeArray && valLen)
+    {
+        // 行列的 w+數字和 hg+數字用來輸入符號。
+        const auto length = keyEnd - key;
+        if ((length == 2 && towupper(key[0]) == L'W') ||
+            (length == 3 && towupper(key[0]) == L'H' && towupper(key[1]) == L'G'))
+        {
+            if (keyEnd[-1] >= L'0' && keyEnd[-1] <= L'9') return TRUE;
+        }
+        return length <= 4 && valLen == 1 && IsOriginalBig5Han(*valStart);
+    }
     if (valLen == 0) return TRUE;    // no character — pass through
 
     // ── 6. Classify and filter the extracted character ────────────────────
@@ -616,12 +645,12 @@ BOOL CMemoryFile::BuildCachePath(WCHAR* outPath, size_t maxLen) const
         WCHAR prefix[MAX_PATH] = {};
         if (prefixLen >= MAX_PATH) return FALSE;
         wcsncpy_s(prefix, MAX_PATH, srcPath, prefixLen);
-        if (FAILED(StringCchPrintfW(outPath, maxLen, L"%s-Big5%s", prefix, dot)))
+        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v1%s" : L"%s-Big5%s", prefix, dot)))
             return FALSE;
     }
     else
     {
-        if (FAILED(StringCchPrintfW(outPath, maxLen, L"%s-Big5", srcPath)))
+        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v1" : L"%s-Big5", srcPath)))
             return FALSE;
     }
     return TRUE;

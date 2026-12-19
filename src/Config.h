@@ -159,6 +159,18 @@ public:
 	static BOOL GetDoBeepOnCandi() { return _doBeepOnCandi; }
 	static void SetMakePhrase(BOOL makePhrase) { _makePhrase = makePhrase;}
 	static BOOL GetMakePhrase() {return _makePhrase;}
+	static BOOL GetPreselectCandidate() { return _preselectCandidate; }
+	static void SetPreselectCandidate(BOOL enabled) { _preselectCandidate = enabled; }
+	static BOOL GetArrayAutoCommit() { return _arrayAutoCommit; }
+	static void SetArrayAutoCommit(BOOL enabled) { _arrayAutoCommit = enabled; }
+	static bool IsArrayBig5(ARRAY_SCOPE scope)
+	{
+		return scope == ARRAY_SCOPE::ARRAY30_BIG5 || scope == ARRAY_SCOPE::ARRAY40_BIG5;
+	}
+	static bool FourCodeMode(IME_MODE mode)
+	{
+		return mode == IME_MODE::IME_MODE_ARRAY && _arrayAutoCommit && IsArrayBig5(_arrayScope);
+	}
 	static void SetShowNotifyDesktop(BOOL showNotifyDesktop) { _showNotifyDesktop = showNotifyDesktop;}
 	static BOOL GetShowNotifyDesktop() {return _showNotifyDesktop ;}
 	static void SetFontFaceName(WCHAR *pFontFaceName) {StringCchCopy(_pFontFaceName, LF_FACESIZE,pFontFaceName);}
@@ -327,6 +339,8 @@ private:
 	static BOOL _reloadReverseConversion;
 	static BOOL _activatedKeyboardMode;
 	static BOOL _makePhrase;
+	static BOOL _preselectCandidate;
+	static BOOL _arrayAutoCommit;
     static UINT _fontSize;
 	static UINT _fontWeight;
 	static BOOL _fontItalic;

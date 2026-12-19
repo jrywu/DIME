@@ -795,7 +795,8 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 
 				}
 					return TRUE;							
-				case VK_OEM_7:	if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5) //Array phrase ending key '
+				case VK_OEM_7:	if (Global::imeMode == IME_MODE::IME_MODE_ARRAY &&
+					!CConfig::FourCodeMode(Global::imeMode) && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5) //Array phrase ending key '
 				{
 					if (pKeyState)
 					{

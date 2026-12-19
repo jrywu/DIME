@@ -36,6 +36,23 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "globals.h"
 #include "DIME.h"
 
+LONG CDIME::_CaretPosition(ITfContext* context, TfEditCookie ec)
+{
+    TF_SELECTION selection = {};
+    ULONG count = 0;
+    if (!context || context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK ||
+        count != 1 || !selection.range) return -1;
+    ITfRangeACP* acp = nullptr;
+    LONG start = -1, length = 0;
+    if (SUCCEEDED(selection.range->QueryInterface(IID_PPV_ARGS(&acp))) && acp)
+    {
+        if (FAILED(acp->GetExtent(&start, &length)) || length != 0) start = -1;
+        acp->Release();
+    }
+    selection.range->Release();
+    return start;
+}
+
 //+---------------------------------------------------------------------------
 //
 // ITfTextEditSink::OnEndEdit
@@ -58,9 +75,15 @@ STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadO
     {
         return E_INVALIDARG;
     }
+    const bool commitEdit = _awaitingCommitEdit;
+    _awaitingCommitEdit = false;
     if (SUCCEEDED(pEditRecord->GetSelectionStatus(&isSelectionChanged)) &&
         isSelectionChanged)
     {
+        // 無法查詢游標位置時，只略過上字本身造成的選取範圍變更。
+        if (_autoSpaceContext && (pContext != _autoSpaceContext ||
+            (_autoSpacePosition < 0 ? !commitEdit : _CaretPosition(pContext, ecReadOnly) != _autoSpacePosition)))
+            _autoSpaceContext = nullptr;
         // If the selection is moved to out side of the current composition,
         // we terminate the composition. This TextService supports only one
         // composition in one context object.

@@ -151,6 +151,42 @@ namespace DIMEUnitTests
             RemoveDirectoryW(testDir.c_str());
         }
 
+        TEST_METHOD(Issue128_Big5Repertoire)
+        {
+            int count = 0;
+            for (int c = 0; c <= 0xffff; ++c)
+                if (CMemoryFile::IsOriginalBig5Han(static_cast<WCHAR>(c))) ++count;
+            Assert::AreEqual(13051, count);
+            for (WCHAR c : { L'兀', L'嗀', L'武' })
+                Assert::IsTrue(CMemoryFile::IsOriginalBig5Han(c));
+            for (WCHAR c : { L'兛', L'卄', L'鿰', L'碁', L'\xfa0c', L'\xfa0d' })
+                Assert::IsFalse(CMemoryFile::IsOriginalBig5Han(c));
+        }
+
+        TEST_METHOD(Issue128_SeparateCache)
+        {
+            CFile* src = MakeSourceFile(L"%gen_inp\n%chardef begin\nf;sfi 兛\nw6 兛\naaex 武\nffffi 卄\ncfpg 鿰\n%chardef end\n");
+            Assert::IsNotNull(src);
+            {
+                CMemoryFile normal(src);
+                Assert::IsNotNull(wcsstr(normal.GetReadBufferPointer(), L"ffffi"));
+                for (int i = 0; i < 2; ++i)
+                {
+                    CMemoryFile strict(src, true);
+                    auto buf = strict.GetReadBufferPointer();
+                    Assert::IsNotNull(buf);
+                    Assert::IsNull(wcsstr(buf, L"ffffi"));
+                    Assert::IsNull(wcsstr(buf, L"f;sfi"));
+                    Assert::IsNull(wcsstr(buf, L"cfpg"));
+                    Assert::IsNotNull(wcsstr(buf, L"w6"));
+                    Assert::IsNotNull(wcsstr(buf, L"aaex"));
+                }
+                CMemoryFile original(src);
+                Assert::IsNotNull(wcsstr(original.GetReadBufferPointer(), L"ffffi"));
+            }
+            delete src;
+        }
+
         // UT-09-01: Construct from valid CFile*; resulting object is non-null.
         TEST_METHOD(UT_09_01_Constructor_ValidSource)
         {

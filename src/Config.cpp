@@ -84,6 +84,8 @@ UINT CConfig::_maxCodes = 4;
 BOOL CConfig::_appPermissionSet = FALSE;
 BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
+BOOL CConfig::_preselectCandidate = FALSE;
+BOOL CConfig::_arrayAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
@@ -400,6 +402,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"DoBeepNotify = %d\n", _doBeepNotify ? 1 : 0);
 			fwprintf_s(fp, L"DoBeepOnCandi = %d\n", _doBeepOnCandi ? 1 : 0);
 			fwprintf_s(fp, L"ActivatedKeyboardMode = %d\n", _activatedKeyboardMode ? 1 : 0);
+			fwprintf_s(fp, L"PreselectCandidate = %d\n", _preselectCandidate ? 1 : 0);
 			fwprintf_s(fp, L"MakePhrase = %d\n", _makePhrase ? 1 : 0);
 			fwprintf_s(fp, L"MaxCodes = %d\n", _maxCodes);
 			fwprintf_s(fp, L"IMEShiftMode  = %d\n", _imeShiftMode);
@@ -455,6 +458,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 
 			if (imeMode == IME_MODE::IME_MODE_ARRAY)
 			{
+				fwprintf_s(fp, L"ArrayAutoCommit = %d\n", _arrayAutoCommit ? 1 : 0);
 				fwprintf_s(fp, L"ArrayScope = %d\n", _arrayScope);
 				fwprintf_s(fp, L"ArrayForceSP = %d\n", _arrayForceSP ? 1 : 0);
 				fwprintf_s(fp, L"ArrayNotifySP = %d\n", _arrayNotifySP ? 1 : 0);
@@ -548,6 +552,8 @@ void CConfig::SetIMEMode(IME_MODE imeMode)
 //----------------------------------------------------------------------------
 void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
+	_preselectCandidate = FALSE;
+	_arrayAutoCommit = FALSE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)
 	{

@@ -168,7 +168,7 @@ public:
     // key event handlers for composition object.
     HRESULT _HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
     HRESULT _HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pContext, BOOL fCandidateList);
-    HRESULT _HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE);
+    HRESULT _HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE, bool automatic = false);
     HRESULT _HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCompositionArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, KEYSTROKE_FUNCTION keyFunction);
     HRESULT _HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
@@ -233,9 +233,9 @@ private:
 	void _LoadConfig(BOOL isForce = FALSE, IME_MODE imeMode = Global::imeMode);
 
     // functions for the composition object.
-    HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext);
+    HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added = false);
     HRESULT _CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext);
-    HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext);
+    HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic = false);
 
 	//for probing the composition range to get correct caret position
 	
@@ -417,6 +417,13 @@ private:
 	BOOL _isShiftedEnglish;
 	BOOL _pendingWildcardInput;
 	BOOL _lastKeyboardMode;
+    bool _preselectAtInsertion = false;
+    ITfContext* _autoSpaceContext = nullptr; // 僅比對識別值，不透過此指標存取內容。
+    LONG _autoSpacePosition = -1;
+    bool _awaitingCommitEdit = false;
+    static LONG _CaretPosition(ITfContext* context, TfEditCookie ec);
+    bool _SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test);
+    UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates);
 	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
 	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。
 	BOOL _isGameMode;

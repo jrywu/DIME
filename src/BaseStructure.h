@@ -313,9 +313,7 @@ public:
         assert(index >= 0);
         assert(index < _innerVect.size());
 
-        T& curT = _innerVect.at(index);
-
-        return &(curT);
+        return &_innerVect.at(index);
     }
 
     void RemoveAt(size_t index)

@@ -18,6 +18,7 @@ namespace SettingsKeys {
     constexpr const wchar_t DoBeepOnCandi[]                = L"DoBeepOnCandi";
     constexpr const wchar_t ActivatedKeyboardMode[]        = L"ActivatedKeyboardMode";
     constexpr const wchar_t MakePhrase[]                   = L"MakePhrase";
+    constexpr const wchar_t PreselectCandidate[]                   = L"PreselectCandidate";
     constexpr const wchar_t ShowNotifyDesktop[]            = L"ShowNotifyDesktop";
     constexpr const wchar_t DoHanConvert[]                 = L"DoHanConvert";
     constexpr const wchar_t FontItalic[]                   = L"FontItalic";
@@ -26,6 +27,7 @@ namespace SettingsKeys {
     constexpr const wchar_t ArrayForceSP[]                 = L"ArrayForceSP";
     constexpr const wchar_t ArrayNotifySP[]                = L"ArrayNotifySP";
     constexpr const wchar_t ArraySingleQuoteCustomPhrase[] = L"ArraySingleQuoteCustomPhrase";
+    constexpr const wchar_t ArrayAutoCommit[] = L"ArrayAutoCommit";
     constexpr const wchar_t Big5Filter[]                   = L"Big5Filter";
 
     // Integer / enum keys

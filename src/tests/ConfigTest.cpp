@@ -162,6 +162,28 @@ namespace DIMEUnitTests
             CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
         }
 
+        TEST_METHOD(Issue128_129_Settings)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            CConfig::SetIMEModeDefaults(array);
+            Assert::IsFalse(CConfig::GetArrayAutoCommit());
+            Assert::IsFalse(CConfig::GetPreselectCandidate());
+            CConfig::SetArrayAutoCommit(TRUE);
+            CConfig::SetPreselectCandidate(TRUE);
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_BIG5);
+            CConfig::WriteConfig(array, FALSE);
+            CConfig::SetIMEModeDefaults(array);
+            CConfig::LoadConfig(array);
+            Assert::IsTrue(CConfig::GetPreselectCandidate());
+            for (int i = 0; i < 6; ++i)
+            {
+                CConfig::SetArrayScope(static_cast<ARRAY_SCOPE>(i));
+                Assert::IsTrue(CConfig::FourCodeMode(array) == (i == 4 || i == 5));
+                Assert::IsFalse(CConfig::FourCodeMode(IME_MODE::IME_MODE_DAYI));
+            }
+            CConfig::ResetAllDefaults(array);
+        }
+
         TEST_METHOD(Issue146_PunctuationCapsLock)
         {
             using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;

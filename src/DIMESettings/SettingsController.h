@@ -50,6 +50,7 @@ enum SettingsControlId {
     CTRL_AUTO_COMPOSE,
     CTRL_CLEAR_ON_BEEP,
     CTRL_MAKE_PHRASE,
+    CTRL_PRESELECT_CANDIDATE,
     CTRL_CUSTOM_TABLE_PRIORITY,
 
     CTRL_DO_BEEP,
@@ -66,6 +67,7 @@ enum SettingsControlId {
     CTRL_ARRAY_FORCE_SP,
     CTRL_ARRAY_NOTIFY_SP,
     CTRL_ARRAY_SINGLE_QUOTE,
+    CTRL_ARRAY_AUTO_COMMIT,
     CTRL_BIG5_FILTER,
 
     // Composite / special controls
@@ -121,6 +123,7 @@ struct SettingsSnapshot {
     BOOL doBeepNotify;
     BOOL doBeepOnCandi;
     BOOL makePhrase;
+    BOOL preselectCandidate;
     BOOL customTablePriority;
     BOOL arrowKeySWPages;
     BOOL spaceAsPageDown;
@@ -129,6 +132,7 @@ struct SettingsSnapshot {
     BOOL arrayNotifySP;
     BOOL arrayForceSP;
     BOOL arraySingleQuoteCustomPhrase;
+    BOOL arrayAutoCommit;
     BOOL dayiArticleMode;
     BOOL doHanConvert;
     BOOL activatedKeyboardMode;

@@ -69,7 +69,7 @@ HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContex
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext)
+HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic)
 {
 
 	debugPrint(L"CDIME::_HandleCandidateWorker() _IsComposing()= %d", _IsComposing());
@@ -210,7 +210,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		{
 			hr = _AddComposingAndChar(ec, pContext, &convertedString);
 		}
-		if (FAILED(hr))	return hr;
+		if (hr != S_OK) return hr;
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
 		_HandleComplete(ec,pContext);
 	}
@@ -258,6 +258,12 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	else
 		_DeleteCandidateList(TRUE, pContext); // endCanddiateUI if not doing associated phrase.
 		
+    if (automatic)
+    {
+        _autoSpacePosition = _CaretPosition(pContext, ec);
+        _autoSpaceContext = pContext;
+        _awaitingCommitEdit = true;
+    }
 Exit:
     return hr;
 }

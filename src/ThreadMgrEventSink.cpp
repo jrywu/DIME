@@ -77,6 +77,7 @@ STDAPI CDIME::OnUninitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
 
 STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocumentMgr *pDocMgrPrevFocus)
 {
+    _autoSpaceContext = nullptr;
 	debugPrint(L"CDIME::OnSetFocus() _isChinese = %d, _lastKeyboardMode = %d\n", _isChinese, _lastKeyboardMode);
     if (pDocMgrFocus != pDocMgrPrevFocus) _LeaveGameMode();
 	ITfContext* pContext = nullptr;

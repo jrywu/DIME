@@ -67,6 +67,7 @@ STDAPI CDIME::OnActivated(_In_ REFCLSID clsid, _In_ REFGUID guidProfile, _In_ BO
 		return S_OK;
 	}
 
+    _autoSpaceContext = nullptr;
 	if (isActivated)
 	{
 		if (_pCompositionProcessorEngine == nullptr) return S_OK;

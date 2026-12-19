@@ -737,6 +737,65 @@ namespace DIMEIntegratedTests
             Logger::WriteMessage("SUCCESS: Escape key processed\n");
         }
 
+        TEST_METHOD(Issue129_SingleUnicodeCharacter)
+        {
+            CDIMEArray<CCandidateListItem> candidates, phrases;
+            candidates.Append()->_ItemString.Set(L"人", 1);
+            candidates.Append()->_ItemString.Set(L"\xd840", 1);
+            candidates.Append()->_ItemString.Set(L"\xd840\xdc00", 2);
+            phrases.Append()->_ItemString.Set(L"\xd840", 1);
+            phrases.Append()->_ItemString.Set(L"\xd840\xdc00", 2);
+            Assert::AreEqual(2u, CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, 3));
+        }
+
+        TEST_METHOD(Issue128_ArrayPhraseKey)
+        {
+            const auto mode = Global::imeMode;
+            const auto scope = CConfig::GetArrayScope();
+            const auto enabled = CConfig::GetArrayAutoCommit();
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_BIG5);
+            CCompositionProcessorEngine engine(nullptr);
+            auto lookup = [&](BOOL automatic) {
+                CConfig::SetArrayAutoCommit(automatic);
+                _KEYSTROKE_STATE state = {};
+                WCHAR key = 0x27;
+                engine.IsVirtualKeyNeed(VK_OEM_7, &key, TRUE,
+                    CANDIDATE_MODE::CANDIDATE_INCREMENTAL, FALSE, 2, 0, &state);
+                return state.Function == KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE ||
+                    state.Function == KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE_WILDCARD;
+            };
+            bool normal = lookup(FALSE);
+            bool four = lookup(TRUE);
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+            bool unicode = lookup(TRUE);
+            Global::imeMode = mode;
+            CConfig::SetArrayScope(scope);
+            CConfig::SetArrayAutoCommit(enabled);
+            Assert::IsTrue(normal && !four && unicode);
+        }
+
+        TEST_METHOD(Issue129_FirstPageOnly)
+        {
+            CDIMEArray<CCandidateListItem> candidates, phrases;
+            candidates.Append()->_ItemString.Set(L"產", 1);
+            candidates.Append()->_ItemString.Set(L"性", 1);
+            candidates.Append()->_ItemString.Set(L"民", 1);
+            auto selected = [&](UINT page) {
+                return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, page);
+            };
+            Assert::AreEqual(0u, selected(3));
+            phrases.Append()->_ItemString.Set(L"性化", 2);
+            Assert::AreEqual(0u, selected(3));
+            phrases.Append()->_ItemString.Set(L"民", 1);
+            Assert::AreEqual(0u, selected(2));
+            Assert::AreEqual(2u, selected(3));
+            phrases.Append()->_ItemString.Set(L"性", 1);
+            Assert::AreEqual(1u, selected(3));
+            Assert::AreEqual(0u, selected(1));
+            Assert::IsTrue(*candidates.GetAt(0)->_ItemString.Get() == L'產');
+        }
+
         TEST_METHOD(Issue142_PhraseEscape_IsEatenAsCandidateCancel)
         {
             CCompositionProcessorEngine engine(nullptr);

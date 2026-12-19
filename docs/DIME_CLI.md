@@ -1,4 +1,4 @@
-# DIME CLI Interface Plan
+﻿# DIME CLI Interface Plan
 
 ## Context
 
@@ -205,6 +205,7 @@ DIMESettings.exe --reset-ui --mode array
 
 | Key | 設定介面 | Default | Modes |
 |-----|---------|---------|-------|
+| `PreselectCandidate` | 重碼字預選（限第一頁） | 0 | all |
 | `AutoCompose` | 打字時同步組字 | 0 (1 for Array) | all |
 | `SpaceAsPageDown` | 以空白鍵換頁 | 1 | all |
 | `SpaceAsFirstCandSelkey` | 空白鍵為第一選字鍵 | 0 | generic |
@@ -222,6 +223,7 @@ DIMESettings.exe --reset-ui --mode array
 | `DayiArticleMode` | 地址鍵輸入符號 | 0 | dayi |
 | `ArrayForceSP` | 僅接受輸入特別碼 | 0 | array |
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
+| `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
 | `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫 | 0 | array |
 | `Big5Filter` | 字集查詢範圍：繁體中文 | 0 | dayi, phonetic, generic |
 

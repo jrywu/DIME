@@ -372,9 +372,26 @@ STDAPI CDIME::OnSetFocus(BOOL fForeground)
 {
     if (!fForeground)
     {
+        _autoSpaceContext = nullptr;
         _LeaveGameMode();
     }
     return S_OK;
+}
+
+bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test)
+{
+    if (!_autoSpaceContext) return false;
+    const bool skip = key == VK_SPACE && context == _autoSpaceContext &&
+        CConfig::FourCodeMode(Global::imeMode) && _isChinese &&
+        !((GetKeyState(VK_SHIFT) | GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU) |
+           GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000);
+    if (!test || !skip) _autoSpaceContext = nullptr;
+    if (skip && !test && _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
+    {
+        _KEYSTROKE_STATE cancel = { KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE, KEYSTROKE_FUNCTION::FUNCTION_CANCEL };
+        _InvokeKeyHandler(context, VK_SPACE, L' ', (DWORD)flags, cancel);
+    }
+    return skip;
 }
 
 //+---------------------------------------------------------------------------
@@ -388,6 +405,11 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
  {
 	debugPrint(L"OnTestKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
     Global::UpdateModifiers(wParam, lParam);
+    if (_SkipAutoSpace(pContext, wParam, lParam, true))
+    {
+        *pIsEaten = TRUE;
+        return S_OK;
+    }
 
     // Windows 10: OnKeyDown and OnKeyUp are NEVER called for VK_SHIFT when the IME did not
     // eat the key — only OnTestKeyDown fires.  Detect a *fresh* Shift press by checking
@@ -444,6 +466,11 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
 {
 	debugPrint(L"OnKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
     Global::UpdateModifiers(wParam, lParam);
+    if (_SkipAutoSpace(pContext, wParam, lParam, false))
+    {
+        *pIsEaten = TRUE;
+        return S_OK;
+    }
    
 	_KEYSTROKE_STATE KeystrokeState = { KEYSTROKE_CATEGORY::CATEGORY_NONE, KEYSTROKE_FUNCTION::FUNCTION_NONE };
     WCHAR wch = '\0';
@@ -587,6 +614,7 @@ STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *
 STDAPI CDIME::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BOOL *pIsEaten)
 {
 	pContext;
+	_autoSpaceContext = nullptr;
 	debugPrint(L" CDIME::OnPreservedKey()");
 	
     CCompositionProcessorEngine *pCompositionProcessorEngine;

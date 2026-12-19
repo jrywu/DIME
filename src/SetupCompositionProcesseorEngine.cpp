@@ -114,7 +114,7 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 	if (!_pTableDictionaryEngine[slot] || !_pTableDictionaryFile[slot] ||
 		!_pTableDictionaryFile[slot]->GetReadBufferPointer()) return;
 
-	_pBig5TableDictionaryFile[slot] = new (std::nothrow) CMemoryFile(_pTableDictionaryFile[slot]);
+	_pBig5TableDictionaryFile[slot] = new (std::nothrow) CMemoryFile(_pTableDictionaryFile[slot], CConfig::FourCodeMode(imeMode));
 	if (!_pBig5TableDictionaryFile[slot]) return;
 
 	_pBig5TableDictionaryEngine[slot] = new (std::nothrow) CTableDictionaryEngine(

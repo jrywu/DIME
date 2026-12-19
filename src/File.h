@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -104,7 +104,8 @@ public:
     // Constructs from a source CFile*. Does not own pSrcFile - caller must
     // keep it alive.  Buffer is built lazily on first GetReadBufferPointer()
     // call and rebuilt automatically whenever the source reports a reload.
-    CMemoryFile(CFile* pSrcFile);
+    CMemoryFile(CFile* pSrcFile, bool fourCodeArray = false);
+    static bool IsOriginalBig5Han(WCHAR ch);
 
     _Ret_maybenull_
     const WCHAR* GetReadBufferPointer(BOOL* fileReloaded = nullptr) override;
@@ -113,6 +114,7 @@ protected:
     BOOL SetupReadBuffer() override;
 
 private:
+    const bool _fourCodeArray;
     BOOL FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen);  // CP950 predicate
 
     // Disk cache: avoids re-filtering in every process that loads DIME.dll.
