@@ -232,7 +232,7 @@ HRESULT CUIPresenter::ToShowUIWindows()
 {
 	debugPrint(L"CUIPresenter::ToShowUIWindows()");
     _MoveUIWindowsToTextExt();
-    if(_pCandidateWnd) _pCandidateWnd->_Show(TRUE);
+    if (_pCandidateWnd && !_candidateHiddenByLayout) _pCandidateWnd->_Show(TRUE);
 	// Re-show any compositional-hint slot that was created but is currently hidden.
 	// Mode-state slot (NOTIFY_CHN_ENG) is excluded — its visibility is driven by
 	// its own delay-/auto-hide timers, not by candidate-window UI cycling.
@@ -248,6 +248,7 @@ HRESULT CUIPresenter::ToShowUIWindows()
 
 HRESULT CUIPresenter::ToHideUIWindows()
 {
+    _candidateHiddenByLayout = false;
 	debugPrint(L"CUIPresenter::ToHideUIWindows()");
 	if (_pCandidateWnd)	_pCandidateWnd->_Show(FALSE);
 	ClearNotify();
@@ -986,7 +987,25 @@ void CUIPresenter::_MoveUIWindowsToTextExt()
 
 VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect)
 {
-	_LayoutChangeNotification(lpRect, false);
+    if (!lpRect) return;
+
+    // TSF returns four zeros for text outside the view. Keep the last valid position.
+    if (lpRect->bottom <= lpRect->top || lpRect->right < lpRect->left)
+    {
+        if (!lpRect->top && !lpRect->bottom && !lpRect->left && !lpRect->right &&
+            _pCandidateWnd && _pCandidateWnd->_IsWindowVisible())
+        {
+            _candidateHiddenByLayout = true;
+            _pCandidateWnd->_Show(FALSE);
+        }
+        return;
+    }
+    _LayoutChangeNotification(lpRect, false);
+    if (_candidateHiddenByLayout && _pCandidateWnd)
+    {
+        _candidateHiddenByLayout = false;
+        _pCandidateWnd->_Show(TRUE);
+    }
 }
 VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 {
@@ -1983,6 +2002,7 @@ Exit:
 
 void CUIPresenter::DisposeCandidateWindow()
 {
+    _candidateHiddenByLayout = false;
     if (_pCandidateWnd)
     {
         _pCandidateWnd->_Destroy();

@@ -96,6 +96,7 @@ CCandidateWindow::CCandidateWindow(_In_ CANDWNDCALLBACK pfnCallback, _In_ void *
 
 CCandidateWindow::~CCandidateWindow()
 {
+    _StopWheelTracking();
 	if(_brshBkColor) DeleteObject(_brshBkColor);
     _ClearList();
     _DeleteShadowWnd();
@@ -284,12 +285,81 @@ void CCandidateWindow::_OnTimerID(UINT_PTR timerID)
 
 //+---------------------------------------------------------------------------
 //
-// _Show
+// Wheel events
 //
 //----------------------------------------------------------------------------
 
+namespace
+{
+    // Only the active candidate on this UI thread needs wheel events.
+    thread_local CCandidateWindow* wheelOwner = nullptr;
+    thread_local HHOOK wheelHook = nullptr;
+    constexpr UINT candidateWheel = WM_APP + 158;
+    constexpr UINT cancelAfterWheel = WM_APP + 159;
+}
+
+void CCandidateWindow::_StopWheelTracking()
+{
+    _wheelPending = false;
+    if (wheelOwner != this) return;
+    wheelOwner = nullptr;
+    UnhookWindowsHookEx(wheelHook);
+    wheelHook = nullptr;
+}
+
+void CCandidateWindow::_ObserveWheel(POINT point)
+{
+    RECT bounds = {};
+    if (!_wheelPending && _GetWindowRect(&bounds) && !PtInRect(&bounds, point))
+    {
+        // Let the host finish the wheel event before we request a TSF write session.
+        _wheelPending = true;
+        if (_GetWnd() && !PostMessageW(_GetWnd(), cancelAfterWheel, 0, 0))
+            _wheelPending = false;
+    }
+}
+
+bool CCandidateWindow::_ApplyWheelDismissal()
+{
+    if (!_wheelPending) return false;
+    _wheelPending = false;
+    // Cancellation can destroy this window. Do not access its members afterward.
+    if (_pfnCallback)
+        _pfnCallback(_pObj, CANDWND_ACTION::CAND_CANCEL);
+    else
+        _Show(FALSE);
+    return true;
+}
+
+LRESULT CALLBACK CCandidateWindow::_WheelHook(int code, WPARAM message, LPARAM data)
+{
+    if (code == HC_ACTION && wheelOwner && data &&
+        (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL))
+    {
+        auto* mouse = reinterpret_cast<const MOUSEHOOKSTRUCT*>(data);
+        // Some hosts end composition when they process a wheel event for our list.
+        // Queue selection on the list and let the original event through if posting fails.
+        if (message == WM_MOUSEWHEEL && mouse->hwnd == wheelOwner->_GetWnd())
+        {
+            RECT bounds = {};
+            if (GetWindowRect(mouse->hwnd, &bounds) && PtInRect(&bounds, mouse->pt))
+            {
+                const DWORD delta = static_cast<const MOUSEHOOKSTRUCTEX*>(mouse)->mouseData & 0xffff0000u;
+                if (PostMessageW(mouse->hwnd, candidateWheel, delta, 0))
+                    return 1;
+            }
+        }
+        HWND focus = GetFocus();
+        if (focus && GetAncestor(mouse->hwnd, GA_ROOT) == GetAncestor(focus, GA_ROOT))
+            wheelOwner->_ObserveWheel(mouse->pt);
+    }
+    return CallNextHookEx(nullptr, code, message, data);
+}
+
 void CCandidateWindow::_Show(BOOL isShowWnd)
 {
+    _wheelPending = false;
+    if (!isShowWnd) _StopWheelTracking();
     debugPrint(L"CCandidateWindow::_Show(%d) hwnd=%p visible=%d pos=(%d,%d)", isShowWnd, _GetWnd(), _GetWnd() ? IsWindowVisible(_GetWnd()) : -1, _x, _y);
     if (isShowWnd)
     {
@@ -331,10 +401,6 @@ void CCandidateWindow::_Show(BOOL isShowWnd)
 	{
 		SetCapture(_GetWnd());
 	}
-	if (!isShowWnd && _IsCapture())
-	{
-		ReleaseCapture();
-	}
 
 	// #135: keep candidate above any host WS_EX_TOPMOST popup that opens async
 	// after our show (Firefox autocomplete races our show by ~50-500ms). Re-stamp
@@ -349,7 +415,10 @@ void CCandidateWindow::_Show(BOOL isShowWnd)
 		HWND h = _GetWnd();
 		if (h)
 		{
-			SetTimer(h, UI::STAY_ON_TOP_TIMER_ID, UI::STAY_ON_TOP_TICK_MS,
+			if (!wheelHook)
+                wheelHook = SetWindowsHookExW(WH_MOUSE, _WheelHook, nullptr, GetCurrentThreadId());
+            if (wheelHook) wheelOwner = this;
+            SetTimer(h, UI::STAY_ON_TOP_TIMER_ID, UI::STAY_ON_TOP_TICK_MS,
 				[](HWND hwnd, UINT, UINT_PTR, DWORD) -> void
 				{
 					if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return;
@@ -405,7 +474,12 @@ void CCandidateWindow::_Show(BOOL isShowWnd)
 	else
 	{
 		HWND h = _GetWnd();
-		if (h) KillTimer(h, UI::STAY_ON_TOP_TIMER_ID);
+        if (h)
+        {
+            KillTimer(h, UI::STAY_ON_TOP_TIMER_ID);
+            // SetCapture above bypasses the capture state in CBaseWindow.
+            if (GetCapture() == h) ReleaseCapture();
+        }
 	}
 }
 
@@ -487,6 +561,7 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
         return 0;
 
     case WM_DESTROY:
+        _StopWheelTracking();
         _DeleteShadowWnd();
         return 0;
 
@@ -650,8 +725,14 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
     case WM_POINTERACTIVATE:
         return PA_NOACTIVATE;
 
+    case cancelAfterWheel:
+        _ApplyWheelDismissal();
+        return 0;
+
+    case candidateWheel:
     case WM_MOUSEWHEEL:
         {
+            if (uMsg == candidateWheel && !IsWindowVisible(wndHandle)) return 0;
             short zDelta = GET_WHEEL_DELTA_WPARAM(wParam);
             INT prevSelection = _currentSelection;
             if (zDelta > 0)

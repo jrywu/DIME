@@ -74,7 +74,7 @@ STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
 
     auto* sink = _pTfTextLayoutSink;
     sink->_CancelLayoutRead();
-    if (hr == S_OK && rc.bottom > rc.top && rc.right >= rc.left)
+    if (hr == S_OK)
         sink->_LayoutChangeNotification(&rc);
     return hr;
 }
