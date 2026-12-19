@@ -308,6 +308,7 @@ namespace DIMEIntegratedTests
         int requests = 0;
         bool defer = false;
         HRESULT result = S_OK;
+        BOOL isClipped = FALSE;
 
         STDMETHODIMP_(ULONG) AddRef() override { return StubTfContext::AddRef(); }
         STDMETHODIMP_(ULONG) Release() override { return StubTfContext::Release(); }
@@ -348,7 +349,7 @@ namespace DIMEIntegratedTests
             ++reads;
             if (ec != validCookie) return TF_E_NOLOCK;
             *rect = bounds;
-            *clipped = FALSE;
+            *clipped = isClipped;
             return result;
         }
 
@@ -592,6 +593,138 @@ namespace DIMEIntegratedTests
             }
             context.pending->DoEditSession(3);
             Assert::AreEqual(0, context.reads);
+        }
+
+        TEST_METHOD(Issue158_ListWheelStaysInTheCandidateWindow)
+        {
+            CCandidateRange range;
+            for (int i = 0; i < 10; ++i) range.Append();
+            CCandidateWindow list(nullptr, nullptr, &range, FALSE);
+            list._SetCandStringLength(8);
+            for (auto text : { L"A", L"B" })
+            {
+                CCandidateListItem item;
+                item._ItemString.Set(text, 1);
+                list._AddString(&item, FALSE);
+            }
+            ATOM atom = 0;
+            list._SetUIWnd(&list);
+            Assert::IsTrue(!!CBaseWindow::_InitWindowClass(L"DIME.Test.ListWheel158", &atom));
+            const BOOL created = list.CBaseWindow::_Create(atom, WS_EX_TOOLWINDOW, WS_POPUP, nullptr, 100, 80);
+            bool handled = false;
+            int selected = -1;
+            if (created)
+            {
+                list._Show(TRUE);
+                MOUSEHOOKSTRUCTEX wheel = {};
+                wheel.hwnd = list._GetWnd();
+                wheel.mouseData = MAKELONG(0, -WHEEL_DELTA);
+                RECT bounds = {};
+                list._GetWindowRect(&bounds);
+                wheel.pt = { bounds.left + 5, bounds.top + 5 };
+                handled = list._WheelHook(HC_ACTION, WM_MOUSEWHEEL, reinterpret_cast<LPARAM>(&wheel)) != 0;
+                MSG msg = {};
+                if (PeekMessageW(&msg, wheel.hwnd, WM_APP, 0xBFFF, PM_REMOVE))
+                    DispatchMessageW(&msg);
+                selected = list._GetSelection();
+                list._Destroy();
+            }
+            CBaseWindow::_UninitWindowClass(atom);
+            Assert::IsTrue(handled, L"The host received the candidate wheel event");
+            Assert::AreEqual(1, selected);
+        }
+
+        TEST_METHOD(Issue158_WheelDismissalReleasesMouseCapture)
+        {
+            CCandidateRange range;
+            CCandidateWindow list(nullptr, nullptr, &range, FALSE);
+            list._SetCandStringLength(8);
+            ATOM atom = 0;
+            list._SetUIWnd(&list);
+            Assert::IsTrue(!!CBaseWindow::_InitWindowClass(L"DIME.Test.Wheel158", &atom));
+            const BOOL created = list.CBaseWindow::_Create(atom, WS_EX_TOOLWINDOW, WS_POPUP, nullptr, 100, 80);
+            const HWND window = list._GetWnd();
+            bool captured = false;
+            bool released = false;
+            if (created)
+            {
+                list._Show(TRUE);
+                captured = GetCapture() == window;
+                RECT bounds = {};
+                list._GetWindowRect(&bounds);
+                list._ObserveWheel({ bounds.right + 5, bounds.top });
+                released = list._ApplyWheelDismissal() && GetCapture() != window;
+                list._Destroy();
+            }
+            CBaseWindow::_UninitWindowClass(atom);
+            Assert::IsTrue(captured);
+            Assert::IsTrue(released, L"The hidden list still captures the mouse");
+        }
+
+        TEST_METHOD(Issue158_DocumentWheelCancelsCompositionOnce)
+        {
+            struct Candidate : CCandidateWindow
+            {
+                Candidate(int* count) : CCandidateWindow(Cancel, count, nullptr, FALSE) {}
+                static HRESULT Cancel(void* state, CANDWND_ACTION action)
+                {
+                    if (action == CANDWND_ACTION::CAND_CANCEL)
+                        ++*static_cast<int*>(state);
+                    return S_OK;
+                }
+                BOOL _GetWindowRect(LPRECT rect) override { return SetRect(rect, 20, 40, 100, 120); }
+                void _Show(BOOL) override {}
+            };
+            int cancellations = 0;
+            Candidate list(&cancellations);
+            list._ObserveWheel({ 30, 50 });
+            Assert::IsFalse(list._ApplyWheelDismissal());
+            Assert::AreEqual(0, cancellations);
+
+            list._ObserveWheel({ 110, 50 });
+            list._ObserveWheel({ 120, 50 });
+            Assert::AreEqual(0, cancellations);
+            Assert::IsTrue(list._ApplyWheelDismissal());
+            Assert::AreEqual(1, cancellations);
+            Assert::IsFalse(list._ApplyWheelDismissal());
+            Assert::AreEqual(1, cancellations);
+        }
+
+        TEST_METHOD(Issue158_HideOffscreenCandidatesUntilTheRangeReturns)
+        {
+            struct Candidate : CCandidateWindow
+            {
+                Candidate() : CCandidateWindow(nullptr, nullptr, nullptr, FALSE) {}
+                BOOL visible = TRUE;
+                BOOL _IsWindowVisible() override { return visible; }
+                void _Show(BOOL show) override { visible = show; }
+                void _Move(int, int) override {}
+                BOOL _GetClientRect(LPRECT rect) override { return SetRect(rect, 0, 0, 80, 40); }
+            };
+            CellLayoutContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            ui._StartLayout(&context, &context);
+            ui._pCandidateWnd = std::make_unique<Candidate>();
+            auto update = [&](RECT bounds, HRESULT result = S_OK) {
+                context.bounds = bounds;
+                context.result = result;
+                ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+                return ui._pCandidateWnd->_IsWindowVisible() != FALSE;
+            };
+            Assert::IsTrue(update({ 12, 90, 12, 110 }));
+            Assert::IsTrue(update({}, TS_E_NOLAYOUT));
+            context.isClipped = TRUE;
+            Assert::IsFalse(update({ 0, 178, 0, 178 }), L"Clipped range stayed visible");
+            Assert::IsTrue(update({ 663, 178, 679, 184 }));
+            context.isClipped = FALSE;
+            Assert::IsFalse(update({}), L"Offscreen candidates stayed visible");
+            Assert::IsFalse(update({}));
+            Assert::IsTrue(update({ 0, 0, 0, 20 }));
+            Assert::IsFalse(update({}));
+            ui.Show(FALSE);
+            Assert::IsFalse(update({ 12, 90, 12, 110 }));
         }
 
         TEST_METHOD(Issue140_KeepValidCaretUntilLayoutIsReady)

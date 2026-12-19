@@ -212,6 +212,7 @@ private:
 
 protected:
     std::unique_ptr<CCandidateWindow> _pCandidateWnd;
+    bool _candidateHiddenByLayout = false;
 	// One CNotifyWindow per NOTIFY_TYPE. Lazily instantiated by MakeNotifyWindow.
 	// Concurrency invariant (see docs/MULTI_NOTIFY.md): at most NOTIFY_REVERSE_LOOKUP
 	// and NOTIFY_SPECIAL_CODE coexist, both wiped together by ClearNotify on next

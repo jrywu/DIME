@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -49,6 +49,10 @@ enum class CANDWND_ACTION
 };
 
 typedef HRESULT (*CANDWNDCALLBACK)(void *pv, enum CANDWND_ACTION action);
+
+#ifdef DIME_UNIT_TESTING
+namespace DIMEIntegratedTests { class UIPresenterIntegrationTest; }
+#endif
 
 class CCandidateWindow : public CBaseWindow
 {
@@ -104,6 +108,14 @@ public:
     void _ResizeWindow();
 
 private:
+#ifdef DIME_UNIT_TESTING
+    friend class DIMEIntegratedTests::UIPresenterIntegrationTest;
+#endif
+    static LRESULT CALLBACK _WheelHook(int code, WPARAM message, LPARAM data);
+    void _StopWheelTracking();
+    bool _wheelPending = false;
+    void _ObserveWheel(POINT point);
+    bool _ApplyWheelDismissal();
     void _HandleMouseMsg(_In_ UINT mouseMsg, _In_ POINT point);
     void _DrawList(_In_ HDC dcHandle, _In_ UINT iIndex, _In_ RECT *prc);
     void _DrawPageIndicator(_In_ HDC dcHandle, _In_ UINT currentPage, _In_ RECT *prc);
