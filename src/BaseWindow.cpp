@@ -757,7 +757,9 @@ LRESULT CALLBACK CBaseWindow::_WindowProc(_In_ HWND wndHandle, UINT uMsg, _In_ W
 	{
 		return pv->_WindowProcCallback(wndHandle, uMsg, wParam, lParam);
 	}
-	return S_FALSE;
+	// The owner destroys its shadow. Let Windows answer other messages, including Java's component probe.
+	if (uMsg == WM_CLOSE) return 0;
+	return DefWindowProc(wndHandle, uMsg, wParam, lParam);
 }
 
 //+---------------------------------------------------------------------------

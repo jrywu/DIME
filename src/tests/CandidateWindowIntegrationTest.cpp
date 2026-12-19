@@ -215,6 +215,42 @@ namespace DIMEIntegratedTests
         }
 
         // IT-03-02: Shadow Window Test
+        static void CheckShadowMessages(DWORD style)
+        {
+            const UINT probe = RegisterWindowMessageW(L"SunAwtComponent");
+            Assert::IsTrue(probe != 0);
+
+            CCandidateRange range;
+            CCandidateWindow owner(TestCandidateCallback, nullptr, &range, FALSE);
+            CShadowWindow shadow(&owner);
+            ATOM atom = 0;
+            Assert::IsTrue(!!CBaseWindow::_InitWindowClass(L"DIME.Test.Shadow141", &atom));
+            const BOOL created = shadow._Create(atom, WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST,
+                                                WS_POPUP | style, nullptr, 100, 50);
+            const HWND hwnd = shadow._GetWnd();
+            const LRESULT reply = created ? SendMessageW(hwnd, probe, 0, 0) : -1;
+            if (created)
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            const BOOL survivedClose = IsWindow(hwnd);
+            shadow._Destroy();
+            CBaseWindow::_UninitWindowClass(atom);
+
+            Assert::IsTrue(!!created);
+            Assert::IsTrue(reply == 0, L"Java must not identify the shadow as an AWT component.");
+            Assert::IsTrue(!!survivedClose, L"The owner controls the shadow lifetime.");
+            Assert::IsFalse(!!IsWindow(hwnd));
+        }
+
+        TEST_METHOD(Issue141_CandidateShadow_RejectsAwtProbe)
+        {
+            CheckShadowMessages(WS_DISABLED);
+        }
+
+        TEST_METHOD(Issue141_NotificationShadow_RejectsAwtProbe)
+        {
+            CheckShadowMessages(0);
+        }
+
         TEST_METHOD(IT03_02_ShadowWindow_Create_Succeeds)
         {
             Logger::WriteMessage("Test: IT03_02_ShadowWindow_Create_Succeeds\n");
