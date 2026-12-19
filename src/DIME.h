@@ -138,7 +138,7 @@ public:
 	STDMETHODIMP GetReverseConversion(_In_ LANGID langid, _In_   REFGUID guidProfile, _In_ DWORD dwflag, _Out_ ITfReverseConversion **ppReverseConversion);
 
 	void _AsyncReverseConversion(_In_ ITfContext* pContext);
-	HRESULT _AsyncReverseConversionNotification(_In_ TfEditCookie ec,_In_ ITfContext *pContext);
+	HRESULT _AsyncReverseConversionNotification(TfEditCookie ec, ITfContext* pContext, CUIPresenter* expected);
 
 	void ReleaseReverseConversion();
 	 // Get language profile.

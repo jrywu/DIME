@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -42,7 +42,7 @@ class CDIME;
 class CEditSessionBase : public ITfEditSession
 {
 public:
-    CEditSessionBase(_In_ CDIME *pTextService, _In_ ITfContext *pContext);
+    CEditSessionBase(_In_opt_ CDIME *pTextService, _In_opt_ ITfContext *pContext);
     virtual ~CEditSessionBase();
 
     // IUnknown

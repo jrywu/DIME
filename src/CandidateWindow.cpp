@@ -1542,7 +1542,11 @@ BOOL CCandidateWindow::_SetSelectionInPage(int nPos)
         return FALSE;
     }
 
-    _currentSelection = *_PageIndex.GetAt(currentPage) + nPos;
+    const UINT start = *_PageIndex.GetAt(currentPage);
+    if (start >= _candidateList.Count() || pos >= _candidateList.Count() - start ||
+        (_pIndexRange && nPos >= _pIndexRange->Count()))
+        return FALSE;
+    _currentSelection = start + pos;
 
     return TRUE;
 }
@@ -1631,6 +1635,8 @@ BOOL CCandidateWindow::_MovePage(_In_ int offSet, _In_ BOOL isNotify)
         return TRUE;
     }
 
+    if (!_pIndexRange || !_pIndexRange->Count() || !_candidateList.Count())
+        return FALSE;
     int currentPage = 0;
     int selectionOffset = 0;
     int newPage = 0;
@@ -1659,7 +1665,7 @@ BOOL CCandidateWindow::_MovePage(_In_ int offSet, _In_ BOOL isNotify)
     // want adjustment to eliminate empty entries.
     //
     // We do this for keeping behavior inline with down level.
-    if (_pIndexRange && _currentSelection % _pIndexRange->Count() == 0 && 
+    if (_currentSelection % _pIndexRange->Count() == 0 &&
         _currentSelection == (INT) *_PageIndex.GetAt(currentPage)) 
     {
         _dontAdjustOnEmptyItemPage = TRUE;
@@ -1879,7 +1885,9 @@ Exit:
 BOOL CCandidateWindow::_AdjustPageIndexForSelection()
 {
 	if (_pIndexRange == nullptr) return FALSE;
-    UINT candidateListPageCnt = _pIndexRange->Count();
+    const UINT candidateListPageCnt = _pIndexRange->Count();
+    if (!candidateListPageCnt)
+        return FALSE;
     UINT* pNewPageIndex = nullptr;
     UINT newPageCnt = 0;
 

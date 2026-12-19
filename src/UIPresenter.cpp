@@ -756,13 +756,18 @@ void CUIPresenter::AddCandidateToUI(_In_ CDIMEArray<CCandidateListItem> *pCandid
 
 void CUIPresenter::SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem> *pCandidateList)
 {
-    if (!_pIndexRange || !pCandidateList || !_pCandidateWnd)
+    if (!_pCandidateWnd)
         return;
 
     _pCandidateWnd->_SetCandIndexRange(_pIndexRange);
-
-    UINT candCntInPage = _pIndexRange->Count();
-    UINT bufferSize = (pCandidateList->Count() + candCntInPage - 1) / candCntInPage;
+    const UINT candCntInPage = _pIndexRange ? _pIndexRange->Count() : 0;
+    if (!candCntInPage || !pCandidateList || !pCandidateList->Count())
+    {
+        _pCandidateWnd->_SetPageIndex(nullptr, 0);
+        _pCandidateWnd->_SetScrollInfo(0, 0);
+        return;
+    }
+    const UINT bufferSize = 1 + (pCandidateList->Count() - 1) / candCntInPage;
     std::vector<UINT> pageIndex(bufferSize);
 
     for (UINT i = 0; i < bufferSize; i++)

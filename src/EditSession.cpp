@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -42,7 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 //----------------------------------------------------------------------------
 
-CEditSessionBase::CEditSessionBase(_In_ CDIME *pTextService, _In_ ITfContext *pContext)
+CEditSessionBase::CEditSessionBase(_In_opt_ CDIME *pTextService, _In_opt_ ITfContext *pContext)
 {
     _refCount = 1;
     _pContext = pContext;
@@ -60,8 +60,10 @@ CEditSessionBase::CEditSessionBase(_In_ CDIME *pTextService, _In_ ITfContext *pC
 
 CEditSessionBase::~CEditSessionBase()
 {
-    _pContext->Release();
-    _pTextService->Release();
+    if (_pContext)
+        _pContext->Release();
+    if (_pTextService)
+        _pTextService->Release();
 }
 
 //+---------------------------------------------------------------------------

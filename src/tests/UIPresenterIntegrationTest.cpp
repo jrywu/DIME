@@ -576,6 +576,45 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
         }
 
+        TEST_METHOD(InputSafety_EmptySelectionKeysClearPagesAndRecover)
+        {
+            CCandidateRange keys;
+            CUIPresenter ui(nullptr, nullptr);
+            ui._pIndexRange = &keys;
+            ui._pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr, nullptr, &keys, FALSE);
+            auto& window = *ui._pCandidateWnd;
+            CDIMEArray<CCandidateListItem> items;
+            for (auto text : { L"A", L"B", L"C" })
+                items.Append()->_ItemString.Set(text, 1);
+            ui.AddCandidateToUI(&items, FALSE);
+            keys.Append();
+            keys.Append();
+            ui.SetPageIndexWithScrollInfo(&items);
+            Assert::AreEqual(2u, window._PageIndex.Count());
+            keys.Clear();
+            ui.SetPageIndexWithScrollInfo(&items);
+            Assert::AreEqual(0u, window._PageIndex.Count());
+            keys.Append();
+            keys.Append();
+            ui.SetPageIndexWithScrollInfo(&items);
+            Assert::IsTrue(!!window._MovePage(1, FALSE));
+            Assert::IsFalse(!!window._SetSelectionInPage(1));
+            Assert::IsTrue(!!window._SetSelectionInPage(0));
+        }
+
+        TEST_METHOD(InputSafety_EmptySelectionKeysStopNavigation)
+        {
+            CCandidateRange keys;
+            CCandidateWindow window(nullptr, nullptr, &keys, FALSE);
+            CCandidateListItem item;
+            item._ItemString.Set(L"A", 1);
+            window._AddString(&item, FALSE);
+            UINT page = 0;
+            window._SetPageIndex(&page, 1);
+            Assert::IsFalse(!!window._MovePage(1, FALSE));
+            Assert::IsFalse(!!window._AdjustPageIndexForSelection());
+        }
+
         TEST_METHOD(Lifetime_LayoutEndsBeforeSubscriptionReturns)
         {
             CellLayoutContext context;

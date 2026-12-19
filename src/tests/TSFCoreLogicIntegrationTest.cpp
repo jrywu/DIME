@@ -23,6 +23,7 @@
 #include "../TipCandidateList.h"
 #include "../TipCandidateString.h"
 #include "../Compartment.h"
+#include "../EditSession.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -131,6 +132,71 @@ namespace DIMEIntegratedTests
         // IT-06-01: Key Event Processing
         // Tests OnTestKeyDown and key handling
         // ========================================
+
+        TEST_METHOD(InputSafety_PartialEditSessionReleasesOnlyOwnedObjects)
+        {
+            struct Session : CEditSessionBase
+            {
+                using CEditSessionBase::CEditSessionBase;
+                STDMETHODIMP DoEditSession(TfEditCookie) override { return S_OK; }
+            };
+            StubTfContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            (new Session(nullptr, &context))->Release();
+            Assert::AreEqual(2UL, context.AddRef());
+            context.Release();
+            (new Session(ime, nullptr))->Release();
+            Assert::AreEqual(2UL, ime.p->AddRef());
+            ime.p->Release();
+            (new Session(nullptr, nullptr))->Release();
+        }
+
+        TEST_METHOD(InputSafety_ReverseLookupIgnoresReplacedPresenter)
+        {
+            struct DeferredContext : StubTfContext
+            {
+                CComPtr<ITfEditSession> pending;
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession* edit, DWORD, HRESULT* result) override
+                {
+                    pending = edit;
+                    *result = TF_S_ASYNC;
+                    return S_OK;
+                }
+            } context;
+            struct Provider : ITfReverseConversion
+            {
+                int calls = 0;
+                STDMETHODIMP QueryInterface(REFIID, void** out) override { *out = nullptr; return E_NOINTERFACE; }
+                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+                STDMETHODIMP_(ULONG) Release() override { return 1; }
+                STDMETHODIMP DoReverseConversion(LPCWSTR, ITfReverseConversionList** result) override
+                {
+                    ++calls;
+                    *result = nullptr;
+                    return S_FALSE;
+                }
+            } provider;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_pITfReverseConversion[static_cast<UINT>(Global::imeMode)] = &provider;
+            ime->_pUIPresenter = new CUIPresenter(ime, nullptr);
+            ime->_AsyncReverseConversion(&context);
+            Assert::IsNotNull(context.pending.p);
+            ime->_DisconnectUI();
+            ime->_pUIPresenter = new CUIPresenter(ime, nullptr);
+            context.pending->DoEditSession(1);
+            const int staleCalls = provider.calls;
+            context.pending.Release();
+            ime->_AsyncReverseConversion(&context);
+            Assert::IsNotNull(context.pending.p);
+            context.pending->DoEditSession(2);
+            context.pending.Release();
+            ime->_DisconnectUI();
+            ime->ReleaseReverseConversion();
+            Assert::AreEqual(0, staleCalls);
+            Assert::AreEqual(1, provider.calls);
+        }
 
         TEST_METHOD(Lifetime_DisconnectKeepsExternalReferencesValid)
         {

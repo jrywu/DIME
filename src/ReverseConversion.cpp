@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "DIME.h"
 #include "UIPresenter.h"
+#include <wrl/client.h>
 
 
 
@@ -47,11 +48,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 class CReverseConversionEditSession : public CEditSessionBase
 {
 public:
-    CReverseConversionEditSession(_In_ CDIME *pTextService, _In_ ITfContext *pContext) : CEditSessionBase(pTextService, pContext)
+    CReverseConversionEditSession(CDIME* service, ITfContext* context, CUIPresenter* presenter)
+        : CEditSessionBase(service, context), _presenter(presenter)
     {}
 
     // ITfEditSession
     STDMETHODIMP DoEditSession(TfEditCookie ec);
+
+private:
+    Microsoft::WRL::ComPtr<CUIPresenter> _presenter;
 };
 
 //+---------------------------------------------------------------------------
@@ -64,7 +69,7 @@ STDAPI CReverseConversionEditSession::DoEditSession(TfEditCookie ec)
 {
 	debugPrint(L"CReverseConversionEditSession::DoEditSession()\n");
 	if(_pTextService && _pContext) 
-		_pTextService->_AsyncReverseConversionNotification(ec, _pContext);
+		_pTextService->_AsyncReverseConversionNotification(ec, _pContext, _presenter.Get());
 	
     return S_OK;
 }
@@ -72,7 +77,9 @@ STDAPI CReverseConversionEditSession::DoEditSession(TfEditCookie ec)
 void CDIME::_AsyncReverseConversion(_In_ ITfContext* pContext)
 {
 	debugPrint(L"CDIME::_AsyncReverseConversion() pContext = %x\n", pContext);
-	CReverseConversionEditSession* pReverseConversionEditSession = new (std::nothrow) CReverseConversionEditSession(this, pContext);
+    if (!pContext || !_pUIPresenter)
+        return;
+    auto* pReverseConversionEditSession = new (std::nothrow) CReverseConversionEditSession(this, pContext, _pUIPresenter);
 
 	if ( pReverseConversionEditSession)
 	{
@@ -87,10 +94,16 @@ void CDIME::_AsyncReverseConversion(_In_ ITfContext* pContext)
 	
 }
 
-HRESULT CDIME::_AsyncReverseConversionNotification(_In_ TfEditCookie ec,_In_ ITfContext *pContext)
+HRESULT CDIME::_AsyncReverseConversionNotification(TfEditCookie ec, ITfContext* pContext, CUIPresenter* expected)
 {
 	ec;
 	debugPrint(L"CDIME::_AsyncReverseConversionNotification() pContext = %x\n", pContext);
+    if (!expected || expected != _pUIPresenter)
+        return S_FALSE;
+    const UINT mode = static_cast<UINT>(Global::imeMode);
+    Microsoft::WRL::ComPtr<ITfReverseConversion> provider(_pITfReverseConversion[mode]);
+    if (!provider)
+        return S_FALSE;
 	HRESULT hr = S_FALSE;
 	BSTR bstr = nullptr;
 	BSTR bstrResult = nullptr;
@@ -103,8 +116,7 @@ HRESULT CDIME::_AsyncReverseConversionNotification(_In_ TfEditCookie ec,_In_ ITf
 		hr = E_OUTOFMEMORY;
 		goto Exit;
 	}
-	ITfReverseConversion* pRC = _pITfReverseConversion[(UINT)Global::imeMode];
-	if(pRC && SUCCEEDED(pRC->DoReverseConversion(bstr, &reverseConversionList)) && reverseConversionList)
+    if (SUCCEEDED(provider->DoReverseConversion(bstr, &reverseConversionList)) && reverseConversionList)
 	{
 		UINT hasResult;
 		if(SUCCEEDED(reverseConversionList->GetLength(&hasResult)) && hasResult)
@@ -116,7 +128,10 @@ HRESULT CDIME::_AsyncReverseConversionNotification(_In_ TfEditCookie ec,_In_ ITf
 				if (pwch)
 				{
 					StringCchCopy(pwch, SysStringLen(bstrResult)+1, (WCHAR*) bstrResult);
-					_pUIPresenter->ShowNotifyText(&reverseConvNotify.Set(pwch, wcslen(pwch)), 0, 0, NOTIFY_TYPE::NOTIFY_REVERSE_LOOKUP);
+                    if (expected != _pUIPresenter || mode != static_cast<UINT>(Global::imeMode) ||
+                        provider.Get() != _pITfReverseConversion[mode])
+                        goto Exit;
+                    expected->ShowNotifyText(&reverseConvNotify.Set(pwch, wcslen(pwch)), 0, 0, NOTIFY_TYPE::NOTIFY_REVERSE_LOOKUP);
 				}
 			}
 		}
