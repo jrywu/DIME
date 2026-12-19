@@ -605,9 +605,15 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 				}
 				return TRUE;
 			}
-			case VK_BACK:   if (pKeyState) { pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE; pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL; } return TRUE;
+			case VK_BACK:
 			case VK_INSERT:
 			case VK_DELETE:
+				if (pKeyState)
+				{
+					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
+					pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL;
+				}
+				return candidateMode != CANDIDATE_MODE::CANDIDATE_PHRASE;
 			case VK_ESCAPE: if (pKeyState) { pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE; pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL; } return TRUE;
 		}
 		// Check if the key is valid cand selkeys and set corersponding pKeystate category&function.
@@ -615,30 +621,24 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 		{
 			return TRUE;
 		}
-		// User send next valid keystroke without select cand.  Select the first item and start new composition
-		if (IsVirtualKeyKeystrokeComposition(uCode, pwch, pKeyState, KEYSTROKE_FUNCTION::FUNCTION_NONE))
+		// Associated phrases are optional. Only explicit list commands can change normal input.
+		if (candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
 		{
-			if (pKeyState && candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL)
-			{ 
+			if (uCode == VK_SHIFT)
+				return FALSE;
+			candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
+		}
+		else if (IsVirtualKeyKeystrokeComposition(uCode, pwch, pKeyState, KEYSTROKE_FUNCTION::FUNCTION_NONE))
+		{
+			if (pKeyState)
+			{
 				pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
 				pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_FINALIZE_CANDIDATELIST_AND_INPUT;
 			}
 			return TRUE;
 		}
-		
 	}
-    // cancel associated phrase with anykey except shift
-	if (candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE
-	&& uCode != VK_SHIFT)
-	{
-	if (pKeyState)
-	{
-	pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
-	pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL;
-	}
-	return FALSE;
-	}
-	
+
 	// Handle Shift+printable ASCII for English input mode-----------------------------------------------------
 	// Only when not composing (empty buffer)
 	// Note: Shift+Space is handled by the preserved key system (OnPreservedKey)

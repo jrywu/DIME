@@ -754,6 +754,57 @@ namespace DIMEIntegratedTests
                 L"Esc in phrase mode must cancel the phrase candidate.");
         }
 
+        TEST_METHOD(Issue142_PhraseShiftSlash_StartsWildcardComposition)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            _KEYSTROKE_STATE normal = {}, phrase = {};
+            WCHAR first = L'?', second = L'?';
+            const auto saved = Global::ModifiersValue;
+            Global::ModifiersValue = TF_MOD_SHIFT;
+            BOOL direct = engine.IsVirtualKeyNeed(VK_OEM_2, &first, FALSE,
+                CANDIDATE_MODE::CANDIDATE_NONE, FALSE, 0, -1, &normal);
+            BOOL associated = engine.IsVirtualKeyNeed(VK_OEM_2, &second, TRUE,
+                CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &phrase);
+            Global::ModifiersValue = saved;
+
+            Assert::IsTrue(direct && associated);
+            Assert::IsTrue(normal.Function == KEYSTROKE_FUNCTION::FUNCTION_INPUT);
+            Assert::IsTrue(phrase.Category == normal.Category && phrase.Function == normal.Function);
+            Assert::IsTrue(first == second);
+        }
+
+        TEST_METHOD(Issue142_PhraseEditingKeys_ReachApplication)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT };
+            for (UINT key : keys)
+            {
+                _KEYSTROKE_STATE state = {};
+                WCHAR wch = key == VK_BACK ? L'\b' : 0;
+                Assert::IsFalse(engine.IsVirtualKeyNeed(key, &wch, TRUE,
+                    CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state) != FALSE);
+                Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
+            }
+        }
+
+        TEST_METHOD(Issue142_ShiftDigit_SelectsPhrase)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            auto key = engine.GetCandidateListIndexRange()->Append();
+            Assert::IsNotNull(key);
+            key->Printable = L'!';
+            key->Index = 1;
+            key->Modifiers = TF_MOD_SHIFT;
+            WCHAR wch = L'!';
+            _KEYSTROKE_STATE state = {};
+            const auto saved = Global::ModifiersValue;
+            Global::ModifiersValue = TF_MOD_SHIFT;
+            BOOL eaten = engine.IsVirtualKeyNeed('1', &wch, TRUE,
+                CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 1, -1, &state);
+            Global::ModifiersValue = saved;
+            Assert::IsTrue(eaten && state.Function == KEYSTROKE_FUNCTION::FUNCTION_SELECT_BY_NUMBER);
+        }
+
         TEST_METHOD(Issue142_PhraseShiftOnly_DoesNotCancelCandidate)
         {
             CCompositionProcessorEngine engine(nullptr);

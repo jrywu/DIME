@@ -59,6 +59,14 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
     {
         return S_FALSE;
     }
+    // Ordinary input dismisses a phrase suggestion without accepting a highlighted item.
+    // Keep the dismissal and the new input in the same TSF edit session.
+    if (_pTextService->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE &&
+        _KeyState.Category == KEYSTROKE_CATEGORY::CATEGORY_COMPOSING &&
+        _KeyState.Function != KEYSTROKE_FUNCTION::FUNCTION_CANCEL)
+    {
+        _pTextService->_HandleCancel(ec, _pContext);
+    }
     HRESULT hResult = S_OK;
 
     CKeyStateCategoryFactory* pKeyStateCategoryFactory = CKeyStateCategoryFactory::Instance();
