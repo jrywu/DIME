@@ -41,7 +41,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
-#include <memory> // Include for smart pointers
+#include <memory>
+#include <wrl/client.h>
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -68,7 +69,6 @@ CUIPresenter::CUIPresenter(_In_ CDIME *pTextService, CCompositionProcessorEngine
     _updatedFlags = 0;
     _uiElementId = (DWORD)-1;
     _isShowMode = TRUE;
-    _refCount = 1;
 
     // Initialize locations off-screen
     _candLocation = { UI::DEFAULT_WINDOW_X, UI::DEFAULT_WINDOW_Y };
@@ -86,8 +86,17 @@ CUIPresenter::CUIPresenter(_In_ CDIME *pTextService, CCompositionProcessorEngine
 CUIPresenter::~CUIPresenter()
 {
     debugPrint(L"CUIPresenter::~CUIPresenter() destructor");
+    Shutdown();
+}
+
+void CUIPresenter::Shutdown()
+{
+    if (_shutdown)
+        return;
+    _shutdown = true;
     _EndCandidateList();
     DisposeNotifyWindow();
+    _pIndexRange = nullptr;
     if (_pTextService)
     {
         _pTextService->Release();
@@ -147,11 +156,7 @@ STDAPI CUIPresenter::QueryInterface(REFIID riid, _Outptr_ void **ppvObj)
 
 STDAPI_(ULONG) CUIPresenter::AddRef()
 {
-    // Increment both refcounts to maintain consistency
-    // Parent class manages ITfTextLayoutSink refcount
-    // This class manages overall COM object refcount
-    CTfTextLayoutSink::AddRef();
-    return ++_refCount;
+    return CTfTextLayoutSink::AddRef();
 }
 
 //+---------------------------------------------------------------------------
@@ -162,23 +167,7 @@ STDAPI_(ULONG) CUIPresenter::AddRef()
 
 STDAPI_(ULONG) CUIPresenter::Release()
 {
-    // Must decrement our refcount first and check for zero
-    // before calling parent Release, because parent Release
-    // may delete the object if its refcount hits zero
-    LONG cr = --_refCount;
-
-    assert(_refCount >= 0);
-
-    if (_refCount == 0)
-    {
-        delete this;  // Destructor calls parent destructor which will handle parent refcount
-        return 0;
-    }
-
-    // Still alive, so also decrement parent refcount
-    CTfTextLayoutSink::Release();
-
-    return cr;
+    return CTfTextLayoutSink::Release();
 }
 
 //+---------------------------------------------------------------------------
@@ -687,9 +676,11 @@ Exit:
 void CUIPresenter::_EndCandidateList()
 {
 	debugPrint(L"CUIPresenter::_EndCandidateList()");
+    if (_endingCandidates)
+        return;
+    _endingCandidates = true;
     _worksheet = {};
-    
-	EndUIElement();
+    EndUIElement();
 	_ClearCandidateList();
 	//ClearNotify(); //should not clear notify to preserve array special code notify
 	_UpdateUIElement();
@@ -697,7 +688,7 @@ void CUIPresenter::_EndCandidateList()
     DisposeCandidateWindow();
 
     _EndLayout();
-
+    _endingCandidates = false;
 }
 
 //+---------------------------------------------------------------------------
@@ -1021,11 +1012,11 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 	POINT notifyPt = {0, 0};
 
 	ITfContext *pContext =  _GetContextDocument();
-	ITfContextView * pView = nullptr;
-	HWND parentWndHandle;
+	Microsoft::WRL::ComPtr<ITfContextView> pView;
+    HWND parentWndHandle = nullptr;
 	POINT caretPt = { 0, 0 };
 	
-	if (pContext && SUCCEEDED(pContext->GetActiveView(&pView)))
+	if (pContext && SUCCEEDED(pContext->GetActiveView(&pView)) && pView)
 	{
 		debugPrint(L"parentWndHandle got from pContext");
 		pView->GetWnd(&parentWndHandle);
@@ -1195,9 +1186,9 @@ HRESULT CUIPresenter::_NotifyChangeNotification(_In_ enum NOTIFY_WND action, _In
 			                 || isHintSlot;
 			if (needProbe && _pTextService && _GetContextDocument() == nullptr)  //layout is not started. we need to do probecomposition to start layout
 			{
-				ITfContext* pContext = nullptr;
-				ITfThreadMgr* pThreadMgr = nullptr;
-				ITfDocumentMgr* pDocumentMgr = nullptr;
+                Microsoft::WRL::ComPtr<ITfContext> pContext;
+                ITfThreadMgr* pThreadMgr = nullptr;
+                Microsoft::WRL::ComPtr<ITfDocumentMgr> pDocumentMgr;
 				pThreadMgr = _pTextService->_GetThreadMgr();
 				if (pThreadMgr)
 				{
@@ -1206,7 +1197,7 @@ HRESULT CUIPresenter::_NotifyChangeNotification(_In_ enum NOTIFY_WND action, _In
 						if(SUCCEEDED(pDocumentMgr->GetTop(&pContext)) && pContext)
 						{
 							ShowNotify(TRUE, 0, (UINT) wParam, nt);
-							_pTextService->_ProbeComposition(pContext);
+							_pTextService->_ProbeComposition(pContext.Get());
 						}
 
 					}
@@ -1341,7 +1332,7 @@ HRESULT CUIPresenter::_UpdateUIElement()
 {
 	
     HRESULT hr = S_OK;
-	if(_pTextService == nullptr) return hr;
+	if (!_pTextService || _uiElementId == static_cast<DWORD>(-1)) return hr;
     ITfThreadMgr* pThreadMgr = _pTextService->_GetThreadMgr();
     if (nullptr == pThreadMgr)
     {
@@ -1544,7 +1535,9 @@ HRESULT CUIPresenter::EndUIElement()
     hr = pThreadMgr->QueryInterface(IID_ITfUIElementMgr, (void **)&pUIElementMgr);
     if (hr == S_OK && pUIElementMgr)
     {
-        pUIElementMgr->EndUIElement(_uiElementId);
+        const auto id = _uiElementId;
+        _uiElementId = static_cast<DWORD>(-1);
+        pUIElementMgr->EndUIElement(id);
         pUIElementMgr->Release();
     }
 
@@ -1568,7 +1561,7 @@ HRESULT CUIPresenter::MakeNotifyWindow(_In_opt_ ITfContext *pContextDocument, _I
     if (nullptr == slot)	return S_FALSE;
 
 	HWND parentWndHandle = nullptr;
-    ITfContextView* pView = nullptr;
+    Microsoft::WRL::ComPtr<ITfContextView> pView;
     if (pContextDocument && SUCCEEDED(pContextDocument->GetActiveView(&pView)) && pView)
     {
         pView->GetWnd(&parentWndHandle);
@@ -1752,9 +1745,9 @@ void CUIPresenter::ResetCompRange()
 void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT delayShow, _In_opt_ UINT timeToHide, _In_opt_ NOTIFY_TYPE notifyType)
 {
 	//if(pNotifyText) debugPrint(L"CUIPresenter::ShowNotifyText(): text = %s, delayShow = %d, timeTimeHide = %d, notifyType= %d, _inFocus = %d, ", pNotifyText->Get(), delayShow, timeToHide, notifyType, _inFocus);
-	ITfContext* pContext = _GetContextDocument();
-	ITfThreadMgr* pThreadMgr = nullptr;
-	ITfDocumentMgr* pDocumentMgr = nullptr;
+    Microsoft::WRL::ComPtr<ITfContext> pContext(_GetContextDocument());
+    ITfThreadMgr* pThreadMgr = nullptr;
+    Microsoft::WRL::ComPtr<ITfDocumentMgr> pDocumentMgr;
 
 	size_t idx = (size_t)notifyType;
 	if (idx >= _pNotifyWnds.size()) return;
@@ -1782,7 +1775,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 
 	if(pContext != nullptr)
 	{
-		if(MakeNotifyWindow(pContext, pNotifyText, notifyType)== S_OK)
+		if(MakeNotifyWindow(pContext.Get(), pNotifyText, notifyType)== S_OK)
 		{
 
 			if (CConfig::GetEffectiveDarkMode())
@@ -1793,18 +1786,15 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 			_SetNotifyTextColor(CConfig::GetLightItemColor(), CConfig::GetLightItemBGColor());
 
 			HWND parentWndHandle = nullptr;
-			ITfContextView* pView = nullptr;
+            Microsoft::WRL::ComPtr<ITfContextView> pView;
 
 			if (SUCCEEDED(pContext->GetActiveView(&pView)) && pView)
 			{
 				pView->GetWnd(&parentWndHandle);
 				debugPrint(L" parentWndHandle = %x , FocusHwnd = %x, ActiveHwnd =%x, ForeGroundHWnd = %x", parentWndHandle, GetFocus(), GetActiveWindow(), GetForegroundWindow());
-				GUITHREADINFO* guiInfo = new GUITHREADINFO;
-				if(guiInfo == nullptr) return;
-
-				POINT* pt = nullptr;
-				guiInfo->cbSize = sizeof(GUITHREADINFO);
-				GetGUIThreadInfo(NULL, guiInfo);
+                GUITHREADINFO info = {};
+                info.cbSize = sizeof(info);
+                const bool haveInfo = GetGUIThreadInfo(0, &info) != FALSE;
 				// Issue #127: for transient slots (compositional hints + BEEP),
 				// refresh _notifyLocation each show so a stale value from an earlier
 				// show does not stick. The probe call below (also widened) will
@@ -1821,26 +1811,14 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// case too — not just the uninitialised case — to avoid reusing a stale
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
-				if(guiInfo && parentWndHandle)
+				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.
-					pt = new POINT;
-					if(pt == nullptr) return;
-					// Check raw rcCaret BEFORE ClientToScreen. Firefox/Chromium return
-					// rcCaret={0,0,0,0}; ClientToScreen then maps that to the window's
-					// screen origin (non-zero), which would wrongly overwrite a cached
-					// valid position with the browser window's top-left corner.
-					BOOL validCaretPos = (guiInfo->rcCaret.left   != 0 || guiInfo->rcCaret.top    != 0
-					                   || guiInfo->rcCaret.right  != 0 || guiInfo->rcCaret.bottom != 0);
-					pt->x = guiInfo->rcCaret.left;
-					pt->y = guiInfo->rcCaret.bottom;
-					ClientToScreen(parentWndHandle, pt);
-					debugPrint(L"current caret position from GetGUIThreadInfo, x = %d, y = %d", pt->x, pt->y);
-					// Only update when rcCaret is non-zero. When validCaretPos=FALSE,
-					// pt (after ClientToScreen) is the browser window's screen origin —
-					// not the caret — so we must not write it even for initialisation.
-					if (validCaretPos) {
-						if (refreshLocation || _notifyLocation.x < 0) _notifyLocation.x = pt->x;
-						if (refreshLocation || _notifyLocation.y < 0) _notifyLocation.y = pt->y;
+                    POINT pt = { info.rcCaret.left, info.rcCaret.bottom };
+                    if ((info.rcCaret.left || info.rcCaret.top || info.rcCaret.right || info.rcCaret.bottom) &&
+                        ClientToScreen(parentWndHandle, &pt))
+                    {
+                        if (refreshLocation || _notifyLocation.x < 0) _notifyLocation.x = pt.x;
+                        if (refreshLocation || _notifyLocation.y < 0) _notifyLocation.y = pt.y;
 						caretUpdated = TRUE;
 					}
 				}
@@ -1936,7 +1914,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				       || notifyType == NOTIFY_TYPE::NOTIFY_REVERSE_LOOKUP
 				       || notifyType == NOTIFY_TYPE::NOTIFY_SPECIAL_CODE
 				       || notifyType == NOTIFY_TYPE::NOTIFY_BEEP) )
-					_pTextService->_ProbeComposition(pContext);
+					_pTextService->_ProbeComposition(pContext.Get());
 
 			}
 
@@ -1970,21 +1948,15 @@ HRESULT CUIPresenter::MakeCandidateWindow(_In_ ITfContext *pContextDocument, _In
 {
     HRESULT hr = S_OK;
 
-    if (nullptr != _pCandidateWnd || _pTextService == nullptr)
-    {
-        hr = E_FAIL;
-		goto Exit;
-    }
+    if (_pCandidateWnd || !_pTextService)
+        return E_FAIL;
 
-	_pCandidateWnd = std::make_unique <CCandidateWindow>(_CandWndCallback, this, _pIndexRange, _pTextService->_IsStoreAppMode());
-    if (_pCandidateWnd == nullptr)
-    {
-        hr = E_OUTOFMEMORY;
-        goto Exit;
-    }
+    _pCandidateWnd = std::make_unique<CCandidateWindow>(_CandWndCallback, this, _pIndexRange, _pTextService->_IsStoreAppMode());
+    if (!_pCandidateWnd)
+        return E_OUTOFMEMORY;
 
     HWND parentWndHandle = nullptr;
-    ITfContextView* pView = nullptr;
+    Microsoft::WRL::ComPtr<ITfContextView> pView;
     if (pContextDocument && SUCCEEDED(pContextDocument->GetActiveView(&pView)) && pView)
     {
         pView->GetWnd(&parentWndHandle);

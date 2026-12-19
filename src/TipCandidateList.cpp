@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include "private.h"
+#include "Globals.h"
 #include "TipCandidateList.h"
 #include "EnumTfCandidates.h"
 #include "TipCandidateString.h"
@@ -68,12 +69,16 @@ HRESULT CTipCandidateList::CreateInstance(REFIID riid, _Outptr_ void **ppvObj, s
         return E_OUTOFMEMORY;
     }
 
-    return ((CTipCandidateList*)(*ppvObj))->QueryInterface(riid, ppvObj);
+    auto* instance = static_cast<CTipCandidateList*>(*ppvObj);
+    HRESULT hr = instance->QueryInterface(riid, ppvObj);
+    instance->Release();
+    return hr;
 }
 
 CTipCandidateList::CTipCandidateList(size_t candStrReserveSize)
 {
-    _refCount = 0;
+    _refCount = 1;
+    DllAddRef();
 
     if (0 < candStrReserveSize)
     {
@@ -92,6 +97,7 @@ CTipCandidateList::~CTipCandidateList()
         }
     }
     _tfCandStrList.Clear();
+    DllRelease();
 }
 
 STDMETHODIMP CTipCandidateList::QueryInterface(REFIID riid, _Outptr_ void **ppvObj)
@@ -165,23 +171,8 @@ STDMETHODIMP CTipCandidateList::GetCandidate(ULONG nIndex, _Outptr_result_mayben
         {
             if (nIndex == indexCur)
             {
-                BSTR bstr=L"";
-                CTipCandidateString* pTipCandidateStrCur = (CTipCandidateString*)(*ppCandStrCur);
-                if(pTipCandidateStrCur) 
-					pTipCandidateStrCur->GetString(&bstr);
-
-                CTipCandidateString::CreateInstance(IID_ITfCandidateString, (void**)ppCandStr);
-
-                if (nullptr != (*ppCandStr))
-                {
-                    CTipCandidateString* pTipCandidateStr = (CTipCandidateString*)(*ppCandStr);
-                    if (pTipCandidateStr)
-                    {
-                        pTipCandidateStr->SetString((LPCWSTR)bstr, SysStringLen(bstr));
-                    }
-                }
-
-                SysFreeString(bstr); // Free BSTR after use
+                (*ppCandStrCur)->AddRef();
+                *ppCandStr = *ppCandStrCur;
                 break;
             }
         }
@@ -214,22 +205,13 @@ STDMETHODIMP CTipCandidateList::SetCandidate(_In_ ITfCandidateString **ppCandStr
         return E_POINTER;
     }
 
-    // Use smart pointer to manage the candidate string
-    std::unique_ptr<ITfCandidateString*> candidate(new (std::nothrow) ITfCandidateString*(*ppCandStr));
-    if (!candidate)
-    {
-        return E_OUTOFMEMORY;
-    }
+    if (!*ppCandStr)
+        return E_POINTER;
 
-    ITfCandidateString** ppCandLast = _tfCandStrList.Append();
-    if (ppCandLast)
-    {
-        *ppCandLast = *candidate.release(); // Transfer ownership
-    }
-    else
-    {
+    auto** slot = _tfCandStrList.Append();
+    if (!slot)
         return E_OUTOFMEMORY;
-    }
-
+    *slot = *ppCandStr;
+    (*slot)->AddRef();
     return S_OK;
 }

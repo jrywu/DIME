@@ -19,6 +19,10 @@
 #include "../Globals.h"
 #include "../Config.h"
 #include "../CompositionProcessorEngine.h"
+#include "../SearchCandidateProvider.h"
+#include "../TipCandidateList.h"
+#include "../TipCandidateString.h"
+#include "../Compartment.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -127,6 +131,164 @@ namespace DIMEIntegratedTests
         // IT-06-01: Key Event Processing
         // Tests OnTestKeyDown and key handling
         // ========================================
+
+        TEST_METHOD(Lifetime_DisconnectKeepsExternalReferencesValid)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            unsigned calls = 0;
+            auto callback = [](void* owner, REFGUID) -> HRESULT {
+                ++*static_cast<unsigned*>(owner);
+                return S_OK;
+            };
+            auto* sink = new CCompartmentEventSink(callback, &calls);
+            ime->_pCompartmentIMEModeEventSink = sink;
+            sink->AddRef();
+            sink->OnChange(GUID_NULL);
+            auto* ui = new CUIPresenter(ime, nullptr);
+            ime->_pUIPresenter = ui;
+            ui->AddRef();
+            ime->_DisconnectUI();
+            ime->_DisconnectUI();
+            Assert::AreEqual(S_OK, sink->OnChange(GUID_NULL));
+            Assert::AreEqual(1u, calls);
+            Assert::AreEqual(0UL, sink->Release());
+            Assert::IsNull(ui->_GetContextDocument());
+            Assert::AreEqual(0UL, ui->Release());
+        }
+
+        TEST_METHOD(Lifetime_ReverseConversionRetainsCallerReference)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CComPtr<ITfReverseConversion> first, second;
+            Assert::AreEqual(E_NOTIMPL, ime->GetReverseConversion(0, GUID_NULL, 0, &first));
+            Assert::IsNull(first.p);
+            const GUID profile = Global::imeMode == IME_MODE::IME_MODE_DAYI ?
+                Global::DIMEArrayGuidProfile : Global::DIMEDayiGuidProfile;
+            Assert::AreEqual(S_OK, ime->GetReverseConversion(0, profile, 0, &first));
+            Assert::AreEqual(S_OK, ime->GetReverseConversion(0, profile, 0, &second));
+            first.Release();
+            ime->ReleaseReverseConversion();
+            Assert::AreEqual(2UL, second.p->AddRef());
+            second.p->Release();
+            Assert::AreEqual(E_POINTER, second->DoReverseConversion(L"X", nullptr));
+        }
+
+        TEST_METHOD(Lifetime_LayoutDetachesBeforeContextRelease)
+        {
+            struct Context : StubTfContext
+            {
+                CTfTextLayoutSink* sink = nullptr;
+                unsigned calls = 0;
+                STDMETHODIMP_(ULONG) Release() override
+                {
+                    if (++calls == 1)
+                        sink->_EndLayout();
+                    return 1;
+                }
+            } context;
+            CUIPresenter ui(nullptr, nullptr);
+            context.sink = &ui;
+            ui._StartLayout(&context, nullptr);
+            ui._EndLayout();
+            ui._EndLayout();
+            Assert::AreEqual(1u, context.calls);
+            Assert::IsNull(ui._GetContextDocument());
+        }
+
+        TEST_METHOD(Lifetime_CompositionCanEndInsideCallback)
+        {
+            struct Composition : ITfComposition
+            {
+                CDIME* service = nullptr;
+                unsigned ends = 0, releases = 0;
+                STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
+                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+                STDMETHODIMP_(ULONG) Release() override { ++releases; return 1; }
+                STDMETHODIMP GetRange(ITfRange**) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP EndComposition(TfEditCookie ec) override
+                {
+                    Assert::IsNull(service->_pComposition);
+                    if (++ends == 1)
+                        service->_TerminateComposition(ec, nullptr);
+                    return S_OK;
+                }
+            } active;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            active.service = ime;
+            ime->_pComposition = &active;
+            Composition stale;
+            ime->_TerminateComposition(1, nullptr, TRUE, &stale);
+            Assert::IsTrue(ime->_pComposition == &active);
+            ime->_TerminateComposition(1, nullptr);
+            Assert::AreEqual(1u, active.ends);
+            Assert::AreEqual(1u, active.releases);
+            Assert::IsNull(ime->_pComposition);
+        }
+
+        TEST_METHOD(Lifetime_ProviderSurvivesClientRelease)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Assert::AreEqual(S_OK, CSearchCandidateProvider::CreateInstance(
+                &ime->_pITfFnSearchCandidateProvider, ime));
+            for (int i = 0; i < 2; ++i)
+            {
+                IUnknown* client = nullptr;
+                Assert::AreEqual(S_OK, ime->GetFunction(GUID_NULL, __uuidof(ITfFnSearchCandidateProvider), &client));
+                Assert::AreEqual(1UL, client->Release());
+            }
+            CComPtr<ITfFnSearchCandidateProvider> held = ime->_pITfFnSearchCandidateProvider;
+            ime->_UninitFunctionProviderSink();
+            Assert::IsNull(ime->_pITfFnSearchCandidateProvider);
+            ime.Release();
+            CComPtr<ITfCandidateList> results;
+            Assert::AreEqual(E_FAIL, held->GetSearchCandidates(nullptr, nullptr, &results));
+        }
+
+        TEST_METHOD(Lifetime_EnumeratorAndCloneOwnTheirCandidates)
+        {
+            CComPtr<ITfCandidateList> list;
+            Assert::AreEqual(S_OK, CTipCandidateList::CreateInstance(&list));
+            Assert::AreEqual(2UL, list.p->AddRef());
+            list.p->Release();
+            for (ULONG i = 0; i < 2; ++i)
+            {
+                CComPtr<CTipCandidateString> candidate;
+                Assert::AreEqual(S_OK, CTipCandidateString::CreateInstance(&candidate));
+                candidate->SetIndex(i);
+                ITfCandidateString* item = candidate;
+                Assert::AreEqual(S_OK, static_cast<CTipCandidateList*>(list.p)->SetCandidate(&item));
+            }
+            CComPtr<ITfCandidateString> last;
+            Assert::AreEqual(S_OK, list->GetCandidate(1, &last));
+            CComPtr<IEnumTfCandidates> entries, clone;
+            Assert::AreEqual(S_OK, list->EnumCandidates(&entries));
+            Assert::AreEqual(S_OK, entries->Clone(&clone));
+            list.Release();
+            entries.Release();
+            ULONG lastIndex = 0;
+            Assert::AreEqual(S_OK, last->GetIndex(&lastIndex));
+            Assert::AreEqual(1UL, lastIndex);
+            last.Release();
+            ITfCandidateString* items[2] = {};
+            ULONG fetched = 0;
+            Assert::AreEqual(S_OK, clone->Next(2, items, &fetched));
+            Assert::AreEqual(2UL, fetched);
+            clone.Release();
+            for (ULONG i = 0; i < 2; ++i)
+            {
+                Assert::IsNotNull(items[i]);
+                ULONG index = 99;
+                Assert::AreEqual(S_OK, items[i]->GetIndex(&index));
+                Assert::AreEqual(i, index);
+                Assert::AreEqual(0UL, items[i]->Release());
+            }
+        }
 
         TEST_METHOD(Issue156_KeyboardAndEmptyFlagsRemainIndependent)
         {

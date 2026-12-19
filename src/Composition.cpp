@@ -51,26 +51,17 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
 {
 	debugPrint(L"CDIME::OnCompositionTerminated()");
 	HRESULT hr = S_OK;
-    ITfContext* pContext = _pContext;
-   
-	// Clear dummy composition
-	_RemoveDummyCompositionForComposing(ecWrite, pComposition);
-	
-    // Clear display attribute and end composition, _EndComposition will release composition for us
-     if (pContext)
-    {
-        pContext->AddRef();
-	}
-	
-
-	_EndComposition(pContext);
-	_DeleteCandidateList(TRUE, pContext);
-	
-	if (pContext)
-	{
-		pContext->Release();
-        pContext = nullptr;
-    }
+    if (!pComposition || pComposition != _pComposition)
+        return S_OK;
+    auto* context = _pContext;
+    _pContext = nullptr;
+    _pComposition = nullptr;
+    _RemoveDummyCompositionForComposing(ecWrite, pComposition);
+    if (!_pComposition)
+        _DeleteCandidateList(TRUE, context);
+    pComposition->Release();
+    if (context)
+        context->Release();
     return hr;
 }
 
@@ -585,6 +576,8 @@ BOOL CDIME::_SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *pContext)
 	debugPrint(L"CDIME::_SetCompositionLanguage()");
     HRESULT hr = S_OK;
     BOOL ret = TRUE;
+    ITfRange* pRangeComposition = nullptr;
+    ITfProperty* pLanguageProperty = nullptr;
 
 	if (pContext == nullptr || _pComposition == nullptr)
     {
@@ -593,10 +586,6 @@ BOOL CDIME::_SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *pContext)
         goto Exit;
     }
 
-    ITfRange* pRangeComposition = nullptr;
-    ITfProperty* pLanguageProperty = nullptr;
-
-    // we need a range and the context it lives in
     hr = _pComposition->GetRange(&pRangeComposition);
     if (FAILED(hr) || pRangeComposition == nullptr)
     {
@@ -638,10 +627,11 @@ BOOL CDIME::_SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *pContext)
         goto Exit;
     }
 
-    pLanguageProperty->Release();
-    pRangeComposition->Release();
-
 Exit:
+    if (pLanguageProperty)
+        pLanguageProperty->Release();
+    if (pRangeComposition)
+        pRangeComposition->Release();
     return ret;
 }
 
@@ -773,7 +763,7 @@ HRESULT CDIME::_ProbeCompositionRangeNotification(_In_ TfEditCookie ec, _In_ ITf
 			if (rectIsReliable)
 			{
 				ITfDocumentMgr* pDocumgr = nullptr;
-				if (SUCCEEDED(pContext->GetDocumentMgr(&pDocumgr)) && pDocumgr && _pThreadMgr)
+				if (_pThreadMgr && SUCCEEDED(pContext->GetDocumentMgr(&pDocumgr)) && pDocumgr)
 				{
 					ITfDocumentMgr* pFocusDocuMgr = nullptr;
 					_pThreadMgr->GetFocus(&pFocusDocuMgr);
@@ -781,6 +771,8 @@ HRESULT CDIME::_ProbeCompositionRangeNotification(_In_ TfEditCookie ec, _In_ ITf
 						_pUIPresenter->_LayoutChangeNotification(&rcExt);
 					else
 						_pUIPresenter->ClearNotify();
+                    if (pFocusDocuMgr)
+                        pFocusDocuMgr->Release();
 					pDocumgr->Release();
 				}
 			}

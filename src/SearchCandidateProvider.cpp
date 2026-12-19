@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include "private.h"
+#include "Globals.h"
 #include "SearchCandidateProvider.h"
 #include <new>
 #include "DIME.h"
@@ -81,7 +82,10 @@ HRESULT CSearchCandidateProvider::CreateInstance(REFIID riid, _Outptr_ void **pp
         return E_OUTOFMEMORY;
     }
 
-    return ((CSearchCandidateProvider*)(*ppvObj))->QueryInterface(riid, ppvObj);
+    auto* instance = static_cast<CSearchCandidateProvider*>(*ppvObj);
+    HRESULT hr = instance->QueryInterface(riid, ppvObj);
+    instance->Release();
+    return hr;
 }
 
 /*------------------------------------------------------------------------------
@@ -94,7 +98,8 @@ CSearchCandidateProvider::CSearchCandidateProvider(_In_ ITfTextInputProcessorEx 
     assert(ptip != nullptr);
 
     _pTip = ptip;
-    _refCount = 0;
+    _refCount = 1;
+    DllAddRef();
 }
 
 /*------------------------------------------------------------------------------
@@ -103,7 +108,8 @@ destructor of CSearchCandidateProvider
 
 ------------------------------------------------------------------------------*/
 CSearchCandidateProvider::~CSearchCandidateProvider(void)
-{  
+{
+    DllRelease();
 }
 
 /*------------------------------------------------------------------------------
@@ -182,6 +188,7 @@ STDMETHODIMP CSearchCandidateProvider::GetSearchCandidates(BSTR bstrQuery, BSTR 
 {
 	bstrApplicationID;bstrQuery;
     HRESULT hr = E_FAIL;
+    if (!pplist) return E_POINTER;
     *pplist = nullptr;
 
     if (nullptr == _pTip)
@@ -209,15 +216,22 @@ STDMETHODIMP CSearchCandidateProvider::GetSearchCandidates(BSTR bstrQuery, BSTR 
         for (int iCand = 0; iCand < cCand; iCand++)
         {
             ITfCandidateString* pCandStr = nullptr;
-            CTipCandidateString::CreateInstance(IID_ITfCandidateString, (void**)&pCandStr);
-			if(pCandStr)
-			{
-				((CTipCandidateString*)pCandStr)->SetIndex(iCand);
-				((CTipCandidateString*)pCandStr)->SetString(candidateList.GetAt(iCand)->_ItemString.Get(), candidateList.GetAt(iCand)->_ItemString.GetLength());
-			}
-			if(*pplist)
-				((CTipCandidateList*)(*pplist))->SetCandidate(&pCandStr);
-			
+            hr = CTipCandidateString::CreateInstance(IID_ITfCandidateString, (void**)&pCandStr);
+            if (SUCCEEDED(hr))
+            {
+                auto* item = static_cast<CTipCandidateString*>(pCandStr);
+                item->SetIndex(iCand);
+                auto& value = candidateList.GetAt(iCand)->_ItemString;
+                item->SetString(value.Get(), value.GetLength());
+                hr = static_cast<CTipCandidateList*>(*pplist)->SetCandidate(&pCandStr);
+                item->Release();
+            }
+            if (FAILED(hr))
+            {
+                (*pplist)->Release();
+                *pplist = nullptr;
+                return hr;
+            }
         }
     }
     hr = S_OK;

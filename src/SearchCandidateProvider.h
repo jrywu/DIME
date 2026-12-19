@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -73,5 +73,7 @@ public:
 private:
     LONG _refCount;
     ITfTextInputProcessorEx* _pTip;
+public:
+    void Disconnect() { _pTip = nullptr; }
 };
 

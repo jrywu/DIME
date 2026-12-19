@@ -247,7 +247,7 @@ CDIME::CDIME()
     _pCompartmentConversionEventSink = nullptr;
     _pCompartmentDoubleSingleByteEventSink = nullptr;
 	
-	for (UINT i =0 ; i<5 ; i++)
+	for (UINT i = 0; i < IM_SLOTS; ++i)
 	{
 		_pReverseConversion[i] = nullptr;
 		_pITfReverseConversion[i] = nullptr;
@@ -335,30 +335,39 @@ CDIME::CDIME()
 //
 //----------------------------------------------------------------------------
 
+static void DisconnectSink(CCompartmentEventSink*& member)
+{
+    auto* sink = member;
+    member = nullptr;
+    if (sink)
+    {
+        sink->_Unadvise();
+        sink->Release();
+    }
+}
+
+void CDIME::_DisconnectUI()
+{
+    auto* presenter = _pUIPresenter;
+    _pUIPresenter = nullptr;
+    if (presenter)
+    {
+        presenter->Shutdown();
+        presenter->Release();
+    }
+    DisconnectSink(_pCompartmentKeyboardOpenEventSink);
+    DisconnectSink(_pCompartmentIMEModeEventSink);
+    DisconnectSink(_pCompartmentConversionEventSink);
+    DisconnectSink(_pCompartmentDoubleSingleByteEventSink);
+}
+
 CDIME::~CDIME()
 {
 	debugPrint(L"CDIME:~CDIME() destructor");
-	if (_pUIPresenter)
-    {
-        delete _pUIPresenter;
-        _pUIPresenter = nullptr;
-    }
-
-	ReleaseReverseConversion();
-
-    // Release all compartment event sinks
-    if (_pCompartmentKeyboardOpenEventSink) {
-        _pCompartmentKeyboardOpenEventSink->_Unadvise();
-    }
-    if (_pCompartmentIMEModeEventSink) {
-        _pCompartmentIMEModeEventSink->_Unadvise();
-    }
-    if (_pCompartmentConversionEventSink) {
-        _pCompartmentConversionEventSink->_Unadvise();
-    }
-    if (_pCompartmentDoubleSingleByteEventSink) {
-        _pCompartmentDoubleSingleByteEventSink->_Unadvise();
-    }
+    _DisconnectUI();
+    if (_pITfFnSearchCandidateProvider)
+        _UninitFunctionProviderSink();
+    ReleaseReverseConversion();
 
     // Clean up other resources
     if (_pCompartmentConversion) {
@@ -596,10 +605,18 @@ STDAPI CDIME::Deactivate()
 {
     _LeaveGameMode();
 	debugPrint(L"CDIME::Deactivate()");
+    _UninitFunctionProviderSink();
+    if (_pContext)
+        _EndComposition(_pContext);
+    _DisconnectUI();
+    _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
+    _isCandidateWithWildcard = FALSE;
+    ReleaseReverseConversion();
     if (_pCompositionProcessorEngine)
     {
-        delete _pCompositionProcessorEngine;
+        auto* engine = _pCompositionProcessorEngine;
 		_pCompositionProcessorEngine = nullptr;
+        delete engine;
 
 		//original do this in deconstructor of compositionprocessorengine
 		if (_pLanguageBar_IMEModeW8 && Global::isWindows8)
@@ -628,62 +645,7 @@ STDAPI CDIME::Deactivate()
 			delete _pCompartmentConversion;
 			_pCompartmentConversion = nullptr;
 		}
-		if (_pCompartmentKeyboardOpenEventSink && Global::isWindows8)
-		{
-			_pCompartmentKeyboardOpenEventSink->_Unadvise();
-			delete _pCompartmentKeyboardOpenEventSink;
-			_pCompartmentKeyboardOpenEventSink = nullptr;
-		}
-		if (_pCompartmentIMEModeEventSink)
-		{
-			_pCompartmentIMEModeEventSink->_Unadvise();
-			delete _pCompartmentIMEModeEventSink;
-			_pCompartmentIMEModeEventSink = nullptr;
-		}
-		if (_pCompartmentConversionEventSink)
-		{
-			_pCompartmentConversionEventSink->_Unadvise();
-			delete _pCompartmentConversionEventSink;
-			_pCompartmentConversionEventSink = nullptr;
-		}
-		if (_pCompartmentDoubleSingleByteEventSink)
-		{
-			_pCompartmentDoubleSingleByteEventSink->_Unadvise();
-			delete _pCompartmentDoubleSingleByteEventSink;
-			_pCompartmentDoubleSingleByteEventSink = nullptr;
-		}
-
-
-	}
-
-	if(_pITfReverseConversion[(UINT)Global::imeMode])
-		{
-			_pITfReverseConversion[(UINT)Global::imeMode]->Release();
-			_pITfReverseConversion[(UINT)Global::imeMode] = nullptr;
-		}
-
-    ITfContext* pContext = _pContext;
-    if (_pContext)
-    {   
-        pContext->AddRef();
-        _EndComposition(_pContext);
     }
-
-    if (_pUIPresenter)
-    {
-        delete _pUIPresenter;
-        _pUIPresenter = nullptr;
-
-        if (pContext)
-        {
-            pContext->Release();
-        }
-
-        _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
-        _isCandidateWithWildcard = FALSE;
-    }
-
-    _UninitFunctionProviderSink();
 
     _UninitThreadFocusSink();
 
@@ -707,15 +669,18 @@ STDAPI CDIME::Deactivate()
     
     if (_pThreadMgr != nullptr)
     {
-        _pThreadMgr->Release();
+        auto* manager = _pThreadMgr;
+        _pThreadMgr = nullptr;
+        manager->Release();
     }
 
     _tfClientId = TF_CLIENTID_NULL;
 
     if (_pDocMgrLastFocused)
     {
-        _pDocMgrLastFocused->Release();
-		_pDocMgrLastFocused = nullptr;
+        auto* document = _pDocMgrLastFocused;
+        _pDocMgrLastFocused = nullptr;
+        document->Release();
     }
 
 	
@@ -1082,8 +1047,9 @@ void CDIME::_LoadConfig(BOOL isForce, IME_MODE imeMode)
 	{
 		if(_pITfReverseConversion[(UINT)imeMode])
 		{
-			_pITfReverseConversion[(UINT)imeMode]->Release();
-			_pITfReverseConversion[(UINT)imeMode] = nullptr;
+            auto* previous = _pITfReverseConversion[(UINT)imeMode];
+            _pITfReverseConversion[(UINT)imeMode] = nullptr;
+            previous->Release();
 		}
 		if(!IsEqualCLSID(CConfig::GetReverseConverstionCLSID(), CLSID_NULL) && !IsEqualCLSID(CConfig::GetReverseConversionGUIDProfile(), CLSID_NULL))
 		{
@@ -1097,14 +1063,15 @@ void CDIME::_LoadConfig(BOOL isForce, IME_MODE imeMode)
 					BSTR bstr = nullptr;
 					bstr = SysAllocStringLen(L"一" , (UINT) 1);
 					ITfReverseConversionList* reverseConversionList = nullptr;
-					if(bstr && FAILED(_pITfReverseConversion[(UINT)imeMode]->DoReverseConversion(bstr, &reverseConversionList)) || reverseConversionList == nullptr)
-					{
-						_pITfReverseConversion[(UINT)imeMode] = nullptr;
-					}
-					else
-					{
-						reverseConversionList->Release();
-					}
+                    auto*& provider = _pITfReverseConversion[(UINT)imeMode];
+                    if (!bstr || FAILED(provider->DoReverseConversion(bstr, &reverseConversionList)) || !reverseConversionList)
+                    {
+                        auto* failed = provider;
+                        provider = nullptr;
+                        failed->Release();
+                    }
+                    if (reverseConversionList)
+                        reverseConversionList->Release();
 					SysFreeString(bstr);
 				}
 				pITfReverseConversionMgr->Release();

@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -55,7 +55,7 @@ public:
     virtual STDMETHODIMP_(ULONG) Release(void);
 
     // IEnumTfCandidates methods
-    virtual STDMETHODIMP Next(ULONG ulCount, _Out_ ITfCandidateString **ppObj, _Out_ ULONG *pcFetched);
+    virtual STDMETHODIMP Next(ULONG ulCount, _Out_writes_to_(ulCount, *pcFetched) ITfCandidateString **ppObj, _Out_ ULONG *pcFetched);
     virtual STDMETHODIMP Skip(ULONG ulCount);
     virtual STDMETHODIMP Reset();
     virtual STDMETHODIMP Clone(_Out_ IEnumTfCandidates **ppEnum);

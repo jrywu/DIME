@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include "private.h"
+#include "Globals.h"
 #include "EnumTfCandidates.h"
 
 HRESULT CEnumTfCandidates::CreateInstance(_Out_ CEnumTfCandidates **ppobj, _In_ const CDIMEArray<ITfCandidateString*> &rgelm, UINT currentNum)
@@ -66,18 +67,27 @@ HRESULT CEnumTfCandidates::CreateInstance(REFIID riid, _Out_ void **ppvObj, _In_
         return E_OUTOFMEMORY;
     }
 
-    return ((CEnumTfCandidates*)(*ppvObj))->QueryInterface(riid, ppvObj);
+    auto* instance = static_cast<CEnumTfCandidates*>(*ppvObj);
+    HRESULT hr = instance->QueryInterface(riid, ppvObj);
+    instance->Release();
+    return hr;
 }
 
 CEnumTfCandidates::CEnumTfCandidates(_In_ const CDIMEArray<ITfCandidateString*> &rgelm, UINT currentNum)
 {
-    _refCount = 0;
+    _refCount = 1;
+    DllAddRef();
     _rgelm = rgelm;
+    for (UINT i = 0; i < _rgelm.Count(); ++i)
+        (*_rgelm.GetAt(i))->AddRef();
     _currentCandidateStrIndex = currentNum;
 }
 
 CEnumTfCandidates::~CEnumTfCandidates()
 {
+    for (UINT i = 0; i < _rgelm.Count(); ++i)
+        (*_rgelm.GetAt(i))->Release();
+    DllRelease();
 }
 
 //
@@ -126,18 +136,19 @@ STDMETHODIMP_(ULONG) CEnumTfCandidates::Release()
 //
 // IEnumTfCandidates methods
 //
-STDMETHODIMP CEnumTfCandidates::Next(ULONG ulCount, _Out_ ITfCandidateString **ppObj, _Out_ ULONG *pcFetched)
+STDMETHODIMP CEnumTfCandidates::Next(ULONG ulCount, _Out_writes_to_(ulCount, *pcFetched) ITfCandidateString **ppObj, _Out_ ULONG *pcFetched)
 {
     ULONG fetched = 0;
     if (ppObj == nullptr)
     {
         return E_INVALIDARG;
     }
-    *ppObj = nullptr;
+    if (ulCount) *ppObj = nullptr;
 
     while ((fetched < ulCount) && (_currentCandidateStrIndex < _rgelm.Count()))
     {
-        *ppObj = *_rgelm.GetAt(_currentCandidateStrIndex);
+        ppObj[fetched] = *_rgelm.GetAt(_currentCandidateStrIndex);
+        ppObj[fetched]->AddRef();
         _currentCandidateStrIndex++;
         fetched++;
     }

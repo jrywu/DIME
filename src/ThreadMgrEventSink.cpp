@@ -187,18 +187,12 @@ STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocument
         }
     }
 
-    if (_pDocMgrLastFocused)
-    {
-        _pDocMgrLastFocused->Release();
-		_pDocMgrLastFocused = nullptr;
-    }
-
+    if (pDocMgrFocus)
+        pDocMgrFocus->AddRef();
+    auto* previous = _pDocMgrLastFocused;
     _pDocMgrLastFocused = pDocMgrFocus;
-
-    if (_pDocMgrLastFocused)
-    {
-        _pDocMgrLastFocused->AddRef();
-    }
+    if (previous)
+        previous->Release();
 
 	debugPrint(L"leaving CDIME::OnSetFocus()\n");
     return S_OK;

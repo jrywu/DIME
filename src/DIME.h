@@ -157,7 +157,8 @@ public:
 
     // functions for the composition object.
     void _SetComposition(_In_ ITfComposition *pComposition);
-    void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE);
+    void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE,
+                               ITfComposition* expected = nullptr);
     void _SaveCompositionContext(_In_ ITfContext *pContext);
 
     // key event handlers for composition/candidate/phrase common objects.
@@ -271,7 +272,7 @@ private:
     BOOL _SetCompositionLanguage(TfEditCookie ec, _In_ ITfContext *pContext);
 
     // function for the display attribute
-    void _ClearCompositionDisplayAttributes(TfEditCookie ec, _In_ ITfContext *pContext);
+    void _ClearCompositionDisplayAttributes(TfEditCookie ec, _In_ ITfContext *pContext, ITfComposition* composition);
     BOOL _SetCompositionDisplayAttributes(TfEditCookie ec, _In_ ITfContext *pContext, TfGuidAtom gaDisplayAttribute);
     BOOL _InitDisplayAttributeGuidAtom();
 
@@ -304,6 +305,7 @@ private:
 
     BOOL _InitFunctionProviderSink();
     void _UninitFunctionProviderSink();
+    void _DisconnectUI();
 
 	BOOL _AddTextProcessorEngine(LANGID inLangID = 0, GUID inGuidProfile = GUID_NULL);
 

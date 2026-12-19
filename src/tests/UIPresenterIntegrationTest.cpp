@@ -311,7 +311,20 @@ namespace DIMEIntegratedTests
         BOOL isClipped = FALSE;
 
         STDMETHODIMP_(ULONG) AddRef() override { return StubTfContext::AddRef(); }
-        STDMETHODIMP_(ULONG) Release() override { return StubTfContext::Release(); }
+        CTfTextLayoutSink* onRelease = nullptr;
+        bool detached = false;
+        STDMETHODIMP_(ULONG) Release() override
+        {
+            if (onRelease)
+            {
+                auto* sink = onRelease;
+                onRelease = nullptr;
+                detached = !sink->_HasCompositionRange() && !sink->_GetContextDocument();
+                if (detached)
+                    sink->_EndLayout();
+            }
+            return StubTfContext::Release();
+        }
         STDMETHODIMP QueryInterface(REFIID iid, void** out) override
         {
             if (iid == IID_ITfSource) *out = static_cast<ITfSource*>(this);
@@ -321,8 +334,21 @@ namespace DIMEIntegratedTests
             AddRef();
             return S_OK;
         }
-        STDMETHODIMP AdviseSink(REFIID, IUnknown*, DWORD* cookie) override { *cookie = 1; return S_OK; }
-        STDMETHODIMP UnadviseSink(DWORD) override { return S_OK; }
+        CTfTextLayoutSink* onAdvise = nullptr;
+        int unsubscribed = 0;
+        STDMETHODIMP AdviseSink(REFIID, IUnknown*, DWORD* cookie) override
+        {
+            if (onAdvise)
+                onAdvise->_EndLayout();
+            *cookie = 1;
+            return S_OK;
+        }
+        STDMETHODIMP UnadviseSink(DWORD cookie) override
+        {
+            if (cookie == 1)
+                ++unsubscribed;
+            return S_OK;
+        }
         STDMETHODIMP GetActiveView(ITfContextView** view) override
         {
             *view = this;
@@ -548,6 +574,29 @@ namespace DIMEIntegratedTests
             ui._worksheet.cell = { 1331, 682, 1460, 719 };
             ui._EndCandidateList();
             Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
+        }
+
+        TEST_METHOD(Lifetime_LayoutEndsBeforeSubscriptionReturns)
+        {
+            CellLayoutContext context;
+            CUIPresenter ui(nullptr, nullptr);
+            context.onAdvise = &ui;
+            Assert::AreEqual(E_ABORT, ui._StartLayout(&context, &context));
+            Assert::AreEqual(1, context.unsubscribed);
+            Assert::IsNull(ui._GetContextDocument());
+            Assert::IsFalse(ui._HasCompositionRange());
+        }
+
+        TEST_METHOD(Lifetime_Issue148_RangeReleaseCanReenterLayoutCleanup)
+        {
+            CellLayoutContext context;
+            CUIPresenter ui(nullptr, nullptr);
+            Assert::AreEqual(S_OK, ui._StartLayout(&context, &context));
+            context.onRelease = &ui;
+            ui._EndLayout();
+            Assert::IsTrue(context.detached);
+            Assert::AreEqual(2UL, context.AddRef());
+            context.Release();
         }
 
         TEST_METHOD(Issue140_FocusReadsCellWithFreshCookie)

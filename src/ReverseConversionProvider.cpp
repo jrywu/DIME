@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -41,97 +41,51 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //ITfReverseConversionMgr::GetReverseConversion()
 //  Reverse conversion COM provider for other TSF IM to lookup key sequence from us.
 //---------------------------------------------------------------------------------
-HRESULT CDIME::GetReverseConversion(_In_ LANGID langid, _In_   REFGUID guidProfile, _In_ DWORD dwflag, _Out_ ITfReverseConversion **ppReverseConversion)
+HRESULT CDIME::GetReverseConversion(_In_ LANGID, _In_ REFGUID guidProfile, _In_ DWORD, _Out_ ITfReverseConversion **ppReverseConversion)
 {
-	debugPrint(L"CDIME(ITfReverseConversionMgr)::GetReverseConversion() langid = %d, giudProfile = %d, dwflag = %d", langid, guidProfile, dwflag);
-	if(_pCompositionProcessorEngine) return E_FAIL;
-	IME_MODE imeMode = _pCompositionProcessorEngine->GetImeModeFromGuidProfile(guidProfile);
+    if (!ppReverseConversion) return E_POINTER;
+    *ppReverseConversion = nullptr;
+    if (_pCompositionProcessorEngine) return E_FAIL;
+    const auto mode = CCompositionProcessorEngine::GetImeModeFromGuidProfile(guidProfile);
+    if (mode == IME_MODE::IME_MODE_NONE || mode == Global::imeMode)
+        return E_NOTIMPL;
 
-	if (imeMode == IME_MODE::IME_MODE_NONE || imeMode == Global::imeMode) //return E_NOTIMPL if imeMode is IME_MODE::IME_MODE_NONE or imeMode requested is current imeMode
-		return E_NOTIMPL;
-
-	if (_pCompositionProcessorEngine == nullptr)
-    {
-		debugPrint(L"CDIME::_AddTextProcessorEngine() create new CompositionProcessorEngine .");
-        _pCompositionProcessorEngine = new (std::nothrow) CCompositionProcessorEngine(this);
-    }
-	if (_pCompositionProcessorEngine == nullptr)
-	{
-		debugPrint(L"CDIME(ITfReverseConversionMgr)::GetReverseConversion(); no valid compositionEngine,  return E_NOTIMPL");
-		return E_OUTOFMEMORY;
-	}
-	
-	_pCompositionProcessorEngine->SetupDictionaryFile(imeMode, GetLocale());
-
-	if(_pReverseConversion[(UINT)imeMode] == nullptr)
-	{
-		_pReverseConversion[(UINT)imeMode] =  new (std::nothrow) CReverseConversion(_pCompositionProcessorEngine, imeMode);
-	}
-	
-
-	if(_pReverseConversion[(UINT)imeMode])
-	{
-		*ppReverseConversion = _pReverseConversion[(UINT)imeMode];
-		debugPrint(L"CDIME(ITfReverseConversionMgr)::GetReverseConversion(); ppReverseConversion ready,  return S_OK");
-		return S_OK;
-	}
-	else
-	{
-		*ppReverseConversion = nullptr;
-		debugPrint(L"CDIME(ITfReverseConversionMgr)::GetReverseConversion(); no valid ppReverseConversion,  return E_NOTIMPL");
-		return E_NOTIMPL;
-	}
+    auto& provider = _pReverseConversion[static_cast<UINT>(mode)];
+    if (!provider)
+        provider = new (std::nothrow) CReverseConversion(GetLocale(), mode);
+    if (!provider) return E_OUTOFMEMORY;
+    provider->AddRef();
+    *ppReverseConversion = provider;
+    return S_OK;
 }
 
-
-CReverseConversion::CReverseConversion(CCompositionProcessorEngine* pCompositionProcessorEngine, IME_MODE imeMode)
+CReverseConversion::CReverseConversion(LCID locale, IME_MODE imeMode)
+    : _refCount(1), _engine(nullptr), _imeMode(imeMode)
 {
-	debugPrint(L"CReverseConversion(ITfReverseConversion)::CReverseConversion() constructor");
-	_refCount = 1;
-	_pReverseConversionList = nullptr;
-	_pCompositionProcessorEngine = pCompositionProcessorEngine;
-	_imeMode = imeMode;
-	_pRadicalMap = _pCompositionProcessorEngine->GetRadicalMap(_imeMode);
-
-	DllAddRef();
+    _engine.SetupDictionaryFile(imeMode, locale);
+    DllAddRef();
 }
+
 CReverseConversion::~CReverseConversion()
 {
-	debugPrint(L"CReverseConversion(ITfReverseConversion)::~CReverseConversion() destructor");
-	if(_pReverseConversionList)
-	{
-		_pReverseConversionList->Release();
-		_pReverseConversionList = nullptr;
-	}
-	if(_pCompositionProcessorEngine)
-	{
-		_pCompositionProcessorEngine = nullptr;
-	}
-	DllRelease();
+    DllRelease();
 }
 
-//ITfReverseConversion
 HRESULT CReverseConversion::DoReverseConversion(_In_ LPCWSTR lpstrToConvert, _Inout_opt_ ITfReverseConversionList **ppList)
 {
+    if (!ppList) return E_POINTER;
+    *ppList = nullptr;
+    if (!lpstrToConvert) return E_INVALIDARG;
 
-	debugPrint(L"CReverseConversion(ITfReverseConversion)::DoReverseConversion() strint to conver = %s", lpstrToConvert);
-	HRESULT hr = S_FALSE;
-	if(_pReverseConversionList == nullptr)
-	{	
-		_pReverseConversionList = new (std::nothrow) CReverseConversionList(_imeMode, _pRadicalMap); 
-		if(_pReverseConversionList == nullptr)	
-			return S_FALSE;		
-	}
+    CDIMEArray<CCandidateListItem> candidates;
+    HRESULT hr = _engine.GetReverseConversionResults(_imeMode, lpstrToConvert, &candidates);
+    if (FAILED(hr)) return hr;
 
-	_pReverseConversionList->AddRef();
-	if(ppList)
-		*ppList = _pReverseConversionList;
-	if(_pCompositionProcessorEngine == nullptr) return E_FAIL;
-	CDIMEArray<CCandidateListItem> candidateList;
-	hr = _pCompositionProcessorEngine->GetReverseConversionResults(_imeMode, lpstrToConvert, &candidateList);
-	if(SUCCEEDED(hr) && _pReverseConversionList)
-		_pReverseConversionList->SetResultList(&candidateList);
-	return hr;
+    auto* result = new (std::nothrow) CReverseConversionList();
+    if (!result) return E_OUTOFMEMORY;
+    result->SetResultList(&candidates, _engine.GetRadicalMap(_imeMode));
+    *ppList = result;
+    return hr;
 }
 
 STDAPI CReverseConversion::QueryInterface(REFIID riid, _Outptr_ void **ppvObj)
@@ -180,20 +134,14 @@ STDAPI_(ULONG) CReverseConversion::Release()
     return cr;
 }
 
-CReverseConversionList::CReverseConversionList(IME_MODE imeMode, _T_RadicalMap* pRadicalMap)
+CReverseConversionList::CReverseConversionList() : _refCount(1), _resultFound(FALSE)
 {
-	debugPrint(L"CReverseConversionList(ITfReverseConversionList)::CReverseConversionList() constructor, imeMode = %d", imeMode);
-	_refCount = 1;
-	_resultFound = FALSE;
-	_resultString = new (std::nothrow) WCHAR[REVERSE_CONV_RESULT_LENGTH];
-	_imeMode = imeMode;
-	_pRadicalMap = pRadicalMap;
-
+    DllAddRef();
 }
+
 CReverseConversionList::~CReverseConversionList()
 {
-	debugPrint(L"CReverseConversionList(ITfReverseConversionList)::~CReverseConversionList() destructor");
-	delete [] _resultString;
+    DllRelease();
 }
 
 STDAPI CReverseConversionList::QueryInterface(REFIID riid, _Outptr_ void **ppvObj)
@@ -244,6 +192,7 @@ STDAPI_(ULONG) CReverseConversionList::Release()
 
 HRESULT CReverseConversionList::GetLength(__RPC__out UINT *puIndex)
 {
+    if (!puIndex) return E_POINTER;
 	if(_resultFound)
 		*puIndex = 1;
 	else
@@ -255,17 +204,14 @@ HRESULT CReverseConversionList::GetString(UINT uIndex, _Inout_ BSTR *pbstr)
 {
 	debugPrint(L"CReverseConversionList(ITfReverseConversionList)::GetString() uIndex = %d", uIndex);
 	
-	if(!_resultFound) return S_OK;
-
-	*pbstr = SysAllocString(_resultString);
-
-	if (pbstr == NULL)
-		return S_FALSE;
-	else
-		return S_OK;
+    if (!pbstr) return E_POINTER;
+    *pbstr = nullptr;
+    if (!_resultFound || uIndex != 0) return E_INVALIDARG;
+    *pbstr = SysAllocString(_resultString);
+    return *pbstr ? S_OK : E_OUTOFMEMORY;
 }
 
-void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCandidateList)
+void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCandidateList, _T_RadicalMap* radicals)
 {
 	debugPrint(L"CReverseConversionList(ITfReverseConversionList)::SetResultList()");
 	_resultFound = TRUE;
@@ -278,7 +224,7 @@ void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCand
 	*_resultString = L'\0';
 	for (UINT index = 0; index < pCandidateList->Count(); index++)
     {
-		if(pCandidateList->GetAt(index)->_FindKeyCode.GetLength() && _pRadicalMap->size())
+		if(pCandidateList->GetAt(index)->_FindKeyCode.GetLength() && radicals && !radicals->empty())
 		{
 			if(index)
 			{
@@ -288,8 +234,8 @@ void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCand
 			for(UINT i=0; i <pCandidateList->GetAt(index)->_FindKeyCode.GetLength(); i++)
 			{ // query keyname from keymap
 				map<WCHAR, PWCH>::iterator item = 
-					_pRadicalMap->find(towupper(*(pCandidateList->GetAt(index)->_FindKeyCode.Get() + i)));
-				if(item != _pRadicalMap->end() )
+					radicals->find(towupper(*(pCandidateList->GetAt(index)->_FindKeyCode.Get() + i)));
+				if(item != radicals->end() )
 				{
 					assert(wcslen(_resultString) + 1 < REVERSE_CONV_RESULT_LENGTH-1);
 					StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, item->second); 
@@ -301,10 +247,10 @@ void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCand
 			if(index)
 			{
 				assert(wcslen(_resultString) + 2 < REVERSE_CONV_RESULT_LENGTH-1);
-				StringCchCat(_resultString, 256, L", "); 
+				StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, L", ");
 			}
 			assert(wcslen(_resultString) + pCandidateList->GetAt(index)->_FindKeyCode.GetLength() < REVERSE_CONV_RESULT_LENGTH-1);
-			StringCchCatN(_resultString, 256, pCandidateList->GetAt(index)->_FindKeyCode.Get(), pCandidateList->GetAt(index)->_FindKeyCode.GetLength());
+			StringCchCatN(_resultString, REVERSE_CONV_RESULT_LENGTH, pCandidateList->GetAt(index)->_FindKeyCode.Get(), pCandidateList->GetAt(index)->_FindKeyCode.GetLength());
 		}
     }
 }
@@ -313,17 +259,19 @@ void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCand
 void CDIME::ReleaseReverseConversion()
 {
  
-	for (UINT i =0 ; i<5 ; i++)
+	for (UINT i = 0; i < IM_SLOTS; ++i)
 	{
 		if(_pReverseConversion[i])
 		{
-			delete _pReverseConversion[i];
+			auto* provider = _pReverseConversion[i];
 			_pReverseConversion[i] = nullptr;
+			provider->Release();
 		}
 		if(_pITfReverseConversion[i])
 		{
-			_pITfReverseConversion[i]->Release();
+			auto* provider = _pITfReverseConversion[i];
 			_pITfReverseConversion[i] = nullptr;
+			provider->Release();
 		}
 	}
 

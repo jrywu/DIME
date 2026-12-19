@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Globals.h"
 #include "EditSession.h"
 #include "DIME.h"
+#include <wrl/client.h>
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -52,7 +53,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 class CEndCompositionEditSession : public CEditSessionBase
 {
 public:
-    CEndCompositionEditSession(_In_ CDIME *pTextService, _In_ ITfContext *pContext) : CEditSessionBase(pTextService, pContext)
+    CEndCompositionEditSession(CDIME* service, ITfContext* context, ITfComposition* composition)
+        : CEditSessionBase(service, context), _expected(composition)
     {
     }
 
@@ -60,10 +62,12 @@ public:
     STDMETHODIMP DoEditSession(TfEditCookie ec)
     {
 		if(_pTextService)
-			_pTextService->_TerminateComposition(ec, _pContext, TRUE);
+			_pTextService->_TerminateComposition(ec, _pContext, TRUE, _expected.Get());
         return S_OK;
     }
 
+private:
+    Microsoft::WRL::ComPtr<ITfComposition> _expected;
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -76,33 +80,28 @@ public:
 //
 //----------------------------------------------------------------------------
 
-void CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate)
+void CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate, ITfComposition* expected)
 {
 	debugPrint(L"CDIME::_TerminateComposition()\n");
 
 
-    if (_pComposition)
-    {
-		if(isCalledFromDeactivate)
-			_RemoveDummyCompositionForComposing(ec, _pComposition);
-		else // remove the display attribute from the composition range.
-			_ClearCompositionDisplayAttributes(ec, pContext);
+    auto* composition = _pComposition;
+    if (!composition || (expected && composition != expected))
+        return;
+    auto* context = _pContext;
+    _pComposition = nullptr;
+    _pContext = nullptr;
 
-		if (FAILED(_pComposition->EndComposition(ec)))
-        {
-			_DeleteCandidateList(TRUE, pContext);
-		}
-        _pComposition->Release();
-        _pComposition = nullptr;
+    if (isCalledFromDeactivate)
+        _RemoveDummyCompositionForComposing(ec, composition);
+    else
+        _ClearCompositionDisplayAttributes(ec, pContext, composition);
 
-		
-        if (_pContext)
-        {
-            _pContext->Release();
-            _pContext = nullptr;
-        }
-		
-    }
+    if (FAILED(composition->EndComposition(ec)) && !_pComposition)
+        _DeleteCandidateList(TRUE, pContext);
+    composition->Release();
+    if (context)
+        context->Release();
 }
 
 //+---------------------------------------------------------------------------
@@ -115,9 +114,9 @@ void CDIME::_EndComposition(_In_opt_ ITfContext *pContext)
 {
 	debugPrint(L"CDIME::_EndComposition()\n");
 
-	if (pContext == nullptr) return;
+	if (!pContext || !_pComposition) return;
 
-	CEndCompositionEditSession *pEditSession = new (std::nothrow) CEndCompositionEditSession(this, pContext);
+	CEndCompositionEditSession *pEditSession = new (std::nothrow) CEndCompositionEditSession(this, pContext, _pComposition);
 	HRESULT hr = S_OK;
 	if (pEditSession)
 	{

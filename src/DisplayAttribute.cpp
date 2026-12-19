@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -42,13 +42,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 //----------------------------------------------------------------------------
 
-void CDIME::_ClearCompositionDisplayAttributes(TfEditCookie ec, _In_ ITfContext *pContext)
+void CDIME::_ClearCompositionDisplayAttributes(TfEditCookie ec, _In_ ITfContext *pContext, ITfComposition* composition)
 {
     ITfRange* pRangeComposition = nullptr;
     ITfProperty* pDisplayAttributeProperty = nullptr;
 
     // get the compositon range.
-    if (_pComposition == nullptr || FAILED(_pComposition->GetRange(&pRangeComposition)))
+    if (!composition || FAILED(composition->GetRange(&pRangeComposition)) || !pRangeComposition)
     {
         return;
     }

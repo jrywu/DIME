@@ -115,6 +115,7 @@ public:
 
     virtual HRESULT _StartCandidateList(TfClientId tfClientId, _In_ ITfDocumentMgr *pDocumentMgr, _In_ ITfContext *pContextDocument, TfEditCookie ec, _In_opt_ ITfRange *pRangeComposition, UINT wndWidth);
     void _EndCandidateList();
+    void Shutdown();
 
 	void _SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, _In_ CCandidateRange* pIndexRange, BOOL isAddFindKeyCode, UINT candWidth, bool isPhraseMode = false);
     void _ClearCandidateList();
@@ -229,7 +230,8 @@ private:
     DWORD _updatedFlags;
     DWORD _uiElementId;
     CDIME* _pTextService;
-    LONG _refCount;
+    bool _endingCandidates = false;
+    bool _shutdown = false;
 	POINT _candLocation;
 	POINT _notifyLocation;
 	RECT _rectCompRange;

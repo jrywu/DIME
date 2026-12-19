@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -75,6 +75,13 @@ BOOL CDIME::_InitFunctionProviderSink()
 void CDIME::_UninitFunctionProviderSink()
 {
     ITfSourceSingle* pSourceSingle = nullptr;
+    if (_pITfFnSearchCandidateProvider)
+    {
+        auto* provider = static_cast<CSearchCandidateProvider*>(_pITfFnSearchCandidateProvider);
+        _pITfFnSearchCandidateProvider = nullptr;
+        provider->Disconnect();
+        provider->Release();
+    }
     if (_pThreadMgr && SUCCEEDED(_pThreadMgr->QueryInterface(IID_ITfSourceSingle, (void **)&pSourceSingle)) && pSourceSingle )
     {
         pSourceSingle->UnadviseSingleSink(_tfClientId, IID_ITfFunctionProvider);

@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #include "private.h"
+#include "Globals.h"
 #include "TipCandidateString.h"
 
 HRESULT CTipCandidateString::CreateInstance(_Outptr_ CTipCandidateString **ppobj)
@@ -66,17 +67,22 @@ HRESULT CTipCandidateString::CreateInstance(REFIID riid, _Outptr_ void **ppvObj)
         return E_OUTOFMEMORY;
     }
 
-    return ((CTipCandidateString*)(*ppvObj))->QueryInterface(riid, ppvObj);
+    auto* instance = static_cast<CTipCandidateString*>(*ppvObj);
+    HRESULT hr = instance->QueryInterface(riid, ppvObj);
+    instance->Release();
+    return hr;
 }
 
 CTipCandidateString::CTipCandidateString(void)
 {
-    _refCount = 0;
+    _refCount = 1;
+    DllAddRef();
     _index = 0;
 }
 
 CTipCandidateString::~CTipCandidateString()
 {
+    DllRelease();
 }
 
 // IUnknown methods

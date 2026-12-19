@@ -53,7 +53,7 @@ class CCompositionProcessorEngine
     friend class DIMEUnitTests::TableDictionaryEngineTest;
 #endif
 public:
-    CCompositionProcessorEngine(_In_ CDIME *pTextService);
+    CCompositionProcessorEngine(_In_opt_ CDIME *pTextService);
     ~CCompositionProcessorEngine(void);
 
     // Always-available minimal setup API for DIMESettings
@@ -155,7 +155,7 @@ public:
 	BOOL SetupTCFreqTable();
 
 
-	IME_MODE GetImeModeFromGuidProfile(REFGUID guidLanguageProfile);
+	static IME_MODE GetImeModeFromGuidProfile(REFGUID guidLanguageProfile);
 	void SetImeMode(REFGUID guidLanguageProfile) { _imeMode = GetImeModeFromGuidProfile(guidLanguageProfile);}
 	
 #endif // DIMESettings

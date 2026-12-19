@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -229,8 +229,9 @@ HRESULT CCompartment::_ClearCompartment()
 //----------------------------------------------------------------------------
 
 CCompartmentEventSink::CCompartmentEventSink(_In_ CESCALLBACK pfnCallback, _In_ void *pv)
-    : _pCompartment(nullptr), _dwCookie(0), _pfnCallback(pfnCallback), _pv(pv), _refCount(1)
+    : _pCompartment(nullptr), _dwCookie(TF_INVALID_COOKIE), _pfnCallback(pfnCallback), _pv(pv), _refCount(1)
 {
+    DllAddRef();
 }
 
 //+---------------------------------------------------------------------------
@@ -239,6 +240,7 @@ CCompartmentEventSink::CCompartmentEventSink(_In_ CESCALLBACK pfnCallback, _In_ 
 
 CCompartmentEventSink::~CCompartmentEventSink()
 {
+    DllRelease();
 }
 
 //+---------------------------------------------------------------------------
@@ -309,7 +311,7 @@ STDAPI_(ULONG) CCompartmentEventSink::Release()
 
 STDAPI CCompartmentEventSink::OnChange(_In_ REFGUID guidCompartment)
 {
-    return _pfnCallback(_pv, guidCompartment);
+    return _pfnCallback ? _pfnCallback(_pv, guidCompartment) : S_OK;
 }
 
 //+---------------------------------------------------------------------------
@@ -320,28 +322,51 @@ STDAPI CCompartmentEventSink::OnChange(_In_ REFGUID guidCompartment)
 
 HRESULT CCompartmentEventSink::_Advise(_In_ IUnknown *punk, _In_ REFGUID guidCompartment)
 {
+    if (!punk || !_pfnCallback || _pCompartment)
+        return E_INVALIDARG;
     HRESULT hr = S_OK;
     ITfCompartmentMgr* pCompartmentMgr = nullptr;
     ITfSource* pSource = nullptr;
 
+    AddRef();
     hr = punk->QueryInterface(IID_ITfCompartmentMgr, (void **)&pCompartmentMgr);
-    if (FAILED(hr) || pCompartmentMgr==nullptr)
+    if (FAILED(hr) || !pCompartmentMgr)
     {
-        return hr;
+        Release();
+        return FAILED(hr) ? hr : E_NOINTERFACE;
     }
 
-    hr = pCompartmentMgr->GetCompartment(guidCompartment, &_pCompartment);
-    if (SUCCEEDED(hr) && _pCompartment)
+    ITfCompartment* compartment = nullptr;
+    hr = pCompartmentMgr->GetCompartment(guidCompartment, &compartment);
+    if (SUCCEEDED(hr) && compartment)
     {
-        hr = _pCompartment->QueryInterface(IID_ITfSource, (void **)&pSource);
+        hr = compartment->QueryInterface(IID_ITfSource, (void **)&pSource);
         if (SUCCEEDED(hr) && pSource)
         {
-            hr = pSource->AdviseSink(IID_ITfCompartmentEventSink, this, &_dwCookie);
+            DWORD cookie = TF_INVALID_COOKIE;
+            hr = pSource->AdviseSink(IID_ITfCompartmentEventSink, this, &cookie);
+            if (SUCCEEDED(hr))
+            {
+                if (_pfnCallback)
+                {
+                    _pCompartment = compartment;
+                    _dwCookie = cookie;
+                    compartment = nullptr;
+                }
+                else
+                {
+                    pSource->UnadviseSink(cookie);
+                    hr = E_ABORT;
+                }
+            }
             pSource->Release();
         }
+        if (compartment)
+            compartment->Release();
     }
 
     pCompartmentMgr->Release();
+    Release();
 
     return hr;
 }
@@ -357,21 +382,22 @@ HRESULT CCompartmentEventSink::_Unadvise()
     HRESULT hr = S_OK;
     ITfSource* pSource = nullptr;
 
-	if (_pCompartment==nullptr)
-    {
-        return hr;
-    }
+    _pfnCallback = nullptr;
+    _pv = nullptr;
+    auto* compartment = _pCompartment;
+    const DWORD cookie = _dwCookie;
+    _pCompartment = nullptr;
+    _dwCookie = TF_INVALID_COOKIE;
+    if (!compartment)
+        return S_OK;
 
-    hr = _pCompartment->QueryInterface(IID_ITfSource, (void **)&pSource);
+    hr = compartment->QueryInterface(IID_ITfSource, (void **)&pSource);
     if (SUCCEEDED(hr) && pSource)
     {
-        hr = pSource->UnadviseSink(_dwCookie);
+        hr = pSource->UnadviseSink(cookie);
         pSource->Release();
     }
-
-    _pCompartment->Release();
-    _pCompartment = nullptr;
-    _dwCookie = 0;
+    compartment->Release();
 
     return hr;
 }

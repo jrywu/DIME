@@ -180,9 +180,10 @@ HRESULT CTfTextLayoutSink::_StartLayout(_In_ ITfContext *pContextDocument, _In_o
 
     if (pRangeComposition)
         pRangeComposition->AddRef();
-    if (_pRangeComposition)
-        _pRangeComposition->Release();
+    auto* previous = _pRangeComposition;
     _pRangeComposition = pRangeComposition;
+    if (previous)
+        previous->Release();
     return changed ? _AdviseTextLayoutSink() : S_OK;
 }
 
@@ -190,67 +191,63 @@ VOID CTfTextLayoutSink::_EndLayout()
 {
     _CancelLayoutRead();
 	debugPrint(L"CTfTextLayoutSink::_EndLayout()\n");
-    if (_pRangeComposition)
-    {
-        _pRangeComposition->Release();
-        _pRangeComposition = nullptr;
-    }
+    auto* range = _pRangeComposition;
+    auto* context = _pContextDocument;
+    const DWORD cookie = _dwCookieTextLayoutSink;
+    _pRangeComposition = nullptr;
+    _pContextDocument = nullptr;
+    _dwCookieTextLayoutSink = TF_INVALID_COOKIE;
 
-    if(_pContextDocument)
+    if (range)
+        range->Release();
+    if (context)
     {
-		_UnadviseTextLayoutSink();
-		_pContextDocument->Release();
-		_pContextDocument = nullptr;
-	}
-    
+        if (cookie != TF_INVALID_COOKIE)
+            _UnadviseTextLayoutSink(context, cookie);
+        context->Release();
+    }
 }
 
 HRESULT CTfTextLayoutSink::_AdviseTextLayoutSink()
 {
     HRESULT hr = S_OK;
     ITfSource* pSource = nullptr;
-	if(_pContextDocument == nullptr) return S_OK;
-    hr = _pContextDocument->QueryInterface(IID_ITfSource, (void **)&pSource);
-    if (FAILED(hr) || pSource == nullptr)
-    {
-        return hr;
-    }
-
-    hr = pSource->AdviseSink(IID_ITfTextLayoutSink, (ITfTextLayoutSink *)this, &_dwCookieTextLayoutSink);
-    if (FAILED(hr))
+    auto* context = _pContextDocument;
+    if (!context) return S_OK;
+    hr = context->QueryInterface(IID_ITfSource, (void **)&pSource);
+    if (FAILED(hr) || !pSource)
+        return FAILED(hr) ? hr : E_NOINTERFACE;
+    if (_pContextDocument != context)
     {
         pSource->Release();
-        return hr;
+        return E_ABORT;
     }
 
+    DWORD cookie = TF_INVALID_COOKIE;
+    hr = pSource->AdviseSink(IID_ITfTextLayoutSink, (ITfTextLayoutSink*)this, &cookie);
+    if (SUCCEEDED(hr))
+    {
+        if (_pContextDocument == context && _dwCookieTextLayoutSink == TF_INVALID_COOKIE)
+            _dwCookieTextLayoutSink = cookie;
+        else
+        {
+            pSource->UnadviseSink(cookie);
+            hr = E_ABORT;
+        }
+    }
     pSource->Release();
 
     return hr;
 }
 
-HRESULT CTfTextLayoutSink::_UnadviseTextLayoutSink()
+HRESULT CTfTextLayoutSink::_UnadviseTextLayoutSink(ITfContext* context, DWORD cookie)
 {
-    HRESULT hr = S_OK;
     ITfSource* pSource = nullptr;
+    HRESULT hr = context->QueryInterface(IID_ITfSource, (void **)&pSource);
+    if (FAILED(hr) || !pSource)
+        return FAILED(hr) ? hr : E_NOINTERFACE;
 
-    if (nullptr == _pContextDocument)
-    {
-        return E_FAIL;
-    }
-
-    hr = _pContextDocument->QueryInterface(IID_ITfSource, (void **)&pSource);
-    if (FAILED(hr) && pSource == nullptr)
-    {
-        return hr;
-    }
-
-    hr = pSource->UnadviseSink(_dwCookieTextLayoutSink);
-    if (FAILED(hr))
-    {
-        pSource->Release();
-        return hr;
-    }
-
+    hr = pSource->UnadviseSink(cookie);
     pSource->Release();
 
     return hr;

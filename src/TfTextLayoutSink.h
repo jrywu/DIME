@@ -66,7 +66,7 @@ public:
 
 private:
     HRESULT _AdviseTextLayoutSink();
-    HRESULT _UnadviseTextLayoutSink();
+    static HRESULT _UnadviseTextLayoutSink(ITfContext* context, DWORD cookie);
 
 private:
     ITfRange* _pRangeComposition;

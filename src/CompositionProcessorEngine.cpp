@@ -50,7 +50,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 //----------------------------------------------------------------------------
 
-CCompositionProcessorEngine::CCompositionProcessorEngine(_In_ CDIME *pTextService)
+CCompositionProcessorEngine::CCompositionProcessorEngine(_In_opt_ CDIME *pTextService)
 {
 	debugPrint(L"CCompositionProcessorEngine::CCompositionProcessorEngine() constructor");
 	_pTextService = pTextService;
