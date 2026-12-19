@@ -2715,6 +2715,14 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         };
         ComboAddAndSelect(h, d, 3, s.shiftEnglishDigitMode);
     }
+    if ((h = FindControl(wd, CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE))) {
+        const wchar_t* options[] = {
+            L"CapsLock 關輸出基礎符號",
+            L"CapsLock 關輸出上排符號",
+            L"永遠輸出上排符號"
+        };
+        ComboAddAndSelect(h, options, _countof(options), s.shiftEnglishPunctuationMode);
+    }
     if ((h = FindControl(wd, CTRL_PHONETIC_KB))) {
         const wchar_t* l[] = { L"標準鍵盤", L"倚天鍵盤" };
         ComboAddAndSelect(h, l, 2, s.phoneticKeyboardLayout);

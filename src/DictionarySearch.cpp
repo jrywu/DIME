@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -416,6 +416,12 @@ ReadValue:
 					CConfig::SetDoubleSingleByteMode((DOUBLE_SINGLE_BYTE_MODE)_wtoi(valueStrings.GetAt(0)->Get()));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"ShiftEnglishDigitMode", 21)) == CSTR_EQUAL)
 					CConfig::SetShiftEnglishDigitMode((IME_SHIFT_ENGLISH_DIGIT_MODE)_wtoi(valueStrings.GetAt(0)->Get()));
+				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"ShiftEnglishPunctuationMode", 27)) == CSTR_EQUAL)
+				{
+					int mode = _wtoi(valueStrings.GetAt(0)->Get());
+					if (mode >= 0 && mode <= 2)
+						CConfig::SetShiftEnglishPunctuationMode(static_cast<IME_SHIFT_ENGLISH_PUNCTUATION_MODE>(mode));
+				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"IMEShiftMode", 12)) == CSTR_EQUAL)
 					CConfig::SetIMEShiftMode((IME_SHIFT_MODE)_wtoi(valueStrings.GetAt(0)->Get()));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"MaxCodes", 8)) == CSTR_EQUAL)

@@ -39,6 +39,7 @@ namespace SettingsKeys {
     constexpr const wchar_t ArrayScope[]                   = L"ArrayScope";
     constexpr const wchar_t PhoneticKeyboardLayout[]       = L"PhoneticKeyboardLayout";
     constexpr const wchar_t ShiftEnglishDigitMode[]        = L"ShiftEnglishDigitMode";
+    constexpr const wchar_t ShiftEnglishPunctuationMode[]        = L"ShiftEnglishPunctuationMode";
 
     // String keys
     constexpr const wchar_t FontFaceName[]                 = L"FontFaceName";

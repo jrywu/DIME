@@ -626,8 +626,6 @@ HRESULT CDIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfConte
 // _HandleCompositionShiftEnglishInput
 //
 // Handle Shift+printable ASCII for English input:
-// - CapsLock OFF: produce base characters (a, 1, -)
-// - CapsLock ON: produce shifted characters (A, !, _)
 //----------------------------------------------------------------------------
 
 HRESULT CDIME::_HandleCompositionShiftEnglishInput(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch)
@@ -670,32 +668,17 @@ HRESULT CDIME::_HandleCompositionShiftEnglishInput(TfEditCookie ec, _In_ ITfCont
     }
     else
     {
-        // Other symbol keys: CapsLock OFF → base char, CapsLock ON → shifted char
-        // Note: Space is unaffected by CapsLock/Shift - ToUnicodeEx always returns space
-        UINT vKey = VkKeyScanExW(wch, GetKeyboardLayout(0));
-
-        if (vKey != 0xFFFF)  // Valid key found
+        HKL layout = GetKeyboardLayout(0);
+        SHORT vKey = VkKeyScanExW(wch, layout);
+        if (vKey != -1)
         {
-            BYTE scanCode = (BYTE)MapVirtualKey(LOBYTE(vKey), MAPVK_VK_TO_VSC);
+            BYTE scanCode = (BYTE)MapVirtualKeyExW(LOBYTE(vKey), MAPVK_VK_TO_VSC, layout);
             BYTE keyState[256] = {0};
             WCHAR result[2] = {0};
+            keyState[VK_SHIFT] = CConfig::UseShiftedPunctuation(isCapsLockOn != FALSE) ? 0x80 : 0;
+            keyState[VK_CAPITAL] = isCapsLockOn ? 1 : 0;
 
-            if (!isCapsLockOn)
-            {
-                // Clear shift to get base character
-                keyState[VK_SHIFT] = 0x00;
-                keyState[VK_LSHIFT] = 0x00;
-                keyState[VK_RSHIFT] = 0x00;
-                keyState[VK_CAPITAL] = 0x00;
-            }
-            else
-            {
-                // Keep shift pressed to get shifted character
-                keyState[VK_SHIFT] = 0x80;
-                keyState[VK_CAPITAL] = 0x01;
-            }
-
-            if (ToUnicodeEx(LOBYTE(vKey), scanCode, keyState, result, 2, 0, GetKeyboardLayout(0)) == 1)
+            if (ToUnicodeEx(LOBYTE(vKey), scanCode, keyState, result, 2, 0, layout) == 1)
             {
                 outputChar = result[0];
             }

@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -134,7 +134,18 @@ public:
 	static void SetDoubleSingleByteMode(DOUBLE_SINGLE_BYTE_MODE doubleSingleMode) { _doubleSingleByteMode = doubleSingleMode; }
 	static DOUBLE_SINGLE_BYTE_MODE GetDoubleSingleByteMode() { return _doubleSingleByteMode; }
 	static void SetShiftEnglishDigitMode(IME_SHIFT_ENGLISH_DIGIT_MODE mode) { _shiftEnglishDigitMode = mode; }
+	static void SetShiftEnglishPunctuationMode(IME_SHIFT_ENGLISH_PUNCTUATION_MODE mode) { _shiftEnglishPunctuationMode = mode; }
 	static IME_SHIFT_ENGLISH_DIGIT_MODE GetShiftEnglishDigitMode() { return _shiftEnglishDigitMode; }
+	static IME_SHIFT_ENGLISH_PUNCTUATION_MODE GetShiftEnglishPunctuationMode() { return _shiftEnglishPunctuationMode; }
+	static bool UseShiftedPunctuation(bool capsLockOn)
+	{
+		switch (_shiftEnglishPunctuationMode)
+		{
+		case IME_SHIFT_ENGLISH_PUNCTUATION_MODE::ALWAYS_SHIFTED: return true;
+		case IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_SHIFTED: return !capsLockOn;
+		default: return capsLockOn;
+		}
+	}
 	static void SetMaxCodes(UINT maxCodes) { _maxCodes = maxCodes;}
 	static UINT GetMaxCodes(){return _maxCodes;}
 	// clear composing on beep when error 
@@ -362,6 +373,7 @@ private:
 	static DOUBLE_SINGLE_BYTE_MODE _doubleSingleByteMode;
 
 	static IME_SHIFT_ENGLISH_DIGIT_MODE _shiftEnglishDigitMode;
+	static IME_SHIFT_ENGLISH_PUNCTUATION_MODE _shiftEnglishPunctuationMode;
 
 	static BOOL _customTableChanged;
 	

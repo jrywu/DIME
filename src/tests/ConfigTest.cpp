@@ -162,6 +162,44 @@ namespace DIMEUnitTests
             CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
         }
 
+        TEST_METHOD(Issue146_PunctuationCapsLock)
+        {
+            using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;
+            CConfig::SetShiftEnglishPunctuationMode(Mode::CAPS_OFF_BASE);
+            Assert::IsFalse(CConfig::UseShiftedPunctuation(false));
+            Assert::IsTrue(CConfig::UseShiftedPunctuation(true));
+            CConfig::SetShiftEnglishPunctuationMode(Mode::CAPS_OFF_SHIFTED);
+            Assert::IsTrue(CConfig::UseShiftedPunctuation(false));
+            Assert::IsFalse(CConfig::UseShiftedPunctuation(true));
+            CConfig::SetShiftEnglishPunctuationMode(Mode::ALWAYS_SHIFTED);
+            Assert::IsTrue(CConfig::UseShiftedPunctuation(false));
+            Assert::IsTrue(CConfig::UseShiftedPunctuation(true));
+            CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_ARRAY);
+            Assert::IsFalse(CConfig::UseShiftedPunctuation(false));
+        }
+
+        TEST_METHOD(Issue146_PunctuationPerInputMethod)
+        {
+            using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;
+            const IME_MODE modes[] = { IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI,
+                                       IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC };
+            const Mode choices[] = { Mode::ALWAYS_SHIFTED, Mode::CAPS_OFF_SHIFTED,
+                                     Mode::CAPS_OFF_BASE, Mode::ALWAYS_SHIFTED };
+            for (int i = 0; i < 4; ++i)
+            {
+                CConfig::SetIMEMode(modes[i]);
+                CConfig::SetShiftEnglishPunctuationMode(choices[i]);
+                CConfig::WriteConfig(modes[i], FALSE);
+            }
+            for (int i = 0; i < 4; ++i)
+            {
+                CConfig::SetShiftEnglishPunctuationMode(Mode::CAPS_OFF_BASE);
+                CConfig::LoadConfig(modes[i]);
+                Assert::IsTrue(CConfig::GetShiftEnglishPunctuationMode() == choices[i]);
+            }
+            CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_ARRAY);
+        }
+
         // ===== UT-01-01: Load Configuration =====
 
         TEST_METHOD(LoadValidConfigFile)

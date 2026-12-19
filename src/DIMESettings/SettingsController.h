@@ -40,6 +40,7 @@ enum SettingsControlId {
     CTRL_CHARSET_SCOPE,
     CTRL_NUMERIC_PAD,
     CTRL_SHIFT_ENGLISH_DIGIT_MODE,
+    CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE,
     CTRL_PHONETIC_KB,
     CTRL_MAX_CODES,
 
@@ -139,6 +140,7 @@ struct SettingsSnapshot {
     int imeShiftMode;     // IME_SHIFT_MODE as int
     int doubleSingleByteMode;    // DOUBLE_SINGLE_BYTE_MODE as int
     int shiftEnglishDigitMode;   // IME_SHIFT_ENGLISH_DIGIT_MODE as int
+    int shiftEnglishPunctuationMode;
     int reverseConversionIndex;
 };
 

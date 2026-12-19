@@ -115,6 +115,7 @@ PHONETIC_KEYBOARD_LAYOUT CConfig::_phoneticKeyboardLayout = PHONETIC_KEYBOARD_LA
 IME_SHIFT_MODE CConfig::_imeShiftMode = IME_SHIFT_MODE::IME_BOTH_SHIFT;
 DOUBLE_SINGLE_BYTE_MODE CConfig::_doubleSingleByteMode = DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_SINGLE;
 IME_SHIFT_ENGLISH_DIGIT_MODE CConfig::_shiftEnglishDigitMode = IME_SHIFT_ENGLISH_DIGIT_MODE::SHIFT_ENGLISH_DIGIT_CAPS_OFF_SYMBOL;
+IME_SHIFT_ENGLISH_PUNCTUATION_MODE CConfig::_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 
 CDIMEArray <LanguageProfileInfo>* CConfig::_reverseConvervsionInfoList = new (std::nothrow) CDIMEArray <LanguageProfileInfo>;
 CLSID CConfig::_reverseConverstionCLSID = CLSID_NULL;
@@ -404,6 +405,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"IMEShiftMode  = %d\n", _imeShiftMode);
 			fwprintf_s(fp, L"DoubleSingleByteMode = %d\n", _doubleSingleByteMode);
 			fwprintf_s(fp, L"ShiftEnglishDigitMode = %d\n", (int)_shiftEnglishDigitMode);
+			fwprintf_s(fp, L"ShiftEnglishPunctuationMode = %d\n", (int)_shiftEnglishPunctuationMode);
 			fwprintf_s(fp, L"ShowNotifyDesktop = %d\n", _showNotifyDesktop ? 1 : 0);
 			fwprintf_s(fp, L"DoHanConvert = %d\n", _doHanConvert ? 1 : 0);
 			fwprintf_s(fp, L"FontSize = %d\n", _fontSize);
@@ -546,6 +548,7 @@ void CConfig::SetIMEMode(IME_MODE imeMode)
 //----------------------------------------------------------------------------
 void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
+	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)
 	{
 		_arrayScope = ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A;
