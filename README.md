@@ -1,4 +1,4 @@
-﻿# DIME 輸入法
+# DIME 輸入法
 
 [![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
 [![Windows](https://img.shields.io/badge/Windows-8%20%7C%2010%20%7C%2011-blue)](https://github.com/jrywu/DIME)
@@ -58,7 +58,7 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    ---
    <!-- DOWNLOAD_START -->     
      <details>
-     <summary><b>最新開發版本 DIME v1.3.700 (更新日期: 2026-12-19)</b></summary>
+     <summary><b>最新開發版本 DIME v1.3.702 (更新日期: 2026-12-19)</b></summary>
    <!-- DOWNLOAD_END -->
        
    [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-Universal.zip)
@@ -89,14 +89,14 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
 
    <!-- CHECKSUM_START -->
      <details>     
-     <summary><b>最新開發版本 DIME v1.3.700 SHA-256 CHECKSUM (更新日期: 2026-12-19)</b></summary>
+     <summary><b>最新開發版本 DIME v1.3.702 SHA-256 CHECKSUM (更新日期: 2026-12-19)</b></summary>
    
     | 檔案 | SHA-256 CHECKSUM |
     |------|----------------|
-    | DIME-Universal.exe | `61269B3C5DB5E6E552F99A1A2306232DA08C1A2816E158585A0947CC0821F1EF` |
-    | DIME-Universal.zip | `459509B983B6B3081559BB19064B657059F5FCAECB04E6338D9A0F5671B98818` |
-    | DIME-64bit.msi | `5BBF1FA522B4E60A9D113B16C0A99497E45CB3177325314725BA09C02A510913` |
-    | DIME-32bit.msi | `30FE6ACF14718DBF8A7932CD996E5352D5212BCE0E52520D8B4839879C3B2CD8` |
+    | DIME-Universal.exe | `C6BCD29C7275ECEB87DA03F845364C9CA43494526E93F65363F7CFA8945B4804` |
+    | DIME-Universal.zip | `FF2AF5527C237B8595A5CF8E19C29DC54D89D7DD0BE3D9C2EE886BC5CA6F3DFC` |
+    | DIME-64bit.msi | `26C19C3D40A1A32B09CD149C3049890DD077E81912800A0404A3CD8FD5E9DF01` |
+    | DIME-32bit.msi | `35E5C2F06090CDD31E28155E95F87AC57484E5070C03CD6F0EEE3D948F5090B0` |
    <!-- CHECKSUM_END -->
      </details>
    
