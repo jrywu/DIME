@@ -438,8 +438,9 @@ HRESULT CKeyStateCandidate::HandleKeyFinalizeCandidatelist(KeyHandlerEditSession
 HRESULT CKeyStateCandidate::HandleKeyFinalizeCandidatelistAndInput(KeyHandlerEditSessionDTO dto)
 {
 	if(_pTextService == nullptr) return E_FAIL;
-    _pTextService->_HandleCandidateFinalize(dto.ec, dto.pContext);
-    return _pTextService->_HandleCompositionInput(dto.ec, dto.pContext, dto.wch);
+    HRESULT result = _pTextService->_HandleCandidateFinalize(dto.ec, dto.pContext, true);
+    if (FAILED(result)) return result;
+    return _pTextService->_HandleCompositionInput(dto.ec, dto.pContext, dto.wch, result == S_OK);
 }
 
 //_HandleCandidateConvert

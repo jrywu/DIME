@@ -363,6 +363,7 @@ void CDIME::_DisconnectUI()
 
 CDIME::~CDIME()
 {
+    _ResetCommitState();
 	debugPrint(L"CDIME:~CDIME() destructor");
     _DisconnectUI();
     if (_pITfFnSearchCandidateProvider)
@@ -603,6 +604,7 @@ ExitError:
 
 STDAPI CDIME::Deactivate()
 {
+    _ResetCommitState();
     _LeaveGameMode();
 	debugPrint(L"CDIME::Deactivate()");
     _UninitFunctionProviderSink();

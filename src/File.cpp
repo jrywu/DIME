@@ -622,7 +622,13 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
         {
             if (keyEnd[-1] >= L'0' && keyEnd[-1] <= L'9') return TRUE;
         }
-        return length <= 4 && valLen == 1 && IsOriginalBig5Han(*valStart);
+        // 保留行列 30 一般字根的六筆符號對應，不放寬其他字碼的篩選。
+        if (valLen != 1) return FALSE;
+        const WCHAR ch = *valStart;
+        if (length == 1 && ((*key == L',' && ch == L'，') || (*key == L'.' && ch == L'。') ||
+            (*key == L';' && (ch == L'：' || ch == L'；' || ch == L'〇')))) return TRUE;
+        if (length == 2 && towupper(key[0]) == L'O' && towupper(key[1]) == L'U' && ch == L'〇') return TRUE;
+        return length <= 4 && IsOriginalBig5Han(ch);
     }
     if (valLen == 0) return TRUE;    // no character — pass through
 
@@ -734,12 +740,12 @@ BOOL CMemoryFile::BuildCachePath(WCHAR* outPath, size_t maxLen) const
         WCHAR prefix[MAX_PATH] = {};
         if (prefixLen >= MAX_PATH) return FALSE;
         wcsncpy_s(prefix, MAX_PATH, srcPath, prefixLen);
-        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v1%s" : L"%s-Big5%s", prefix, dot)))
+        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v2%s" : L"%s-Big5%s", prefix, dot)))
             return FALSE;
     }
     else
     {
-        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v1" : L"%s-Big5", srcPath)))
+        if (FAILED(StringCchPrintfW(outPath, maxLen, _fourCodeArray ? L"%s-Big5-4Key-v2" : L"%s-Big5", srcPath)))
             return FALSE;
     }
     return TRUE;

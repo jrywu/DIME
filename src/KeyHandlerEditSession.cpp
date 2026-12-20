@@ -65,7 +65,7 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
         _KeyState.Category == KEYSTROKE_CATEGORY::CATEGORY_COMPOSING &&
         _KeyState.Function != KEYSTROKE_FUNCTION::FUNCTION_CANCEL)
     {
-        _pTextService->_HandleCancel(ec, _pContext);
+        _pTextService->_DismissPhraseList(ec, _pContext);
     }
     HRESULT hResult = S_OK;
 

@@ -884,6 +884,7 @@ void CCandidateWindow::_OnLButtonDown(POINT pt)
         if (PtInRect(&rc, pt) && _pfnCallback)
         {
             SetCursor(LoadCursor(NULL, IDC_HAND));
+            _firstPagePreselection = -1;
             _currentSelection = index;
             // Store callback pointer before calling to prevent use-after-free
             CANDWNDCALLBACK pfnCallback = _pfnCallback;
@@ -1406,6 +1407,7 @@ void CCandidateWindow::_ClearList()
             }
         }
     }
+    _firstPagePreselection = -1;
     _currentSelection = 0;
     _candidateList.Clear();
     _PageIndex.Clear();
@@ -1547,6 +1549,7 @@ BOOL CCandidateWindow::_SetSelectionInPage(int nPos)
     if (start >= _candidateList.Count() || pos >= _candidateList.Count() - start ||
         (_pIndexRange && nPos >= _pIndexRange->Count()))
         return FALSE;
+    _firstPagePreselection = -1;
     _currentSelection = start + pos;
 
     return TRUE;
@@ -1565,6 +1568,7 @@ BOOL CCandidateWindow::_MoveSelection(_In_ int offSet, _In_ BOOL isNotify)
         return FALSE;
     }
 
+    _firstPagePreselection = -1;
     _currentSelection += offSet;
 
     _dontAdjustOnEmptyItemPage = TRUE;
@@ -1583,7 +1587,7 @@ BOOL CCandidateWindow::_MoveSelection(_In_ int offSet, _In_ BOOL isNotify)
 //
 //----------------------------------------------------------------------------
 
-BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify)
+BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify, bool preselected)
 {
     if (selectedIndex == -2)
     {
@@ -1601,9 +1605,11 @@ BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify)
         return FALSE;
     }
 
+    _firstPagePreselection = preselected ? selectedIndex : -1;
     _currentSelection = static_cast<UINT>(selectedIndex);
 
-    BOOL ret = _AdjustPageIndexForSelection();
+    // 預選不改變分頁起點及數字鍵對應的候選字。
+    BOOL ret = preselected ? TRUE : _AdjustPageIndexForSelection();
 
     if (_pVScrollBarWnd && isNotify)
     {
@@ -1620,6 +1626,7 @@ BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify)
 //----------------------------------------------------------------------------
 void CCandidateWindow::_SetSelection(_In_ int nIndex)
 {
+    _firstPagePreselection = -1;
     _currentSelection = nIndex;
 }
 
@@ -1672,14 +1679,18 @@ BOOL CCandidateWindow::_MovePage(_In_ int offSet, _In_ BOOL isNotify)
         _dontAdjustOnEmptyItemPage = TRUE;
     }
 
-    selectionOffset = _currentSelection - *_PageIndex.GetAt(currentPage);
+    // 手動改選後沿用頁內位置。自動預選只適用於第一頁。
+    if (_firstPagePreselection >= 0)
+        selectionOffset = newPage == 0 ? _firstPagePreselection : 0;
+    else
+        selectionOffset = _currentSelection - *_PageIndex.GetAt(currentPage);
     _currentSelection = *_PageIndex.GetAt(newPage) + selectionOffset;
     _currentSelection = _candidateList.Count() > (UINT)_currentSelection ? _currentSelection : _candidateList.Count() - 1;
 
     // adjust scrollbar position
     if (_pVScrollBarWnd && isNotify)
     {
-        if (wrapped)
+        if (wrapped || _firstPagePreselection >= 0)
             _pVScrollBarWnd->_ShiftPosition(_currentSelection, FALSE);
         else
             _pVScrollBarWnd->_ShiftPage(offSet, isNotify);
@@ -1728,6 +1739,7 @@ BOOL CCandidateWindow::_SetSelectionOffset(_In_ int offSet)
         _dontAdjustOnEmptyItemPage = TRUE;
     }
 
+    _firstPagePreselection = -1;
     _currentSelection = newOffset;
 
     if (fAdjustPageIndex)
@@ -2060,7 +2072,7 @@ HRESULT CCandidateWindow::_AdjustPageIndex(_Inout_ UINT & currentPage, _Inout_ U
         goto Exit;
     }
 
-    if (TRUE == _dontAdjustOnEmptyItemPage)
+    if (_firstPagePreselection >= 0 || TRUE == _dontAdjustOnEmptyItemPage)
     {
         goto Exit;
     }

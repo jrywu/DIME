@@ -900,11 +900,11 @@ BOOL CUIPresenter::_MoveCandidateSelection(_In_ int offSet)
 //
 //----------------------------------------------------------------------------
 
-BOOL CUIPresenter::_SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify)
+BOOL CUIPresenter::_SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify, bool preselected)
 {
 	debugPrint(L"CUIPresenter::_SetCandidateSelection(), selectedIndex = %d, isNotify = %d", selectedIndex, isNotify);
 	if(_pCandidateWnd == nullptr) return FALSE;
-    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify);
+    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify, preselected);
     if (ret)
     {
         if (_isShowMode)

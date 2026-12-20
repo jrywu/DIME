@@ -132,7 +132,7 @@ public:
     BOOL _SetCandidateSelectionInPage(int nPos) { return _pCandidateWnd ? _pCandidateWnd->_SetSelectionInPage(nPos) : FALSE; }
 
     BOOL _MoveCandidateSelection(_In_ int offSet);
-	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE);
+	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE, bool preselected = false);
 	INT	 _GetCandidateSelection();
     BOOL _MoveCandidatePage(_In_ int offSet);
 

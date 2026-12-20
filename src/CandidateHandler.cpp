@@ -44,8 +44,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
+HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing)
 {
+    if (continuing) _ForgetPreviousCommit();
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
 	return _HandleCandidateWorker(ec, pContext);
 }
@@ -212,6 +213,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		}
 		if (hr != S_OK) return hr;
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
+        _RememberCandidate(ec, pContext, convertedString);
 		_HandleComplete(ec,pContext);
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
@@ -249,8 +251,8 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 			
 		}
 		else
-		{   //cancel the composition if the phrase lookup return 0 results
-			_HandleCancel(ec,pContext);
+		{
+            _DeleteCandidateList(TRUE, pContext);
 		}
 
 
@@ -258,7 +260,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	else
 		_DeleteCandidateList(TRUE, pContext); // endCanddiateUI if not doing associated phrase.
 		
-    if (automatic)
+    if (automatic && _WatchCommitMouse())
     {
         _autoSpacePosition = _CaretPosition(pContext, ec);
         _autoSpaceContext = pContext;

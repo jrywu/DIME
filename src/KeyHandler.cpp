@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
+#include <InputScope.h>
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -92,9 +93,7 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
         return S_OK;
     }
 
-    // just terminate the composition
-    _TerminateComposition(ec, pContext);
-
+    if (!_TerminateComposition(ec, pContext)) _ForgetPreviousCommit();
     return S_OK;
 }
 
@@ -106,7 +105,7 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
 
 HRESULT CDIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    _autoSpaceContext = nullptr;
+    _ResetCommitState();
 	debugPrint(L"CDIME::_HandleCancel()");
 
     _RemoveDummyCompositionForComposing(ec, _pComposition);
@@ -128,6 +127,40 @@ HRESULT CDIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext)
     return S_OK;
 }
 
+void CDIME::_DismissPhraseList(TfEditCookie ec, ITfContext* context)
+{
+    // 關閉上字後的聯想清單時，保留剛輸入的字。真正取消組字時仍須清除暫存。
+    if (_IsComposing()) _HandleCancel(ec, context);
+    else _DeleteCandidateList(TRUE, context);
+}
+
+void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool justCommitted)
+{
+    _compositionPrefix = {};
+    _preselectAtInsertion = false;
+    const auto previous = _previousCommit;
+    const bool uninterrupted = _commitMouseSequence == _mouseSequence;
+    _ForgetPreviousCommit();
+    if (!context || !CConfig::GetPreselectCandidate()) return;
+
+    TF_SELECTION selection = {};
+    ULONG count = 0;
+    if (context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK ||
+        count != 1 || !selection.range) return;
+    BOOL empty = FALSE;
+    _preselectAtInsertion = selection.range->IsEmpty(ec, &empty) == S_OK && empty;
+    selection.range->Release();
+    if (!_preselectAtInsertion || !previous.length || !uninterrupted ||
+        CConfig::GetPreselectCandidate() != 1 || previous.context != context ||
+        previous.mode != Global::imeMode || !previous.focus || previous.focus != GetFocus()) return;
+
+    // 同一個按鍵上字並開始下一字時，兩次操作之間沒有放開按鍵的事件。
+    GUITHREADINFO gui = { sizeof(gui) };
+    if (justCommitted || (previous.anchored && GetGUIThreadInfo(GetCurrentThreadId(), &gui) &&
+        previous.matches(context, Global::imeMode, gui)))
+        _compositionPrefix = previous;
+}
+
 //+---------------------------------------------------------------------------
 //
 // _HandleCompositionInput
@@ -136,7 +169,7 @@ HRESULT CDIME::_HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext)
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch)
+HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, bool justCommitted)
 {
 	debugPrint(L"CDIME::_HandleCompositionInput(), _candidateMode = %d, wch = %c (0x%x)", _candidateMode, wch, wch);
     ITfRange* pRangeComposition = nullptr;
@@ -151,7 +184,8 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 	if (_pUIPresenter 
 		&& _candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL &&_candidateMode != CANDIDATE_MODE::CANDIDATE_NONE )
     {
-        _HandleCompositionFinalize(ec, pContext, TRUE);
+        if (_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE) _DismissPhraseList(ec, pContext);
+        else _HandleCompositionFinalize(ec, pContext, TRUE);
     }
 
     // 遊戲降级模式分支：空 text store 上 _StartComposition／GetSelection／coverage 檢查都會失敗
@@ -188,19 +222,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
-        _preselectAtInsertion = false;
-        if (CConfig::GetPreselectCandidate())
-        {
-            TF_SELECTION selection = {};
-            ULONG count = 0;
-            if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) == S_OK &&
-                count == 1 && selection.range)
-            {
-                BOOL empty = FALSE;
-                _preselectAtInsertion = selection.range->IsEmpty(ec, &empty) == S_OK && empty;
-                selection.range->Release();
-            }
-        }
+        _PreparePreselection(ec, pContext, justCommitted);
         _StartComposition(pContext);
         if (!_pComposition) return S_FALSE;
     }
@@ -262,6 +284,11 @@ Exit:
     return S_OK;
 }
 
+bool CDIME::_ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape)
+{
+    return added && length == 4 && !wildcard && !escape && CConfig::FourCodeMode(Global::imeMode);
+}
+
 //+---------------------------------------------------------------------------
 //
 // _HandleCompositionInputWorker
@@ -293,8 +320,8 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
     //
     // Get candidate string from composition processor engine
     //
-    if (added && CConfig::FourCodeMode(Global::imeMode) && !isWildcardIncluded &&
-        pCompositionProcessorEngine->GetVirtualKeyLength() == 4 && !pCompositionProcessorEngine->IsEscapeInput())
+    if (_ShouldConvertFourthCode(added, pCompositionProcessorEngine->GetVirtualKeyLength(),
+        isWildcardIncluded != FALSE, pCompositionProcessorEngine->IsEscapeInput() != FALSE))
         return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
 
 	if (CConfig::GetAutoCompose())  // auto composing mode: show candidates while composition updated imeediately.
@@ -315,8 +342,17 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
 				
                 
 				_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
-			
-				_isCandidateWithWildcard = FALSE;
+                _isCandidateWithWildcard = FALSE;
+                const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
+                    Global::imeMode == IME_MODE::IME_MODE_GENERIC ||
+                    (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
+                if (live && !_isGameMode && CConfig::GetPreselectCandidate() == 1 &&
+                    !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
+                    CCompositionProcessorEngine::HasExactDuplicates(candidateList, pCompositionProcessorEngine->GetCandidatePageSize()))
+                {
+                    const UINT index = _Preselect(ec, pContext, candidateList, true);
+                    if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, true);
+                }
 			}
 			    
 		}
@@ -394,27 +430,93 @@ HRESULT CDIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pCon
 
     return S_OK;}
 
-UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates)
+bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range)
 {
     TF_STATUS status = {};
-    if (!_preselectAtInsertion || !_pComposition || !context || FAILED(context->GetStatus(&status)) ||
-        (status.dwDynamicFlags & TF_SD_READONLY)) return 0;
+    if (_IsSecureMode() || !context || !range || FAILED(context->GetStatus(&status)) ||
+        (status.dwDynamicFlags & TF_SD_READONLY)) return false;
     HWND focus = GetFocus();
     WCHAR name[32] = {};
-    if (focus && GetClassNameW(focus, name, ARRAYSIZE(name)) &&
-        (!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
-        (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return 0;
+    if (!focus || !GetClassNameW(focus, name, ARRAYSIZE(name))) return false;
+    if ((!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
+        (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return false;
+    // 輸入範圍由應用程式提供，須透過唯讀屬性查詢。
+    ITfReadOnlyProperty* property = nullptr;
+    if (SUCCEEDED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) && property)
+    {
+        VARIANT v = {};
+        bool sensitive = false;
+        if (SUCCEEDED(property->GetValue(ec, range, &v)) && v.vt == VT_UNKNOWN && v.punkVal)
+        {
+            ITfInputScope* scope = nullptr;
+            if (SUCCEEDED(v.punkVal->QueryInterface(IID_PPV_ARGS(&scope))))
+            {
+                InputScope* scopes = nullptr;
+                UINT count = 0;
+                if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)))
+                    for (UINT i = 0; i < count; ++i)
+                        if (scopes[i] == IS_PASSWORD || scopes[i] == IS_PRIVATE || scopes[i] == IS_NUMERIC_PASSWORD ||
+                            scopes[i] == IS_NUMERIC_PIN || scopes[i] == IS_ALPHANUMERIC_PIN || scopes[i] == IS_ALPHANUMERIC_PIN_SET)
+                            sensitive = true;
+                CoTaskMemFree(scopes);
+                scope->Release();
+            }
+        }
+        VariantClear(&v);
+        property->Release();
+        if (sensitive) return false;
+    }
+    return true;
+}
 
+void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value)
+{
+    // 點選聯想詞也會上字，須先取消前一次四碼上字的空白鍵記錄。
+    _ClearAutoSpace();
+    _ForgetPreviousCommit();
+    if (!_preselectAtInsertion || !_pComposition || _isGameMode || CConfig::GetPreselectCandidate() != 1 ||
+        !value.Get() || !value.GetLength()) return;
+    ITfRange* range = nullptr;
+    if (FAILED(_pComposition->GetRange(&range)) || !range) return;
+    const bool allowed = _PreselectionAllowed(ec, context, range);
+    range->Release();
+    if (!allowed) return;
+    const WCHAR* end = value.Get() + value.GetLength();
+    const ULONG units = value.GetLength() >= 2 && IS_SURROGATE_PAIR(end[-2], end[-1]) ? 2 : 1;
+    if (units == 1 && (IS_HIGH_SURROGATE(end[-1]) || IS_LOW_SURROGATE(end[-1]))) return;
+    _commitMouseSequence = _mouseSequence;
+    _previousCommit.context = context;
+    _previousCommit.focus = GetFocus();
+    _previousCommit.mode = Global::imeMode;
+    _previousCommit.length = units;
+    wmemcpy(_previousCommit.text, end - units, units);
+}
+
+UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, bool incremental)
+{
+    const auto prefixCommit = _compositionPrefix;
+    // 同一次組字可能多次更新即時清單。保留前文到正式轉換或下一次組字。
+    if (!incremental) _compositionPrefix = {};
+    if (!_preselectAtInsertion || !_pComposition || _IsSecureMode()) return 0;
     ITfRange* range = nullptr;
     if (FAILED(_pComposition->GetRange(&range)) || !range) return 0;
+    if (!_PreselectionAllowed(ec, context, range)) { range->Release(); return 0; }
     WCHAR previous[3] = {};
+    const LONG capacity = 2;
     LONG moved = 0;
     ULONG read = 0;
-    const bool ok = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
-        SUCCEEDED(range->ShiftStart(ec, -2, &moved, nullptr)) && moved < 0 &&
-        SUCCEEDED(range->GetText(ec, 0, previous, 2, &read)) && read == ULONG(-moved);
+    const bool shifted = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
+        SUCCEEDED(range->ShiftStart(ec, -capacity, &moved, nullptr));
+    const bool ok = shifted && moved < 0 &&
+        SUCCEEDED(range->GetText(ec, 0, previous, capacity, &read)) && read == ULONG(-moved);
     range->Release();
-    if (!ok || read == 0 || read > 2) return 0;
+    if (shifted && moved == 0 && prefixCommit.length && prefixCommit.context == context &&
+        prefixCommit.focus == GetFocus() && prefixCommit.mode == Global::imeMode)
+    {
+        read = prefixCommit.length;
+        wmemcpy(previous, prefixCommit.text, read);
+    }
+    else if (!ok || read == 0 || read > ULONG(capacity)) return 0;
     ULONG len = 1;
     if (IS_LOW_SURROGATE(previous[read - 1]))
     {
@@ -427,7 +529,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     key.Set(previous + read - len, len);
     CDIMEArray<CCandidateListItem> phrases;
     _pCompositionProcessorEngine->GetCandidateStringInConverted(key, &phrases, true);
-    return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, _pCompositionProcessorEngine->GetCandidatePageSize());
+    return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
 }
 
 //+---------------------------------------------------------------------------
@@ -464,7 +566,7 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             !isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput())
         {
             UINT index = _Preselect(ec, pContext, candidateList);
-            if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE);
+            if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, true);
         }
     }
     else

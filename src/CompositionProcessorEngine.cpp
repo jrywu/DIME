@@ -600,10 +600,19 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		_hasWildcardIncludedInKeystrokeBuffer = FALSE; //remove has wildcard flag anyway
 }
 
-UINT CCompositionProcessorEngine::FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize)
+bool CCompositionProcessorEngine::HasExactDuplicates(const CDIMEArray<CCandidateListItem>& candidates, UINT pageSize)
+{
+    unsigned exact = 0;
+    for (UINT i = 0; i < pageSize && i < candidates.Count(); ++i)
+        if (!candidates.GetAt(i)->_FindKeyCode.GetLength() && ++exact == 2) return true;
+    return false;
+}
+
+UINT CCompositionProcessorEngine::FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize, bool incremental)
 {
     for (UINT i = 0; i < pageSize && i < candidates.Count(); ++i)
     {
+        if (incremental && candidates.GetAt(i)->_FindKeyCode.GetLength()) continue;
         const auto& item = candidates.GetAt(i)->_ItemString;
         const WCHAR* s = item.Get();
         const auto n = item.GetLength();
@@ -646,7 +655,9 @@ void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &se
 	}
 
 	StringCchCopyN(pwch, srgKeystrokeBufLen, searchString.Get(), searchString.GetLength());
-	if (!(Global::hasPhraseSection || Global::hasCINPhraseSection)) StringCchCat(pwch, srgKeystrokeBufLen, L"*");  // do wild search if no TTS [Phrase]section present
+    // 自訂聯想詞表以完整字元為索引。CollectWord 會逐字比對，不能加上萬用字元。
+    if (!HasCustomPhrases() && !Global::hasPhraseSection && !Global::hasCINPhraseSection)
+        StringCchCat(pwch, srgKeystrokeBufLen, L"*");
 
 	// add wildcard char
 	size_t len = 0;

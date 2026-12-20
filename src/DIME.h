@@ -157,7 +157,7 @@ public:
 
     // functions for the composition object.
     void _SetComposition(_In_ ITfComposition *pComposition);
-    void _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE,
+    bool _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE,
                                ITfComposition* expected = nullptr);
     void _SaveCompositionContext(_In_ ITfContext *pContext);
 
@@ -166,7 +166,7 @@ public:
     HRESULT _HandleCancel(TfEditCookie ec, _In_ ITfContext *pContext);
 
     // key event handlers for composition object.
-    HRESULT _HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
+    HRESULT _HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, bool justCommitted = false);
     HRESULT _HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pContext, BOOL fCandidateList);
     HRESULT _HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE, bool automatic = false);
     HRESULT _HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pContext);
@@ -176,7 +176,7 @@ public:
 	HRESULT _HandleCompositionAddressChar(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
 	
     // key event handlers for candidate object.
-    HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext);
+    HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing = false);
     HRESULT _HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, _In_ KEYSTROKE_FUNCTION keyFunction);
     HRESULT _HandleCandidateSelectByNumber(TfEditCookie ec, _In_ ITfContext *pContext, _In_ UINT uCode, _In_ WCHAR wch);
@@ -417,13 +417,49 @@ private:
 	BOOL _isShiftedEnglish;
 	BOOL _pendingWildcardInput;
 	BOOL _lastKeyboardMode;
+    // 只保留同一輸入欄位剛上字的最後一個字元。context 僅供比對。
+    struct PreviousCommit
+    {
+        ITfContext* context = nullptr;
+        HWND focus = nullptr;
+        RECT caret = {};
+        IME_MODE mode = {};
+        WCHAR text[2] = {};
+        ULONG length = 0;
+        bool anchored = false;
+
+        bool matches(ITfContext* current, IME_MODE currentMode, const GUITHREADINFO& gui) const
+        {
+            return anchored && context && current == context && mode == currentMode &&
+                focus && gui.hwndFocus == focus && gui.hwndCaret == focus &&
+                EqualRect(&caret, &gui.rcCaret);
+        }
+    };
+    static thread_local unsigned _mouseSequence;
+    static LRESULT CALLBACK _PreviousCommitMouse(int code, WPARAM message, LPARAM data);
+    static void _ObserveCommitMouse(WPARAM message);
+    bool _WatchCommitMouse();
+    void _ReleaseIdleMouseHook();
+    void _ClearAutoSpace();
+    void _ResetCommitState();
+    void _ForgetPreviousCommit();
+    void _CheckCommitBoundary(WPARAM key);
+    HHOOK _commitHook = nullptr;
+    unsigned _commitMouseSequence = 0;
+    PreviousCommit _previousCommit;
+    PreviousCommit _compositionPrefix;
     bool _preselectAtInsertion = false;
+    void _PreparePreselection(TfEditCookie ec, ITfContext* context, bool justCommitted);
+    void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
+    bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
+    void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
     ITfContext* _autoSpaceContext = nullptr; // 僅比對識別值，不透過此指標存取內容。
     LONG _autoSpacePosition = -1;
     bool _awaitingCommitEdit = false;
     static LONG _CaretPosition(ITfContext* context, TfEditCookie ec);
     bool _SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test);
-    UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates);
+    static bool _ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape);
+    UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, bool incremental = false);
 	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
 	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。
 	BOOL _isGameMode;

@@ -54,6 +54,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "../TableDictionaryEngine.h"
 #include "../DIME.h"
 #include "../CompositionProcessorEngine.h"
+#include "../Config.h"
 #include "../File.h"
 #include "../Globals.h"
 #include "../BaseStructure.h"
@@ -408,6 +409,84 @@ namespace DIMEUnitTests
         // Target: CTableDictionaryEngine::CollectWordForWildcard() - lines 138-197
         // Coverage Goal: 95%+
         // ====================================================================
+
+        TEST_METHOD(Issue129_CustomPhraseWithoutSystemPhraseSection)
+        {
+            struct Restore
+            {
+                IME_MODE mode = Global::imeMode;
+                BOOL tts = Global::hasPhraseSection, cin = Global::hasCINPhraseSection;
+                ~Restore() { Global::imeMode = mode; Global::hasPhraseSection = tts; Global::hasCINPhraseSection = cin; }
+            } restore;
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            CreateTestCINFile(L"main.cin", L"%gen_inp\r\n%keyname begin\r\na\t一\r\n%keyname end\r\n%chardef begin\r\naala\t黿\r\n%chardef end\r\n");
+            CreateTestCINFile(L"phrase.cin", L"%chardef begin\r\n\"黿\"\t\"刓\"\r\n%chardef end\r\n");
+            CFile mainFile, phraseFile;
+            Assert::IsTrue(!!mainFile.CreateFile((testDir + L"main.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Assert::IsTrue(!!phraseFile.CreateFile((testDir + L"phrase.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine table(0x0404, &mainFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            CTableDictionaryEngine phrase(0x0404, &phraseFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            table.ParseConfig(Global::imeMode);
+            phrase.ParseConfig(Global::imeMode);
+            Global::hasPhraseSection = Global::hasCINPhraseSection = FALSE;
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetImeMode(Global::imeMode);
+            const auto slot = static_cast<UINT>(Global::imeMode);
+            engine._pTableDictionaryEngine[slot] = &table;
+            engine._pPhraseTableDictionaryEngine = &phrase;
+            CStringRange key;
+            key.Set(L"黿", 1);
+            CDIMEArray<CCandidateListItem> lookup, display;
+            engine.GetCandidateStringInConverted(key, &lookup, true);
+            engine.GetCandidateStringInConverted(key, &display, false);
+            engine._pTableDictionaryEngine[slot] = nullptr;
+            engine._pPhraseTableDictionaryEngine = nullptr;
+            for (auto list : { &lookup, &display })
+            {
+                Assert::AreEqual(1u, list->Count());
+                Assert::AreEqual(L'刓', list->GetAt(0)->_ItemString.Get()[0]);
+            }
+        }
+
+        TEST_METHOD(Issue129_IncrementalDictionaryMatchesOnlyCompleteCodes)
+        {
+            struct RestoreMode
+            {
+                IME_MODE mode = Global::imeMode;
+                ARRAY_SCOPE scope = CConfig::GetArrayScope();
+                ~RestoreMode() { Global::imeMode = mode; CConfig::SetArrayScope(scope); }
+            } restore;
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY40_BIG5);
+            CreateTestCINFile(L"exact.cin",
+                L"%gen_inp\r\n%ename TestDict\r\n%selkey 1234567890\r\n"
+                L"%keyname begin\r\na\t日\r\nb\t月\r\n%keyname end\r\n"
+                L"%chardef begin\r\na\t日\r\nab\t產\r\nab\t性\r\naba\t星\r\n%chardef end\r\n");
+            CFile file;
+            const auto path = testDir + L"exact.cin";
+            Assert::IsTrue(file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            for (auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_ARRAY })
+            {
+                Global::imeMode = mode;
+                CTableDictionaryEngine table(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+                table.ParseConfig(mode);
+                CCompositionProcessorEngine engine(nullptr);
+                engine.SetImeMode(mode);
+                const auto slot = static_cast<UINT>(mode);
+                engine._pTableDictionaryEngine[slot] = &table;
+                CDIMEArray<CCandidateListItem> first, second, phrases;
+                engine._keystrokeBuffer.Set(L"a", 1);
+                engine.GetCandidateList(&first, TRUE, FALSE);
+                engine._keystrokeBuffer.Set(L"ab", 2);
+                engine.GetCandidateList(&second, TRUE, FALSE);
+                engine._pTableDictionaryEngine[slot] = nullptr;
+                Assert::AreEqual(4u, first.Count());
+                Assert::IsFalse(engine.HasExactDuplicates(first, 10));
+                Assert::AreEqual(3u, second.Count());
+                Assert::IsTrue(engine.HasExactDuplicates(second, 10));
+                phrases.Append()->_ItemString.Set(L"性", 1);
+                Assert::AreEqual(1u, engine.FirstPhraseMatch(second, phrases, 10, true));
+            }
+        }
 
         TEST_METHOD(IncrementalWildcardKeepsShorterCandidateKeysInBounds)
         {

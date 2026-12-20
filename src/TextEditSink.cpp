@@ -75,6 +75,7 @@ STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadO
     {
         return E_INVALIDARG;
     }
+    if (_previousCommit.anchored) _ForgetPreviousCommit();
     const bool commitEdit = _awaitingCommitEdit;
     _awaitingCommitEdit = false;
     if (SUCCEEDED(pEditRecord->GetSelectionStatus(&isSelectionChanged)) &&
@@ -83,7 +84,7 @@ STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadO
         // 無法查詢游標位置時，只略過上字本身造成的選取範圍變更。
         if (_autoSpaceContext && (pContext != _autoSpaceContext ||
             (_autoSpacePosition < 0 ? !commitEdit : _CaretPosition(pContext, ecReadOnly) != _autoSpacePosition)))
-            _autoSpaceContext = nullptr;
+            _ClearAutoSpace();
         // If the selection is moved to out side of the current composition,
         // we terminate the composition. This TextService supports only one
         // composition in one context object.

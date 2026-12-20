@@ -243,9 +243,28 @@ namespace DIMEUnitTests
                 Assert::IsFalse(CMemoryFile::IsOriginalBig5Han(c));
         }
 
+        TEST_METHOD(Issue128_FourCodeCacheTracksSource)
+        {
+            std::unique_ptr<CFile> source(MakeSourceFile(L"%gen_inp\n%chardef begin\n. 。\n%chardef end\n"));
+            Assert::IsNotNull(source.get());
+            const auto path = createdFiles.back();
+            {
+                CMemoryFile first(source.get(), true);
+                Assert::IsTrue(BufferContains(first, L". 。"));
+            }
+            source.reset();
+            Sleep(1100);
+            RewriteFile(path, L"%gen_inp\n%chardef begin\nou 〇\n%chardef end\n");
+            CFile changed;
+            Assert::IsTrue(!!changed.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CMemoryFile second(&changed, true);
+            Assert::IsTrue(BufferContains(second, L"ou 〇"));
+            Assert::IsFalse(BufferContains(second, L". 。"));
+        }
+
         TEST_METHOD(Issue128_SeparateCache)
         {
-            CFile* src = MakeSourceFile(L"%gen_inp\n%chardef begin\nf;sfi 兛\nw6 兛\naaex 武\nffffi 卄\ncfpg 鿰\n%chardef end\n");
+            CFile* src = MakeSourceFile(L"%gen_inp\n%chardef begin\nf;sfi 兛\nw6 兛\naaex 武\nffffi 卄\ncfpg 鿰\n, ，\n, 火\n. 。\n. 身\n; 口\n; ：\n; ；\n; 〇\nou 〇\nou 抈\nx 〇\n. ，\n%chardef end\n");
             Assert::IsNotNull(src);
             {
                 CMemoryFile normal(src);
@@ -260,7 +279,18 @@ namespace DIMEUnitTests
                     Assert::IsNull(wcsstr(buf, L"cfpg"));
                     Assert::IsNotNull(wcsstr(buf, L"w6"));
                     Assert::IsNotNull(wcsstr(buf, L"aaex"));
+                    const WCHAR* row = buf;
+                    for (auto mapping : { L", ，", L", 火", L". 。", L". 身", L"; 口", L"; ：", L"; ；", L"; 〇", L"ou 〇", L"ou 抈" })
+                    {
+                        row = wcsstr(row, mapping);
+                        Assert::IsNotNull(row);
+                    }
+                    Assert::IsNull(wcsstr(buf, L"x 〇"));
+                    Assert::IsNull(wcsstr(buf, L". ，"));
                 }
+                auto cache = createdFiles.back();
+                cache.insert(cache.rfind(L'.'), L"-Big5-4Key-v2");
+                Assert::IsTrue(GetFileAttributesW(cache.c_str()) != INVALID_FILE_ATTRIBUTES);
                 CMemoryFile original(src);
                 Assert::IsNotNull(wcsstr(original.GetReadBufferPointer(), L"ffffi"));
             }

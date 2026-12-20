@@ -372,25 +372,90 @@ STDAPI CDIME::OnSetFocus(BOOL fForeground)
 {
     if (!fForeground)
     {
-        _autoSpaceContext = nullptr;
+        _ResetCommitState();
         _LeaveGameMode();
     }
     return S_OK;
 }
 
-bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test)
+// 滾輪在文件邊界也會中斷輸入。只記錄事件次序，不保留滑鼠位置或輸入法物件。
+thread_local unsigned CDIME::_mouseSequence = 0;
+
+void CDIME::_ObserveCommitMouse(WPARAM message)
+{
+    switch (message)
+    {
+    case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+    case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN: case WM_XBUTTONDOWN:
+    case WM_NCLBUTTONDOWN: case WM_NCMBUTTONDOWN: case WM_NCRBUTTONDOWN: case WM_NCXBUTTONDOWN:
+        ++_mouseSequence;
+    }
+}
+
+LRESULT CALLBACK CDIME::_PreviousCommitMouse(int code, WPARAM message, LPARAM data)
+{
+    if (code == HC_ACTION) _ObserveCommitMouse(message);
+    return CallNextHookEx(nullptr, code, message, data);
+}
+
+bool CDIME::_WatchCommitMouse()
+{
+    if (!_commitHook)
+    {
+        _commitMouseSequence = _mouseSequence;
+        _commitHook = SetWindowsHookExW(WH_MOUSE, _PreviousCommitMouse, nullptr, GetCurrentThreadId());
+    }
+    return _commitHook && _commitMouseSequence == _mouseSequence;
+}
+
+void CDIME::_ResetCommitState()
+{
+    _compositionPrefix = {};
+    _previousCommit = {};
+    _ClearAutoSpace();
+}
+
+void CDIME::_ClearAutoSpace()
+{
+    _autoSpaceContext = nullptr;
+    _awaitingCommitEdit = false;
+    _ReleaseIdleMouseHook();
+}
+
+void CDIME::_ForgetPreviousCommit()
+{
+    _previousCommit = {};
+    _ReleaseIdleMouseHook();
+}
+
+void CDIME::_ReleaseIdleMouseHook()
+{
+    // 預選與四碼上字共用監聽。兩者都不再需要時才解除。
+    if (_commitHook && !_autoSpaceContext && !_previousCommit.length)
+    {
+        UnhookWindowsHookEx(_commitHook);
+        _commitHook = nullptr;
+    }
+}
+
+void CDIME::_CheckCommitBoundary(WPARAM key)
+{
+    if (_previousCommit.length && (_commitMouseSequence != _mouseSequence ||
+        key == VK_RETURN || key == VK_TAB || key == VK_PRIOR || key == VK_NEXT))
+        _ForgetPreviousCommit();
+}
+
+bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM, bool test)
 {
     if (!_autoSpaceContext) return false;
-    const bool skip = key == VK_SPACE && context == _autoSpaceContext &&
+    const bool skip = key == VK_SPACE && context == _autoSpaceContext && _commitMouseSequence == _mouseSequence &&
         CConfig::FourCodeMode(Global::imeMode) && _isChinese &&
         !((GetKeyState(VK_SHIFT) | GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU) |
            GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000);
-    if (!test || !skip) _autoSpaceContext = nullptr;
-    if (skip && !test && _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
-    {
-        _KEYSTROKE_STATE cancel = { KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE, KEYSTROKE_FUNCTION::FUNCTION_CANCEL };
-        _InvokeKeyHandler(context, VK_SPACE, L' ', (DWORD)flags, cancel);
-    }
+    if (!test || !skip) _ClearAutoSpace();
+    // 略過的空白鍵只關閉聯想清單。不要要求寫入作業，以免編輯通知清除上一字。
+    if (skip && !test && _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE && !_IsComposing())
+        _DeleteCandidateList(TRUE, context);
     return skip;
 }
 
@@ -404,7 +469,12 @@ bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool t
 STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
  {
 	debugPrint(L"OnTestKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+    _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
+    if (_previousCommit.length && (!_previousCommit.anchored || pContext != _previousCommit.context ||
+        !_isChinese || (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000) ||
+        (GetKeyState(VK_LWIN) & 0x8000) || (GetKeyState(VK_RWIN) & 0x8000)))
+        _ForgetPreviousCommit();
     if (_SkipAutoSpace(pContext, wParam, lParam, true))
     {
         *pIsEaten = TRUE;
@@ -437,6 +507,9 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 
     *pIsEaten = _IsKeyEaten(pContext, (UINT)wParam, &code, &wch, &KeystrokeState);
 
+    if (_previousCommit.length && (!*pIsEaten || KeystrokeState.Function != KEYSTROKE_FUNCTION::FUNCTION_INPUT))
+        _ForgetPreviousCommit();
+
     if (KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_INVOKE_COMPOSITION_EDIT_SESSION)
     {
         //
@@ -465,6 +538,7 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
 	debugPrint(L"OnKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+    _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
     if (_SkipAutoSpace(pContext, wParam, lParam, false))
     {
@@ -568,6 +642,19 @@ STDAPI CDIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BO
     WCHAR wch = '\0';
     UINT code = 0;
 
+    // 應用程式處理上字後，才可取得新的游標位置。
+    if (_previousCommit.length && !_previousCommit.anchored)
+    {
+        GUITHREADINFO gui = { sizeof(gui) };
+        if (pContext == _previousCommit.context && GetGUIThreadInfo(GetCurrentThreadId(), &gui) &&
+            gui.hwndFocus == _previousCommit.focus && gui.hwndCaret == gui.hwndFocus && gui.hwndCaret)
+        {
+            _previousCommit.caret = gui.rcCaret;
+            if (_WatchCommitMouse()) _previousCommit.anchored = true;
+            else _ForgetPreviousCommit();
+        }
+        else _ForgetPreviousCommit();
+    }
     *pIsEaten = _IsKeyEaten(pContext, (UINT)wParam, &code, &wch, NULL);
 
     return S_OK;
@@ -616,7 +703,7 @@ STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *
 STDAPI CDIME::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BOOL *pIsEaten)
 {
 	pContext;
-	_autoSpaceContext = nullptr;
+    _ResetCommitState();
 	debugPrint(L" CDIME::OnPreservedKey()");
 	
     CCompositionProcessorEngine *pCompositionProcessorEngine;

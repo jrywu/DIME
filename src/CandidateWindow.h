@@ -99,7 +99,7 @@ public:
 	DWORD _GetSelectedCandidateKeyCode(_Inout_opt_ const WCHAR **ppwchCandidateString);
 
     BOOL _MoveSelection(_In_ int offSet, _In_ BOOL isNotify);
-    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify);
+    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false);
     void _SetSelection(_In_ int nIndex);
     BOOL _MovePage(_In_ int offSet, _In_ BOOL isNotify);
     BOOL _SetSelectionInPage(int nPos);
@@ -144,6 +144,7 @@ private:
 
 private:
     INT _currentSelection;
+    int _firstPagePreselection = -1;
     CDIMEArray<CCandidateListItem> _candidateList;
     CDIMEArray<UINT> _PageIndex;
 

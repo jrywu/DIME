@@ -73,6 +73,7 @@ STDAPI CDIME::OnSetThreadFocus()
 
 STDAPI CDIME::OnKillThreadFocus()
 {
+    _ResetCommitState();
     debugPrint(L"CDIME::OnKillThreadFocus()\n");
     _LeaveGameMode();
     if (_pUIPresenter)

@@ -577,6 +577,35 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
         }
 
+        TEST_METHOD(Issue129_PageOffsetAfterAutomaticAndManualSelection)
+        {
+            CCandidateRange keys;
+            keys.Append();
+            keys.Append();
+            CUIPresenter ui(nullptr, nullptr);
+            ui._pIndexRange = &keys;
+            ui._pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr, nullptr, &keys, FALSE);
+            auto& window = *ui._pCandidateWnd;
+            CDIMEArray<CCandidateListItem> items;
+            for (auto text : { L"A", L"B", L"C", L"D", L"E" })
+                items.Append()->_ItemString.Set(text, 1);
+            ui.AddCandidateToUI(&items, FALSE);
+            ui.SetPageIndexWithScrollInfo(&items);
+            Assert::IsTrue(!!window._SetSelection(1, FALSE, true));
+            for (int index : { 2, 4, 1 })
+            {
+                Assert::IsTrue(!!window._MovePage(1, FALSE));
+                Assert::AreEqual(index, window._GetSelection());
+            }
+            Assert::IsTrue(!!window._MovePage(1, FALSE));
+            Assert::IsTrue(!!window._MovePage(-1, FALSE));
+            Assert::AreEqual(1, window._GetSelection());
+            Assert::IsTrue(!!window._MoveSelection(-1, FALSE));
+            Assert::IsTrue(!!window._MoveSelection(1, FALSE));
+            Assert::IsTrue(!!window._MovePage(1, FALSE));
+            Assert::AreEqual(3, window._GetSelection());
+        }
+
         TEST_METHOD(InputSafety_EmptySelectionKeysClearPagesAndRecover)
         {
             CCandidateRange keys;

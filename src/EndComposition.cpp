@@ -80,14 +80,15 @@ private:
 //
 //----------------------------------------------------------------------------
 
-void CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate, ITfComposition* expected)
+bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate, ITfComposition* expected)
 {
 	debugPrint(L"CDIME::_TerminateComposition()\n");
 
 
     auto* composition = _pComposition;
     if (!composition || (expected && composition != expected))
-        return;
+        return false;
+    _compositionPrefix = {};
     auto* context = _pContext;
     _pComposition = nullptr;
     _pContext = nullptr;
@@ -97,11 +98,13 @@ void CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     else
         _ClearCompositionDisplayAttributes(ec, pContext, composition);
 
-    if (FAILED(composition->EndComposition(ec)) && !_pComposition)
+    const HRESULT ended = composition->EndComposition(ec);
+    if (FAILED(ended) && !_pComposition)
         _DeleteCandidateList(TRUE, pContext);
     composition->Release();
     if (context)
         context->Release();
+    return ended == S_OK && !_pComposition;
 }
 
 //+---------------------------------------------------------------------------

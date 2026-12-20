@@ -748,6 +748,83 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(2u, CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, 3));
         }
 
+        TEST_METHOD(Issue129_LiveExactMatchesKeepOriginalPageAndIndex)
+        {
+            CDIMEArray<CCandidateListItem> candidates, phrases;
+            for (auto text : { L"產", L"星", L"性", L"姓" })
+                candidates.Append()->_ItemString.Set(text, 1);
+            candidates.GetAt(1)->_FindKeyCode.Set(L"x", 1);
+            phrases.Append()->_ItemString.Set(L"星", 1);
+            phrases.Append()->_ItemString.Set(L"性", 1);
+            using Engine = CCompositionProcessorEngine;
+            Assert::IsFalse(Engine::HasExactDuplicates(candidates, 2));
+            Assert::IsTrue(Engine::HasExactDuplicates(candidates, 3));
+            Assert::AreEqual(0u, Engine::FirstPhraseMatch(candidates, phrases, 2, true));
+            Assert::AreEqual(2u, Engine::FirstPhraseMatch(candidates, phrases, 3, true));
+            Assert::AreEqual(1u, Engine::FirstPhraseMatch(candidates, phrases, 3));
+        }
+
+        TEST_METHOD(Issue128_FourthCodeAndAutoSpace)
+        {
+            const auto mode = Global::imeMode;
+            const auto scope = CConfig::GetArrayScope();
+            const auto enabled = CConfig::GetArrayAutoCommit();
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY40_BIG5);
+            CConfig::SetArrayAutoCommit(TRUE);
+            const bool trigger = CDIME::_ShouldConvertFourthCode(true, 4, false, false) &&
+                !CDIME::_ShouldConvertFourthCode(false, 4, false, false) &&
+                !CDIME::_ShouldConvertFourthCode(true, 3, false, false) &&
+                !CDIME::_ShouldConvertFourthCode(true, 4, true, false) &&
+                !CDIME::_ShouldConvertFourthCode(true, 4, false, true);
+
+            StubTfContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_isChinese = TRUE;
+            auto arm = [&]() {
+                ime->_commitMouseSequence = CDIME::_mouseSequence;
+                ime->_autoSpaceContext = &context;
+            };
+            arm();
+            ime->_previousCommit.length = 1;
+            ime->_previousCommit.text[0] = L'黿';
+            ime->_previousCommit.anchored = true;
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+            const bool once = ime->_SkipAutoSpace(&context, VK_SPACE, 0, true) &&
+                ime->_SkipAutoSpace(&context, VK_SPACE, 0, false) &&
+                !ime->_SkipAutoSpace(&context, VK_SPACE, 0, false);
+            const bool kept = ime->_previousCommit.text[0] == L'黿' &&
+                ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE;
+            bool interrupted = true;
+            for (auto message : { WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_MOUSEHWHEEL })
+            {
+                arm();
+                CDIME::_ObserveCommitMouse(message);
+                interrupted &= !ime->_SkipAutoSpace(&context, VK_SPACE, 0, true) && !ime->_autoSpaceContext;
+            }
+            arm();
+            ime->OnKillThreadFocus();
+            const bool lostFocus = !ime->_autoSpaceContext && !ime->_previousCommit.length;
+            const bool watching = ime->_WatchCommitMouse();
+            arm();
+            ime->_ForgetPreviousCommit();
+            const bool stillWatching = ime->_commitHook != nullptr;
+            CDIME::_ObserveCommitMouse(WM_MOUSEWHEEL);
+            const bool released = !ime->_SkipAutoSpace(&context, VK_SPACE, 0, true) && !ime->_commitHook;
+            arm();
+            const bool otherKey = !ime->_SkipAutoSpace(&context, VK_NEXT, 0, true) && !ime->_autoSpaceContext;
+            CConfig::SetArrayAutoCommit(FALSE);
+            const bool disabled = !CDIME::_ShouldConvertFourthCode(true, 4, false, false);
+            Global::imeMode = mode;
+            CConfig::SetArrayScope(scope);
+            CConfig::SetArrayAutoCommit(enabled);
+            Assert::IsTrue(trigger && disabled);
+            Assert::IsTrue(once && kept);
+            Assert::IsTrue(interrupted && lostFocus && otherKey);
+            Assert::IsTrue(watching && stillWatching && released);
+        }
+
         TEST_METHOD(Issue128_ArrayPhraseKey)
         {
             const auto mode = Global::imeMode;
@@ -773,6 +850,174 @@ namespace DIMEIntegratedTests
             CConfig::SetArrayScope(scope);
             CConfig::SetArrayAutoCommit(enabled);
             Assert::IsTrue(normal && !four && unicode);
+        }
+
+        TEST_METHOD(Issue129_SameKeyCommitRequiresEmptySelection)
+        {
+            class Input : public StubTfContext, public ITfComposition, public ITfRange
+            {
+            public:
+                BOOL empty = TRUE;
+                STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
+                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+                STDMETHODIMP_(ULONG) Release() override { return 1; }
+                STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION* value, ULONG* count) override
+                {
+                    *count = 1;
+                    return GetRange(&value->range);
+                }
+                STDMETHODIMP GetRange(ITfRange** range) override { *range = this; AddRef(); return S_OK; }
+                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+                STDMETHODIMP EndComposition(TfEditCookie) override { return S_OK; }
+                STDMETHODIMP GetText(TfEditCookie, DWORD, WCHAR*, ULONG, ULONG*) override { return E_NOTIMPL; }
+                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return E_NOTIMPL; }
+                STDMETHODIMP GetFormattedText(TfEditCookie, IDataObject**) override { return E_NOTIMPL; }
+                STDMETHODIMP GetEmbedded(TfEditCookie, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+                STDMETHODIMP InsertEmbedded(TfEditCookie, DWORD, IDataObject*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftStart(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+                STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+                STDMETHODIMP IsEmpty(TfEditCookie, BOOL* value) override { *value = empty; return S_OK; }
+                STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
+                STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+                STDMETHODIMP IsEqualEnd(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+                STDMETHODIMP CompareStart(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+                STDMETHODIMP CompareEnd(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+                STDMETHODIMP AdjustForInsert(TfEditCookie, ULONG, BOOL*) override { return E_NOTIMPL; }
+                STDMETHODIMP GetGravity(TfGravity*, TfGravity*) override { return E_NOTIMPL; }
+                STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override { return E_NOTIMPL; }
+                STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
+                STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
+            } input;
+
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            HWND window = CreateWindowExW(0, L"EDIT", L"", WS_POPUP, 0, 0, 100, 20,
+                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            Assert::IsNotNull(window);
+            HWND oldFocus = SetFocus(window);
+            const int mode = CConfig::GetPreselectCandidate();
+            CConfig::SetPreselectCandidate(1);
+            CStringRange value;
+            value.Set(L"大人", 2);
+            auto commit = [&]() {
+                ime->_pComposition = &input;
+                ime->_preselectAtInsertion = true;
+                ime->_RememberCandidate(1, &input, value);
+                ime->_pComposition = nullptr;
+            };
+            // 模擬四碼上字後點選聯想詞，應用程式尚未通知選取範圍變更。
+            ime->_autoSpaceContext = &input;
+            ime->_awaitingCommitEdit = true;
+            ime->_commitMouseSequence = CDIME::_mouseSequence;
+            CDIME::_ObserveCommitMouse(WM_LBUTTONDOWN);
+            commit();
+            const bool clearedSkip = !ime->_autoSpaceContext && !ime->_awaitingCommitEdit;
+            ime->_DeleteCandidateList(TRUE, &input);
+            ime->_PreparePreselection(1, &input, true);
+            const auto prefix = ime->_compositionPrefix;
+            ime->_PreparePreselection(1, &input, true);
+            const auto reused = ime->_compositionPrefix.length;
+            commit();
+            ime->_PreparePreselection(1, &input, false);
+            const auto unanchored = ime->_compositionPrefix.length;
+            commit();
+            input.empty = FALSE;
+            ime->_PreparePreselection(1, &input, true);
+            const auto selected = ime->_compositionPrefix.length;
+            SetWindowLongPtrW(window, GWL_STYLE, GetWindowLongPtrW(window, GWL_STYLE) | ES_PASSWORD);
+            commit();
+            const auto password = ime->_previousCommit.length;
+            CConfig::SetPreselectCandidate(mode);
+            SetFocus(oldFocus);
+            DestroyWindow(window);
+
+            Assert::IsTrue(prefix.length == 1 && prefix.text[0] == L'人');
+            Assert::IsTrue(clearedSkip);
+            Assert::AreEqual(0UL, reused);
+            Assert::AreEqual(0UL, unanchored);
+            Assert::AreEqual(0UL, selected);
+            Assert::AreEqual(0UL, password);
+        }
+
+        TEST_METHOD(Issue129_DismissPhraseWithoutCancellingCommit)
+        {
+            StubTfContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+            ime->_previousCommit.context = &context;
+            ime->_previousCommit.length = 1;
+            ime->_previousCommit.text[0] = L'人';
+            ime->_previousCommit.anchored = true;
+
+            // 只測試編輯工作階段關閉聯想清單的步驟，不啟動下一次組字。
+            _KEYSTROKE_STATE state = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_NONE };
+            CComPtr<ITfEditSession> edit;
+            edit.Attach(new CKeyHandlerEditSession(ime, &context, 'N', L'n', state));
+            edit->DoEditSession(1);
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            Assert::IsTrue(ime->_previousCommit.anchored && ime->_previousCommit.text[0] == L'人');
+            ime->_HandleCancel(1, &context);
+            Assert::AreEqual(0UL, ime->_previousCommit.length);
+        }
+
+        TEST_METHOD(Issue129_NavigationBreaksContinuityWithoutCaretMovement)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            auto arm = [&]() {
+                ime->_previousCommit.length = 1;
+                ime->_commitMouseSequence = CDIME::_mouseSequence;
+            };
+            for (auto key : { VK_RETURN, VK_TAB, VK_PRIOR, VK_NEXT })
+            {
+                arm();
+                ime->_CheckCommitBoundary(key);
+                Assert::AreEqual(0UL, ime->_previousCommit.length);
+            }
+            for (auto message : { WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_LBUTTONDOWN, WM_NCLBUTTONDOWN })
+            {
+                arm();
+                CDIME::_ObserveCommitMouse(message);
+                ime->_CheckCommitBoundary('N');
+                Assert::AreEqual(0UL, ime->_previousCommit.length);
+            }
+            arm();
+            CDIME::_ObserveCommitMouse(WM_MOUSEMOVE);
+            ime->_CheckCommitBoundary('N');
+            Assert::AreEqual(1UL, ime->_previousCommit.length);
+        }
+
+        TEST_METHOD(Issue129_RequireSameCaretForPreviousCommit)
+        {
+            StubTfContext first, second;
+            CDIME::PreviousCommit last = {};
+            last.context = &first;
+            last.mode = IME_MODE::IME_MODE_ARRAY;
+            last.focus = reinterpret_cast<HWND>(&first);
+            last.caret = { 10, 20, 11, 38 };
+            GUITHREADINFO gui = { sizeof(gui) };
+            gui.hwndCaret = gui.hwndFocus = last.focus;
+            gui.rcCaret = last.caret;
+            Assert::IsFalse(last.matches(&first, last.mode, gui));
+            last.anchored = true;
+            Assert::IsTrue(last.matches(&first, last.mode, gui));
+            Assert::IsFalse(last.matches(&second, last.mode, gui));
+            Assert::IsFalse(last.matches(&first, IME_MODE::IME_MODE_PHONETIC, gui));
+            ++gui.rcCaret.left;
+            Assert::IsFalse(last.matches(&first, last.mode, gui));
+            gui.rcCaret = last.caret;
+            gui.hwndCaret = nullptr;
+            Assert::IsFalse(last.matches(&first, last.mode, gui));
+            gui.hwndCaret = last.focus;
+            gui.hwndFocus = reinterpret_cast<HWND>(&second);
+            Assert::IsFalse(last.matches(&first, last.mode, gui));
         }
 
         TEST_METHOD(Issue129_FirstPageOnly)

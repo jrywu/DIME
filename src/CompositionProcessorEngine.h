@@ -102,7 +102,8 @@ public:
 	void GetReadingString(_Inout_ CStringRange *pReadingString, _Inout_opt_ BOOL *pIsWildcardIncluded, _In_opt_ CStringRange *pKeyCode = nullptr);
     void GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE);
     void GetCandidateStringInConverted(CStringRange &searchString, _In_ CDIMEArray<CCandidateListItem> *pCandidateList, bool lookupOnly = false);
-    static UINT FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize);
+    static bool HasExactDuplicates(const CDIMEArray<CCandidateListItem>& candidates, UINT pageSize);
+    static UINT FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize, bool incremental = false);
 
 	//reverse converion
 	HRESULT GetReverseConversionResults(IME_MODE imeMode, _In_ LPCWSTR lpstrToConvert, _Inout_ CDIMEArray<CCandidateListItem> *pCandidateList);
@@ -145,6 +146,10 @@ public:
 
     inline CCandidateRange *GetCandidateListIndexRange() { return _pActiveCandidateListIndexRange; }
     inline UINT GetCandidateListPhraseModifier() { return _candidateListPhraseModifier; }
+    bool HasCustomPhrases() const
+    {
+        return _pPhraseTableDictionaryEngine && _pPhraseTableDictionaryEngine->GetDictionaryType() == DICTIONARY_TYPE::CIN_DICTIONARY;
+    }
     inline UINT GetCandidateWindowWidth() { return _candidateWndWidth; }
 	inline UINT GetCandidatePageSize() { return _candidatePageSize; }
 
