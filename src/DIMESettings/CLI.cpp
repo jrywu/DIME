@@ -43,7 +43,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"ArrayNotifySP",                BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArraySingleQuoteCustomPhrase", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArrayAutoCommit", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
-    { L"Big5Filter",                   BOOL_T,   0,   1,   CLI_MASK_NOT_ARRAY },
+    { L"Big5Filter",                   INT_T,    0,   3,   CLI_MASK_NOT_ARRAY },
     // Integer / enum keys
     { L"MaxCodes",                     INT_T,    1,  20,   CLI_MASK_ALL       },
     { L"FontSize",                     INT_T,    8,  72,   CLI_MASK_ALL       },
@@ -220,7 +220,7 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
     else if (_wcsicmp(n, L"ArrayAutoCommit") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayAutoCommit() ? 1 : 0);
     else if (_wcsicmp(n, L"Big5Filter") == 0)
-        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetBig5Filter() ? 1 : 0);
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::StoredCharsetScope(CConfig::GetIMEMode()));
     // --- Integer / enum ---
     else if (_wcsicmp(n, L"MaxCodes") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%u", CConfig::GetMaxCodes());
@@ -336,10 +336,12 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
             fwprintf_s(err, L"Error: value '%s' is not a valid integer.\n", valueStr);
             return 1;
         }
-        if (v < ki->minVal || v > ki->maxVal)
+        const int maxValue = _wcsicmp(n, L"Big5Filter") == 0 && CConfig::GetIMEMode() != IME_MODE::IME_MODE_PHONETIC
+            ? 1 : ki->maxVal;
+        if (v < ki->minVal || v > maxValue)
         {
             fwprintf_s(err, L"Error: value %ld is out of range [%d, %d] for key '%s'.\n",
-                v, ki->minVal, ki->maxVal, ki->name);
+                v, ki->minVal, maxValue, ki->name);
             return 1;
         }
         // Apply to in-memory config
@@ -364,7 +366,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"ArrayNotifySP") == 0)            CConfig::SetArrayNotifySP((BOOL)v);
         else if (_wcsicmp(n, L"ArraySingleQuoteCustomPhrase") == 0) CConfig::SetArraySingleQuoteCustomPhrase((BOOL)v);
         else if (_wcsicmp(n, L"ArrayAutoCommit") == 0) CConfig::SetArrayAutoCommit((BOOL)v);
-        else if (_wcsicmp(n, L"Big5Filter") == 0)               CConfig::SetBig5Filter((BOOL)v);
+        else if (_wcsicmp(n, L"Big5Filter") == 0)               CConfig::LoadCharsetScope(CConfig::GetIMEMode(), (int)v);
         else if (_wcsicmp(n, L"MaxCodes") == 0)                 CConfig::SetMaxCodes((UINT)v);
         else if (_wcsicmp(n, L"FontSize") == 0)                 CConfig::SetFontSize((UINT)v);
         else if (_wcsicmp(n, L"FontWeight") == 0)               CConfig::SetFontWeight((UINT)v);

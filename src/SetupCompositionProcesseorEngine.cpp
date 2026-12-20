@@ -108,7 +108,7 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 	// Skip building when Big5 filtering is not active for this mode
 	bool needsBig5 = (imeMode == IME_MODE::IME_MODE_ARRAY)
 		? (CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY30_BIG5)
-		: CConfig::GetBig5Filter();
+		: imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter();
 	if (!needsBig5) return;
 
 	if (!_pTableDictionaryEngine[slot] || !_pTableDictionaryFile[slot] ||
@@ -230,38 +230,31 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 			_pTableDictionaryFile[(UINT)imeMode] = nullptr;
 		}
 	}
-	else if (imeMode == IME_MODE::IME_MODE_PHONETIC) //phone.cin in personal roaming profile
+	else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 	{
-		BOOL cinFound = FALSE, wstatFailed = TRUE, updated = TRUE;
-		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Phone.cin");
-		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Phone.cin");
-
-		if (PathFileExists(pwszCINFileNameProgramFiles))
-			_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-		if (PathFileExists(pwszCINFileName))
-			wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-		updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-		if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-			CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
-
-		if (!PathFileExists(pwszCINFileName)) //failed back to pre-install Phone.cin in program files.
+		const int scope = CConfig::GetCharsetScope();
+		const UINT slot = (UINT)imeMode;
+		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phone.cin", pwszAppData);
+		if (scope == 0)
 		{
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Phone.cin");
-			if (PathFileExists(pwszCINFileName)) // failed to find Array.in in program files either
+			const auto modified = _wstat(pwszCINFileName, &appDataTimeStamp) == 0 ? appDataTimeStamp.st_mtime : -1;
+			if (modified != _phoneModified)
 			{
-				cinFound = TRUE;
+				_phoneModified = modified;
+				_useImportedPhone = modified != -1 && !CPhoneticFile::IsLegacyTable(pwszCINFileName);
 			}
 		}
-		else
+		if (scope != 0 || !_useImportedPhone)
+			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\bpmf-ext.cin", pwszProgramFiles);
+		if (_pTableDictionaryFile[slot] && (_phoneticScope != scope ||
+			_wcsicmp(pwszCINFileName, _pTableDictionaryFile[slot]->GetFileName()) != 0))
 		{
-			cinFound = TRUE;
+			delete _pTableDictionaryEngine[slot];
+			_pTableDictionaryEngine[slot] = nullptr;
+			delete _pTableDictionaryFile[slot];
+			_pTableDictionaryFile[slot] = nullptr;
 		}
-		if (PathFileExists(pwszCINFileName) && _pTableDictionaryFile[(UINT)imeMode] &&
-			CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pTableDictionaryFile[(UINT)imeMode]->GetFileName(), -1) != CSTR_EQUAL)
-		{ // cin filename is different. force reload the cin file
-			delete _pTableDictionaryFile[(UINT)imeMode];
-			_pTableDictionaryFile[(UINT)imeMode] = nullptr;
-		}
+		_phoneticScope = scope;
 	}
 	else if (imeMode == IME_MODE::IME_MODE_GENERIC) //phone.cin in personal roaming profile
 	{
@@ -278,7 +271,9 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		if (_pTableDictionaryFile[(UINT)imeMode] == nullptr)
 		{
 			//create CFile object
-			_pTableDictionaryFile[(UINT)imeMode] = new (std::nothrow) CFile();
+			_pTableDictionaryFile[(UINT)imeMode] = imeMode == IME_MODE::IME_MODE_PHONETIC &&
+				!(_phoneticScope == 0 && _useImportedPhone)
+				? new (std::nothrow) CPhoneticFile(_phoneticScope) : new (std::nothrow) CFile();
 			if ((_pTableDictionaryFile[(UINT)imeMode]) && 
 				(_pTableDictionaryFile[(UINT)imeMode])->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 			{

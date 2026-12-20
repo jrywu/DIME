@@ -259,7 +259,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		(Global::imeMode == IME_MODE::IME_MODE_ARRAY &&
 		 CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY30_BIG5) ||
 		(Global::imeMode != IME_MODE::IME_MODE_ARRAY &&
-		 CConfig::GetBig5Filter());
+		 Global::imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter());
 
 	CTableDictionaryEngine* pMainEngine =
 		(needBig5 && _pBig5TableDictionaryEngine[(UINT)Global::imeMode])

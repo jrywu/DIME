@@ -227,7 +227,7 @@ installer/
 ├── Array-Phrase.cin       # 行列詞庫
 ├── Array-shortcode.cin    # 行列簡碼
 ├── Array-special.cin      # 行列特別碼
-├── phone.cin              # 注音碼表
+├── bpmf-ext.cin           # 注音碼表
 ├── TCFreq.cin             # 常用字頻率表
 └── TCSC.cin               # 繁簡轉換表
 ```

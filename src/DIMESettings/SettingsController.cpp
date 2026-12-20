@@ -133,7 +133,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
     snap.doHanConvert            = CConfig::GetDoHanConvert();
     snap.activatedKeyboardMode   = CConfig::GetActivatedKeyboardMode();
-    snap.big5Filter              = CConfig::GetBig5Filter();
+    snap.charsetScope            = CConfig::GetCharsetScope();
     snap.maxCodes                = CConfig::GetMaxCodes();
     snap.arrayScope              = (int)CConfig::GetArrayScope();
     snap.numericPad              = (int)CConfig::GetNumericPad();
@@ -181,7 +181,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
     CConfig::SetDoHanConvert(snap.doHanConvert);
     CConfig::SetActivatedKeyboardMode(snap.activatedKeyboardMode);
-    CConfig::SetBig5Filter(snap.big5Filter);
+    CConfig::SetCharsetScope(snap.charsetScope);
     CConfig::SetMaxCodes(snap.maxCodes);
     CConfig::SetArrayScope((ARRAY_SCOPE)snap.arrayScope);
     CConfig::SetNumericPad((NUMERIC_PAD)snap.numericPad);
@@ -542,7 +542,7 @@ int SettingsModel::ModeToIndex(IME_MODE mode)
 void SettingsModel::SyncComboToSnapshot(SettingsSnapshot& s, SettingsControlId id, int sel)
 {
     switch (id) {
-    case CTRL_CHARSET_SCOPE:       s.big5Filter = (sel == 1); break;
+    case CTRL_CHARSET_SCOPE:       s.charsetScope = sel; break;
     case CTRL_NUMERIC_PAD:         s.numericPad = sel; break;
     case CTRL_PHONETIC_KB:         s.phoneticKeyboardLayout = sel; break;
     case CTRL_IME_SHIFT_MODE:      s.imeShiftMode = sel; break;

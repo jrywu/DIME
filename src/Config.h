@@ -260,9 +260,20 @@ public:
 	static BOOL GetArraySingleQuoteCustomPhrase() { return _arraySingleQuoteCustomPhrase; }
 	static void SetArraySingleQuoteCustomPhrase(BOOL singleQuoteQueryCustomPhrase) { _arraySingleQuoteCustomPhrase = singleQuoteQueryCustomPhrase; }
 
-	// Big5/CP950 filter (non-Array modes)
-	static BOOL GetBig5Filter() { return _big5Filter; }
-	static void SetBig5Filter(BOOL v) { _big5Filter = v; }
+	// 注音選單依序為標準字集、ExtA、ExtAB。舊設定 1 仍選用標準字集。
+	static int GetCharsetScope() { return _charsetScope; }
+	static void SetCharsetScope(int scope) { _charsetScope = (scope == 1 || scope == 2) ? scope : 0; }
+	static int StoredCharsetScope(IME_MODE mode) {
+		return mode == IME_MODE::IME_MODE_PHONETIC && _charsetScope == 1 ? 3 : _charsetScope;
+	}
+	static void LoadCharsetScope(IME_MODE mode, int value) {
+		if (mode == IME_MODE::IME_MODE_PHONETIC)
+			SetCharsetScope(value == 3 ? 1 : value == 2 ? 2 : 0);
+		else
+			SetBig5Filter(value == 1);
+	}
+	static BOOL GetBig5Filter() { return _charsetScope == 1; }
+	static void SetBig5Filter(BOOL v) { _charsetScope = v ? 1 : 0; }
 
 	//numeric pad 
 	static NUMERIC_PAD GetNumericPad() { return _numericPad; }
@@ -396,7 +407,7 @@ private:
 	
 	static BOOL _arraySingleQuoteCustomPhrase;
 
-	static BOOL _big5Filter;   // NEW: CP950 candidate filter for non-Array modes
+	static int _charsetScope;
 
 	static struct _stat _initTimeStamp;
 

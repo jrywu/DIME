@@ -226,12 +226,12 @@ DIMESettings.exe --reset-ui --mode array
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
 | `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
 | `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫 | 0 | array |
-| `Big5Filter` | 字集查詢範圍：繁體中文 | 0 | dayi, phonetic, generic |
 
 ### Integer / enum keys
 
 | Key | 設定介面 | Default | Accepted values |
 |-----|---------|---------|----------------|
+| `Big5Filter` | 字集查詢範圍 | 0 | 傳統注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易和自建使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
 | `MaxCodes` | 組字區最大長度 | 4 (Array: 5) | 1–20 |
 | `FontSize` | 字型大小 | 12 | 8–72 |
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
@@ -299,8 +299,8 @@ DIMESettings.exe --mode array --set ColorMode 2
 # Set a custom font
 DIMESettings.exe --mode dayi --set FontFaceName "Noto Sans TC" --set FontSize 14
 
-# Turn on Big5 filter for Phonetic
-DIMESettings.exe --mode phonetic --set Big5Filter 1
+# 選用傳統注音的 Unicode ExtA 字集
+DIMESettings.exe --mode phonetic --set Big5Filter 3
 
 # Reset Dayi to defaults
 DIMESettings.exe --mode dayi --reset

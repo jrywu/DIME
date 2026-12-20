@@ -162,6 +162,9 @@ public:
 #endif // DIMESettings
 private:
 
+    int _phoneticScope = -1;
+    __int64 _phoneModified = -1;
+    bool _useImportedPhone = false;
     CFile* _pTableDictionaryFile[IM_SLOTS];
     CFile* _pCustomTableDictionaryFile[IM_SLOTS];
     CFile* _pPhraseDictionaryFile;

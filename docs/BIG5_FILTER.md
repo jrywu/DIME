@@ -1,5 +1,7 @@
 ﻿# Big5/CP950 Candidate Filter — Implementation Summary
 
+傳統注音使用獨立的記憶體碼表。`CPhoneticFile` 載入 `bpmf-ext.cin` 時，依設定篩選標準字集或 Unicode ExtA。Unicode ExtAB 直接使用完整碼表。下列磁碟快取機制不適用於傳統注音。
+
 **Scope**: Filter single-character candidates to CP950 (Big5) encodable characters only.
 **Architecture**: Parallel engine — one normal engine, one Big5-filtered engine. The filtered table is cached to disk (e.g. `Dayi-Big5.cin`) so that only the first process performs the expensive line-by-line filtering; subsequent processes load the pre-filtered cache directly. Query time selects the engine pointer; no mutation.
 
@@ -70,7 +72,6 @@ All cache files are written to `%APPDATA%\DIME\` alongside the source tables.
 | DAYI (TTS fallback) | `TableTextServiceDaYi.txt` | `TableTextServiceDaYi-Big5.txt` | When no `.cin` exists |
 | ARRAY (ARRAY30_BIG5) | `Array.cin` | `Array-Big5.cin` | |
 | ARRAY (TTS fallback) | `TableTextServiceArray.txt` | `TableTextServiceArray-Big5.txt` | When no `.cin` exists |
-| PHONETIC | `Phone.cin` | `Phone-Big5.cin` | |
 | GENERIC | `Generic.cin` | `Generic-Big5.cin` | |
 
 `Array40.cin` (ARRAY40_BIG5 scope) does not need filtering — it is already a Big5-only table. No cache file is generated for it.
@@ -105,7 +106,7 @@ Added `_pBig5TableDictionaryFile[IM_SLOTS]` and `_pBig5TableDictionaryEngine[IM_
 
 1. Build with no errors or warnings.
 2. Array IME — `ARRAY30_BIG5` scope: only CP950-encodable single-char candidates appear; phrases pass through unchanged.
-3. Phonetic/Dayi/Generic — `Big5Filter = 1`: non-CP950 single chars absent.
+3. Dayi/Generic — `Big5Filter = 1`: non-CP950 single chars absent.
 4. Switch filter off and back on: candidates restore correctly on next keystroke.
 5. INI round-trip: `ArrayScope = 5` and `Big5Filter = 1` survive save/close/reopen.
 6. Settings dialog UI: Array shows scope combo (w=146) at y=106; Phonetic shows narrow charset combo (w=80) at y=106 and keyboard layout combo at y=197; DAYI/Generic show narrow charset combo at y=106 with max code width edit on the right side of the same row.

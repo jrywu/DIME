@@ -138,7 +138,7 @@ struct SettingsSnapshot {
     BOOL dayiArticleMode;
     BOOL doHanConvert;
     BOOL activatedKeyboardMode;
-    BOOL big5Filter;
+    int charsetScope;
     UINT maxCodes;
     int arrayScope;       // ARRAY_SCOPE as int
     int numericPad;       // NUMERIC_PAD as int

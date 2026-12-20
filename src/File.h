@@ -92,6 +92,18 @@ private:
 	struct _stat _timeStamp;
 };
 
+// 注音主碼表只保留所選字集的資料。
+class CPhoneticFile final : public CFile
+{
+public:
+    explicit CPhoneticFile(int scope) : _scope(scope) {}
+    static bool IsLegacyTable(PCWSTR path);
+protected:
+    BOOL SetupReadBuffer() override;
+private:
+    const int _scope;
+};
+
 // CMemoryFile: CFile subclass that builds its buffer by filtering lines from a
 // source CFile* through a CP950 (Big5) encodability predicate.  The caller
 // keeps the source CFile alive for the lifetime of CMemoryFile.

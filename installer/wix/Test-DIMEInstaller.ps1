@@ -280,7 +280,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'phone.cin', 'TCFreq.cin', 'TCSC.cin',
+        'bpmf-ext.cin', 'TCFreq.cin', 'TCSC.cin',
         'Array-Phrase.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin',
         'Array.cin', 'Array40.cin', 'Array-shortcode.cin', 'Array-special.cin'
     )) {

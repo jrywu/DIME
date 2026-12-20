@@ -450,8 +450,10 @@ ReadValue:
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"ArrayScope", 10)) == CSTR_EQUAL)
 					CConfig::SetArrayScope((ARRAY_SCOPE)_wtoi(valueStrings.GetAt(0)->Get()));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"Big5Filter", 10)) == CSTR_EQUAL)
-					CConfig::SetBig5Filter(
-						CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL);
+				{
+					auto* scope = valueStrings.GetAt(0);
+					CConfig::LoadCharsetScope(_imeMode, scope->GetLength() == 1 ? *scope->Get() - L'0' : 0);
+				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"NumericPad", 10)) == CSTR_EQUAL)
 					CConfig::SetNumericPad((NUMERIC_PAD)_wtoi(valueStrings.GetAt(0)->Get()));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"ReloadReverseConversion", 23)) == CSTR_EQUAL)

@@ -92,7 +92,7 @@ BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
 BOOL CConfig::_customTableChanged = FALSE;
 BOOL CConfig::_arraySingleQuoteCustomPhrase = FALSE;
-BOOL CConfig::_big5Filter = FALSE;
+int CConfig::_charsetScope = 0;
 
 UINT CConfig::_dpiY = 0;
 _T_GetDpiForMonitor CConfig::_GetDpiForMonitor = nullptr;
@@ -473,7 +473,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			}
 			if (imeMode != IME_MODE::IME_MODE_ARRAY)
 			{
-				fwprintf_s(fp, L"Big5Filter = %d\n", _big5Filter ? 1 : 0);
+				fwprintf_s(fp, L"Big5Filter = %d\n", StoredCharsetScope(imeMode));
 			}
 			fwprintf_s(fp, L"NumericPad = %d\n", _numericPad);
 			if (_loadTableMode) fwprintf_s(fp, L"LoadTableMode = 1\n");
@@ -572,7 +572,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 		_maxCodes = 4;
 		_spaceAsPageDown = 1;
 		_spaceAsFirstCandSelkey = 0;
-		_big5Filter = FALSE;
+		_charsetScope = 0;
 	}
 	else if (imeMode == IME_MODE::IME_MODE_DAYI)
 	{
@@ -580,7 +580,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 		_maxCodes = 4;
 		_spaceAsPageDown = 0;
 		_spaceAsFirstCandSelkey = 1;
-		_big5Filter = FALSE;
+		_charsetScope = 0;
 	}
 	else
 	{
@@ -588,7 +588,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 		_maxCodes = 4;
 		_spaceAsPageDown = 0;
 		_spaceAsFirstCandSelkey = 0;
-		_big5Filter = FALSE;
+		_charsetScope = 0;
 	}
 }
 
@@ -626,7 +626,7 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;
-	_big5Filter                   = FALSE;
+	_charsetScope                 = 0;
 	_numericPad                   = NUMERIC_PAD::NUMERIC_PAD_NUMERIC;
 	_phoneticKeyboardLayout       = PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT;
 	_imeShiftMode                 = IME_SHIFT_MODE::IME_BOTH_SHIFT;

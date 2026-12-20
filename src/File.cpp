@@ -257,6 +257,97 @@ BOOL CFile::IsFileUpdated()
 
 //---------------------------------------------------------------------
 //
+// 辨識舊版安裝程式複製的 phone.cin，保留使用者自行匯入的碼表。
+bool CPhoneticFile::IsLegacyTable(PCWSTR path)
+{
+    CFile file;
+    if (!file.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) || file.GetFileSize() != 312462)
+        return false;
+    const auto* bytes = reinterpret_cast<const BYTE*>(file.GetReadBufferPointer());
+    if (!bytes) return false;
+    DWORD hash = 2166136261u;
+    for (DWORD_PTR i = 0; i < file.GetFileSize(); ++i)
+        hash = (hash ^ bytes[i]) * 16777619u;
+    return hash == 0x71756687u;
+}
+
+namespace
+{
+    struct PhoneticBig5
+    {
+        bool contains[65536] = {};
+        PhoneticBig5()
+        {
+            for (int code = 0xA440; code <= 0xF9DC; ++code)
+            {
+                const int low = code & 255;
+                if ((code > 0xC67E && code < 0xC940) ||
+                    low < 0x40 || (low > 0x7E && low < 0xA1) || low > 0xFE) continue;
+                const char pair[] = { static_cast<char>(code >> 8), static_cast<char>(low) };
+                WCHAR ch;
+                if (MultiByteToWideChar(950, MB_ERR_INVALID_CHARS, pair, 2, &ch, 1) == 1)
+                    contains[ch] = true;
+            }
+        }
+    };
+
+    bool KeepPhoneticValue(const WCHAR* line, const WCHAR* end, int scope)
+    {
+        while (line < end && (*line == L' ' || *line == L'\t')) ++line;
+        if (line == end || *line == L'#' || *line == L'%') return true;
+        while (line < end && *line != L' ' && *line != L'\t') ++line;
+        while (line < end && (*line == L' ' || *line == L'\t')) ++line;
+        if (line < end && *line == L'"') ++line;
+        if (line == end) return false;
+        const WCHAR ch = *line;
+        if ((ch >= 0x3105 && ch <= 0x3129) || ch == L'ˇ' || ch == L'ˊ' || ch == L'ˋ' || ch == L'˙')
+            return true;
+        if (scope == 1)
+            return (ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇';
+        static const PhoneticBig5 big5;
+        return big5.contains[ch];
+    }
+}
+
+BOOL CPhoneticFile::SetupReadBuffer()
+{
+    if (!CFile::SetupReadBuffer()) return FALSE;
+    if (_scope == 2) return TRUE;
+    // 原地篩選，再縮小緩衝區。保留檔頭、注音鍵名及索引指示。
+    WCHAR* out = const_cast<WCHAR*>(_pReadBuffer);
+    const WCHAR* p = _pReadBuffer;
+    const WCHAR* end = p + _fileSize / sizeof(WCHAR);
+    bool mapping = false;
+    while (p < end)
+    {
+        const WCHAR* line = p;
+        while (p < end && *p != L'\n') ++p;
+        if (p < end) ++p;
+        if (p - line >= 8 && !_wcsnicmp(line, L"%chardef", 8))
+        {
+            const WCHAR* arg = line + 8;
+            while (arg < p && (*arg == L' ' || *arg == L'\t')) ++arg;
+            mapping = p - arg >= 5 && !_wcsnicmp(arg, L"begin", 5);
+        }
+        if (!mapping || KeepPhoneticValue(line, p, _scope))
+        {
+            wmemmove(out, line, p - line);
+            out += p - line;
+        }
+    }
+    const size_t count = out - _pReadBuffer;
+    _fileSize = count * sizeof(WCHAR);
+    if (auto* compact = new (std::nothrow) WCHAR[count])
+    {
+        wmemcpy(compact, _pReadBuffer, count);
+        delete[] _pReadBuffer;
+        _pReadBuffer = compact;
+    }
+    return TRUE;
+}
+
+//---------------------------------------------------------------------
+
 // CMemoryFile ctor
 //
 // Stores the source CFile* and immediately builds the filtered buffer by
@@ -264,8 +355,6 @@ BOOL CFile::IsFileUpdated()
 // debug dumps (DebugDumpBuffer in _DEBUG builds) fire right at
 // construction rather than being deferred until the first dictionary lookup.
 //
-//---------------------------------------------------------------------
-
 CMemoryFile::CMemoryFile(CFile* pSrcFile, bool fourCodeArray)
     : CFile(), _fourCodeArray(fourCodeArray), _pSrcFile(pSrcFile)
 {

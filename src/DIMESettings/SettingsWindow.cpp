@@ -2745,8 +2745,10 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         }
     }
     if ((h = FindControl(wd, CTRL_CHARSET_SCOPE))) {
-        const wchar_t* f[] = { L"完整字集", L"繁體中文" };
-        ComboAddAndSelect(h, f, 2, s.big5Filter ? 1 : 0);
+        const bool phonetic = wd->currentMode == IME_MODE::IME_MODE_PHONETIC;
+        const wchar_t* f[] = { phonetic ? L"標準字集" : L"完整字集",
+            phonetic ? L"Unicode ExtA" : L"繁體中文", L"Unicode ExtAB" };
+        ComboAddAndSelect(h, f, phonetic ? 3 : 2, s.charsetScope);
     }
     if ((h = FindControl(wd, CTRL_NUMERIC_PAD))) {
         const wchar_t* p[] = { L"數字鍵盤輸入數字符號", L"數字鍵盤輸入字根", L"僅用數字鍵盤輸入字根" };

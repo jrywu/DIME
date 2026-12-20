@@ -337,8 +337,8 @@
         </Component>
 
         <!-- .cin input method table files -->
-        <Component Id="CmpCin_phone" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\phone.cin" KeyPath="yes" />
+        <Component Id="CmpCin_bpmf_ext" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
         <Component Id="CmpCin_TCFreq" Guid="*">
           <File Source="$(var.InstallerSourceDir)\TCFreq.cin" KeyPath="yes" />
@@ -412,7 +412,7 @@
     <Feature Id="FeatureMain" Title="DIME 輸入法" Level="1">
       <ComponentRef Id="CmpDIMEx86" />
       <ComponentRef Id="CmpDIMESettings" />
-      <ComponentRef Id="CmpCin_phone" />
+      <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_TCFreq" />
       <ComponentRef Id="CmpCin_TCSC" />
       <ComponentRef Id="CmpCin_ArrayPhrase" />

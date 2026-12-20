@@ -1534,7 +1534,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			if (imeMode != IME_MODE::IME_MODE_ARRAY)
 			{
 				hwnd = GetDlgItem(hDlg, IDC_COMBO_CHARSET_SCOPE);
-				_big5Filter = (SendMessage(hwnd, CB_GETCURSEL, 0, 0) == 1) ? TRUE : FALSE;
+				SetCharsetScope(static_cast<int>(SendMessage(hwnd, CB_GETCURSEL, 0, 0)));
 			}
 
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
@@ -2352,10 +2352,13 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 		hwnd = GetDlgItem(hDlg, IDC_COMBO_CHARSET_SCOPE);
 		if (initDiag)
 		{
-			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"完整字集");
-			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"繁體中文");
+			const bool phonetic = imeMode == IME_MODE::IME_MODE_PHONETIC;
+			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"標準字集" : L"完整字集"));
+			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"Unicode ExtA" : L"繁體中文"));
+			if (phonetic)
+				SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"Unicode ExtAB");
 		}
-		SendMessage(hwnd, CB_SETCURSEL, (WPARAM)(_big5Filter ? 1 : 0), 0);
+		SendMessage(hwnd, CB_SETCURSEL, (WPARAM)GetCharsetScope(), 0);
 		ShowWindow(GetDlgItem(hDlg, IDC_STATIC_CHARSET_SCOPE), SW_SHOW);
 		ShowWindow(hwnd, SW_SHOW);
 	}

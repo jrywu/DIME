@@ -57,9 +57,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "pch.h"
 #include "CppUnitTest.h"
+#include <memory>
 #include "../File.h"
 #include "../TableDictionaryEngine.h"
 #include "../BaseStructure.h"
+#include "../Config.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -149,6 +151,84 @@ namespace DIMEUnitTests
                 FindClose(hFind);
             }
             RemoveDirectoryW(testDir.c_str());
+        }
+
+        TEST_METHOD(Phonetic_Big5FilterIniValues)
+        {
+            const int previous = CConfig::GetCharsetScope();
+            for (auto mode : { IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC })
+            {
+                for (int value : { 0, 1, 2, 3 })
+                {
+                    std::unique_ptr<CFile> file(MakeSourceFile(
+                        L"[Config]\r\nBig5Filter = " + std::to_wstring(value) + L"\r\n"));
+                    Assert::IsNotNull(file.get());
+                    CTableDictionaryEngine ini(0x0404, file.get(), DICTIONARY_TYPE::INI_DICTIONARY);
+                    ini.ParseConfig(mode);
+                    int expected = mode == IME_MODE::IME_MODE_PHONETIC
+                        ? (value == 3 ? 1 : value == 2 ? 2 : 0) : (value == 1 ? 1 : 0);
+                    Assert::AreEqual(expected, CConfig::GetCharsetScope());
+                }
+            }
+            CConfig::SetCharsetScope(previous);
+        }
+
+        TEST_METHOD(Phonetic_IndexedScopes)
+        {
+            std::unique_ptr<CFile> source(MakeSourceFile(
+                L"%gen_inp\r\n%selkey\t123456789\r\n%endkey\t3467\r\n%sorted\t1\r\n%chardef begin\r\n"
+                L"\"283\"\t\"打\"\r\n\"283\"\t\"碁\"\r\n\"283\"\t\"兀\"\r\n\"283\"\t\"酶\"\r\n"
+                L"\"283\"\t\"㐀\"\r\n\"283\"\t\"𥕇\"\r\n\"3\"\t\"ˇ\"\r\n%chardef end\r\n"));
+            Assert::IsNotNull(source.get());
+            const WCHAR* expected[] = { L"打碁兀", L"打碁酶㐀", L"打碁兀酶㐀𥕇" };
+            for (int scope = 0; scope <= 2; ++scope)
+            {
+                CPhoneticFile file(scope);
+                Assert::IsTrue(!!file.CreateFile(source->GetFileName(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+                CTableDictionaryEngine engine(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+                engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+                auto lookup = [&](PCWSTR code) {
+                    CStringRange key;
+                    key.Set(code, (DWORD)wcslen(code));
+                    CDIMEArray<CCandidateListItem> items;
+                    engine.CollectWord(&key, &items);
+                    std::wstring result;
+                    for (UINT i = 0; i < items.Count(); ++i)
+                    {
+                        auto& item = items.GetAt(i)->_ItemString;
+                        result.append(item.Get(), item.GetLength());
+                    }
+                    return result;
+                };
+                Assert::AreEqual(expected[scope], lookup(L"283").c_str());
+                Assert::AreEqual(L"ˇ", lookup(L"3").c_str());
+            }
+        }
+
+        TEST_METHOD(Phonetic_UnicodeAndBig5_CharacterCoverage)
+        {
+            // 標準鍵盤 283 為「ㄉㄚˇ」。CP950 過濾會排除擴充字與私用區字元。
+            std::unique_ptr<CFile> source(MakeSourceFile(
+                L"%gen_inp\r\n%selkey\t123456789\r\n%endkey\t3467\r\n%chardef begin\r\n"
+                L"\"283\"\t\"打\"\r\n\"283\"\t\"𥕇\"\r\n\"283\"\t\"𨢟\"\r\n"
+                L"\"283\"\t\"󽝽\"\r\n%chardef end\r\n"));
+            Assert::IsNotNull(source.get());
+            CMemoryFile filtered(source.get());
+            auto lookup = [](CFile* file) {
+                CTableDictionaryEngine engine(0x0404, file, DICTIONARY_TYPE::CIN_DICTIONARY);
+                engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+                CStringRange key;
+                key.Set(L"283", 3);
+                CDIMEArray<CStringRange> words;
+                engine.CollectWord(&key, &words);
+                std::wstring result;
+                for (UINT i = 0; i < words.Count(); ++i)
+                    result.append(words.GetAt(i)->Get(), words.GetAt(i)->GetLength());
+                return result;
+            };
+            Assert::IsTrue(lookup(source.get()) == L"打𥕇𨢟󽝽");
+            Assert::IsTrue(lookup(&filtered) == L"打");
+            Assert::IsTrue(lookup(source.get()) == L"打𥕇𨢟󽝽");
         }
 
         TEST_METHOD(Issue128_Big5Repertoire)

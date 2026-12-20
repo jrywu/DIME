@@ -254,6 +254,20 @@ namespace DIMEUnitTests
         // ================================================================
         // UT-SM-17: SettingsSnapshot full-field coverage
         // ================================================================
+        TEST_METHOD(Phonetic_CharsetScopeRoundTrip)
+        {
+            const auto original = SettingsModel::LoadFromConfig();
+            auto snapshot = original;
+            for (int selection : { 0, 1, 2, 0 })
+            {
+                SettingsModel::SyncComboToSnapshot(snapshot, CTRL_CHARSET_SCOPE, selection);
+                SettingsModel::ApplyToConfig(snapshot);
+                Assert::AreEqual(selection, SettingsModel::LoadFromConfig().charsetScope);
+                Assert::IsTrue((CConfig::GetBig5Filter() != FALSE) == (selection == 1));
+            }
+            SettingsModel::ApplyToConfig(original);
+        }
+
         TEST_METHOD(UT_SM_17_SnapshotRoundTripAllFields)
         {
             // Set distinctive values for all fields
@@ -306,7 +320,7 @@ namespace DIMEUnitTests
             Assert::AreEqual(snap1.dayiArticleMode, snap2.dayiArticleMode, L"dayiArticleMode mismatch");
             Assert::AreEqual(snap1.doHanConvert, snap2.doHanConvert, L"doHanConvert mismatch");
             Assert::AreEqual(snap1.activatedKeyboardMode, snap2.activatedKeyboardMode, L"activatedKeyboardMode mismatch");
-            Assert::AreEqual(snap1.big5Filter, snap2.big5Filter, L"big5Filter mismatch");
+            Assert::AreEqual(snap1.charsetScope, snap2.charsetScope, L"charsetScope mismatch");
             Assert::AreEqual(snap1.maxCodes, snap2.maxCodes, L"maxCodes mismatch");
             Assert::AreEqual(snap1.colorMode, snap2.colorMode, L"colorMode mismatch");
             Assert::AreEqual(snap1.arrayScope, snap2.arrayScope, L"arrayScope mismatch");

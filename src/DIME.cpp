@@ -989,9 +989,12 @@ BOOL CDIME::SetupLanguageProfile(LANGID langid, REFGUID guidLanguageProfile, _In
 
 
 			_pCompositionProcessorEngine->SetupPreserved(pThreadMgr, tfClientId);
+			// 注音必須先讀取字集設定，才能選擇主碼表。
+			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
+				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupDictionaryFile(imeMode, GetLocale());
-			
-            CConfig::LoadConfig(Global::imeMode);
+			if (imeMode != IME_MODE::IME_MODE_PHONETIC)
+				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupConfiguration(imeMode);
             _pCompositionProcessorEngine->SetupKeystroke(imeMode);
             _pCompositionProcessorEngine->SetupCandidateListRange(imeMode);
