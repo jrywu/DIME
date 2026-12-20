@@ -1011,6 +1011,25 @@ namespace DIMEIntegratedTests
             }
         }
 
+        TEST_METHOD(SmartCaretFollowsCandidateTarget)
+        {
+            Smart::Buffer b;
+            Assert::IsTrue(b.caretOffset() == 0);
+            b.append({{L"天", L"添"}});
+            b.append({{L"𠀀"}});
+            b.append({{L"氣象"}});
+            Assert::IsTrue(b.caretOffset() == 5);
+            --b.cursor;
+            Assert::IsTrue(b.caretOffset() == 3 && b.current().value() == L"𠀀");
+            --b.cursor;
+            Assert::IsTrue(b.caretOffset() == 1);
+            b.choose(1);
+            Assert::IsTrue(b.text() == L"添𠀀氣象" && b.caretOffset() == 1);
+            b.anchor = 0;
+            ++b.cursor;
+            Assert::IsTrue(b.caretOffset() == 3 && b.marked());
+        }
+
         TEST_METHOD(SmartMenuBoundsAndSelection)
         {
             Smart::Buffer b;

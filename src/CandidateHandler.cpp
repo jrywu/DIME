@@ -50,7 +50,9 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
 {
     if (!_pComposition || !context || _smart.empty()) return S_FALSE;
     auto display = _smart.text();
-    if (reading && reading->Get()) display.append(reading->Get(), reading->GetLength());
+    const size_t caret = reading && !_smart.phonetic ? display.size() : _smart.caretOffset();
+    const LONG trailing = static_cast<LONG>(display.size() - caret);
+    if (reading && reading->Get()) display.insert(caret, reading->Get(), reading->GetLength());
     auto composition = _pComposition;
     ITfRange* range = nullptr;
     if (FAILED(composition->GetRange(&range)) || !range) return S_FALSE;
@@ -61,7 +63,7 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
     }
     CStringRange replacement;
     replacement.Set(display.c_str(),display.size());
-    HRESULT hr = _SetInputString(ec,context,range,&replacement,TRUE);
+    HRESULT hr = _SetInputString(ec,context,range,&replacement,TRUE,trailing);
     range->Release();
     if (SUCCEEDED(hr) && _pComposition == composition && !_smart.empty())
     {
@@ -169,11 +171,13 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     if (CConfig::GetDoHanConvert()) _pCompositionProcessorEngine->GetSCFromTC(&original,&converted);
     if (!converted.Get() || converted.GetLength() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
     StringCchCopyN(_commitString,MAX_COMMIT_LENGTH,converted.Get(),converted.GetLength());
-    if (_smartDisplay != Smart::Text(converted.Get(),converted.GetLength()))
+    const bool replace = _smartDisplay != Smart::Text(converted.Get(),converted.GetLength());
+    if (replace || _smart.cursor + 1 < _smart.units.size())
     {
         ITfRange* range = nullptr;
         if (FAILED(_pComposition->GetRange(&range)) || !range) return S_FALSE;
-        HRESULT hr = _SetInputString(ec,context,range,&converted,TRUE);
+        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE)
+                             : _PlaceCompositionCaret(ec,context,range,0);
         range->Release();
         if (FAILED(hr)) return hr;
     }

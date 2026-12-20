@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //#define DEBUG_PRINT
 
 #include "Private.h"
+#include <wrl/client.h>
 #include "Globals.h"
 #include "DIME.h"
 #include "CompositionProcessorEngine.h"
@@ -423,7 +424,26 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing)
+HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing)
+{
+    Microsoft::WRL::ComPtr<ITfRange> caret;
+    if (range->Clone(&caret) != S_OK || !caret) return S_OK;
+    if (trailing > 0)
+    {
+        LONG moved = 0;
+        if (FAILED(caret->ShiftEnd(ec, -trailing, &moved, nullptr)) || moved != -trailing)
+            caret->ShiftEndToRange(ec, range, TF_ANCHOR_END);
+    }
+    HRESULT hr = caret->Collapse(ec, TF_ANCHOR_END);
+    if (SUCCEEDED(hr))
+    {
+        TF_SELECTION selection = { caret.Get(), { TF_AE_NONE, FALSE } };
+        context->SetSelection(ec, 1, &selection);
+    }
+    return hr;
+}
+
+HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing)
 {
 	debugPrint(L"CDIME::_SetInputString() exist_composing = %x", exist_composing);
     ITfRange* pRangeInsert = nullptr;
@@ -462,26 +482,7 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 		goto exit;
 	}
 
-    // update the selection, we'll make it an insertion point just past
-    // the inserted text.
-    ITfRange* pSelection = nullptr;
-    TF_SELECTION sel;
-
-    if ((pRange != nullptr) && (pRange->Clone(&pSelection) == S_OK))
-    {
-        hr = pSelection->Collapse(ec, TF_ANCHOR_END);
-		if (FAILED(hr))
-		{
-			debugPrint(L"CDIME::_SetInputString() pSelection->Collapse() failed, hr = %x", hr);
-			goto exit;
-		}
-
-        sel.range = pSelection;
-        sel.style.ase = TF_AE_NONE;
-        sel.style.fInterimChar = FALSE;
-        pContext->SetSelection(ec, 1, &sel);
-        pSelection->Release();
-    }
+    if (pRange) hr = _PlaceCompositionCaret(ec, pContext, pRange, trailing);
 
 exit:
     if (pRangeInsert)

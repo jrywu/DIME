@@ -64,6 +64,14 @@ struct Buffer
         for (size_t i = 0; i < units.size() && i < end; ++i) result += units[i].value();
         return result;
     }
+    // TSF 以 UTF-16 碼元計算位置，候選項可能包含多個字或代理對。
+    size_t caretOffset() const
+    {
+        size_t offset = 0;
+        for (size_t i = 0; i < units.size() && i <= cursor; ++i)
+            offset += units[i].value().size();
+        return offset;
+    }
     void append(Unit unit)
     {
         menu.clear();
