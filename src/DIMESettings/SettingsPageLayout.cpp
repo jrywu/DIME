@@ -13,6 +13,7 @@
 // 外觀設定 sub-page (NavigateToCard >)
 // ============================================================================
 static const LayoutRow s_appearanceRows[] = {
+    { CTRL_HORIZONTAL_CANDIDATE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"橫向排列候選字",         nullptr,                                SM_MODE_ALL,       false, L'\xE8FD' },
     { CTRL_CANDIDATE_PREVIEW, RowType::CandidatePreview, RowAction::None,   CTRL_NONE,       0, L"預覽",            nullptr,                                 SM_MODE_ALL, true,  0         },
     { CTRL_FONT_NAME,       RowType::Clickable, RowAction::OpenFontDialog,  CTRL_NONE,       0, L"字型設定",        L"候選字視窗顯示字型",                    SM_MODE_ALL, true,  L'\xE8D2' },
     { CTRL_COLOR_MODE,      RowType::ComboBox,  RowAction::ExpandSection,   CTRL_NONE,       0, L"色彩模式",        L"設定候選字視窗色彩主題",                SM_MODE_ALL, false, L'\xE790' },

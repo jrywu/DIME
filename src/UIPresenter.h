@@ -148,6 +148,7 @@ public:
     void OnDocumentFocusLost();
 
     void RemoveSpecificCandidateFromList(_In_ LCID Locale, _Inout_ CDIMEArray<CCandidateListItem> &candidateList, _In_ CStringRange &srgCandidateString);
+    bool CollapseCandidateGrid() { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_HandleGridKey(VK_ESCAPE); }
     void AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey);
 
 	void GetCandLocation(_Out_ POINT *lpPoint) const;

@@ -59,13 +59,17 @@ class CCandidateWindow : public CBaseWindow
 public:
     CCandidateWindow(_In_ CANDWNDCALLBACK pfnCallback, _In_ void *pv, _In_ CCandidateRange *pIndexRange, _In_ BOOL isStoreAppMode);
     virtual ~CCandidateWindow();
+    virtual bool _IsHorizontal() const { return false; }
+    virtual bool _HandleGridKey(UINT) { return false; }
+    virtual bool _HandleGridWheel(int) { return false; }
+    virtual void _SetGridAnchor(const RECT&) {}
 
     BOOL _Create(_In_ UINT wndWidth, _In_ UINT fontSize, _In_opt_ HWND parentWndHandle);
 
 	void _SetCandIndexRange(CCandidateRange* pIndexRange){ _pIndexRange = pIndexRange; }
 
 	void _SetCandStringLength(_In_ UINT wndWidth) { _wndWidth = wndWidth; } // in chararacters
-	UINT _GetWidth();
+	virtual UINT _GetWidth();
 
 
     void _Move(int x, int y);
@@ -88,7 +92,7 @@ public:
     void _ClearList();
     UINT _GetCount() { return _candidateList.Count(); }
     INT _GetSelection()  { return _currentSelection;}
-    void _SetScrollInfo(_In_ int nMax, _In_ int nPage);
+    virtual void _SetScrollInfo(_In_ int nMax, _In_ int nPage);
 
     DWORD _GetCandidateString(_In_ int iIndex, _Inout_opt_ const WCHAR **ppwchCandidateString);
     DWORD _GetSelectedCandidateString(_Inout_opt_ const WCHAR **ppwchCandidateString);
@@ -105,9 +109,10 @@ public:
     HRESULT _GetCurrentPage(_Inout_ UINT *pCurrentPage);
     HRESULT _GetCurrentPage(_Inout_ int *pCurrentPage);
 
-    void _ResizeWindow();
+    virtual void _ResizeWindow();
 
 private:
+    friend class CHorizontalCandidateWindow;
 #ifdef DIME_UNIT_TESTING
     friend class DIMEIntegratedTests::UIPresenterIntegrationTest;
 #endif
@@ -121,7 +126,7 @@ private:
     void _DrawPageIndicator(_In_ HDC dcHandle, _In_ UINT currentPage, _In_ RECT *prc);
     void _DrawBorder(_In_ HWND wndHandle, _In_ int cx);
     BOOL _SetSelectionOffset(_In_ int offSet);
-    BOOL _AdjustPageIndexForSelection();
+    virtual BOOL _AdjustPageIndexForSelection();
     HRESULT _CurrentPageHasEmptyItems(_Inout_ BOOL *pfHasEmptyItems);
 
 	// LightDismiss feature support, it will fire messages lightdismiss-related to the light dismiss layout.
@@ -129,7 +134,7 @@ private:
 
     BOOL _CreateMainWindow(_In_opt_ HWND parentWndHandle);
     BOOL _CreateBackGroundShadowWindow();
-    BOOL _CreateVScrollWindow();
+    virtual BOOL _CreateVScrollWindow();
 
     HRESULT _AdjustPageIndex(_Inout_ UINT & currentPage, _Inout_ UINT & currentPageIndex);
     void _DeleteShadowWnd();

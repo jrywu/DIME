@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Private.h"
 #include "UIConstants.h"
 #include "CandidateWindow.h"
+#include "HorizontalCandidateWindow.h"
 #include "ShadowWindow.h"
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
@@ -1053,6 +1054,7 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
             if (_worksheet.grid && !_worksheet.MatchesFocus())
                 _worksheet = {};
             const RECT placement = _worksheet.grid ? _worksheet.Resolve(compRect) : compRect;
+            _pCandidateWnd->_SetGridAnchor(placement);
             _pCandidateWnd->_GetWindowExtent(&placement, &candRect, &candPt);
 			_pCandidateWnd->_Move(candPt.x, candPt.y);
 			_candLocation.x = candPt.x;
@@ -1067,6 +1069,7 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 			compRect.top = caretPt.y;
 			compRect.bottom = caretPt.y;
 
+			_pCandidateWnd->_SetGridAnchor(compRect);
 			_pCandidateWnd->_GetWindowExtent(&compRect, &candRect, &candPt);
 			_pCandidateWnd->_Move(candPt.x, candPt.y);
 			_candLocation.x = candPt.x;
@@ -1436,30 +1439,22 @@ void CUIPresenter::RemoveSpecificCandidateFromList(_In_ LCID Locale, _Inout_ CDI
 
 void CUIPresenter::AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey)
 {
+    const bool horizontal = isUILessMode() || (_pCandidateWnd && _pCandidateWnd->_IsHorizontal());
     switch (arrowKey)
     {
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_UP:
-        {
-            if(!isUILessMode())_MoveCandidateSelection(MOVEUP_ONE);
-			else if(CConfig::GetArrowKeySWPages())  _MoveCandidatePage(MOVEUP_ONE);
-            break;
-        }
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN:
-        {
-            if(!isUILessMode()) _MoveCandidateSelection(MOVEDOWN_ONE);
-			else if(CConfig::GetArrowKeySWPages())  _MoveCandidatePage(MOVEDOWN_ONE);
-            break;
-        }
-	case KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT:
-        {
-            if(isUILessMode()) _MoveCandidateSelection(MOVEUP_ONE);
-			else if(CConfig::GetArrowKeySWPages())  _MoveCandidatePage(MOVEUP_ONE);
-            break;
-        }
+    case KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT:
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT:
         {
-			if(isUILessMode()) _MoveCandidateSelection(MOVEDOWN_ONE);  //UI less mode is horizontal layout
-			else if(CConfig::GetArrowKeySWPages())  _MoveCandidatePage(MOVEDOWN_ONE);
+            const bool sideways = arrowKey == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT ||
+                                  arrowKey == KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT;
+            const int step = (arrowKey == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT ||
+                              arrowKey == KEYSTROKE_FUNCTION::FUNCTION_MOVE_UP) ? MOVEUP_ONE : MOVEDOWN_ONE;
+            if (!sideways && _isShowMode && _pCandidateWnd &&
+                _pCandidateWnd->_HandleGridKey(step < 0 ? VK_UP : VK_DOWN)) break;
+            if (sideways == horizontal) _MoveCandidateSelection(step);
+            else if (CConfig::GetArrowKeySWPages()) _MoveCandidatePage(step);
             break;
         }
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_UP:
@@ -1956,7 +1951,10 @@ HRESULT CUIPresenter::MakeCandidateWindow(_In_ ITfContext *pContextDocument, _In
     if (_pCandidateWnd || !_pTextService)
         return E_FAIL;
 
-    _pCandidateWnd = std::make_unique<CCandidateWindow>(_CandWndCallback, this, _pIndexRange, _pTextService->_IsStoreAppMode());
+    if (CConfig::GetHorizontalCandidate())
+        _pCandidateWnd = std::make_unique<CHorizontalCandidateWindow>(_CandWndCallback, this, _pIndexRange, _pTextService->_IsStoreAppMode());
+    else
+        _pCandidateWnd = std::make_unique<CCandidateWindow>(_CandWndCallback, this, _pIndexRange, _pTextService->_IsStoreAppMode());
     if (!_pCandidateWnd)
         return E_OUTOFMEMORY;
 

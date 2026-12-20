@@ -120,6 +120,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.doBeepOnCandi           = CConfig::GetDoBeepOnCandi();
     snap.makePhrase              = CConfig::GetMakePhrase();
     snap.preselectCandidate              = CConfig::GetPreselectCandidate();
+    snap.horizontalCandidate              = CConfig::GetHorizontalCandidate();
     snap.customTablePriority     = CConfig::getCustomTablePriority();
     snap.arrowKeySWPages         = CConfig::GetArrowKeySWPages();
     snap.spaceAsPageDown         = CConfig::GetSpaceAsPageDown();
@@ -167,6 +168,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetDoBeepOnCandi(snap.doBeepOnCandi);
     CConfig::SetMakePhrase(snap.makePhrase);
     CConfig::SetPreselectCandidate(snap.preselectCandidate);
+    CConfig::SetHorizontalCandidate(snap.horizontalCandidate);
     CConfig::setCustomTablePriority(snap.customTablePriority);
     CConfig::SetArrowKeySWPages(snap.arrowKeySWPages);
     CConfig::SetSpaceAsPageDown(snap.spaceAsPageDown);
@@ -201,6 +203,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_CLEAR_ON_BEEP:       s.clearOnBeep = isOn; break;
     case CTRL_MAKE_PHRASE:         s.makePhrase = isOn; break;
     case CTRL_PRESELECT_CANDIDATE:         s.preselectCandidate = isOn; break;
+    case CTRL_HORIZONTAL_CANDIDATE:         s.horizontalCandidate = isOn; break;
     case CTRL_CUSTOM_TABLE_PRIORITY: s.customTablePriority = isOn; break;
     case CTRL_ARROW_KEY_SW_PAGES:  s.arrowKeySWPages = isOn; break;
     case CTRL_SPACE_AS_PAGEDOWN:   s.spaceAsPageDown = isOn; break;

@@ -85,6 +85,7 @@ BOOL CConfig::_appPermissionSet = FALSE;
 BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
 BOOL CConfig::_preselectCandidate = FALSE;
+BOOL CConfig::_horizontalCandidate = TRUE;
 BOOL CConfig::_arrayAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
@@ -403,6 +404,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"DoBeepOnCandi = %d\n", _doBeepOnCandi ? 1 : 0);
 			fwprintf_s(fp, L"ActivatedKeyboardMode = %d\n", _activatedKeyboardMode ? 1 : 0);
 			fwprintf_s(fp, L"PreselectCandidate = %d\n", _preselectCandidate ? 1 : 0);
+			fwprintf_s(fp, L"HorizontalCandidate = %d\n", _horizontalCandidate ? 1 : 0);
 			fwprintf_s(fp, L"MakePhrase = %d\n", _makePhrase ? 1 : 0);
 			fwprintf_s(fp, L"MaxCodes = %d\n", _maxCodes);
 			fwprintf_s(fp, L"IMEShiftMode  = %d\n", _imeShiftMode);
@@ -553,6 +555,7 @@ void CConfig::SetIMEMode(IME_MODE imeMode)
 void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
 	_preselectCandidate = FALSE;
+	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)

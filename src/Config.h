@@ -161,6 +161,8 @@ public:
 	static BOOL GetMakePhrase() {return _makePhrase;}
 	static BOOL GetPreselectCandidate() { return _preselectCandidate; }
 	static void SetPreselectCandidate(BOOL enabled) { _preselectCandidate = enabled; }
+	static BOOL GetHorizontalCandidate() { return _horizontalCandidate; }
+	static void SetHorizontalCandidate(BOOL enabled) { _horizontalCandidate = enabled; }
 	static BOOL GetArrayAutoCommit() { return _arrayAutoCommit; }
 	static void SetArrayAutoCommit(BOOL enabled) { _arrayAutoCommit = enabled; }
 	static bool IsArrayBig5(ARRAY_SCOPE scope)
@@ -340,6 +342,7 @@ private:
 	static BOOL _activatedKeyboardMode;
 	static BOOL _makePhrase;
 	static BOOL _preselectCandidate;
+	static BOOL _horizontalCandidate;
 	static BOOL _arrayAutoCommit;
     static UINT _fontSize;
 	static UINT _fontWeight;

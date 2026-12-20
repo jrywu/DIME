@@ -1128,6 +1128,8 @@ bool SettingsWindow::HandleRowCardClick(int y, HWND hWnd, WindowData* wd,
                                 SendMessage(hCtrl, BM_SETCHECK, newState ? BST_CHECKED : BST_UNCHECKED, 0);
                                 SettingsModel::SyncToggleToSnapshot(wd->snapshot, card.rows[ri].id, newState);
                                 SettingsWindow::ApplyAndSave(wd);
+                                if (card.rows[ri].id == CTRL_HORIZONTAL_CANDIDATE)
+                                    SettingsWindow::RebuildContentArea(GetParent(hWnd), wd);
                                 InvalidateRect(hWnd, nullptr, FALSE);
                                 UpdateWindow(hWnd);
                             }
@@ -1237,7 +1239,7 @@ static int CalcCandidatePreviewH(HDC hdc, const SettingsSnapshot& s, UINT dpi)
     SIZE sz; GetTextExtentPoint32(hdc, test, 4, &sz);
     int cyLine = sz.cy * 5 / 4;  // must match PaintSettingsDetail's cyLine
     int fistLineOffset = cyLine / 3;
-    int candWndH = 6 * cyLine + fistLineOffset + cyLine / 3;
+    int candWndH = (s.horizontalCandidate ? 1 : 6) * cyLine + fistLineOffset + cyLine / 3;
     SelectObject(hdc, hOld);
     DeleteObject(hF);
     return candWndH + ScaleForDpi(g_geo.previewGap, dpi);
@@ -2011,6 +2013,14 @@ static void PaintCandidatePreviewCard(HDC hdc, const SettingsSnapshot& s,
 
     int prevX = margin + padLeft;
 
+    const int cellWidth = 3 * cxLine;
+    if (s.horizontalCandidate) {
+        int available = cardW - 2 * padLeft - 3 * cxLine - ScaleForDpi(20, dpi);
+        candCount = max(1, min(candCount, available / cellWidth));
+        cxTitle = candCount * cellWidth;
+        candWndH = cyLine + 2 * fistLineOffset;
+    }
+
     // SDF shadow for candidate window (same algorithm as ShadowWindow.cpp)
     {
         int sp = ScaleForDpi(14, dpi); // SHADOW_SPREAD
@@ -2099,6 +2109,25 @@ static void PaintCandidatePreviewCard(HDC hdc, const SettingsSnapshot& s,
     // Draw candidate rows
     int cyOffset = candSize.cy / 8 + fistLineOffset;
     for (int pi = 0; pi < candCount; pi++) {
+        if (s.horizontalCandidate) {
+            int x = prevX + pi * cellWidth;
+            int y = prevTop + fistLineOffset;
+            bool selected = pi == selectedIdx;
+            if (selected) {
+                int saved = SaveDC(hdc);
+                SelectObject(hdc, GetStockObject(NULL_PEN));
+                SelectObject(hdc, GetStockObject(DC_BRUSH));
+                SetDCBrushColor(hdc, s.selectedBGColor);
+                RoundRect(hdc, x + 1, y, x + cellWidth - 1, y + cyLine, cornerRadius, cornerRadius);
+                RestoreDC(hdc, saved);
+            }
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, selected ? s.selectedColor : s.numberColor);
+            TextOutW(hdc, x + cxLine / 2, prevTop + cyOffset, candNums[pi], 1);
+            SetTextColor(hdc, selected ? s.selectedColor : s.itemColor);
+            TextOutW(hdc, x + cxLine + cxLine / 2, prevTop + cyOffset, candTexts[pi], 1);
+            continue;
+        }
         RECT rc;
         rc.top = prevTop + pi * cyLine + fistLineOffset;
         rc.bottom = rc.top + cyLine;
@@ -2761,6 +2790,8 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_PRESELECT_CANDIDATE)))
         SendMessage(h, BM_SETCHECK, s.preselectCandidate ? BST_CHECKED : BST_UNCHECKED, 0);
+    if ((h = FindControl(wd, CTRL_HORIZONTAL_CANDIDATE)))
+        SendMessage(h, BM_SETCHECK, s.horizontalCandidate ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_CUSTOM_TABLE_PRIORITY)))
         SendMessage(h, BM_SETCHECK, s.customTablePriority ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_DO_BEEP)))

@@ -17,6 +17,7 @@
 #include "../Config.h"
 #include "../CompositionProcessorEngine.h"
 #include "../UIPresenter.h"
+#include "../HorizontalCandidateWindow.h"
 #include "../DisplayAttributeInfo.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -681,6 +682,156 @@ namespace DIMEIntegratedTests
             }
             context.pending->DoEditSession(3);
             Assert::AreEqual(0, context.reads);
+        }
+
+        TEST_METHOD(HorizontalCandidate_LayoutAndClick)
+        {
+            CCandidateRange range;
+            range.Append()->CandIndex = L'1';
+            range.Append()->CandIndex = L'2';
+            int selected = 0;
+            auto callback = [](void* data, CANDWND_ACTION action) -> HRESULT {
+                if (action == CANDWND_ACTION::CAND_ITEM_SELECT) ++*static_cast<int*>(data);
+                return S_OK;
+            };
+            CCandidateWindow vertical(nullptr, nullptr, &range, FALSE);
+            CHorizontalCandidateWindow list(callback, &selected, &range, FALSE);
+            Assert::IsFalse(vertical._IsHorizontal());
+            Assert::IsTrue(list._IsHorizontal());
+            for (auto text : { L"產", L"性", L"測試" })
+            {
+                CCandidateListItem item;
+                item._ItemString.Set(text, wcslen(text));
+                list._AddString(&item, FALSE);
+            }
+            UINT pages[] = { 0, 2 };
+            list._Move(0, 0);
+            list._SetPageIndex(pages, 2);
+            list._SetScrollInfo(3, 2);
+            RECT rc = {};
+            list._GetClientRect(&rc);
+            Assert::IsTrue(rc.right > rc.bottom && rc.bottom > 0);
+            const POINT firstCell = { rc.bottom / 2, rc.bottom / 2 };
+            list._OnLButtonDown(firstCell);
+            Assert::AreEqual(0, selected);
+            list._OnLButtonUp({ firstCell.x + GetSystemMetrics(SM_CXDRAG), firstCell.y });
+            list._OnLButtonDown({ 1, 1 });
+            list._OnLButtonUp({ 1, 1 });
+            Assert::AreEqual(0, selected);
+            Assert::AreEqual(0, list._GetSelection());
+            Assert::IsFalse(list._HandleGridKey(VK_ESCAPE));
+            Assert::IsTrue(list._HandleGridKey(VK_DOWN));
+            RECT grid = {};
+            list._GetClientRect(&grid);
+            Assert::IsTrue(grid.bottom > rc.bottom);
+            Assert::AreEqual(0, list._GetSelection());
+            Assert::IsTrue(list._HandleGridKey(VK_DOWN));
+            Assert::AreEqual(2, list._GetSelection());
+            Assert::IsTrue(list._HandleGridKey(VK_UP));
+            Assert::IsTrue(!!list._SetSelection(1, FALSE));
+            UINT active = 99;
+            Assert::AreEqual(S_OK, list._GetCurrentPage(&active));
+            Assert::AreEqual(0u, active);
+            Assert::IsTrue(!!list._SetSelection(0, FALSE));
+            Assert::AreEqual(0, list._GetSelection());
+            Assert::IsTrue(list._HandleGridKey(VK_ESCAPE));
+            Assert::IsFalse(list._HandleGridKey(VK_ESCAPE));
+            list._OnLButtonDown({ rc.right - rc.bottom / 2, rc.bottom / 2 });
+            list._GetClientRect(&grid);
+            Assert::IsTrue(grid.bottom > rc.bottom);
+            list._OnLButtonDown({ rc.bottom / 2, grid.bottom - rc.bottom / 2 });
+            Assert::AreEqual(0, selected);
+            list._OnLButtonUp({ rc.bottom / 2, grid.bottom - rc.bottom / 2 });
+            Assert::AreEqual(2, list._GetSelection());
+            Assert::AreEqual(1, selected);
+            selected = 0;
+            Assert::IsTrue(list._HandleGridKey(VK_ESCAPE));
+            Assert::IsTrue(!!list._MovePage(-1, FALSE));
+            Assert::IsTrue(!!list._MovePage(1, FALSE));
+            Assert::AreEqual(2, list._GetSelection());
+            Assert::AreEqual(0, selected);
+            list._OnLButtonDown(firstCell);
+            list._OnLButtonUp(firstCell);
+            Assert::AreEqual(2, list._GetSelection());
+            Assert::AreEqual(1, selected);
+            Assert::IsTrue(!!list._MovePage(-1, FALSE));
+            list._OnLButtonDown(firstCell);
+            list._OnLButtonUp(firstCell);
+            Assert::AreEqual(0, list._GetSelection());
+            Assert::AreEqual(2, selected);
+            list._ClearList();
+            list._OnLButtonDown(firstCell);
+            list._OnLButtonUp(firstCell);
+            Assert::AreEqual(2, selected);
+        }
+
+        TEST_METHOD(HorizontalCandidate_WheelMovesByRow)
+        {
+            CCandidateRange range;
+            range.Append()->CandIndex = L'1';
+            range.Append()->CandIndex = L'2';
+            CHorizontalCandidateWindow list(nullptr, nullptr, &range, FALSE);
+            for (auto text : { L"甲", L"乙", L"丙", L"丁", L"戊", L"己", L"庚" })
+            {
+                CCandidateListItem item;
+                item._ItemString.Set(text, 1);
+                list._AddString(&item, FALSE);
+            }
+            list._Move(0, 0);
+            UINT pages[] = { 0, 2, 4, 6 };
+            list._SetPageIndex(pages, 4);
+            list._SetScrollInfo(7, 2);
+            auto wheel = [&](int delta) {
+                list._WindowProcCallback(nullptr, WM_MOUSEWHEEL, MAKEWPARAM(0, delta), 0);
+            };
+            wheel(-WHEEL_DELTA);
+            Assert::AreEqual(1, list._GetSelection());
+            Assert::IsTrue(list._HandleGridKey(VK_DOWN));
+            wheel(-WHEEL_DELTA / 2);
+            Assert::AreEqual(1, list._GetSelection());
+            wheel(-WHEEL_DELTA / 2);
+            Assert::AreEqual(3, list._GetSelection());
+            wheel(-2 * WHEEL_DELTA);
+            Assert::AreEqual(6, list._GetSelection());
+            wheel(-WHEEL_DELTA);
+            Assert::AreEqual(6, list._GetSelection());
+            wheel(WHEEL_DELTA);
+            Assert::AreEqual(5, list._GetSelection());
+            wheel(3 * WHEEL_DELTA);
+            Assert::AreEqual(1, list._GetSelection());
+            Assert::IsTrue(list._HandleGridKey(VK_ESCAPE));
+            wheel(WHEEL_DELTA);
+            Assert::AreEqual(0, list._GetSelection());
+        }
+
+        TEST_METHOD(HorizontalCandidate_ScrollTrack)
+        {
+            CCandidateRange range;
+            range.Append()->CandIndex = L'1';
+            range.Append()->CandIndex = L'2';
+            CHorizontalCandidateWindow list(nullptr, nullptr, &range, FALSE);
+            UINT pages[12] = {};
+            for (UINT i = 0; i < 24; ++i)
+            {
+                CCandidateListItem item;
+                item._ItemString.Set(L"字", 1);
+                list._AddString(&item, FALSE);
+                pages[i / 2] = i / 2 * 2;
+            }
+            list._Move(0, 0);
+            list._SetPageIndex(pages, 12);
+            list._SetScrollInfo(24, 2);
+            RECT bar = {}, grid = {};
+            list._GetClientRect(&bar);
+            Assert::IsTrue(list._HandleGridKey(VK_DOWN));
+            list._GetClientRect(&grid);
+            const LONG x = grid.right - bar.bottom / 2;
+            list._OnLButtonDown({ x, grid.bottom - bar.bottom / 4 });
+            list._OnLButtonUp({ x, grid.bottom - bar.bottom / 4 });
+            Assert::AreEqual(14, list._GetSelection());
+            list._OnLButtonDown({ x, bar.bottom + bar.bottom / 5 });
+            list._OnLButtonUp({ x, bar.bottom + bar.bottom / 5 });
+            Assert::AreEqual(0, list._GetSelection());
         }
 
         TEST_METHOD(Issue158_ListWheelStaysInTheCandidateWindow)

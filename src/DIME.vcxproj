@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="14.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|ARM64">
@@ -52,6 +52,7 @@
     <ClInclude Include="BuildInfo.h" />
     <ClInclude Include="ButtonWindow.h" />
     <ClInclude Include="CandidateWindow.h" />
+    <ClInclude Include="HorizontalCandidateWindow.h" />
     <ClInclude Include="Compartment.h" />
     <ClInclude Include="CompositionProcessorEngine.h" />
     <ClInclude Include="Config.h" />
@@ -99,6 +100,7 @@
     <ClCompile Include="ButtonWindow.cpp" />
     <ClCompile Include="CandidateHandler.cpp" />
     <ClCompile Include="CandidateWindow.cpp" />
+    <ClCompile Include="HorizontalCandidateWindow.cpp" />
     <ClCompile Include="Config.cpp" />
     <ClCompile Include="ConfigDialog.cpp" />
     <ClCompile Include="Compartment.cpp" />

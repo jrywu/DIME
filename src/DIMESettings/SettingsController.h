@@ -51,6 +51,7 @@ enum SettingsControlId {
     CTRL_CLEAR_ON_BEEP,
     CTRL_MAKE_PHRASE,
     CTRL_PRESELECT_CANDIDATE,
+    CTRL_HORIZONTAL_CANDIDATE,
     CTRL_CUSTOM_TABLE_PRIORITY,
 
     CTRL_DO_BEEP,
@@ -124,6 +125,7 @@ struct SettingsSnapshot {
     BOOL doBeepOnCandi;
     BOOL makePhrase;
     BOOL preselectCandidate;
+    BOOL horizontalCandidate;
     BOOL customTablePriority;
     BOOL arrowKeySWPages;
     BOOL spaceAsPageDown;

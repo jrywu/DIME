@@ -492,6 +492,8 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
         //
         // Invoke key handler edit session
         //
+        if (code == VK_ESCAPE && _pUIPresenter && _pUIPresenter->CollapseCandidateGrid())
+            return S_OK;
         if (code == VK_ESCAPE &&
             !(_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE &&
               KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE &&

@@ -162,6 +162,25 @@ namespace DIMEUnitTests
             CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
         }
 
+        TEST_METHOD(HorizontalCandidate_DefaultAndPersistence)
+        {
+            const auto mode = IME_MODE::IME_MODE_ARRAY;
+            for (auto input : { mode, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC })
+            {
+                CConfig::SetHorizontalCandidate(FALSE);
+                CConfig::SetIMEModeDefaults(input);
+                Assert::IsTrue(CConfig::GetHorizontalCandidate());
+            }
+            CConfig::SetIMEMode(mode);
+            CConfig::SetHorizontalCandidate(FALSE);
+            CConfig::WriteConfig(mode, FALSE);
+            CConfig::SetIMEModeDefaults(mode);
+            CConfig::LoadConfig(mode);
+            Assert::IsFalse(CConfig::GetHorizontalCandidate());
+            CConfig::ResetAllDefaults(mode);
+            Assert::IsTrue(CConfig::GetHorizontalCandidate());
+        }
+
         TEST_METHOD(Issue128_129_Settings)
         {
             const auto array = IME_MODE::IME_MODE_ARRAY;

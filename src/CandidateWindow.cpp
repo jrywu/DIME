@@ -734,6 +734,7 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
         {
             if (uMsg == candidateWheel && !IsWindowVisible(wndHandle)) return 0;
             short zDelta = GET_WHEEL_DELTA_WPARAM(wParam);
+            if (_HandleGridWheel(zDelta)) return 0;
             INT prevSelection = _currentSelection;
             if (zDelta > 0)
                 _SetSelectionOffset(-1);

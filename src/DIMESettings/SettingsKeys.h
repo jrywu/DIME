@@ -19,6 +19,7 @@ namespace SettingsKeys {
     constexpr const wchar_t ActivatedKeyboardMode[]        = L"ActivatedKeyboardMode";
     constexpr const wchar_t MakePhrase[]                   = L"MakePhrase";
     constexpr const wchar_t PreselectCandidate[]                   = L"PreselectCandidate";
+    constexpr const wchar_t HorizontalCandidate[]                   = L"HorizontalCandidate";
     constexpr const wchar_t ShowNotifyDesktop[]            = L"ShowNotifyDesktop";
     constexpr const wchar_t DoHanConvert[]                 = L"DoHanConvert";
     constexpr const wchar_t FontItalic[]                   = L"FontItalic";
