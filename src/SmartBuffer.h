@@ -45,7 +45,7 @@ struct Buffer
     size_t last() const { return anchor < units.size() && anchor > cursor ? anchor : cursor; }
     bool mark(bool right)
     {
-        if (!phonetic || empty() || current().key.empty() || (right ? cursor+1>=units.size() : !cursor))
+        if (empty() || current().key.empty() || (right ? cursor+1>=units.size() : !cursor))
             return false;
         size_t next = right ? cursor+1 : cursor-1;
         size_t origin = marked() ? anchor : cursor;
@@ -72,13 +72,20 @@ struct Buffer
             offset += units[i].value().size();
         return offset;
     }
+    // 編輯已選定的詞時，保留選字結果，取消被拆開的詞界。
+    void splitAt(size_t pos)
+    {
+        for (size_t i = pos; i > 0 && pos-i < 8; --i)
+            if (units[i-1].span > pos-(i-1)) units[i-1].span = 0;
+    }
     void append(Unit unit)
     {
         menu.clear();
         unmark();
-        if (phonetic && !empty() && cursor+1 < units.size())
+        if (!empty() && cursor+1 < units.size())
         {
             graph.reset();
+            splitAt(cursor+1);
             units.insert(units.begin() + cursor + 1, std::move(unit));
             ++cursor;
             return;
@@ -117,6 +124,7 @@ struct Buffer
             for (size_t i=0; i<choice.indices.size(); ++i)
                 if (choice.indices[i] >= units[choice.start+i].words.size()) return;
             graph.reset();
+            splitAt(choice.start);
             cursor = choice.start;
             for (unsigned i : choice.indices)
             {
@@ -131,6 +139,7 @@ struct Buffer
         else if (!empty() && index < current().words.size())
         {
             graph.reset();
+            splitAt(cursor);
             current().selected = index;
             current().locked = true;
             current().span = 1;
@@ -142,6 +151,7 @@ struct Buffer
         unmark();
         if (empty()) return;
         graph.reset();
+        splitAt(cursor);
         units.erase(units.begin()+cursor);
         if (cursor) --cursor;
         if (!phonetic && !empty() && !current().locked) current().selected = current().initial;

@@ -614,7 +614,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 			case VK_BACK:
 			case VK_INSERT:
 			case VK_DELETE:
-				if ((uCode == VK_BACK || (uCode == VK_DELETE && Global::imeMode == IME_MODE::IME_MODE_PHONETIC)) && inlinePreview && pKeyState)
+				if ((uCode == VK_BACK || uCode == VK_DELETE) && inlinePreview && pKeyState)
 				{
 					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
 					pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_BACKSPACE;

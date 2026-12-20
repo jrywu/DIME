@@ -98,6 +98,14 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
     return S_OK;
 }
 
+void CDIME::_ClearFailedCode(TfEditCookie ec, ITfContext* context)
+{
+    if (!CConfig::GetClearOnBeep()) return;
+    // 錯碼只影響目前的字根。保留尚未上字的文字、選字結果和游標。
+    if (!_smart.empty()) _RestoreSmart(ec, context);
+    else _HandleCancel(ec, context);
+}
+
 //+---------------------------------------------------------------------------
 //
 // _HandleCancel
@@ -219,7 +227,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
             else
             {
                 // 加入 virtual key 失敗（超過最大碼數等）。
-                if (CConfig::GetClearOnBeep()) _HandleCancel(ec, pContext);
+                _ClearFailedCode(ec, pContext);
                 DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR);
             }
         }
@@ -277,8 +285,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else
 		{
-			// Add virtual key failed. exceed max codes or something. 
-			if (CConfig::GetClearOnBeep()) _HandleCancel(ec, pContext);
+			_ClearFailedCode(ec, pContext);
 			DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR);
 		}
 	}
@@ -552,6 +559,15 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
             }
             catch (...) { unit.readingScores.clear(); }
         }
+        else if (_pCompositionProcessorEngine->GetVirtualKeyLength())
+        {
+            // 各輸入法的字碼分開儲存，避免同一組按鍵與注音讀音混用。
+            unit.key = Global::imeMode == IME_MODE::IME_MODE_DAYI ? L"#d/" :
+                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" : L"#g/";
+            for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
+                unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
+        }
+        if (_smart.cursor+1 < _smart.units.size()) return 0;
         if (_smart.empty())
         {
             _smart.before = ok && read <= ULONG(capacity) ? Smart::tail(Smart::Text(previous,read)) : L"";
@@ -559,7 +575,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
         const auto prefix = Smart::tail(_smart.before + _smart.text());
         if (prefix.empty())
         {
-            if (_smart.phonetic && !unit.key.empty())
+            if (!unit.key.empty())
             {
                 try
                 {
@@ -708,7 +724,8 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             }
             const int selected = _pUIPresenter->_GetCandidateSelection();
             unit.initial = unit.selected = selected >= 0 && UINT(selected) < nCount ? UINT(selected) : 0;
-            bool insert = _smart.phonetic && _smart.cursor+1 < _smart.units.size();
+            if (!_smart.phonetic && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
+            bool insert = _smart.cursor+1 < _smart.units.size();
             const bool showSymbols = pCompositionProcessorEngine->OpensSymbolList();
             _smart.append(std::move(unit));
             if (showSymbols) return _RestoreSmart(ec,pContext,true);
@@ -744,8 +761,7 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else
 		{
-			// Add virtual key failed. exceed max codes or something. 
-			if (CConfig::GetClearOnBeep()) _HandleCancel(ec, pContext);
+			_ClearFailedCode(ec, pContext);
 			DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR);
 		}
 		

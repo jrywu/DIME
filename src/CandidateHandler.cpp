@@ -50,7 +50,7 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
 {
     if (!_pComposition || !context || _smart.empty()) return S_FALSE;
     auto display = _smart.text();
-    const size_t caret = reading && !_smart.phonetic ? display.size() : _smart.caretOffset();
+    const size_t caret = _smart.caretOffset();
     const LONG trailing = static_cast<LONG>(display.size() - caret);
     if (reading && reading->Get()) display.insert(caret, reading->Get(), reading->GetLength());
     auto composition = _pComposition;
@@ -69,7 +69,7 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
     {
         _smartDisplay = std::move(display);
         lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
-        if ((_smart.marked() || _smart.phonetic) && !reading)
+        if (!reading)
         {
             ITfRange* target = nullptr;
             ITfProperty* property = nullptr;
@@ -200,7 +200,7 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
 
 bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
-    if (!_smart.phonetic || !_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return false;
+    if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return false;
     size_t count = Smart::firstSegment(_smart);
     if (!count || count >= _smart.units.size()) return false;
     auto composition = _pComposition;
@@ -260,7 +260,7 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
             _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
             if (!_IsSecureMode()) Smart::reconsider(_smart);
         }
-        if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2 || (_smart.units.size() >= (_smart.phonetic ? CConfig::SmartBufferLimit() : 32) && !_ShiftSmart(ec,pContext)))
+        if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2 || (_smart.units.size() >= CConfig::SmartBufferLimit() && !_ShiftSmart(ec,pContext)))
             return _CommitSmart(ec,pContext);
         _DeleteCandidateList(TRUE,pContext);
         return S_OK;
@@ -358,7 +358,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else
 		{
-			if (CConfig::GetClearOnBeep()) _HandleCancel(ec, pContext);
+			_ClearFailedCode(ec, pContext);
 			DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR); //beep for no valid mapping found
 		}
 		goto Exit;
@@ -514,7 +514,7 @@ HRESULT CDIME::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pConte
 
     if (_pUIPresenter->InlinePreview())
     {
-        if (_smart.phonetic && (Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) &&
+        if ((Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) &&
             (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT ||
              keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT))
         {
@@ -529,10 +529,10 @@ HRESULT CDIME::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pConte
         }
         if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN)
         {
-            if (_smart.phonetic && !_smart.empty()) return _RestoreSmart(ec,pContext,true);
+            if (!_smart.empty()) return _RestoreSmart(ec,pContext,true);
             _pUIPresenter->RevealCandidates();
         }
-        else if (_smart.phonetic && !_smart.empty() && (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ||
+        else if (!_smart.empty() && (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ||
                  keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM))
         {
             _smart.cursor = keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ? 0 : _smart.units.size()-1;

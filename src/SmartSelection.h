@@ -271,7 +271,7 @@ public:
     }
     bool addPhrase(Buffer& buffer)
     {
-        if (!valid || readOnly || buffer.learningBlocked || !buffer.phonetic || !buffer.marked() || buffer.last()-buffer.first()>=8) return false;
+        if (!valid || readOnly || buffer.learningBlocked || !buffer.marked() || buffer.last()-buffer.first()>=8) return false;
         Text readingKey, word;
         for (size_t i=buffer.first(); i<=buffer.last(); ++i)
         {
@@ -288,6 +288,7 @@ public:
         if (!ok) return false;
         cache.clear();
         buffer.graph.reset();
+        buffer.splitAt(buffer.first());
         for (size_t i=buffer.first(); i<=buffer.last(); ++i)
         {
             buffer.units[i].locked = true;
@@ -342,7 +343,7 @@ public:
         {
             if (!ok) break;
             const auto& word = pair.second;
-            Text prefix = word.substr(0,word.find(L':')+1);
+            Text prefix = word.substr(0,word.rfind(L':')+1);
             ok = bind(replace,1,pair.first) && bind(replace,2,word) &&
                 bind(replace,3,prefix) && bind(replace,4,prefix) && api.step(replace)==SQLITE_DONE;
             api.reset(replace);
@@ -486,17 +487,17 @@ struct Graph
                     const auto& node = prev.paths[i];
                     double mass = 0;
                     auto transition = [&](const wchar_t* next, const Entry& pair) {
-                        if (*next == L'@' && (!phonetic || !pair.uses)) return;
-                        double score = node.score + (phonetic && pair.uses ? learnedPairScore / pair.uses : pair.score());
+                        if (*next == L'@' && !pair.uses) return;
+                        double score = node.score + (pair.uses ? learnedPairScore / pair.uses : pair.score());
                         auto item = prev.transitions.emplace(next,std::make_pair(score,i));
                         if (!item.second && score > item.first->second.first)
                             item.first->second = {score,i};
                     };
                     model.scan(node.word,L"",[&](const wchar_t* next, const Entry& pair) {
-                        if (phonetic && pair.base > -100) mass += pow(10.0,pair.base);
+                        if (pair.base > -100) mass += pow(10.0,pair.base);
                         transition(next,pair);
                     });
-                    if (phonetic && node.word.size()==1) model.scan(L"~"+node.word,L"",transition);
+                    if (node.word.size()==1) model.scan(L"~"+node.word,L"",transition);
                     double score = node.score + log10((std::max)(0.001,1.0-mass));
                     if (!i || score > prev.fallback)
                     {
@@ -509,7 +510,7 @@ struct Graph
             path.prior = prev.prior;
             path.score += prev.fallback;
             auto hit = prev.transitions.find(word);
-            if (phonetic && !out.key.empty())
+            if (!out.key.empty())
             {
                 Text query = L"@";
                 for (size_t i=start; i<layers.size(); ++i) query += layers[i].key + L" ";
@@ -572,7 +573,7 @@ struct Graph
             for (const auto& partial : layers.back().longer)
                 match(partial.word,partial.entry,partial.start,partial.offset);
         }
-        if (phonetic && !key.empty())
+        if (!key.empty())
         {
             Text query;
             for (size_t n = 1; n <= 8 && n <= end+1; ++n)
@@ -707,9 +708,16 @@ inline unsigned revise(Model& model, Buffer& buffer, const Words& candidates,
 inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
-    if (buffer.empty() || !buffer.phonetic) return;
+    if (buffer.empty()) return;
     if (buffer.current().punctuation) return;
     Buffer copy = buffer;
+    // 形碼的符號或整串文字會中斷斷詞，避免後面的符號清掉游標所在段落。
+    if (!buffer.phonetic)
+    {
+        size_t end = buffer.cursor;
+        while (end < copy.units.size() && tail(copy.units[end].value(),1)==copy.units[end].value()) ++end;
+        copy.units.resize(end);
+    }
     for (auto& unit : copy.units) unit.locked = false;
     Graph graph;
     if (model) graph.build(model,copy);
@@ -824,7 +832,21 @@ inline Words corrections(const Buffer& buffer)
     for (size_t i = 0; i < buffer.units.size(); ++i)
     {
         const auto& unit = buffer.units[i];
-        if (!unit.locked || unit.value().empty() || tail(unit.value(),1) != unit.value()) continue;
+        // 詞中其餘的字和拆開後的片段都沒有獨立選過，不能用來學習新詞。
+        if (!unit.locked || !unit.span || unit.value().empty() || tail(unit.value(),1) != unit.value()) continue;
+        if (unit.span > 1 && unit.span <= 8 && unit.span <= buffer.units.size()-i)
+        {
+            Text word = unit.value();
+            size_t j = 1;
+            for (; j < unit.span && buffer.units[i+j].locked && !buffer.units[i+j].span; ++j)
+                word += buffer.units[i+j].value();
+            if (j == unit.span && tail(word)==word)
+            {
+                result.push_back(word);
+                i += j-1;
+            }
+            continue;
+        }
         if (i && !buffer.units[i-1].value().empty() && tail(buffer.units[i-1].value(),1) == buffer.units[i-1].value())
         {
             if (i+1 == buffer.units.size() || !buffer.units[i+1].locked || buffer.units[i-1].locked)
@@ -841,17 +863,23 @@ inline Words corrections(const Buffer& buffer)
 inline Pairs contextChoices(const Buffer& buffer)
 {
     Pairs result;
-    if (buffer.learningBlocked || !buffer.phonetic) return result;
+    if (buffer.learningBlocked) return result;
     Text previous;
     for (size_t i=0; i<buffer.units.size();)
     {
         const auto& unit = buffer.units[i];
-        if (unit.key.empty()) { previous.clear(); ++i; continue; }
+        if (unit.key.empty() || (!buffer.phonetic && unit.locked && !unit.span))
+        {
+            previous.clear();
+            ++i;
+            continue;
+        }
         size_t end = i+1;
         if (unit.locked)
         {
             while (end < buffer.units.size() && end-i < 8 && buffer.units[end].locked &&
-                   !buffer.units[end].key.empty() && (end-i < unit.span || buffer.units[end].span <= 1)) ++end;
+                   !buffer.units[end].key.empty() && (end-i < unit.span ||
+                   (buffer.phonetic ? buffer.units[end].span <= 1 : buffer.units[end].span == 1))) ++end;
         }
         else if (buffer.graph && i>=buffer.graph->skipped)
         {

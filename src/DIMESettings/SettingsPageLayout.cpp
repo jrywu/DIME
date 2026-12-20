@@ -53,7 +53,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_AUTO_COMPOSE,          RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打字時同步組字",       nullptr,                                SM_MODE_ALL,       false, L'\xE8D3' },
     { CTRL_CLEAR_ON_BEEP,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"錯誤組字時清除字根",   nullptr,                                SM_MODE_ALL,       false, L'\xE894' },
     { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         nullptr,                                SM_MODE_ALL,       false, L'\xE82F' },
-    { CTRL_SMART_BUFFER,          RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"智慧選字保留長度",       nullptr,                                SM_MODE_PHONETIC,  false, L'\xE8C1' },
+    { CTRL_SMART_BUFFER,          RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"智慧選字保留長度",       nullptr,                                SM_MODE_ALL,       false, L'\xE8C1' },
     { CTRL_CUSTOM_TABLE_PRIORITY, RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"自建詞優先",           nullptr,                                SM_MODE_ALL,       false, L'\xE82E' },
     // --- Switching ---
     { CTRL_IME_SHIFT_MODE,        RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"中英切換熱鍵",         nullptr,                                SM_MODE_ALL,       false, L'\xE8AB' },

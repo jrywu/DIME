@@ -793,6 +793,8 @@ namespace DIMEIntegratedTests
                     const std::function<void(const wchar_t*,const Smart::Entry&)>& visit)
                 {
                     if (context == L"人工") visit(L"湖",lookup(context,L"湖"));
+                    if (context == L"甲") visit(L"丁",Smart::Entry{log10(0.5)});
+                    if (context == L"~甲") visit(L"丙",Smart::Entry{-2.0});
                     if (context.empty() && head == L"仁") visit(L"仁功智",lookup(context,L"仁功智"));
                     if (context.empty() && head == L"人")
                     {
@@ -827,6 +829,11 @@ namespace DIMEIntegratedTests
             locked.extend(model,{L"惠",L"慧"});
             Assert::AreEqual(0u,locked.apply(pending));
             Assert::IsTrue(pending.text() == L"仁功智");
+            Smart::Graph adjacent;
+            adjacent.extend(model,{L"甲"});
+            adjacent.extend(model,{L"乙",L"丙"});
+            Assert::IsTrue(adjacent.layers[0].fallback < -5.30 && adjacent.layers[0].fallback > -5.31);
+            Assert::AreEqual(1u,walk(L"甲",{L"乙",L"丙"}));
             Assert::AreEqual(1u, walk(L"人工智",{L"惠",L"慧"}));
             Assert::AreEqual(1u, walk(L"人工",{L"虎",L"湖"}));
             Assert::AreEqual(0u, walk(L"人工",{L"虎"}));
@@ -876,6 +883,17 @@ namespace DIMEIntegratedTests
                     FALSE,50,1,&state,hidden);
                 return state.Function;
             };
+            const auto originalMode = Global::imeMode;
+            for (auto mode : {IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
+                              IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_PHONETIC})
+            {
+                Global::imeMode = mode;
+                const auto hidden = action(VK_DELETE,true);
+                const auto visible = action(VK_DELETE,false);
+                Global::imeMode = originalMode;
+                Assert::IsTrue(hidden == KEYSTROKE_FUNCTION::FUNCTION_BACKSPACE);
+                Assert::IsTrue(visible == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
+            }
             auto hiddenSpace = action(VK_SPACE,true);
             auto visibleSpace = action(VK_SPACE,false);
             CConfig::SetSpaceAsPageDown(page);
@@ -1253,6 +1271,56 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(!marked.marked() && marked.units[0].locked && marked.units[1].locked);
             Assert::IsTrue(model.clearLearning());
             Assert::AreEqual(1,model.lookup(L"@ru83 u3",L"甲乙").order);
+            for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/"})
+            {
+                Smart::Buffer learned;
+                learned.append({{L"帶"}});
+                learned.current().key = prefix+L"x";
+                learned.append({{L"語",L"雨"}});
+                learned.current().key = prefix+L"y";
+                learned.choose(1);
+                auto choices = Smart::contextChoices(learned);
+                Assert::IsTrue(choices.size()==2 && choices[1].first==L"帶" &&
+                    choices[1].second==L"@"+prefix+L"y:雨");
+                Assert::IsTrue(model.learnChoices({},choices));
+                learned.erase();
+                Assert::AreEqual(1u,Smart::revise(model,learned,{L"語",L"雨"},{},prefix+L"y"));
+                learned.learningBlocked = true;
+                Assert::IsTrue(Smart::contextChoices(learned).empty());
+                Smart::Buffer shape;
+                shape.append({{L"期",L"其"}});
+                shape.current().key = prefix+L"a";
+                shape.append({{L"他",L"它"}});
+                shape.current().key = prefix+L"b";
+                shape.append({{L"，"}});
+                Assert::IsFalse(shape.mark(false));
+                shape.cursor = 0;
+                Smart::options(shape,model);
+                unsigned match = 0;
+                while (match < shape.menu.size() && shape.menu[match].word != L"其他") ++match;
+                Assert::IsTrue(match+2 < shape.menu.size() && shape.menu.back().word==L"其");
+                shape.choose(match);
+                Assert::IsTrue(shape.text()==L"其他，" && shape.cursor==1);
+                Assert::IsTrue(Smart::corrections(shape)==Smart::Words{L"其他"});
+                shape.cursor = 0;
+                shape.append({{L"甲"}});
+                shape.current().key = prefix+L"c";
+                Assert::IsTrue(shape.text()==L"其甲他，" && shape.units[0].span==0);
+                Assert::IsTrue(Smart::corrections(shape).empty() && Smart::contextChoices(shape).empty());
+                shape.cursor = 2;
+                Assert::IsTrue(shape.mark(false) && shape.mark(false));
+                shape.learningBlocked = true;
+                Assert::IsFalse(model.addPhrase(shape));
+                shape.learningBlocked = false;
+                Assert::IsTrue(model.addPhrase(shape));
+                Assert::IsTrue(Smart::corrections(shape)==Smart::Words{L"其甲他"});
+                Smart::options(shape,model);
+                Assert::IsTrue(!shape.menu.empty() && shape.menu.front().word==L"其甲他");
+                shape.cursor = 1;
+                shape.erase();
+                Assert::IsTrue(shape.units[0].span==0 && shape.text()==L"其他，");
+                Assert::IsTrue(Smart::corrections(shape).empty() && Smart::contextChoices(shape).empty());
+            }
             for (int n=0; n<7; ++n) { marked.append({{L"乙"}}); marked.current().key=L"u3"; }
             for (int n=0; n<7; ++n) Assert::IsTrue(marked.mark(false));
             Assert::IsFalse(marked.mark(false));

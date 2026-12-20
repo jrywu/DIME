@@ -408,9 +408,9 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"PreselectCandidate = %d\n", _preselectCandidate);
 			fwprintf_s(fp, L"HorizontalCandidate = %d\n", _horizontalCandidate ? 1 : 0);
 			fwprintf_s(fp, L"MakePhrase = %d\n", _makePhrase ? 1 : 0);
+			fwprintf_s(fp, L"SmartBufferMode = %d\n", _smartBufferMode);
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
             {
-                fwprintf_s(fp, L"SmartBufferMode = %d\n", _smartBufferMode);
                 fwprintf_s(fp, L"PhoneticPunctuation = %d\n", _phoneticPunctuation ? 1 : 0);
             }
 			fwprintf_s(fp, L"MaxCodes = %d\n", _maxCodes);

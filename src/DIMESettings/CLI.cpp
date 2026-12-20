@@ -33,7 +33,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"ActivatedKeyboardMode",        BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"MakePhrase",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"PhoneticPunctuation",         BOOL_T,   0,   1,   CLI_MASK_PHONETIC  },
-    { L"SmartBufferMode",              INT_T,    0,   3,   CLI_MASK_PHONETIC  },
+    { L"SmartBufferMode",              INT_T,    0,   3,   CLI_MASK_ALL       },
     { L"PreselectCandidate",            INT_T,    0,   2,   CLI_MASK_ALL       },
     { L"HorizontalCandidate",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"ShowNotifyDesktop",            BOOL_T,   0,   1,   CLI_MASK_ALL       },
