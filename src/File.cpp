@@ -608,14 +608,14 @@ BOOL CMemoryFile::SetupReadBuffer()
     return TRUE;
 }
 
-bool CMemoryFile::IsOriginalBig5Han(WCHAR ch)
+bool CMemoryFile::IsOriginalBig5Han(WCHAR ch, bool levelOneOnly)
 {
     BYTE bytes[4] = {};
     char* encoded = reinterpret_cast<char*>(bytes);
     if (WideCharToMultiByte(950, 0, &ch, 1, encoded, sizeof(bytes), nullptr, nullptr) != 2)
         return false;
     const UINT code = (bytes[0] << 8) | bytes[1];
-    if (!((code >= 0xA440 && code <= 0xC67E) || (code >= 0xC940 && code <= 0xF9D5)))
+    if (!((code >= 0xA440 && code <= 0xC67E) || (!levelOneOnly && code >= 0xC940 && code <= 0xF9D5)))
         return false;
     if (code == 0xC94A || code == 0xDDFC) return false;
     WCHAR decoded = 0;

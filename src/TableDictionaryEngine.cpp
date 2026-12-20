@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Private.h"
 #include "TableDictionaryEngine.h"
 #include "DictionarySearch.h"
+#include <algorithm>
 #include "DIME.h"
 
 
@@ -69,6 +70,14 @@ CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDiction
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings)
 {
+    if (!_dayiShortcuts.empty() && pKeyCode->GetLength() == 3 && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    {
+        CDIMEArray<CCandidateListItem> candidates;
+        CollectWord(pKeyCode, &candidates);
+        for (UINT i = 0; i < candidates.Count(); ++i)
+            if (auto* word = pWordStrings->Append()) *word = candidates.GetAt(i)->_ItemString;
+        return;
+    }
     CDictionaryResult* pdret = nullptr;
 	CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
 
@@ -94,6 +103,7 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
+    const UINT firstMain = pItemList->Count();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
 
@@ -128,6 +138,7 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
         delete pdret;
         pdret = nullptr;
     }
+    AppendDayiShortcuts(*pKeyCode, pItemList, firstMain);
 }
 
 //+---------------------------------------------------------------------------
@@ -257,6 +268,75 @@ VOID CTableDictionaryEngine::CollectWordFromConvertedString(_In_ CStringRange *p
     }
 	
 }
+
+void CTableDictionaryEngine::BuildDayiShortcuts()
+{
+    const WCHAR* cursor = _pDictionaryFile->GetReadBufferPointer();
+    if (!cursor) return;
+    const WCHAR* end = cursor + _pDictionaryFile->GetFileSize() / sizeof(WCHAR);
+    bool inText = false;
+    while (cursor < end)
+    {
+        const WCHAR* line = cursor;
+        while (cursor < end && *cursor != L'\n') ++cursor;
+        size_t length = cursor - line;
+        if (cursor < end) ++cursor;
+        if (length && line[length - 1] == L'\r') --length;
+        if (length && line[0] == L'[')
+        {
+            if (inText) break;
+            inText = length == 6 && _wcsnicmp(line, L"[Text]", 6) == 0;
+            continue;
+        }
+        // Windows TTS 的四碼單字格式為 "ABCD"="字"。只取常用字的第一、二、四碼。
+        if (!inText || length != 10 || line[0] != L'"' || wmemcmp(line + 5, L"\"=\"", 3) != 0 ||
+            line[9] != L'"' || !CMemoryFile::IsOriginalBig5Han(line[8], true))
+            continue;
+        _dayiShortcuts.push_back({{line[1], line[2], line[4]}, line[8]});
+    }
+    std::stable_sort(_dayiShortcuts.begin(), _dayiShortcuts.end(),
+        [](const DayiShortcut& a, const DayiShortcut& b) { return wmemcmp(a.key, b.key, 3) < 0; });
+}
+
+void CTableDictionaryEngine::AppendDayiShortcuts(const CStringRange& code,
+    CDIMEArray<CCandidateListItem>* items, UINT firstMain)
+{
+    if (_dayiShortcuts.empty() || code.GetLength() != 3 || _searchSection != SEARCH_SECTION::SEARCH_SECTION_TEXT)
+        return;
+    WCHAR key[3];
+    for (int i = 0; i < 3; ++i) key[i] = towupper(code.Get()[i]);
+    auto it = std::lower_bound(_dayiShortcuts.begin(), _dayiShortcuts.end(), key,
+        [](const DayiShortcut& entry, const WCHAR* k) { return wmemcmp(entry.key, k, 3) < 0; });
+    if (it == _dayiShortcuts.end() || wmemcmp(it->key, key, 3) != 0) return;
+
+    for (; it != _dayiShortcuts.end() && wmemcmp(it->key, key, 3) == 0; ++it)
+    {
+        UINT i = 0;
+        for (; i < items->Count(); ++i)
+        {
+            const auto& text = items->GetAt(i)->_ItemString;
+            if (text.GetLength() == 1 && *text.Get() == it->value) break;
+        }
+        if (i < items->Count())
+        {
+            if (i < firstMain || items->GetAt(i)->_FindKeyCode.GetLength() <= 3) continue;
+            items->RemoveAt(i);
+        }
+        auto* item = items->Append();
+        if (!item) return;
+        item->_ItemString.Set(&it->value, 1);
+        item->_FindKeyCode.Set(it->key, 3);
+    }
+
+    // 同步組字時，原有三碼字和簡碼排在四碼提示之前。保留自建詞庫的優先順序。
+    if (items->Count() > firstMain)
+    {
+        auto* first = items->GetAt(firstMain);
+        std::stable_partition(first, first + (items->Count() - firstMain),
+            [](const CCandidateListItem& item) { return item._FindKeyCode.GetLength() == 3; });
+    }
+}
+
 VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
 {
 	if ( _dictionaryType != DICTIONARY_TYPE::INI_DICTIONARY && _pRadicalMap->size())
@@ -273,6 +353,9 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
 	{
 		_sortedCIN = TRUE;
 	}
+    _dayiShortcuts.clear();
+    if (imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY)
+        BuildDayiShortcuts();
 	
 
 }

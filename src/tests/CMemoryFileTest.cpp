@@ -188,6 +188,86 @@ namespace DIMEUnitTests
             Assert::AreEqual(1.0, file.ReadingShare(L"和",1,L"custom",6), 1e-9);
         }
 
+        TEST_METHOD(DayiShortcuts_WindowsTable)
+        {
+            WCHAR path[MAX_PATH] = {};
+            DWORD length = ExpandEnvironmentStringsW(
+                L"%ProgramW6432%\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt", path, MAX_PATH);
+            if (!length || length > MAX_PATH || GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES)
+            {
+                Logger::WriteMessage("SKIPPED: Windows Dayi TTS table unavailable");
+                return;
+            }
+
+            CFile source;
+            Assert::IsTrue(!!source.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine engine(0x0404, &source, DICTIONARY_TYPE::TTS_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_DAYI);
+            CStringRange key;
+            CDIMEArray<CStringRange> words;
+            engine.CollectWord(&key.Set(L"1f.", 3), &words);
+            Assert::AreEqual(1u, words.Count());
+            Assert::AreEqual(L'詩', *words.GetAt(0)->Get());
+            CDIMEArray<CCandidateListItem> items;
+            engine.CollectWordForWildcard(&key.Set(L"1f.*", 4), &items);
+            for (UINT i = 0; i < items.Count(); ++i)
+                Assert::IsTrue(items.GetAt(i)->_FindKeyCode.GetLength() == 4);
+            engine.AppendDayiShortcuts(key.Set(L"1f.", 3), &items, 0);
+            Assert::IsTrue(items.Count() > 0);
+            Assert::AreEqual(L'詩', *items.GetAt(0)->_ItemString.Get());
+            Assert::IsTrue(items.GetAt(0)->_FindKeyCode.GetLength() == 3);
+            items.Clear();
+            engine.CollectWord(&key.Set(L"1f.x", 4), &items);
+            Assert::IsTrue(items.Count() > 0);
+            Assert::AreEqual(L'謸', *items.GetAt(0)->_ItemString.Get());
+        }
+
+        TEST_METHOD(DayiShortcuts_CommonCharactersOnly)
+        {
+            std::unique_ptr<CFile> source(MakeSourceFile(
+                L"[Text]\r\n\"1FG.\"=\"詩\"\r\n\"1FB.\"=\"譸\"\r\n\"1FA.\"=\"詩\"\r\n"
+                L"\"7EO5\"=\"國\"\r\n\"ABC\"=\"中\"\r\n\"ABDC\"=\"文\"\r\n\"ABEC\"=\"中\"\r\n"
+                L"[Symbol]\r\n\"ZZZZ\"=\"字\"\r\n"));
+            Assert::IsNotNull(source.get());
+            auto lookup = [](CTableDictionaryEngine& engine, PCWSTR code) {
+                CStringRange key;
+                key.Set(code, wcslen(code));
+                CDIMEArray<CCandidateListItem> items;
+                engine.CollectWord(&key, &items);
+                std::wstring result;
+                for (UINT i = 0; i < items.Count(); ++i)
+                {
+                    auto& item = *items.GetAt(i);
+                    Assert::AreEqual(wcslen(code), item._FindKeyCode.GetLength());
+                    result.append(item._ItemString.Get(), item._ItemString.GetLength());
+                }
+                return result;
+            };
+            CMemoryFile filtered(source.get());
+            for (CFile* file : {source.get(), static_cast<CFile*>(&filtered)})
+            {
+                CTableDictionaryEngine engine(0x0404, file, DICTIONARY_TYPE::TTS_DICTIONARY);
+                engine.ParseConfig(IME_MODE::IME_MODE_DAYI);
+                Assert::AreEqual(L"詩", lookup(engine, L"1f.").c_str());
+                Assert::AreEqual(L"國", lookup(engine, L"7e5").c_str());
+                Assert::AreEqual(L"譸", lookup(engine, L"1fb.").c_str());
+                Assert::AreEqual(L"中文", lookup(engine, L"abc").c_str());
+                Assert::IsTrue(lookup(engine, L"zzz").empty());
+                engine.SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_SYMBOL);
+                Assert::IsTrue(lookup(engine, L"1f.").empty());
+            }
+            CTableDictionaryEngine array(0x0404, source.get(), DICTIONARY_TYPE::TTS_DICTIONARY);
+            array.ParseConfig(IME_MODE::IME_MODE_ARRAY);
+            Assert::IsTrue(lookup(array, L"7e5").empty());
+
+            std::unique_ptr<CFile> cin(MakeSourceFile(
+                L"%chardef begin\r\n7eo5\t國\r\n7e5\t中\r\n%chardef end\r\n"));
+            Assert::IsNotNull(cin.get());
+            CTableDictionaryEngine custom(0x0404, cin.get(), DICTIONARY_TYPE::CIN_DICTIONARY);
+            custom.ParseConfig(IME_MODE::IME_MODE_DAYI);
+            Assert::AreEqual(L"中", lookup(custom, L"7e5").c_str());
+        }
+
         TEST_METHOD(Phonetic_IndexedScopes)
         {
             std::unique_ptr<CFile> source(MakeSourceFile(
@@ -248,9 +328,13 @@ namespace DIMEUnitTests
 
         TEST_METHOD(Issue128_Big5Repertoire)
         {
-            int count = 0;
+            int count = 0, common = 0;
             for (int c = 0; c <= 0xffff; ++c)
+            {
                 if (CMemoryFile::IsOriginalBig5Han(static_cast<WCHAR>(c))) ++count;
+                if (CMemoryFile::IsOriginalBig5Han(static_cast<WCHAR>(c), true)) ++common;
+            }
+            Assert::AreEqual(5401, common);
             Assert::AreEqual(13051, count);
             for (WCHAR c : { L'兀', L'嗀', L'武' })
                 Assert::IsTrue(CMemoryFile::IsOriginalBig5Han(c));

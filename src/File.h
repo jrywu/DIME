@@ -126,7 +126,7 @@ public:
     // keep it alive.  Buffer is built lazily on first GetReadBufferPointer()
     // call and rebuilt automatically whenever the source reports a reload.
     CMemoryFile(CFile* pSrcFile, bool fourCodeArray = false);
-    static bool IsOriginalBig5Han(WCHAR ch);
+    static bool IsOriginalBig5Han(WCHAR ch, bool levelOneOnly = false);
 
     _Ret_maybenull_
     const WCHAR* GetReadBufferPointer(BOOL* fileReloaded = nullptr) override;

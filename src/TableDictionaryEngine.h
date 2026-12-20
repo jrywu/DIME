@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -69,6 +69,7 @@ public:
 
 	VOID CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     VOID CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
+    void AppendDayiShortcuts(const CStringRange& code, CDIMEArray<CCandidateListItem>* items, UINT firstMain);
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
@@ -82,6 +83,10 @@ public:
 	PWCH GetEndkey() { return _pEndkey; };
 
 private:
+    struct DayiShortcut { WCHAR key[3]; WCHAR value; };
+    std::vector<DayiShortcut> _dayiShortcuts;
+    void BuildDayiShortcuts();
+
 	CFile* _pDictionaryFile;
     LCID _locale;
 	WCHAR _keywordDelimiter;
