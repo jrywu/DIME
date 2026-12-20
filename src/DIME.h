@@ -38,6 +38,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "KeyHandlerEditSession.h"
 #include "BaseStructure.h"
 #include "Compartment.h"
+#include <string>
+#include "SmartBuffer.h"
 #include "LanguageBar.h"
 
 #ifdef DIME_UNIT_TESTING
@@ -168,7 +170,7 @@ public:
     // key event handlers for composition object.
     HRESULT _HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, bool justCommitted = false);
     HRESULT _HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pContext, BOOL fCandidateList);
-    HRESULT _HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE, bool automatic = false);
+    HRESULT _HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE, bool automatic = false, bool refresh = false);
     HRESULT _HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCompositionArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, KEYSTROKE_FUNCTION keyFunction);
     HRESULT _HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch);
@@ -177,6 +179,11 @@ public:
 	
     // key event handlers for candidate object.
     HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing = false);
+    HRESULT _RenderSmart(TfEditCookie ec, ITfContext* context, const CStringRange* reading = nullptr);
+    HRESULT _RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal = false);
+    bool _ShiftSmart(TfEditCookie ec, ITfContext* context);
+    HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);
+    HRESULT _CancelSmartKey(TfEditCookie ec, ITfContext* context);
     HRESULT _HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, _In_ KEYSTROKE_FUNCTION keyFunction);
     HRESULT _HandleCandidateSelectByNumber(TfEditCookie ec, _In_ ITfContext *pContext, _In_ UINT uCode, _In_ WCHAR wch);
@@ -233,7 +240,7 @@ private:
 	void _LoadConfig(BOOL isForce = FALSE, IME_MODE imeMode = Global::imeMode);
 
     // functions for the composition object.
-    HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added = false);
+    HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added = false, bool refresh = false);
     HRESULT _CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic = false);
 
@@ -451,15 +458,18 @@ private:
     bool _preselectAtInsertion = false;
     void _PreparePreselection(TfEditCookie ec, ITfContext* context, bool justCommitted);
     void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
+    bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
+    Smart::Buffer _smart;
+    std::wstring _smartDisplay;
     ITfContext* _autoSpaceContext = nullptr; // 僅比對識別值，不透過此指標存取內容。
     LONG _autoSpacePosition = -1;
     bool _awaitingCommitEdit = false;
     static LONG _CaretPosition(ITfContext* context, TfEditCookie ec);
     bool _SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test);
     static bool _ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape);
-    UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, bool incremental = false);
+    UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, Smart::Unit& unit, bool incremental = false);
 	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
 	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。
 	BOOL _isGameMode;

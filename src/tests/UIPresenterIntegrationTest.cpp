@@ -577,6 +577,34 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(IsRectEmpty(&ui._worksheet.cell) != FALSE);
         }
 
+        TEST_METHOD(SmartPreviewKeepsNumberKeysOnOriginalPages)
+        {
+            CCandidateRange keys;
+            keys.Append();
+            keys.Append();
+            keys.Append();
+            CUIPresenter ui(nullptr, nullptr);
+            ui._pIndexRange = &keys;
+            ui._pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr, nullptr, &keys, FALSE);
+            auto& window = *ui._pCandidateWnd;
+            CDIMEArray<CCandidateListItem> items;
+            for (auto text : { L"A", L"B", L"C", L"D", L"E", L"F", L"G", L"H" })
+                items.Append()->_ItemString.Set(text, 1);
+            ui.AddCandidateToUI(&items, FALSE);
+            ui.SetPageIndexWithScrollInfo(&items);
+            for (int index : { 1, 4, 7 })
+            {
+                ui.SetInlinePreview(true);
+                Assert::IsTrue(!!ui._SetCandidateSelection(index, FALSE));
+                ui.SetInlinePreview(false);
+                Assert::AreEqual(index, window._GetSelection());
+                Assert::IsTrue(!!window._SetSelectionInPage(0));
+                Assert::AreEqual(index - 1, window._GetSelection());
+                Assert::IsTrue(!!window._SetSelectionInPage(1));
+                Assert::AreEqual(index, window._GetSelection());
+            }
+        }
+
         TEST_METHOD(Issue129_PageOffsetAfterAutomaticAndManualSelection)
         {
             CCandidateRange keys;

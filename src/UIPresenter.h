@@ -148,6 +148,13 @@ public:
     void OnDocumentFocusLost();
 
     void RemoveSpecificCandidateFromList(_In_ LCID Locale, _Inout_ CDIMEArray<CCandidateListItem> &candidateList, _In_ CStringRange &srgCandidateString);
+    bool InlinePreview() const { return _inlinePreview; }
+    void SetInlinePreview(bool enabled) { _inlinePreview = enabled; }
+    void RevealCandidates()
+    {
+        _inlinePreview = false;
+        Show(_isShowMode);
+    }
     bool CollapseCandidateGrid() { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_HandleGridKey(VK_ESCAPE); }
     void AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey);
 
@@ -214,6 +221,7 @@ private:
 
 protected:
     std::unique_ptr<CCandidateWindow> _pCandidateWnd;
+    bool _inlinePreview = false;
     bool _candidateHiddenByLayout = false;
 	// One CNotifyWindow per NOTIFY_TYPE. Lazily instantiated by MakeNotifyWindow.
 	// Concurrency invariant (see docs/MULTI_NOTIFY.md): at most NOTIFY_REVERSE_LOOKUP

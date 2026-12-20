@@ -57,6 +57,9 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
     _pContext = nullptr;
     _pComposition = nullptr;
     _ResetCommitState();
+    _smart = {};
+    lastReadingString.Set(nullptr,0);
+    _smartDisplay.clear();
     _RemoveDummyCompositionForComposing(ecWrite, pComposition);
     if (!_pComposition)
         _DeleteCandidateList(TRUE, context);

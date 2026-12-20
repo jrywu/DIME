@@ -1,4 +1,4 @@
-*.exe
+﻿*.exe
 *.dll
 Dayi.cin
 *.pydevproject
@@ -217,6 +217,7 @@ pip-log.txt
 DIME.VC.db
 *.opendb
 *.db
+!installer/Phrase.db
 *.db-shm
 *.db-wal
 *.vsidx

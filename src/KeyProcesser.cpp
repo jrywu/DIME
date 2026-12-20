@@ -53,7 +53,7 @@ BOOL CCompositionProcessorEngine::AddVirtualKey(WCHAR wch)
 		return FALSE;
 	}
 	if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC
-		&& wch != L'\\' && !IsEscapeInputLeading())
+		&& wch != L'\\' && !IsEscapeInputLeading() && !IsPhoneticPunctuation(wch))
 	{
 		// Normal phonetic syllable processing
 		UINT oldSyllable = phoneticSyllable;
@@ -499,7 +499,7 @@ BOOL CCompositionProcessorEngine::IsDoubleSingleByte(WCHAR wch)
 //     If engine need this virtual key code, returns true. Otherwise returns false.
 //----------------------------------------------------------------------------
 
-BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState)
+BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool inlinePreview)
 {
 	hasCandidateWithWildcard;
 	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyNeed() uCode = %d, pwch = %c, pKeyState = %d, fComposing = %d, candidateMode = %d, hasCandidateWithWildcard = %d, candiCount = %d", uCode, *pwch, pKeyState, fComposing, candidateMode, hasCandidateWithWildcard, candiCount);
@@ -544,8 +544,9 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 	}
 
 	// Address characters direct input mode  "'[]-\"
-	if (IsDayiAddressChar(*pwch) && 
-		(candidateMode == CANDIDATE_MODE::CANDIDATE_NONE || candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE) &&
+	if (IsDayiAddressChar(*pwch) &&
+		(candidateMode == CANDIDATE_MODE::CANDIDATE_NONE || candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE ||
+		 (inlinePreview && candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL)) &&
 		!(CConfig::GetNumericPad() == NUMERIC_PAD::NUMERIC_PAD_NUMERIC && uCode >= VK_NUMPAD0 && uCode <= VK_DIVIDE))
 	{
 		if (pKeyState)
@@ -556,6 +557,11 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 		return TRUE;
 	}
 	
+    // 先處理標點，避免結束尚未確認的智慧選字，或誤走 Shift 英數輸出。
+    if (!fComposing && !hasCandidateWithWildcard && pwch && IsPhoneticPunctuation(*pwch) &&
+        IsVirtualKeyKeystrokeComposition(uCode, pwch, pKeyState, KEYSTROKE_FUNCTION::FUNCTION_INPUT_AND_CONVERT))
+        return TRUE;
+
 	//Processing cand keys ------------------------------------------------------------------------------
 	if (candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL || candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
 	{
@@ -587,7 +593,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 			case VK_SPACE:  if (pKeyState)
 			{
 				if (candidateMode != CANDIDATE_MODE::CANDIDATE_PHRASE   
-					&& CConfig::GetSpaceAsPageDown() && (candiCount > _candidatePageSize))
+					&& !inlinePreview && CConfig::GetSpaceAsPageDown() && (candiCount > _candidatePageSize))
 				{//Do page down with space key when the option is on and candiCoutn > cand page size in original candi.
 					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
 					pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_DOWN;
@@ -608,6 +614,12 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 			case VK_BACK:
 			case VK_INSERT:
 			case VK_DELETE:
+				if ((uCode == VK_BACK || (uCode == VK_DELETE && Global::imeMode == IME_MODE::IME_MODE_PHONETIC)) && inlinePreview && pKeyState)
+				{
+					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
+					pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_BACKSPACE;
+					return TRUE;
+				}
 				if (pKeyState)
 				{
 					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
@@ -617,7 +629,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 			case VK_ESCAPE: if (pKeyState) { pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE; pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL; } return TRUE;
 		}
 		// Check if the key is valid cand selkeys and set corersponding pKeystate category&function.
-		if (IsKeystrokeRange(uCode, pwch, pKeyState, candidateMode))
+		if (!inlinePreview && IsKeystrokeRange(uCode, pwch, pKeyState, candidateMode))
 		{
 			return TRUE;
 		}
@@ -682,6 +694,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 			if (IsVirtualKeyKeystrokeComposition(uCode, pwch, pKeyState, KEYSTROKE_FUNCTION::FUNCTION_NONE))
 				return TRUE;
 
+
 			// ② Use base (unshifted) char to decide whether Shift English mode applies at all
 			// e.g. Shift+, sends '<'; check ',' (base) — if base not a radical, bypass to system
 			WCHAR baseChar = (WCHAR)MapVirtualKey(uCode, MAPVK_VK_TO_CHAR);
@@ -718,6 +731,19 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 	{
 		if ((candidateMode == CANDIDATE_MODE::CANDIDATE_NONE))
 		{
+			if (CConfig::GetPreselectCandidate() == 2 && CConfig::GetAutoCompose() &&
+				uCode == VK_OEM_7 && Global::imeMode == IME_MODE::IME_MODE_ARRAY &&
+				!CConfig::FourCodeMode(Global::imeMode) && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
+			{
+				if (pKeyState)
+				{
+					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
+					pKeyState->Function = _hasWildcardIncludedInKeystrokeBuffer ?
+						KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE_WILDCARD :
+						KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE;
+				}
+				return TRUE;
+			}
 			switch (uCode)
 			{
 				case VK_LEFT:   if (pKeyState) { pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING; pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT; } return TRUE;
@@ -811,7 +837,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 					
 			}
 			// Check if the key is valid cand selkeys and set corersponding pKeystate category&function.
-			if (IsKeystrokeRange(uCode, pwch, pKeyState, candidateMode))
+			if (!inlinePreview && IsKeystrokeRange(uCode, pwch, pKeyState, candidateMode))
 			{
 				return TRUE;
 			}
@@ -912,8 +938,13 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition(UINT uCode, P
 		!(uCode >= VK_NUMPAD0 && uCode <= VK_DIVIDE))
 		return FALSE;
 
+    const bool punctuation = IsPhoneticPunctuation(c);
+    if (punctuation && (IsEscapeInputLeading() || (GetKeyState(VK_CAPITAL) & 1) ||
+        (Global::ModifiersValue & (TF_MOD_CONTROL | TF_MOD_ALT)) || _hasWildcardIncludedInKeystrokeBuffer))
+        return FALSE;
+
 	//Convert ETEN keyboard to standard keyboard first if keyboard layout is ETEN
-	if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::getPhoneticKeyboardLayout() == PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT)
+	if (!punctuation && Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::getPhoneticKeyboardLayout() == PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT)
 	{
 		c = vpEtenKeyToStandardKeyTable[c - 32];
 		if (c == 0) c = 32;  // set c = 32 (0 after -32) when key is not mapped.

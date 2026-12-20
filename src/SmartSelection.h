@@ -1,0 +1,918 @@
+﻿/*
+Copyright (c) 2012, Yahoo! Inc.  All rights reserved.
+
+Redistribution and use of this software in source and binary forms,
+with or without modification, are permitted provided that the following
+conditions are met:
+
+* Redistributions of source code must retain the above
+  copyright notice, this list of conditions and the
+  following disclaimer.
+
+* Redistributions in binary form must reproduce the above
+  copyright notice, this list of conditions and the
+  following disclaimer in the documentation and/or other
+  materials provided with the distribution.
+
+* Neither the name of Yahoo! Inc. nor the names of its
+  contributors may be used to endorse or promote products
+  derived from this software without specific prior
+  written permission of Yahoo! Inc.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+#pragma once
+#include <winsqlite/winsqlite3.h>
+#include "SmartBuffer.h"
+#include <string>
+#include <vector>
+#include <map>
+#include <algorithm>
+#include <set>
+#include <cmath>
+#include <memory>
+
+namespace Smart
+{
+using Text = std::wstring;
+using Words = std::vector<Text>;
+using Pairs = std::vector<std::pair<Text,Text>>;
+
+inline Text tail(const Text& s, size_t limit = 8)
+{
+    size_t end = s.size();
+    while (end && limit--)
+    {
+        unsigned ch = s[end - 1];
+        if (end > 1 && IS_SURROGATE_PAIR(s[end - 2], ch))
+        {
+            unsigned cp = 0x10000 + ((s[end - 2] - 0xd800) << 10) + ch - 0xdc00;
+            if (cp < 0x20000 || cp > 0x323af) break;
+            end -= 2;
+        }
+        else if ((ch >= 0x3400 && ch <= 0x4dbf) || (ch >= 0x4e00 && ch <= 0x9fff)) --end;
+        else break;
+    }
+    return s.substr(end);
+}
+
+// 同一程序的 AppContainer 身分固定。沙箱只讀取安裝目錄的詞庫。
+inline bool inAppContainer()
+{
+    static const bool sandboxed = [] {
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)) return false;
+        DWORD flag = 0, bytes = 0;
+        const bool result = GetTokenInformation(token,TokenIsAppContainer,&flag,sizeof(flag),&bytes) && flag != 0;
+        CloseHandle(token);
+        return result;
+    }();
+    return sandboxed;
+}
+
+inline Text directory(const wchar_t* variable)
+{
+    wchar_t path[MAX_PATH];
+    DWORD n = GetEnvironmentVariableW(variable, path, MAX_PATH);
+    return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
+}
+
+#define DIME_SQL_FUNCS(X) X(open_v2) X(close) X(prepare_v2) X(step) X(reset) X(finalize) \
+    X(bind_text16) X(column_text16) X(column_double) X(column_int) X(column_type) X(exec)
+struct Sql
+{
+    HMODULE dll = LoadLibraryExW(L"winsqlite3.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+#define SQL_LOAD(f) decltype(&sqlite3_##f) f = dll ? reinterpret_cast<decltype(&sqlite3_##f)>(GetProcAddress(dll, "sqlite3_" #f)) : nullptr;
+    DIME_SQL_FUNCS(SQL_LOAD)
+#undef SQL_LOAD
+    bool available() const
+    {
+#define SQL_TEST(f) && f
+        return dll DIME_SQL_FUNCS(SQL_TEST);
+#undef SQL_TEST
+    }
+    ~Sql() { if (dll) FreeLibrary(dll); }
+};
+#undef DIME_SQL_FUNCS
+
+// 模型使用常用對數。個人選字次數會調整對應的權重。
+constexpr double usageWeight = 30.0;
+constexpr double learnedPairScore = -0.1;
+constexpr double learnedCharacterScore = -2.5;
+constexpr double learnedPhraseScore = -0.6;
+constexpr double addedPhraseScore = -1.5;
+constexpr double readingBonus = 0.75;
+
+struct Entry
+{
+    double base = -100;
+    int uses = 0;
+    int order = 0;
+    double score() const
+    {
+        double value = (order || uses) && base < -10 ? -6.0 : base;
+        return value + log10(1.0 + usageWeight * uses);
+    }
+};
+
+class Model
+{
+    Sql api;
+    sqlite3* db = nullptr;
+    sqlite3_stmt* query = nullptr;
+    sqlite3_stmt* range = nullptr;
+    sqlite3_stmt* following = nullptr;
+    std::map<std::pair<Text, Text>, Entry> cache;
+    int version = -1;
+    bool valid = false;
+    const bool readOnly;
+
+    bool prepare(const char* sql, sqlite3_stmt** stmt)
+    {
+        return api.prepare_v2(db, sql, -1, stmt, nullptr) == SQLITE_OK;
+    }
+    bool bind(sqlite3_stmt* stmt, int pos, const Text& value)
+    {
+        return api.bind_text16(stmt, pos, value.c_str(), int(value.size()*sizeof(wchar_t)), SQLITE_TRANSIENT) == SQLITE_OK;
+    }
+    bool execute(const char* sql)
+    {
+        return api.exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    }
+public:
+    Model(const Model&) = delete;
+    Model& operator=(const Model&) = delete;
+    explicit Model(Text file = {}, Text seed = {}, bool seedOnly = inAppContainer()) : readOnly(seedOnly)
+    {
+        if (!api.available()) return;
+        if (file.empty())
+        {
+            seed = directory(L"ProgramW6432");
+            if (seed.empty()) seed = directory(L"ProgramFiles");
+            if (!seed.empty()) seed += L"\\Phrase.db";
+            if (readOnly) file = seed;
+        }
+        if (file.empty())
+        {
+            if (readOnly) return;
+            Text dir = directory(L"LOCALAPPDATA");
+            if (dir.empty()) return;
+            file = dir + L"\\Phrase.db";
+            if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
+            {
+                if (seed.empty()) return;
+                CreateDirectoryW(dir.c_str(), nullptr);
+                Text temp = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId());
+                if (CopyFileW(seed.c_str(), temp.c_str(), TRUE))
+                {
+                    SetFileAttributesW(temp.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    if (!MoveFileW(temp.c_str(), file.c_str())) DeleteFileW(temp.c_str());
+                }
+            }
+        }
+        char path[MAX_PATH * 4];
+        if (!WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, path, sizeof(path), nullptr, nullptr)) return;
+        if (api.open_v2(path, &db, readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK) return;
+        if (!execute("PRAGMA busy_timeout=30")) return;
+        int schema = number("PRAGMA user_version");
+        if (!readOnly && (schema==1 || schema==2) && !seed.empty() && GetFileAttributesW(seed.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            sqlite3_stmt* attach = nullptr;
+            bool attached = prepare("ATTACH DATABASE ? AS seed",&attach) && bind(attach,1,seed) &&
+                api.step(attach) == SQLITE_DONE;
+            api.finalize(attach);
+            if (attached)
+            {
+                if (number("PRAGMA seed.user_version")==3 && execute("BEGIN IMMEDIATE") &&
+                    !execute("INSERT INTO main.ngram(context,word,basescore) "
+                             "SELECT context,word,basescore FROM seed.ngram WHERE context LIKE '@%' OR context LIKE '~%' "
+                             "ON CONFLICT(context,word) DO UPDATE SET basescore=excluded.basescore;"
+                             "UPDATE main.metadata SET value='3' WHERE key='model';PRAGMA main.user_version=3;COMMIT"))
+                    execute("ROLLBACK");
+                execute("DETACH DATABASE seed");
+            }
+        }
+        valid = prepare("SELECT basescore,userscore,customorder FROM ngram WHERE context=? AND word=?", &query);
+    }
+    int number(const char* sql)
+    {
+        sqlite3_stmt* stmt = nullptr;
+        int value = prepare(sql,&stmt) && api.step(stmt)==SQLITE_ROW ? api.column_int(stmt,0) : -1;
+        api.finalize(stmt);
+        return value;
+    }
+    ~Model()
+    {
+        if (following) api.finalize(following);
+        if (range) api.finalize(range);
+        if (query) api.finalize(query);
+        if (db) api.close(db);
+    }
+    explicit operator bool() const { return valid; }
+    Entry lookup(const Text& previous, const Text& word)
+    {
+        if (!valid) return {};
+        auto key = std::make_pair(previous, word);
+        auto it = cache.find(key);
+        if (it != cache.end()) return it->second;
+        Entry e;
+        if (!bind(query, 1, previous) || !bind(query, 2, word)) valid = false;
+        int rc = valid ? api.step(query) : SQLITE_ERROR;
+        if (rc == SQLITE_ROW)
+        {
+            if (api.column_type(query,0) != SQLITE_NULL) e.base = api.column_double(query,0);
+            e.uses = api.column_int(query,1);
+            e.order = api.column_int(query,2);
+        }
+        else if (rc != SQLITE_DONE) valid = false;
+        api.reset(query);
+        cache.emplace(key,e);
+        return e;
+    }
+    // 依詞首讀取可能延伸的詞，或依前詞讀取有紀錄的雙詞組合。
+    template<class Visit>
+    void scan(const Text& context, const Text& head, Visit visit)
+    {
+        if (!valid) return;
+        const bool pair = !context.empty();
+        // 同一類查詢共用一個陳述式。回呼不得遞迴執行同一類查詢。
+        auto& stmt = pair ? following : range;
+        if (!stmt && !prepare(pair ?
+            "SELECT word,basescore,userscore,customorder FROM ngram WHERE context=?" :
+            "SELECT word,basescore,userscore,customorder FROM ngram WHERE context='' AND word>? AND word<?",&stmt))
+        {
+            valid = false;
+            return;
+        }
+        bool ok = pair ? bind(stmt,1,context) : bind(stmt,1,head) && bind(stmt,2,head+L"\U0010ffff");
+        int rc = SQLITE_ERROR;
+        while (ok && (rc = api.step(stmt)) == SQLITE_ROW)
+        {
+            auto word = static_cast<const wchar_t*>(api.column_text16(stmt,0));
+            if (!word) { ok = false; break; }
+            Entry e;
+            if (api.column_type(stmt,1) != SQLITE_NULL) e.base = api.column_double(stmt,1);
+            e.uses = api.column_int(stmt,2);
+            e.order = api.column_int(stmt,3);
+            visit(word,e);
+        }
+        api.reset(stmt);
+        valid = ok && rc == SQLITE_DONE;
+    }
+    bool addPhrase(Buffer& buffer)
+    {
+        if (!valid || readOnly || buffer.learningBlocked || !buffer.phonetic || !buffer.marked() || buffer.last()-buffer.first()>=8) return false;
+        Text readingKey, word;
+        for (size_t i=buffer.first(); i<=buffer.last(); ++i)
+        {
+            const auto& unit = buffer.units[i];
+            if (unit.key.empty() || unit.value().empty() || tail(unit.value(),1)!=unit.value()) return false;
+            readingKey += (readingKey.empty() ? L"@" : L" ") + unit.key;
+            word += unit.value();
+        }
+        sqlite3_stmt* stmt = nullptr;
+        bool ok = prepare("INSERT INTO ngram(context,word,customorder) VALUES(?,?,1) "
+                          "ON CONFLICT(context,word) DO UPDATE SET customorder=1",&stmt) &&
+            bind(stmt,1,readingKey) && bind(stmt,2,word) && api.step(stmt)==SQLITE_DONE;
+        api.finalize(stmt);
+        if (!ok) return false;
+        cache.clear();
+        buffer.graph.reset();
+        for (size_t i=buffer.first(); i<=buffer.last(); ++i)
+        {
+            buffer.units[i].locked = true;
+            buffer.units[i].span = i==buffer.first() ? buffer.last()-i+1 : 0;
+            buffer.units[i].segmentEnd = i==buffer.last();
+        }
+        buffer.cursor = buffer.last();
+        buffer.unmark();
+        return true;
+    }
+#ifdef DIME_UNIT_TESTING
+    bool clearLearning()
+    {
+        cache.clear();
+        if (!valid || !execute("BEGIN IMMEDIATE")) return false;
+        if (execute("UPDATE ngram SET userscore=0 WHERE userscore<>0;"
+                    "DELETE FROM ngram WHERE basescore IS NULL AND customorder IS NULL;COMMIT")) return true;
+        execute("ROLLBACK");
+        return false;
+    }
+#endif
+    bool beginRead()
+    {
+        if (!valid || !execute("BEGIN")) return false;
+        int current = number("PRAGMA data_version");
+        if (version != current || current < 0 || cache.size()>4096) cache.clear();
+        version = current;
+        return true;
+    }
+    struct Read
+    {
+        Model& owner;
+        ~Read() { if (!owner.execute("ROLLBACK")) owner.valid = false; }
+    };
+    bool learnChoices(const Words& words, const Pairs& pairs = {})
+    {
+        if (!valid || readOnly || (words.empty() && pairs.empty()) || !execute("PRAGMA busy_timeout=1000") || !execute("BEGIN IMMEDIATE")) return false;
+        sqlite3_stmt* stmt = nullptr;
+        bool ok = prepare("INSERT INTO ngram(context,word,userscore) VALUES(?,?,1) "
+                          "ON CONFLICT(context,word) DO UPDATE SET userscore=min(userscore+1,1000000)", &stmt);
+        auto record = [&](const Text& context, const Text& word) {
+            if (!ok) return;
+            ok = !word.empty() && bind(stmt,1,context) && bind(stmt,2,word) && api.step(stmt)==SQLITE_DONE;
+            api.reset(stmt);
+        };
+        for (const auto& word : words) record(L"",word);
+        sqlite3_stmt* replace = nullptr;
+        if (ok && !pairs.empty())
+            ok = prepare("UPDATE ngram SET userscore=0 WHERE context=? AND word<>? "
+                         "AND userscore>0 AND substr(word,1,length(?))=?",&replace);
+        for (const auto& pair : pairs)
+        {
+            if (!ok) break;
+            const auto& word = pair.second;
+            Text prefix = word.substr(0,word.find(L':')+1);
+            ok = bind(replace,1,pair.first) && bind(replace,2,word) &&
+                bind(replace,3,prefix) && bind(replace,4,prefix) && api.step(replace)==SQLITE_DONE;
+            api.reset(replace);
+            record(pair.first,word);
+        }
+        if (replace) api.finalize(replace);
+        api.finalize(stmt);
+        cache.clear();
+        if (ok && execute("COMMIT")) return true;
+        execute("ROLLBACK");
+        return false;
+    }
+    bool sync(const Text& head, const Words& suffixes)
+    {
+        if (readOnly) return valid;
+        sqlite3_stmt* stmt = nullptr;
+        if (!valid || !prepare("SELECT word FROM ngram WHERE context='' AND customorder IS NOT NULL AND word>? AND word<? ORDER BY customorder",&stmt)) return false;
+        const Text upper = head + L"\U0010ffff";
+        bool ok = bind(stmt,1,head) && bind(stmt,2,upper);
+        size_t count = 0;
+        bool same = true;
+        int rc;
+        while ((rc = api.step(stmt)) == SQLITE_ROW)
+        {
+            auto p = static_cast<const wchar_t*>(api.column_text16(stmt,0));
+            if (!p || count >= suffixes.size() || head + suffixes[count] != p) same = false;
+            ++count;
+        }
+        api.finalize(stmt);
+        if (!ok || rc != SQLITE_DONE) return false;
+        if (same && count == suffixes.size()) return true;
+        if (!execute("BEGIN IMMEDIATE")) return false;
+        ok = prepare("UPDATE ngram SET customorder=NULL WHERE context='' AND customorder IS NOT NULL AND word>? AND word<?",&stmt);
+        if (ok) ok = bind(stmt,1,head) && bind(stmt,2,upper) && api.step(stmt)==SQLITE_DONE;
+        api.finalize(stmt);
+        if (ok)
+        {
+            ok = prepare("DELETE FROM ngram WHERE context='' AND word>? AND word<? "
+                         "AND basescore IS NULL AND userscore=0 AND customorder IS NULL",&stmt);
+            if (ok) ok = bind(stmt,1,head) && bind(stmt,2,upper) && api.step(stmt)==SQLITE_DONE;
+            api.finalize(stmt);
+        }
+        if (ok && !suffixes.empty())
+        {
+            ok = prepare("INSERT INTO ngram(context,word,customorder) VALUES('',?,CAST(? AS INTEGER)) ON CONFLICT(context,word) DO UPDATE SET customorder=excluded.customorder",&stmt);
+            int i = 0;
+            for (const auto& s : suffixes)
+            {
+                if (!ok) break;
+                ok = bind(stmt,1,head+s) && bind(stmt,2,std::to_wstring(++i)) && api.step(stmt)==SQLITE_DONE;
+                api.reset(stmt);
+            }
+            api.finalize(stmt);
+        }
+        cache.clear();
+        if (ok && execute("COMMIT")) return true;
+        execute("ROLLBACK");
+        return false;
+    }
+#ifdef DIME_UNIT_TESTING
+    Words complete(const Text& head)
+    {
+        Words words;
+        sqlite3_stmt* stmt = nullptr;
+        if (!valid || !prepare("SELECT word FROM ngram WHERE context='' AND word>? AND word<? AND (basescore IS NOT NULL OR customorder IS NOT NULL OR userscore>0) ORDER BY userscore DESC,customorder IS NULL,customorder,basescore DESC,word LIMIT 100",&stmt)) return words;
+        if (bind(stmt,1,head) && bind(stmt,2,head+L"\U0010ffff"))
+        {
+            int rc;
+            while ((rc = api.step(stmt)) == SQLITE_ROW)
+            {
+                auto p = static_cast<const wchar_t*>(api.column_text16(stmt,0));
+                if (p) words.emplace_back(p + head.size());
+            }
+            if (rc != SQLITE_DONE) words.clear();
+        }
+        api.finalize(stmt);
+        return words;
+    }
+#endif
+};
+
+// 改寫自 Manjusri 的 Node::findHighestScorePair 及 Graph::fastWalk。
+// 已上字的前文固定。相同位置、相同前詞的路徑只保留最高分。
+inline double findHighestScorePair(double unigram, double bigram, double backoffWeight)
+{
+    double result = unigram + backoffWeight;
+    if (bigram > result) return bigram;
+    return result;
+}
+
+// 每個位置保留所有可到達的詞，以及各詞得分最高的前一條路徑。
+// 新增輸入時只延伸最後一層，回溯時可修正整段尚未確認的文字。
+struct Graph
+{
+    struct Path
+    {
+        Text word;
+        double score;
+        size_t start;
+        size_t prior;
+        bool linked;
+    };
+    struct Partial
+    {
+        Text word;
+        Entry entry;
+        size_t start;
+        size_t offset;
+    };
+    struct Layer
+    {
+        std::map<Text,unsigned> choices;
+        std::vector<Path> paths;
+        std::vector<Partial> longer;
+        size_t best = 0;
+        bool evidence = false;
+        std::map<Text,std::pair<double,size_t>> transitions;
+        bool ready = false;
+        Text key;
+        double fallback = 0;
+        size_t prior = 0;
+    };
+    std::vector<Layer> layers;
+    size_t fixed = 0;
+    size_t skipped = 0;
+    bool phonetic = false;
+
+    // 沒有雙詞紀錄時，沿用前一層的最高分。只快取詞庫中實際出現的轉移。
+    template<class Dictionary>
+    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e)
+    {
+        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score();
+        Path path{word,base,start,0,false};
+        if (start)
+        {
+            auto& prev = layers[start-1];
+            if (!prev.ready)
+            {
+                for (size_t i = 0; i < prev.paths.size(); ++i)
+                {
+                    const auto& node = prev.paths[i];
+                    double mass = 0;
+                    auto transition = [&](const wchar_t* next, const Entry& pair) {
+                        if (*next == L'@' && (!phonetic || !pair.uses)) return;
+                        double score = node.score + (phonetic && pair.uses ? learnedPairScore / pair.uses : pair.score());
+                        auto item = prev.transitions.emplace(next,std::make_pair(score,i));
+                        if (!item.second && score > item.first->second.first)
+                            item.first->second = {score,i};
+                    };
+                    model.scan(node.word,L"",[&](const wchar_t* next, const Entry& pair) {
+                        if (phonetic && pair.base > -100) mass += pow(10.0,pair.base);
+                        transition(next,pair);
+                    });
+                    if (phonetic && node.word.size()==1) model.scan(L"~"+node.word,L"",transition);
+                    double score = node.score + log10((std::max)(0.001,1.0-mass));
+                    if (!i || score > prev.fallback)
+                    {
+                        prev.fallback = score;
+                        prev.prior = i;
+                    }
+                }
+                prev.ready = true;
+            }
+            path.prior = prev.prior;
+            path.score += prev.fallback;
+            auto hit = prev.transitions.find(word);
+            if (phonetic && !out.key.empty())
+            {
+                Text query = L"@";
+                for (size_t i=start; i<layers.size(); ++i) query += layers[i].key + L" ";
+                auto preferred = prev.transitions.find(query + out.key + L":" + word);
+                if (preferred != prev.transitions.end()) hit = preferred;
+            }
+            if (hit != prev.transitions.end())
+            {
+                out.evidence = true;
+                const double best = findHighestScorePair(path.score,hit->second.first,0.0);
+                if (best > path.score)
+                {
+                    path.score = best;
+                    path.prior = hit->second.second;
+                    path.linked = true;
+                }
+            }
+        }
+        if (start < layers.size() || e.uses) out.evidence = true;
+        if (out.paths.empty() || path.score > out.paths[out.best].score) out.best = out.paths.size();
+        out.paths.push_back(std::move(path));
+    }
+
+    template<class Dictionary>
+    bool extend(Dictionary& model, const Words& words, unsigned selected = 0, bool locked = false,
+        const std::vector<double>& readingScores = {}, const Text& key = {})
+    {
+        Layer out;
+        out.key = key;
+        const size_t end = layers.size();
+        for (unsigned i = 0; i < words.size(); ++i)
+        {
+            const auto& c = words[i];
+            if ((locked && i != selected) || c.empty() || tail(c,1) != c) continue;
+            if (!out.choices.emplace(c,i).second) continue;
+            Entry single = model.lookup(L"",c);
+            if (!locked && i < readingScores.size() && single.base > -100 && !single.uses && !single.order)
+                single.base += readingScores[i];
+            add(model,out,end,c,single);
+        }
+        if (out.paths.empty()) return false;
+        if (end)
+        {
+            // 先比對前兩個字，再逐字延伸仍可能符合的詞，避免列舉所有同音字組合。
+            auto match = [&](const Text& word, const Entry& e, size_t start, size_t offset) {
+                if (offset >= word.size()) return;
+                const size_t width = IS_HIGH_SURROGATE(word[offset]) ? 2 : 1;
+                if (!out.choices.count(word.substr(offset,width))) return;
+                offset += width;
+                if (offset == word.size()) add(model,out,start,word,e);
+                else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
+            };
+            if (!phonetic || !layers.back().key.empty() || end <= fixed)
+            {
+                for (const auto& first : layers.back().choices)
+                    model.scan(L"",first.first,[&](const wchar_t* word, const Entry& e) {
+                        match(word,e,end-1,first.first.size());
+                    });
+            }
+            for (const auto& partial : layers.back().longer)
+                match(partial.word,partial.entry,partial.start,partial.offset);
+        }
+        if (phonetic && !key.empty())
+        {
+            Text query;
+            for (size_t n = 1; n <= 8 && n <= end+1; ++n)
+            {
+                const size_t start = end+1-n;
+                const auto& syllable = start == end ? key : layers[start].key;
+                if (syllable.empty()) break;
+                query = syllable + (query.empty() ? Text() : L" "+query);
+                model.scan(L"@"+query,L"",[&](const wchar_t* raw, Entry e) {
+                    if (n==1 && !e.uses) return;
+                    Text word(raw);
+                    size_t offset = 0;
+                    for (size_t j = start; j <= end; ++j)
+                    {
+                        if (offset >= word.size()) return;
+                        size_t width = IS_HIGH_SURROGATE(word[offset]) ? 2 : 1;
+                        if (!(j==end ? out : layers[j]).choices.count(word.substr(offset,width))) return;
+                        offset += width;
+                    }
+                    if (offset != word.size()) return;
+                    if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
+                    else if (e.order) e.base = addedPhraseScore;
+                    else e.base += readingBonus;
+                    add(model,out,start,word,e);
+                });
+            }
+        }
+        layers.push_back(std::move(out));
+        return true;
+    }
+
+    // 已上字的部分只能提供前文。手動選定的字在該位置只有一條路徑。
+    template<class Dictionary>
+    void build(Dictionary& model, const Buffer& buffer)
+    {
+        phonetic = buffer.phonetic;
+        if (layers.empty() && !skipped)
+        {
+            const Text prefix = tail(buffer.before);
+            for (size_t i = 0; i < prefix.size();)
+            {
+                const size_t width = IS_HIGH_SURROGATE(prefix[i]) ? 2 : 1;
+                extend(model,{prefix.substr(i,width)});
+                i += width;
+            }
+            fixed = layers.size();
+        }
+        for (size_t i = skipped + layers.size()-fixed; i < buffer.units.size(); ++i)
+        {
+            const auto& unit = buffer.units[i];
+            if (phonetic && unit.punctuation)
+            {
+                Layer boundary;
+                boundary.choices.emplace(unit.value(),unit.selected);
+                boundary.paths.push_back({unit.value(),0,layers.size(),layers.empty()?0:layers.back().best,false});
+                boundary.evidence = true;
+                layers.push_back(std::move(boundary));
+                continue;
+            }
+            if (!extend(model,unit.words,unit.selected,unit.locked,unit.readingScores,unit.key))
+            {
+                layers.clear();
+                fixed = 0;
+                skipped = i+1;
+            }
+        }
+    }
+
+    unsigned apply(Buffer& buffer) const
+    {
+        if (layers.size() <= fixed) return 0;
+        size_t end = layers.size(), index = layers.back().best;
+        bool linked = false;
+        unsigned result = 0;
+        while (end > fixed)
+        {
+            const auto& layer = layers[end-1];
+            const auto& path = layer.paths[index];
+            size_t offset = 0;
+            for (size_t i = path.start; i < end; ++i)
+            {
+                const size_t width = IS_HIGH_SURROGATE(path.word[offset]) ? 2 : 1;
+                if (i >= fixed)
+                {
+                    const size_t position = skipped+i-fixed;
+                    const unsigned choice = layers[i].choices.at(path.word.substr(offset,width));
+                    // 沒有詞、雙詞或學習紀錄可供判斷時，保留碼表的第一個字。
+                    unsigned selected = (layer.evidence || linked) ? choice : 0;
+                    if (position == buffer.units.size()) result = selected;
+                    else
+                    {
+                        auto& unit = buffer.units[position];
+                        unit.segmentEnd = i+1==end;
+                        if (!unit.locked) unit.selected = selected;
+                    }
+                }
+                offset += width;
+            }
+            linked = path.linked;
+            index = path.prior;
+            end = path.start;
+        }
+        return result;
+    }
+};
+
+inline unsigned revise(Model& model, Buffer& buffer, const Words& candidates,
+    const std::vector<double>& readingScores = {}, const Text& key = {})
+{
+    auto graph = std::move(buffer.graph);
+    if (!graph || graph.use_count() != 1 || graph->skipped + graph->layers.size()-graph->fixed != buffer.units.size())
+        graph = std::make_shared<Graph>();
+    // 輸入標點後，只重新計算最後一段，避免前文移出組字區時改動已完成的句子。
+    if (buffer.phonetic)
+    {
+        size_t start = buffer.units.size();
+        while (start && !buffer.units[start-1].key.empty()) --start;
+        if (start && start != graph->skipped)
+        {
+            graph = std::make_shared<Graph>();
+            graph->skipped = start;
+        }
+    }
+    graph->build(model,buffer);
+    if (!graph->extend(model,candidates,0,false,readingScores,key) || !model) return 0;
+    unsigned index = graph->apply(buffer);
+    buffer.graph = std::move(graph);
+    return index;
+}
+
+// 依游標位置列出整詞，再列出單字。保留原碼表索引，供確認選字時使用。
+inline void options(Buffer& buffer, Model& model)
+{
+    buffer.menu.clear();
+    if (buffer.empty() || !buffer.phonetic) return;
+    if (buffer.current().punctuation) return;
+    Buffer copy = buffer;
+    for (auto& unit : copy.units) unit.locked = false;
+    Graph graph;
+    if (model) graph.build(model,copy);
+    std::set<Text> seen;
+    if (buffer.cursor >= graph.skipped)
+    {
+        size_t pos = graph.fixed + buffer.cursor - graph.skipped;
+        for (size_t end = pos; end < graph.layers.size() && end < pos+8; ++end)
+        {
+            for (const auto& path : graph.layers[end].paths)
+            {
+                if (path.start < graph.fixed || path.start > pos || path.start == end ||
+                    !seen.insert(path.word).second) continue;
+                Option item{path.word,graph.skipped+path.start-graph.fixed,{},path.score};
+                size_t offset = 0;
+                for (size_t i = path.start; i <= end; ++i)
+                {
+                    size_t width = IS_HIGH_SURROGATE(path.word[offset]) ? 2 : 1;
+                    item.indices.push_back(graph.layers[i].choices.at(path.word.substr(offset,width)));
+                    offset += width;
+                }
+                buffer.menu.push_back(std::move(item));
+            }
+        }
+    }
+    std::stable_sort(buffer.menu.begin(),buffer.menu.end(),[](const Option& a,const Option& b){
+        if (a.indices.size() == b.indices.size()) return a.score > b.score;
+        return a.indices.size() > b.indices.size();
+    });
+    const auto& words = buffer.current().words;
+    for (unsigned i=0; i<words.size(); ++i)
+        buffer.menu.push_back({words[i],buffer.cursor,{i}});
+}
+
+inline size_t firstSegment(const Buffer& buffer)
+{
+    if (!buffer.graph || buffer.graph->skipped ||
+        buffer.graph->layers.size()!=buffer.graph->fixed+buffer.units.size())
+    {
+        for (size_t i=0; i<buffer.units.size(); ++i)
+            if (buffer.units[i].segmentEnd) return i+1;
+        return 1;
+    }
+    const auto& graph = *buffer.graph;
+    size_t end = graph.layers.size();
+    if (end <= graph.fixed || end-graph.fixed != buffer.units.size()) return 1;
+    size_t index = graph.layers.back().best;
+    while (end > graph.fixed)
+    {
+        const auto& path = graph.layers[end-1].paths[index];
+        if (path.start <= graph.fixed) return end-graph.fixed;
+        index = path.prior;
+        end = path.start;
+    }
+    return 1;
+}
+
+inline void reconsider(Buffer& buffer)
+{
+    if (buffer.empty()) return;
+    try
+    {
+        if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
+        auto& model = *buffer.model;
+        if (!model.beginRead()) return;
+        Model::Read readScope{model};
+        auto graph = std::make_shared<Graph>();
+        graph->build(model,buffer);
+        if (!model) return;
+        graph->apply(buffer);
+        buffer.graph = std::move(graph);
+    }
+    catch (...) { buffer.graph.reset(); }
+}
+
+template<class List>
+bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
+{
+    Words words;
+    std::set<Text> seen;
+    if (custom)
+        for (UINT i = 0; i < items.Count(); ++i)
+        {
+            const auto& part = items.GetAt(i)->_ItemString;
+            if (part.Get() && part.GetLength())
+            {
+                Text suffix(part.Get(),part.GetLength());
+                if (seen.insert(suffix).second) words.push_back(suffix);
+            }
+        }
+    return model.sync(head,words);
+}
+
+// 只記錄這次組字中實際選過的字。相鄰兩字都選過時，該詞只計一次。
+inline Words corrections(const Buffer& buffer)
+{
+    Words result;
+    if (buffer.learningBlocked) return result;
+    if (buffer.phonetic)
+    {
+        for (size_t i=0; i<buffer.units.size();)
+        {
+            if (!buffer.units[i].locked || buffer.units[i].key.empty()) { ++i; continue; }
+            Text word = buffer.units[i++].value();
+            while (i<buffer.units.size() && buffer.units[i].locked && !buffer.units[i].key.empty() &&
+                   buffer.units[i].span<=1 && word.size()<8)
+                word += buffer.units[i++].value();
+            if (!word.empty() && tail(word)==word) result.push_back(word);
+        }
+        return result;
+    }
+    for (size_t i = 0; i < buffer.units.size(); ++i)
+    {
+        const auto& unit = buffer.units[i];
+        if (!unit.locked || unit.value().empty() || tail(unit.value(),1) != unit.value()) continue;
+        if (i && !buffer.units[i-1].value().empty() && tail(buffer.units[i-1].value(),1) == buffer.units[i-1].value())
+        {
+            if (i+1 == buffer.units.size() || !buffer.units[i+1].locked || buffer.units[i-1].locked)
+                result.push_back(buffer.units[i-1].value()+unit.value());
+        }
+        else if (i+1 < buffer.units.size() && !buffer.units[i+1].locked &&
+                 !buffer.units[i+1].value().empty() && tail(buffer.units[i+1].value(),1) == buffer.units[i+1].value())
+            result.push_back(unit.value()+buffer.units[i+1].value());
+        else if (buffer.units.size()==1) result.push_back(unit.value());
+    }
+    return result;
+}
+
+inline Pairs contextChoices(const Buffer& buffer)
+{
+    Pairs result;
+    if (buffer.learningBlocked || !buffer.phonetic) return result;
+    Text previous;
+    for (size_t i=0; i<buffer.units.size();)
+    {
+        const auto& unit = buffer.units[i];
+        if (unit.key.empty()) { previous.clear(); ++i; continue; }
+        size_t end = i+1;
+        if (unit.locked)
+        {
+            while (end < buffer.units.size() && end-i < 8 && buffer.units[end].locked &&
+                   !buffer.units[end].key.empty() && (end-i < unit.span || buffer.units[end].span <= 1)) ++end;
+        }
+        else if (buffer.graph && i>=buffer.graph->skipped)
+        {
+            const auto& g = *buffer.graph;
+            size_t limit = g.layers.size();
+            if (limit > g.fixed)
+            {
+                size_t idx = g.layers.back().best;
+                while (limit > g.fixed)
+                {
+                    const auto& path = g.layers[limit-1].paths[idx];
+                    if (path.start == i-g.skipped+g.fixed)
+                    {
+                        while (end < limit-g.fixed+g.skipped && end < buffer.units.size() && !buffer.units[end].locked) ++end;
+                        break;
+                    }
+                    idx = path.prior;
+                    limit = path.start;
+                }
+            }
+        }
+        Text word, query;
+        for (size_t j=i; j<end; ++j)
+        {
+            word += buffer.units[j].value();
+            query += (j==i ? L"@" : L" ") + buffer.units[j].key;
+        }
+        if (unit.locked && tail(word)==word && !word.empty())
+        {
+            result.emplace_back(query,word);
+            if (!previous.empty()) result.emplace_back(previous,query+L":"+word);
+        }
+        previous = word;
+        i = end;
+    }
+    return result;
+}
+
+struct Pending
+{
+    HMODULE module = nullptr;
+    Words words;
+    Pairs pairs;
+};
+
+inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
+{
+    std::unique_ptr<Pending> job(static_cast<Pending*>(data));
+    FreeLibraryWhenCallbackReturns(instance,job->module);
+    try { Model model; model.learnChoices(job->words,job->pairs); }
+    catch (...) {}
+}
+
+inline void remember(Words words, Pairs pairs = {})
+{
+    if (inAppContainer()) return;
+    std::unique_ptr<Pending> job(new Pending);
+    job->pairs = std::move(pairs);
+    job->words = std::move(words);
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&job->module)) return;
+    if (TrySubmitThreadpoolCallback(save,job.get(),nullptr)) job.release();
+    else FreeLibrary(job->module);
+}
+}

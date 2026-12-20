@@ -18,6 +18,8 @@ namespace SettingsKeys {
     constexpr const wchar_t DoBeepOnCandi[]                = L"DoBeepOnCandi";
     constexpr const wchar_t ActivatedKeyboardMode[]        = L"ActivatedKeyboardMode";
     constexpr const wchar_t MakePhrase[]                   = L"MakePhrase";
+    constexpr const wchar_t PhoneticPunctuation[] = L"PhoneticPunctuation";
+    constexpr const wchar_t SmartBufferMode[] = L"SmartBufferMode";
     constexpr const wchar_t PreselectCandidate[]                   = L"PreselectCandidate";
     constexpr const wchar_t HorizontalCandidate[]                   = L"HorizontalCandidate";
     constexpr const wchar_t ShowNotifyDesktop[]            = L"ShowNotifyDesktop";

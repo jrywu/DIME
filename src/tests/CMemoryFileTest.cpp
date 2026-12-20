@@ -173,6 +173,21 @@ namespace DIMEUnitTests
             CConfig::SetCharsetScope(previous);
         }
 
+        TEST_METHOD(Phonetic_ReadingShareUsesRankWithinEachSyllable)
+        {
+            std::unique_ptr<CFile> source(MakeSourceFile(
+                L"%chardef begin\r\n\"2j/\"\t\"東\"\r\n\"2j/\"\t\"和\"\r\n"
+                L"\"ck6\"\t\"和\"\r\n%chardef end\r\n"));
+            Assert::IsNotNull(source.get());
+            CPhoneticFile file(2);
+            Assert::IsTrue(!!file.CreateFile(source->GetFileName(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Assert::IsNotNull(file.GetReadBufferPointer());
+            Assert::AreEqual(1.0/3, file.ReadingShare(L"和",1,L"2j/",3), 1e-9);
+            Assert::AreEqual(2.0/3, file.ReadingShare(L"和",1,L"CK6",3), 1e-9);
+            Assert::AreEqual(1.0, file.ReadingShare(L"東",1,L"2j/",3), 1e-9);
+            Assert::AreEqual(1.0, file.ReadingShare(L"和",1,L"custom",6), 1e-9);
+        }
+
         TEST_METHOD(Phonetic_IndexedScopes)
         {
             std::unique_ptr<CFile> source(MakeSourceFile(

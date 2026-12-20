@@ -154,6 +154,12 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 	//
 	if (isOpen && pCompositionProcessorEngine)
 	{
+        // 尚未組字時，先套用外部修改的注音設定，再判斷標點鍵是否由輸入法處理。
+        if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC && !_IsComposing() &&
+            _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE && wch < 128 && iswpunct(wch) &&
+            CConfig::LoadConfig(Global::imeMode))
+            _LoadConfig(FALSE, Global::imeMode);
+
 		//
 		// The candidate or phrase list handles the keys through ITfKeyEventSink.
 		//
@@ -213,7 +219,8 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 				return TRUE;  // eat and ignore non-wildcard keys
 		}
 
-		if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState))
+		if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
+            _pUIPresenter && _pUIPresenter->InlinePreview()))
         {
             return TRUE;
 		}

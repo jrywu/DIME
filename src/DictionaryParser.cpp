@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -283,6 +283,14 @@ BOOL CDictionaryParser::RemoveStringDelimiter(_Inout_opt_ CStringRange *pString)
         if ((*pString->Get() == Global::StringDelimiter) && (*(pString->Get()+pString->GetLength()-1) == Global::StringDelimiter))
         {
             pString->Set(pString->Get()+1, pString->GetLength()-2);
+            // 開頭的跳脫引號可以直接指向原字串，避免每次查表都配置記憶體。
+            if (pString->GetLength() >= 2 && pString->Get()[0] == L'\\' &&
+                pString->Get()[1] == Global::StringDelimiter &&
+                !wmemchr(pString->Get()+2, L'\\', pString->GetLength()-2))
+            {
+                pString->Set(pString->Get()+1, pString->GetLength()-1);
+                return TRUE;
+            }
 			CParserStringRange localKeyword;
 			LPCWSTR pwszKeyWordDelimiter = nullptr;
 			pwszKeyWordDelimiter = GetToken(pString->Get(), pString->GetLength(),L'\\', &localKeyword);//check for backslash '\\' escape code and remove then.

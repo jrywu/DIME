@@ -206,7 +206,7 @@ DIMESettings.exe --reset-ui --mode array
 | Key | 設定介面 | Default | Modes |
 |-----|---------|---------|-------|
 | `HorizontalCandidate` | 橫向排列候選字（0 為直向，1 為橫向） | 1 | all |
-| `PreselectCandidate` | 重碼字預選（限第一頁） | 0 | all |
+| `PhoneticPunctuation` | 注音標點符號 | 1 | phonetic |
 | `AutoCompose` | 打字時同步組字 | 0 (1 for Array) | all |
 | `SpaceAsPageDown` | 以空白鍵換頁 | 1 | all |
 | `SpaceAsFirstCandSelkey` | 空白鍵為第一選字鍵 | 0 | generic |
@@ -240,7 +240,16 @@ DIMESettings.exe --reset-ui --mode array
 | `ColorMode` | 色彩模式 | 0 | 0=跟隨系統, 1=淺色模式, 2=深色模式, 3=自訂 |
 | `NumericPad` | 九宮格數字鍵盤 | 0 | 0=數字輸入, 1=組字, 2=僅組字 |
 | `ArrayScope` | 字集查詢範圍 (行列) | 0 | 0=行列30 Ext-A, 1=Ext-AB, 2=Ext-ABCD, 3=Ext-ABCDE, 4=行列40 Big5, 5=行列30 Big5 |
-| `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=許氏鍵盤 |
+| `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=倚天鍵盤 |
+| `PreselectCandidate` | 重碼選字方式（所有輸入法） | 0 | 0=手動選字，1=聯想預選（限第一頁），2=智慧選字（不限頁次） |
+| `SmartBufferMode` | 智慧選字保留長度（傳統注音） | 2 | 0=8 字，1=16 字，2=32 字，3=64 字 |
+| `ShiftEnglishDigitMode` | Shift 英數模式數字鍵行為 | 0 | 0=CapsLock 關輸出符號，1=CapsLock 關輸出數字，2=永遠輸出符號 |
+| `ShiftEnglishPunctuationMode` | Shift 英數模式其他符號鍵行為 | 0 | 0=CapsLock 關輸出基礎符號，1=CapsLock 關輸出上排符號，2=永遠輸出上排符號 |
+
+[注音標點符號](../README.md#注音標點符號)讓你在中文模式下用 Shift 搭配符號鍵輸入中文標點。傳統注音預設開啟此功能，適用於手動選字、聯想預選和智慧選字。
+
+- 設為 1 時，關閉 Caps Lock 後，按 **Shift + ,** 可輸入「，」，按 **Shift + .** 可輸入「。」。按反引號（<kbd>&#96;</kbd>）可開啟[完整符號表](PHONETIC_SYMBOLS.md)。碼表有對應的標點時，DIME 會優先組字。
+- 設為 0 時，DIME 會依「Shift英數模式其他符號鍵行為」的設定直接輸出符號。
 
 ### String keys
 

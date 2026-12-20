@@ -386,7 +386,7 @@ HRESULT CKeyStateComposing::HandleKeyConvertArrayPhraseWildCard(KeyHandlerEditSe
 HRESULT CKeyStateComposing::HandleKeyCancel(KeyHandlerEditSessionDTO dto)
 {
 	if(_pTextService == nullptr) return E_FAIL;
-    return _pTextService->_HandleCancel(dto.ec, dto.pContext);
+    return _pTextService->_CancelSmartKey(dto.ec, dto.pContext);
 }
 
 HRESULT CKeyStateComposing::HandleKeyBackspace(KeyHandlerEditSessionDTO dto)
@@ -454,7 +454,7 @@ HRESULT CKeyStateCandidate::HandleKeyConvert(KeyHandlerEditSessionDTO dto)
 HRESULT CKeyStateCandidate::HandleKeyCancel(KeyHandlerEditSessionDTO dto)    
 {
 	if(_pTextService == nullptr) return E_FAIL;
-    return _pTextService->_HandleCancel(dto.ec, dto.pContext);
+    return _pTextService->_CancelSmartKey(dto.ec, dto.pContext);
 }
 
 //_HandleCandidateArrowKey
@@ -490,7 +490,7 @@ HRESULT CKeyStatePhrase::HandleKeyFinalizeCandidatelist(KeyHandlerEditSessionDTO
 HRESULT CKeyStatePhrase::HandleKeyCancel(KeyHandlerEditSessionDTO dto)
 {
 	if(_pTextService == nullptr) return E_FAIL;
-    return _pTextService->_HandleCancel(dto.ec, dto.pContext);
+    return _pTextService->_CancelSmartKey(dto.ec, dto.pContext);
 }
 
 //HandleKeyArrow

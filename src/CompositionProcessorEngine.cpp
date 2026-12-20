@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //#define DEBUG_PRINT
 #include "DIME.h"
 #include "CompositionProcessorEngine.h"
+#include "PhoneticPunctuation.h"
 #include "PhoneticSymbols.h"
 #include "Globals.h"
 #include "Compartment.h"
@@ -195,19 +196,20 @@ void CCompositionProcessorEngine::GetReadingString(_Inout_ CStringRange *pReadin
 		if (pwchRadical == NULL) return; // should not happen
 		*pwchRadical = L'\0';
 
-		if (_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap() &&
-			_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap()->size() && !IsEscapeInput())
+		auto radicals = GetRadicalMap(Global::imeMode);
+		if (radicals &&
+			radicals->size() && !IsEscapeInput())
 		{
 
 			for (DWORD index = 0; index < pKeyStrokeBuffer->GetLength(); index++)
 			{
-				if (_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap() &&
-					_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap()->size() && !IsEscapeInput()) // if radicalMap is valid (size()>0), then convert the keystroke buffer 
+				if (radicals &&
+					radicals->size() && !IsEscapeInput()) // if radicalMap is valid (size()>0), then convert the keystroke buffer
 				{
 					_T_RadicalMap::iterator item =
-						_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap()->find(towupper(*(pKeyStrokeBuffer->Get() + index)));
-					if (_pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap() &&
-						item != _pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap()->end())
+						radicals->find(towupper(*(pKeyStrokeBuffer->Get() + index)));
+					if (radicals &&
+						item != radicals->end())
 					{
 						assert(wcslen(pwchRadical) + wcslen(item->second) < MAX_READINGSTRING - 1);
 						StringCchCat(pwchRadical, MAX_READINGSTRING, item->second);
@@ -244,6 +246,12 @@ void CCompositionProcessorEngine::GetReadingString(_Inout_ CStringRange *pReadin
 // GetCandidateList
 //
 //----------------------------------------------------------------------------
+
+bool CCompositionProcessorEngine::IsPhoneticPunctuation(WCHAR key) const
+{
+    return Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::GetPhoneticPunctuation() &&
+        _punctuation && _punctuation->contains(key);
+}
 
 void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding)
 {
@@ -551,6 +559,14 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 			_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWord(&_keystrokeBuffer, pCandidateList);
 
 
+        // 注音主碼表與自建碼表均未命中時，接著查詢標點碼表。
+        if (!pCandidateList->Count() && HasPhoneticPunctuation())
+        {
+            const bool eten = CConfig::getPhoneticKeyboardLayout() ==
+                PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT;
+            _punctuation->collect(*_keystrokeBuffer.Get(), eten, pCandidateList);
+        }
+
 		//Search Array unicode extensions
 		if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && !isArrayPhraseEnding
 			&& CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5
@@ -797,7 +813,7 @@ BOOL CCompositionProcessorEngine::GetArraySpeicalCodeFromConvertedText(_In_ CStr
 			return FALSE;
 		}
 		*pwch = L'\0';
-		_T_RadicalMap* pRadicalMap = _pTableDictionaryEngine[(UINT)Global::imeMode]->GetRadicalMap();
+		_T_RadicalMap* pRadicalMap = GetRadicalMap(Global::imeMode);
 		if (pRadicalMap && pRadicalMap->size() &&
 			candidateList.GetAt(0)->_FindKeyCode.GetLength() )
 		{

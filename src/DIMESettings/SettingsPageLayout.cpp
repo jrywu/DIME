@@ -35,6 +35,7 @@ static const LayoutRow s_soundRows[] = {
 // Single ∨ expandable group per plan
 // ============================================================================
 static const LayoutRow s_inputSettingsRows[] = {
+    { CTRL_PRESELECT_CANDIDATE,   RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"重碼選字方式",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
     { CTRL_SHOW_NOTIFY,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"在桌面模式顯示浮動中英切換視窗", nullptr,                  SM_MODE_ALL,       false, L'\xE982' },
     // --- Input behavior ---
     { CTRL_ARRAY_SCOPE,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"字集查詢範圍",         nullptr,                                SM_MODE_ARRAY,     false, L'\xE774' },
@@ -42,6 +43,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_NUMERIC_PAD,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"九宮格數字鍵盤",       nullptr,                                SM_MODE_ALL,       false, L'\xE75F' },
     { CTRL_SHIFT_ENGLISH_DIGIT_MODE, RowType::ComboBox, RowAction::None,     CTRL_NONE, 0, L"Shift英數模式數字鍵行為", nullptr,                              SM_MODE_ALL,       false, L'\xE752' },
     { CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE, RowType::ComboBox, RowAction::None,     CTRL_NONE, 0, L"Shift英數模式其他符號鍵行為", nullptr,                              SM_MODE_ALL,       false, L'\xF110' },
+    { CTRL_PHONETIC_PUNCTUATION, RowType::Toggle, RowAction::ToggleValue, CTRL_NONE, 0, L"注音標點符號", L"按 Shift 搭配符號鍵輸入中文標點，按反引號（`）開啟符號表。", SM_MODE_PHONETIC, false, L'\xE8F2' },
     { CTRL_PHONETIC_KB,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"鍵盤對應選擇",         nullptr,                                SM_MODE_PHONETIC,  false, L'\xE765' },
     { CTRL_MAX_CODES,             RowType::Edit,     RowAction::None,        CTRL_NONE, 0, L"組字區最大長度",       nullptr,                                SM_MODE_ALL,       false, L'\xE8C1' },
     // --- Candidate settings ---
@@ -51,7 +53,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_AUTO_COMPOSE,          RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打字時同步組字",       nullptr,                                SM_MODE_ALL,       false, L'\xE8D3' },
     { CTRL_CLEAR_ON_BEEP,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"錯誤組字時清除字根",   nullptr,                                SM_MODE_ALL,       false, L'\xE894' },
     { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         nullptr,                                SM_MODE_ALL,       false, L'\xE82F' },
-    { CTRL_PRESELECT_CANDIDATE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"重碼字預選",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
+    { CTRL_SMART_BUFFER,          RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"智慧選字保留長度",       nullptr,                                SM_MODE_PHONETIC,  false, L'\xE8C1' },
     { CTRL_CUSTOM_TABLE_PRIORITY, RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"自建詞優先",           nullptr,                                SM_MODE_ALL,       false, L'\xE82E' },
     // --- Switching ---
     { CTRL_IME_SHIFT_MODE,        RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"中英切換熱鍵",         nullptr,                                SM_MODE_ALL,       false, L'\xE8AB' },

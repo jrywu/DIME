@@ -232,7 +232,17 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	}
 	else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 	{
-		const int scope = CConfig::GetCharsetScope();
+		if (CConfig::GetPhoneticPunctuation() && !_punctuation)
+        {
+            StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\bpmf-punctuations.cin", pwszProgramFiles);
+            _punctuation = new (std::nothrow) PhoneticPunctuation(pwszCINFileName, locale);
+        }
+        if (!CConfig::GetPhoneticPunctuation())
+        {
+            delete _punctuation;
+            _punctuation = nullptr;
+        }
+        const int scope = CConfig::GetCharsetScope();
 		const UINT slot = (UINT)imeMode;
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phone.cin", pwszAppData);
 		if (scope == 0)
@@ -273,7 +283,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 			//create CFile object
 			_pTableDictionaryFile[(UINT)imeMode] = imeMode == IME_MODE::IME_MODE_PHONETIC &&
 				!(_phoneticScope == 0 && _useImportedPhone)
-				? new (std::nothrow) CPhoneticFile(_phoneticScope) : new (std::nothrow) CFile();
+				? new (std::nothrow) CPhoneticFile(_phoneticScope, CConfig::GetPreselectCandidate()==2) : new (std::nothrow) CFile();
 			if ((_pTableDictionaryFile[(UINT)imeMode]) && 
 				(_pTableDictionaryFile[(UINT)imeMode])->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 			{
@@ -718,7 +728,9 @@ ErrorExit:
 }
 
 void CCompositionProcessorEngine::ReleaseDictionaryFiles()  
-{  
+{
+    delete _punctuation;
+    _punctuation = nullptr;
     for (UINT i = 0; i < IM_SLOTS; i++)  
     {  
         if (_pTableDictionaryFile[i])  
@@ -857,8 +869,10 @@ void CCompositionProcessorEngine::SetupKeystroke(IME_MODE imeMode)
         }
     }
 
-    for (_T_RadicalMap::iterator item = _pTableDictionaryEngine[(UINT)imeMode]->GetRadicalMap()->begin(); 
-         item != _pTableDictionaryEngine[(UINT)imeMode]->GetRadicalMap()->end(); ++item)
+    if (imeMode == IME_MODE::IME_MODE_PHONETIC && _punctuation)
+        _punctuation->merge(*_pTableDictionaryEngine[(UINT)imeMode]->GetRadicalMap());
+    auto radicals = GetRadicalMap(imeMode);
+    for (auto item = radicals->begin(); item != radicals->end(); ++item)
     {
         _KEYSTROKE* pKS = nullptr;
 
@@ -873,7 +887,8 @@ void CCompositionProcessorEngine::SetupKeystroke(IME_MODE imeMode)
             break;
         }
 
-        pKS->Function = KEYSTROKE_FUNCTION::FUNCTION_INPUT;
+        pKS->Function = imeMode == IME_MODE::IME_MODE_PHONETIC && _punctuation && _punctuation->contains(c)
+            ? KEYSTROKE_FUNCTION::FUNCTION_INPUT_AND_CONVERT : KEYSTROKE_FUNCTION::FUNCTION_INPUT;
         UINT vKey = 0, modifier = 0;
         WCHAR key = item->first;
         pKS->Printable = key;

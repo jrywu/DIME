@@ -182,7 +182,12 @@ public:
     {
         FILE* nul = OpenNullOut();
         RunCLI(L"--mode phonetic --reset", nul);
+        int setResult = RunCLI(L"--mode phonetic --set PreselectCandidate 2 --set SmartBufferMode 3 --set PhoneticPunctuation 0", nul);
         fclose(nul);
+        Assert::AreEqual(0, setResult);
+        Assert::AreEqual(std::wstring(L"2"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"PreselectCandidate"));
+        Assert::AreEqual(std::wstring(L"3"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"SmartBufferMode"));
+        Assert::AreEqual(std::wstring(L"0"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"PhoneticPunctuation"));
 
         WCHAR tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
         std::wstring outPath = std::wstring(tmp) + L"cli_getall_test.txt";
@@ -194,6 +199,10 @@ public:
         fclose(out); DeleteFileW(outPath.c_str());
 
         Assert::AreEqual(0, rc);
+        Assert::IsNotNull(wcsstr(buf, L"PreselectCandidate=2"));
+        Assert::IsNotNull(wcsstr(buf, L"SmartBufferMode=3"));
+        Assert::IsNotNull(wcsstr(buf, L"PhoneticPunctuation=0"));
+        Assert::IsNull(wcsstr(buf, L"SmartLearn"));
         // PhoneticKeyboardLayout is phonetic-only
         Assert::IsNotNull(wcsstr(buf, L"PhoneticKeyboardLayout"));
         // ArrayScope must NOT appear

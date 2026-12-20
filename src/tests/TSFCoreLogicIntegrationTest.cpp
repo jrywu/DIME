@@ -24,6 +24,9 @@
 #include "../TipCandidateString.h"
 #include "../Compartment.h"
 #include "../EditSession.h"
+#include "../SmartSelection.h"
+#include "../TableDictionaryEngine.h"
+#include <functional>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -639,6 +642,38 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(ime->_isCandidateWithWildcard);
         }
 
+        TEST_METHOD(SmartGameBackspaceDiscardsStalePreview)
+        {
+            StubTfContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CCompositionProcessorEngine engine(ime);
+            const auto mode = Global::imeMode;
+            const auto selection = CConfig::GetPreselectCandidate();
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            CConfig::SetPreselectCandidate(2);
+            ime->_pCompositionProcessorEngine = &engine;
+            ime->_pUIPresenter = new CUIPresenter(ime, nullptr);
+            ime->_isGameMode = TRUE;
+            ime->_isGameComposing = TRUE;
+            engine.AddVirtualKey(L'a');
+            engine.AddVirtualKey(L'b');
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
+            ime->_isCandidateWithWildcard = TRUE;
+            ime->_pUIPresenter->SetInlinePreview(true);
+            const HRESULT result = ime->_HandleCompositionBackspace(1, &context);
+            ime->_pCompositionProcessorEngine = nullptr;
+            CConfig::SetPreselectCandidate(selection);
+            Global::imeMode = mode;
+
+            Assert::AreEqual(S_OK, result);
+            Assert::IsTrue(ime->_IsComposing());
+            Assert::IsTrue(engine.GetVirtualKeyLength() == 1 && engine.GetVirtualKey(0) == L'a');
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            Assert::IsFalse(ime->_isCandidateWithWildcard);
+            Assert::IsFalse(ime->_pUIPresenter->InlinePreview());
+        }
+
         TEST_METHOD(Issue156_EmptyCommitKeepsGameComposition)
         {
             CComPtr<CDIME> ime;
@@ -735,6 +770,534 @@ namespace DIMEIntegratedTests
             pDime->Release();
 
             Logger::WriteMessage("SUCCESS: Escape key processed\n");
+        }
+
+        TEST_METHOD(SmartSelectionPaths)
+        {
+            struct Fixture
+            {
+                Smart::Entry lookup(const Smart::Text& previous, const Smart::Text& word)
+                {
+                    Smart::Entry entry;
+                    if (previous.empty())
+                    {
+                        if (word == L"人工" || word == L"智") entry.base = -3;
+                        else if (word == L"仁功智") entry.base = -3;
+                        else if (word == L"人工智慧") entry.base = -4;
+                        else if (word.size() == 1) entry.base = -5;
+                    }
+                    else if (previous == L"人工" && word == L"湖") entry.base = -0.5;
+                    return entry;
+                }
+                void scan(const Smart::Text& context, const Smart::Text& head,
+                    const std::function<void(const wchar_t*,const Smart::Entry&)>& visit)
+                {
+                    if (context == L"人工") visit(L"湖",lookup(context,L"湖"));
+                    if (context.empty() && head == L"仁") visit(L"仁功智",lookup(context,L"仁功智"));
+                    if (context.empty() && head == L"人")
+                    {
+                        visit(L"人工",lookup(context,L"人工"));
+                        visit(L"人工智慧",lookup(context,L"人工智慧"));
+                    }
+                }
+            } model;
+            auto walk = [&](const Smart::Text& before, const Smart::Words& words) {
+                Smart::Buffer buffer;
+                buffer.before = before;
+                Smart::Graph graph;
+                graph.build(model,buffer);
+                graph.extend(model,words);
+                return graph.apply(buffer);
+            };
+            Smart::Buffer pending;
+            pending.append({{L"仁",L"人"}});
+            pending.append({{L"功",L"工"}});
+            pending.append({{L"智"}});
+            Smart::Graph graph;
+            graph.build(model,pending);
+            graph.apply(pending);
+            Assert::IsTrue(pending.text() == L"仁功智");
+            graph.extend(model,{L"惠",L"慧"});
+            Assert::AreEqual(1u,graph.apply(pending));
+            Assert::IsTrue(pending.text() == L"人工智");
+            pending.cursor = 0;
+            pending.choose(0);
+            Smart::Graph locked;
+            locked.build(model,pending);
+            locked.extend(model,{L"惠",L"慧"});
+            Assert::AreEqual(0u,locked.apply(pending));
+            Assert::IsTrue(pending.text() == L"仁功智");
+            Assert::AreEqual(1u, walk(L"人工智",{L"惠",L"慧"}));
+            Assert::AreEqual(1u, walk(L"人工",{L"虎",L"湖"}));
+            Assert::AreEqual(0u, walk(L"人工",{L"虎"}));
+            Assert::AreEqual(0u, walk(L"人工。",{L"虎",L"湖"}));
+            Assert::AreEqual(0u, walk(L"人工",{L"湖",L"湖"}));
+            Assert::IsTrue(Smart::tail(L"文。人\U00020000",2) == L"人\U00020000");
+            Assert::IsTrue(Smart::tail(L"甲乙丙丁戊己庚辛壬") == L"乙丙丁戊己庚辛壬");
+            Assert::IsTrue(Smart::tail(L"人\xd800").empty());
+            Assert::IsTrue(Smart::findHighestScorePair(-3,-4,-0.5) == -3.5);
+            Assert::IsTrue(Smart::findHighestScorePair(-3,-1,-0.5) == -1);
+        }
+
+        TEST_METHOD(SmartSelectionDayiPunctuation)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            const auto mode = Global::imeMode;
+            const BOOL article = CConfig::getDayiArticleMode();
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            CConfig::setDayiArticleMode(TRUE);
+            auto direct = [&](UINT code, WCHAR key, bool hidden) {
+                _KEYSTROKE_STATE state = {};
+                engine.IsVirtualKeyNeed(code,&key,TRUE,CANDIDATE_MODE::CANDIDATE_ORIGINAL,
+                    FALSE,1,0,&state,hidden);
+                return state.Function == KEYSTROKE_FUNCTION::FUNCTION_ADDRESS_DIRECT_INPUT
+                    ? engine.GetDayiAddressChar(key) : WCHAR(0);
+            };
+            auto comma = direct(VK_OEM_7,L'\'',true);
+            auto stop = direct(VK_OEM_4,L'[',true);
+            auto visible = direct(VK_OEM_4,L'[',false);
+            CConfig::setDayiArticleMode(FALSE);
+            auto road = direct(VK_OEM_4,L'[',true);
+            CConfig::setDayiArticleMode(article);
+            Global::imeMode = mode;
+            Assert::IsTrue(comma == L'，' && stop == L'。');
+            Assert::IsTrue(visible == 0 && road == L'路');
+        }
+
+        TEST_METHOD(SmartSelectionInlineKeys)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            const BOOL page = CConfig::GetSpaceAsPageDown();
+            CConfig::SetSpaceAsPageDown(TRUE);
+            auto action = [&](UINT code, bool hidden) {
+                WCHAR key = code == VK_SPACE ? L' ' : 0;
+                _KEYSTROKE_STATE state = {};
+                engine.IsVirtualKeyNeed(code,&key,TRUE,CANDIDATE_MODE::CANDIDATE_ORIGINAL,
+                    FALSE,50,1,&state,hidden);
+                return state.Function;
+            };
+            auto hiddenSpace = action(VK_SPACE,true);
+            auto visibleSpace = action(VK_SPACE,false);
+            CConfig::SetSpaceAsPageDown(page);
+            Assert::IsTrue(action(VK_BACK,true) == KEYSTROKE_FUNCTION::FUNCTION_BACKSPACE);
+            Assert::IsTrue(action(VK_BACK,false) == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
+            Assert::IsTrue(hiddenSpace == KEYSTROKE_FUNCTION::FUNCTION_CONVERT);
+            Assert::IsTrue(visibleSpace == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_DOWN);
+            Assert::IsTrue(action(VK_DOWN,true) == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN);
+            Assert::IsTrue(action(VK_RETURN,true) == KEYSTROKE_FUNCTION::FUNCTION_CONVERT);
+            Assert::IsTrue(action(VK_ESCAPE,true) == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
+        }
+
+        TEST_METHOD(SmartSelectionSettings)
+        {
+            int previous = CConfig::GetSmartBufferMode();
+            for (int mode=-1; mode<=4; ++mode)
+            {
+                CConfig::SetSmartBufferMode(mode);
+                Assert::AreEqual(mode<0 || mode>3 ? 32u : (8u<<mode),unsigned(CConfig::SmartBufferLimit()));
+            }
+            CConfig::SetSmartBufferMode(previous);
+            int original = CConfig::GetPreselectCandidate();
+            for (int mode = -1; mode <= 3; ++mode)
+            {
+                CConfig::SetPreselectCandidate(mode);
+                Assert::AreEqual(mode <= 0 || mode > 2 ? 0 : mode,CConfig::GetPreselectCandidate());
+            }
+            CConfig::SetPreselectCandidate(original);
+        }
+
+        TEST_METHOD(PhoneticPunctuationTable)
+        {
+            Smart::Text path = _CRT_WIDE(__FILE__);
+            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\bpmf-punctuations.cin";
+            const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+            PhoneticPunctuation table(path,locale);
+            _T_RadicalMap main;
+            table.merge(main);
+            auto lookup = [&](WCHAR key, bool eten) {
+                CDIMEArray<CCandidateListItem> items;
+                table.collect(key,eten,&items);
+                Smart::Words words;
+                for (UINT i=0; i<items.Count(); ++i)
+                {
+                    auto& word = items.GetAt(i)->_ItemString;
+                    words.emplace_back(word.Get(),word.GetLength());
+                }
+                return words;
+            };
+            Assert::AreEqual(5u, unsigned(table.radicals.size()));
+            for (bool eten : {false,true})
+            {
+                Assert::IsTrue(lookup(L'<',eten) == Smart::Words{L"，",L"、",L"；",L"："});
+                Assert::IsTrue(lookup(L'>',eten) == Smart::Words{L"。",L"？",L"！",L"…"});
+                Assert::IsTrue(lookup(L':',eten) == Smart::Words{L"：",L"；"});
+                Assert::IsTrue(lookup(L',',eten).empty() && lookup(L'.',eten).empty());
+                Assert::IsTrue(lookup(L'?',eten).empty() && lookup(L'*',eten).empty());
+                auto symbols = lookup(L'`',eten);
+                Assert::AreEqual(1129u,unsigned(symbols.size()));
+                Assert::IsTrue(symbols.front()==L"「" && symbols[53]==L"　" && symbols.back()==L"𝙯");
+            }
+            Assert::IsTrue(lookup(L'"',false) == Smart::Words{L"；"});
+            Assert::IsTrue(lookup(L'"',true) == Smart::Words{L"、"});
+            WCHAR existing[] = L"原";
+            main[L'<'] = existing;
+            table.merge(main);
+            Assert::IsTrue(!table.contains(L'<') && table.radicals.at(L'<')==existing);
+            main.clear();
+            table.merge(main);
+            using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;
+            auto previous = CConfig::GetShiftEnglishPunctuationMode();
+            int select = CConfig::GetPreselectCandidate();
+            const BOOL originalPunctuation = CConfig::GetPhoneticPunctuation();
+            bool valid = true;
+            for (int i=0; i<3; ++i)
+            {
+                CConfig::SetPreselectCandidate(i);
+                for (auto mode : {Mode::CAPS_OFF_BASE,Mode::CAPS_OFF_SHIFTED,Mode::ALWAYS_SHIFTED})
+                {
+                    CConfig::SetShiftEnglishPunctuationMode(mode);
+                    for (BOOL enabled : {FALSE,TRUE})
+                    {
+                        CConfig::SetPhoneticPunctuation(enabled);
+                        for (wchar_t key : {L'<',L'>'})
+                            valid &= (table.contains(key) && CConfig::GetPhoneticPunctuation()!=FALSE) == (enabled!=FALSE);
+                    }
+                    valid &= CConfig::UseShiftedPunctuation(false) == (mode!=Mode::CAPS_OFF_BASE);
+                    valid &= CConfig::UseShiftedPunctuation(true) == (mode!=Mode::CAPS_OFF_SHIFTED);
+                }
+            }
+            CConfig::SetPhoneticPunctuation(originalPunctuation);
+            CConfig::SetPreselectCandidate(select);
+            CConfig::SetShiftEnglishPunctuationMode(previous);
+            Assert::IsTrue(valid);
+        }
+
+        TEST_METHOD(SmartPhoneticLookupTiming)
+        {
+            Smart::Text path = _CRT_WIDE(__FILE__);
+            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\";
+            CPhoneticFile file(2,true);
+            Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
+            CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            Smart::Model model(path+L"Phrase.db");
+            Assert::IsTrue(model.beginRead());
+            Smart::Model::Read transaction{model};
+            for (Smart::Text code : {L"u4",L"g4",L"ru4",L"wu0"})
+            {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                LARGE_INTEGER start, end, frequency;
+                QueryPerformanceFrequency(&frequency);
+                QueryPerformanceCounter(&start);
+                CStringRange key;
+                key.Set(code.c_str(),code.size());
+                CDIMEArray<CCandidateListItem> items;
+                engine.CollectWord(&key,&items);
+                Smart::Unit unit;
+                unit.key = code;
+                for (UINT i=0; i<items.Count(); ++i)
+                {
+                    const auto& word = items.GetAt(i)->_ItemString;
+                    unit.words.emplace_back(word.Get(),word.GetLength());
+                    unit.readingScores.push_back(log10(file.ReadingShare(word.Get(),word.GetLength(),code.c_str(),code.size())));
+                }
+                Assert::IsFalse(unit.words.empty(),code.c_str());
+                auto selected = Smart::revise(model,buffer,unit.words,unit.readingScores,code);
+                QueryPerformanceCounter(&end);
+                Assert::IsTrue(selected < unit.words.size() && bool(model) && buffer.graph != nullptr);
+                Logger::WriteMessage((code+L" candidates="+std::to_wstring(unit.words.size())+
+                    L" us="+std::to_wstring((end.QuadPart-start.QuadPart)*1000000/frequency.QuadPart)+L"\n").c_str());
+            }
+        }
+
+        TEST_METHOD(SmartMenuBoundsAndSelection)
+        {
+            Smart::Buffer b;
+            b.phonetic = true;
+            b.append({{L"雨",L"語"}});
+            b.append({{L"具",L"句"}});
+            b.units[0].segmentEnd = false;
+            b.menu = {{L"語句",0,{1,1}}, {L"雨具",0,{0,0}}, {L"具",1,{0}}};
+            Assert::AreEqual(1u,b.menuSelection());
+            b.units[0].segmentEnd = true;
+            Assert::AreEqual(2u,b.menuSelection());
+            b.menu = {{L"語句",0,{1,9}}, {L"雨具",1,{0,0}}};
+            b.choose(0);
+            b.choose(1);
+            Assert::IsTrue(b.text()==L"雨具" && !b.units[0].locked && !b.current().locked);
+            b.menu.resize(1);
+            b.choose(1);
+            Assert::IsFalse(b.current().locked);
+            b.erase();
+            Assert::IsTrue(b.menu.empty());
+            b.menu = {{L"語",0,{1}}};
+            b.append({{L"具"}});
+            Assert::IsTrue(b.menu.empty());
+        }
+
+        TEST_METHOD(SmartPhoneticPassage)
+        {
+            Smart::Text path = _CRT_WIDE(__FILE__);
+            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\";
+            CPhoneticFile file(0);
+            Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
+            CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            Smart::Model model(path+L"Phrase.db");
+            Assert::IsTrue(model.beginRead());
+            unsigned total = 0, correct = 0;
+            auto replay = [&](const Smart::Words& keys,const Smart::Text& expected) {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                for (const auto& code : keys)
+                {
+                    CStringRange key;
+                    key.Set(code.c_str(),code.size());
+                    CDIMEArray<CCandidateListItem> items;
+                    engine.CollectWord(&key,&items);
+                    Smart::Unit unit;
+                    unit.key = code;
+                    for (UINT i=0; i<items.Count(); ++i)
+                    {
+                        const auto& word = items.GetAt(i)->_ItemString;
+                        unit.words.emplace_back(word.Get(),word.GetLength());
+                        unit.readingScores.push_back(log10(file.ReadingShare(word.Get(),word.GetLength(),code.c_str(),code.size())));
+                    }
+                    Assert::IsFalse(unit.words.empty(),code.c_str());
+                    unit.selected = Smart::revise(model,buffer,unit.words,unit.readingScores,code);
+                    buffer.append(std::move(unit));
+                }
+                const auto actual = buffer.text();
+                Assert::AreEqual(expected.size(),actual.size());
+                for (size_t i=0; i<expected.size(); ++i)
+                {
+                    ++total;
+                    if (actual[i]==expected[i]) ++correct;
+                }
+                if (expected.find(L"和東部")!=Smart::Text::npos)
+                    Assert::IsTrue(actual.find(L"和東部")!=Smart::Text::npos,actual.c_str());
+            };
+            replay({L"5j/",L"u;",L"fu4",L"vu;4",L"gj3",L"rup",L"wu0",L"1ul3",L"g4"},L"中央氣象署今天表示");
+            replay({L"g.4",L"2l4",L"2j/",L"1o3",L"ru4",L"z/",L"u/3",L"vu;3"},L"受到東北季風影響");
+            replay({L"1o3",L"1j4",L"ck6",L"2j/",L"1j4",L"2u4",L"fm",L"au/6",L"wu0",L"dk3",L"s/6",L"tj",L"vu04",L"2j03",L"504",L"ru;4",L"m3"},L"北部和東部地區明天可能出現短暫降雨");
+            replay({L"fu/",L"tp6",L"fu4",L"jp",L"ru;",L"1u3",L"rup",L"wu0",L"2u",L"n0",L"2j4"},L"清晨氣溫將比今天低三度");
+            replay({L"fu4",L"vu;4",L"gj3",L"wu6",L"vu/3",L"aup6",L"5j/4",L"j94",L"tj",L"g6",L"ru4",L"2k6",L"vu,6",L"294",L"m3",L"rm4"},L"氣象署提醒民眾外出時記得攜帶雨具");
+            replay({L"g0",L"fm",L"2l4",L"xj4",L"g",L"cj86"},L"山區道路濕滑");
+            replay({L"fu/3",L"ru84",L"g3",L"bp6",L"ru03",L"nj4",L"a04",L"vu/6"},L"請駕駛人減速慢行");
+            replay({L"rul",L"wj/",L"rm6",L"u,3",L"ru;",L"ru8",L"q94",L"bp6",L"xu4"},L"交通局也將加派人力");
+            replay({L"jo6",L"t6",L"tk",L"504",L"5.",L"1u0",L"2k7",L"rul",L"wj/",L"54",L"vm4"},L"維持車站周邊的交通秩序");
+            Assert::AreEqual(95u,total);
+            Logger::WriteMessage((L"Phonetic: "+std::to_wstring(correct)+L"/95").c_str());
+            Assert::IsTrue(correct>=91);
+        }
+
+        TEST_METHOD(SmartSelectionDatabase)
+        {
+            wchar_t source[MAX_PATH] = {}, dir[MAX_PATH] = {}, file[MAX_PATH] = {};
+            if (!GetEnvironmentVariableW(L"DIME_TEST_PHRASE_DB", source, MAX_PATH))
+            {
+                Smart::Text path = _CRT_WIDE(__FILE__);
+                path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\Phrase.db";
+                Assert::IsTrue(SUCCEEDED(StringCchCopyW(source,MAX_PATH,path.c_str())));
+            }
+            Assert::IsTrue(GetTempPathW(MAX_PATH,dir) > 0 && GetTempFileNameW(dir,L"ime",0,file) != 0);
+            struct Cleanup { const wchar_t* path; ~Cleanup() { DeleteFileW(path); } } cleanup{file};
+            Assert::IsTrue(CopyFileW(source,file,FALSE) != 0);
+            {
+                Smart::Sql sql;
+                sqlite3* db = nullptr;
+                char path8[MAX_PATH*4] = {};
+                Assert::IsTrue(WideCharToMultiByte(CP_UTF8,0,file,-1,path8,sizeof(path8),nullptr,nullptr)>0);
+                Assert::AreEqual(SQLITE_OK,sql.open_v2(path8,&db,SQLITE_OPEN_READWRITE,nullptr));
+                int rc = sql.exec(db,"DELETE FROM ngram WHERE context LIKE '@%' OR context LIKE '~%';PRAGMA user_version=1;"
+                    "INSERT INTO ngram VALUES('','test',NULL,4,2);",nullptr,nullptr,nullptr);
+                sql.close(db);
+                Assert::AreEqual(SQLITE_OK,rc);
+                Smart::Model upgraded(file,source);
+                Assert::AreEqual(3,upgraded.number("PRAGMA user_version"));
+                Assert::IsTrue(upgraded.number("SELECT count(*) FROM ngram WHERE context LIKE '~%'")>80000);
+                Assert::AreEqual(4,upgraded.lookup(L"",L"test").uses);
+                Assert::AreEqual(2,upgraded.lookup(L"",L"test").order);
+            }
+            {
+                Smart::Model installed(file,{},true);
+                Assert::IsTrue(bool(installed));
+                Assert::IsTrue(installed.sync(L"人",{L"甲"}));
+                Assert::AreEqual(0,installed.lookup(L"",L"人甲").order);
+                Assert::IsFalse(installed.learnChoices({L"天氣"}));
+                Assert::IsTrue(installed.beginRead());
+                Smart::Model::Read transaction{installed};
+                Smart::Buffer sample;
+                sample.phonetic = true;
+                sample.append({{L"天"}});
+                sample.current().key = L"wu0";
+                sample.append({{L"氣"}});
+                sample.current().key = L"fu4";
+                Smart::options(sample,installed);
+                Assert::IsTrue(!sample.menu.empty() && sample.menu.front().word == L"天氣");
+                Assert::IsTrue(sample.mark(false));
+                Assert::IsFalse(installed.addPhrase(sample));
+            }
+            Smart::Model model(file);
+            Assert::IsTrue(bool(model));
+            Assert::AreEqual(30,model.number("PRAGMA busy_timeout"));
+            {
+                Smart::Sql sql;
+                sqlite3* writer = nullptr;
+                char name[MAX_PATH*4] = {};
+                Assert::IsTrue(WideCharToMultiByte(CP_UTF8,0,file,-1,name,sizeof(name),nullptr,nullptr)>0);
+                Assert::AreEqual(SQLITE_OK,sql.open_v2(name,&writer,SQLITE_OPEN_READWRITE,nullptr));
+                const int locked = sql.exec(writer,"BEGIN IMMEDIATE",nullptr,nullptr,nullptr);
+                const bool written = model.sync(L"測",{L"試鎖定"});
+                sql.exec(writer,"ROLLBACK",nullptr,nullptr,nullptr);
+                sql.close(writer);
+                Assert::AreEqual(SQLITE_OK,locked);
+                Assert::IsFalse(written);
+                Assert::IsTrue(model.sync(L"測",{L"試鎖定"}));
+                Assert::IsTrue(model.sync(L"測",{}));
+            }
+            Assert::IsTrue(model.lookup(L"@wu0 fu4",L"天氣").base > -100);
+            Smart::Buffer sound;
+            sound.phonetic = true;
+            sound.append({{L"雨",L"語"}});
+            sound.current().key = L"m3";
+            sound.append({{L"具",L"句"}});
+            sound.current().key = L"rm4";
+            Smart::options(sound,model);
+            Assert::IsTrue(std::is_sorted(sound.menu.begin(),sound.menu.end(),[](const Smart::Option& a,const Smart::Option& b) {
+                if (a.indices.size()!=b.indices.size()) return a.indices.size()>b.indices.size();
+                return a.score>b.score;
+            }));
+            auto option = std::find_if(sound.menu.begin(),sound.menu.end(),
+                [](const Smart::Option& o){return o.word==L"雨具";});
+            Assert::IsTrue(option!=sound.menu.end());
+            Assert::IsTrue(Smart::contextChoices(sound).empty());
+            sound.choose(unsigned(option-sound.menu.begin()));
+            Assert::IsTrue(sound.text()==L"雨具" && sound.units.front().locked && sound.current().locked);
+            sound.learningBlocked = true;
+            Assert::IsTrue(Smart::corrections(sound).empty() && Smart::contextChoices(sound).empty());
+            sound.learningBlocked = false;
+            auto recorded = Smart::contextChoices(sound);
+            Assert::IsTrue(recorded.size()==1 && recorded.front().first==L"@m3 rm4");
+            Assert::IsTrue(model.learnChoices({},{{L"@m3 rm4",L"語句"},{L"帶",L"@m3 rm4:語句"}}));
+            Assert::IsTrue(model.learnChoices({},recorded));
+            Assert::IsTrue(model.learnChoices({},{{L"帶",L"@m3 rm4:雨具"}}));
+            Assert::AreEqual(0,model.lookup(L"@m3 rm4",L"語句").uses);
+            Assert::AreEqual(0,model.lookup(L"帶",L"@m3 rm4:語句").uses);
+            Assert::AreEqual(1,model.lookup(L"帶",L"@m3 rm4:雨具").uses);
+            sound = {};
+            sound.phonetic = true;
+            sound.append({{L"語",L"雨"}});
+            sound.current().key = L"m3";
+            Assert::AreEqual(1u,Smart::revise(model,sound,{L"句",L"具"},{},L"rm4"));
+            sound.append({{L"句",L"具"},1});
+            Assert::IsTrue(sound.text()==L"雨具" && Smart::firstSegment(sound)==2);
+            sound.cursor = 0;
+            sound.append({{L"天"}});
+            Assert::IsTrue(sound.text()==L"雨天具");
+            sound.erase();
+            Assert::IsTrue(sound.text()==L"雨具");
+            sound.current().key = L"m3";
+            sound.cursor = 1;
+            sound.current().key = L"rm4";
+            sound.append({{L"。",L"？",L"！",L"…"}});
+            sound.current().punctuation = true;
+            Assert::IsTrue(sound.current().words.front()==L"。");
+            Assert::IsFalse(sound.mark(false));
+            Smart::Graph separated;
+            separated.build(model,sound);
+            Assert::AreEqual(3u,unsigned(separated.layers.size()));
+            sound.units[0].selected = 0;
+            sound.units[1].selected = 0;
+            Smart::revise(model,sound,{L"天"},{},L"wu0");
+            Assert::IsTrue(sound.text()==L"語句。");
+            Assert::AreEqual(3u,unsigned(sound.graph->skipped));
+            Assert::IsTrue(Smart::contextChoices(sound).empty());
+            Assert::IsTrue(model.clearLearning());
+            Assert::AreEqual(0,model.lookup(L"@m3 rm4",L"雨具").uses);
+            Smart::Buffer marked;
+            marked.phonetic = true;
+            marked.append({{L"甲"}});
+            marked.current().key = L"ru83";
+            marked.append({{L"乙"}});
+            marked.current().key = L"u3";
+            Assert::IsFalse(model.addPhrase(marked));
+            Assert::IsTrue(marked.mark(false) && marked.marked());
+            Assert::IsTrue(marked.mark(true) && !marked.marked());
+            Assert::IsTrue(marked.mark(false));
+            marked.learningBlocked = true;
+            Assert::IsFalse(model.addPhrase(marked));
+            Assert::AreEqual(0,model.lookup(L"@ru83 u3",L"甲乙").order);
+            marked.learningBlocked = false;
+            Assert::IsTrue(model.addPhrase(marked));
+            Assert::IsTrue(!marked.marked() && marked.units[0].locked && marked.units[1].locked);
+            Assert::IsTrue(model.clearLearning());
+            Assert::AreEqual(1,model.lookup(L"@ru83 u3",L"甲乙").order);
+            for (int n=0; n<7; ++n) { marked.append({{L"乙"}}); marked.current().key=L"u3"; }
+            for (int n=0; n<7; ++n) Assert::IsTrue(marked.mark(false));
+            Assert::IsFalse(marked.mark(false));
+            Smart::Buffer pending;
+            pending.append({{L"市",L"是",L"事",L"世"}});
+            Assert::AreEqual(0u,Smart::revise(model,pending,{L"界",L"借",L"介"}));
+            Assert::IsTrue(pending.text() == L"世");
+            pending.append({{L"界",L"借"}});
+            Assert::IsTrue(pending.text() == L"世界");
+            pending.erase();
+            Assert::IsTrue(pending.text() == L"市");
+            pending.choose(0);
+            Smart::revise(model,pending,{L"界",L"借"});
+            Assert::IsTrue(pending.text() == L"市");
+            Smart::Words xie = {L"協",L"鞋",L"斜",L"脅",L"諧",L"邪",L"偕",L"頡",L"挾",L"絜",L"攜"};
+            Smart::Buffer carry;
+            carry.append({xie});
+            Assert::AreEqual(1u,Smart::revise(model,carry,{L"代",L"帶"}));
+            Assert::IsTrue(carry.text() == L"攜");
+            carry.choose(1);
+            Smart::revise(model,carry,{L"帶"});
+            Assert::IsTrue(carry.text() == L"鞋");
+            Smart::Buffer sky;
+            sky.before = L"天";
+            Smart::Words later(10,L"甲");
+            later.push_back(L"氣");
+            Assert::AreEqual(10u,Smart::revise(model,sky,later));
+            later.resize(132,L"甲");
+            Assert::AreEqual(10u,Smart::revise(model,sky,later));
+            Assert::IsTrue(model.lookup(L"",L"天氣").base > -100);
+            Assert::AreEqual(1u,Smart::revise(model,sky,{L"企",L"氣",L"器"}));
+            Assert::IsTrue(model.sync(L"人",{L"甲",L"乙"}));
+            Assert::IsTrue(model.sync(L"人",{L"甲",L"乙"}));
+            Assert::IsTrue(model.complete(L"人").front() == L"甲");
+            Assert::IsTrue(model.learnChoices({L"人乙"}));
+            Assert::IsTrue(model.complete(L"人").front() == L"乙");
+            Assert::IsTrue(model.sync(L"人",{}));
+            Assert::AreEqual(0,model.lookup(L"",L"人乙").order);
+            Assert::AreEqual(1,model.lookup(L"",L"人乙").uses);
+            Smart::Model other(file);
+            Assert::AreEqual(1,other.lookup(L"",L"人乙").uses);
+            Smart::Buffer weather;
+            weather.append({{L"路"}});
+            weather.append({{L"失",L"濕"}});
+            weather.append({{L"華",L"滑"}});
+            Assert::IsTrue(Smart::corrections(weather).empty());
+            weather.cursor = 1;
+            weather.choose(1);
+            weather.cursor = 2;
+            weather.choose(1);
+            auto choices = Smart::corrections(weather);
+            Assert::IsTrue(choices.size() == 1 && choices[0] == L"濕滑");
+            Assert::IsTrue(other.learnChoices(choices));
+            Smart::Model reopened(file);
+            Assert::AreEqual(1,reopened.lookup(L"",L"濕滑").uses);
+            weather = {};
+            weather.append({{L"失",L"濕"}});
+            Assert::AreEqual(1u,Smart::revise(reopened,weather,{L"華",L"滑"}));
+            Assert::IsTrue(weather.text() == L"濕");
+            Assert::IsTrue(other.clearLearning());
+            Assert::AreEqual(0,other.lookup(L"",L"濕滑").uses);
+            Assert::AreEqual(0,other.lookup(L"",L"人乙").uses);
+            Assert::IsTrue(other.lookup(L"",L"天氣").base > -100);
+            Assert::IsFalse(bool(Smart::Model(Smart::Text(file)+L".missing")));
         }
 
         TEST_METHOD(Issue129_SingleUnicodeCharacter)

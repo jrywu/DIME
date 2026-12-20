@@ -2282,6 +2282,8 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 	CheckDlgButton(hDlg, IDC_CHECKBOX_ARRAY_FORCESP, (_arrayForceSP) ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(hDlg, IDC_CHECKBOX_ARRAY_NOTIFYSP, (_arrayNotifySP) ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(hDlg, IDC_CHECKBOX_PHRASE, (_makePhrase) ? BST_CHECKED : BST_UNCHECKED);
+	EnableWindow(GetDlgItem(hDlg, IDC_CHECKBOX_PHRASE), _preselectCandidate != 2);
+	EnableWindow(GetDlgItem(hDlg, IDC_CHECKBOX_AUTOCOMPOSE), _preselectCandidate != 2);
 
 	CheckDlgButton(hDlg, IDC_RADIO_KEYBOARD_OPEN, (_activatedKeyboardMode) ? BST_CHECKED : BST_UNCHECKED);
 	if (!IsDlgButtonChecked(hDlg, IDC_RADIO_KEYBOARD_OPEN))

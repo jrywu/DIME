@@ -75,7 +75,12 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
     if (pKeyStateCategory)
     {
         KeyHandlerEditSessionDTO keyHandlerEditSessioDTO(ec, _pContext, _uCode, _wch, _KeyState.Function);
-        hResult = pKeyStateCategory->KeyStateHandler(_KeyState.Function, keyHandlerEditSessioDTO);
+        try
+        {
+            hResult = pKeyStateCategory->KeyStateHandler(_KeyState.Function, keyHandlerEditSessioDTO);
+        }
+        catch (const std::bad_alloc&) { hResult = E_OUTOFMEMORY; }
+        catch (...) { hResult = E_FAIL; }
 
         pKeyStateCategory->Release();
         pKeyStateCategoryFactory->Release();

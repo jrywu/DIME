@@ -222,7 +222,7 @@ HRESULT CUIPresenter::ToShowUIWindows()
 {
 	debugPrint(L"CUIPresenter::ToShowUIWindows()");
     _MoveUIWindowsToTextExt();
-    if (_pCandidateWnd && !_candidateHiddenByLayout) _pCandidateWnd->_Show(TRUE);
+    if (_pCandidateWnd && !_candidateHiddenByLayout && !_inlinePreview) _pCandidateWnd->_Show(TRUE);
 	// Re-show any compositional-hint slot that was created but is currently hidden.
 	// Mode-state slot (NOTIFY_CHN_ENG) is excluded — its visibility is driven by
 	// its own delay-/auto-hide timers, not by candidate-window UI cycling.
@@ -680,6 +680,7 @@ void CUIPresenter::_EndCandidateList()
     if (_endingCandidates)
         return;
     _endingCandidates = true;
+    _inlinePreview = false;
     _worksheet = {};
     EndUIElement();
 	_ClearCandidateList();
@@ -904,7 +905,7 @@ BOOL CUIPresenter::_SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL 
 {
 	debugPrint(L"CUIPresenter::_SetCandidateSelection(), selectedIndex = %d, isNotify = %d", selectedIndex, isNotify);
 	if(_pCandidateWnd == nullptr) return FALSE;
-    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify, preselected);
+    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify, preselected, _inlinePreview);
     if (ret)
     {
         if (_isShowMode)
@@ -998,7 +999,7 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect)
         return;
     }
     _LayoutChangeNotification(lpRect, false);
-    if (_candidateHiddenByLayout && _pCandidateWnd)
+    if (_candidateHiddenByLayout && _pCandidateWnd && !_inlinePreview)
     {
         _candidateHiddenByLayout = false;
         _pCandidateWnd->_Show(TRUE);

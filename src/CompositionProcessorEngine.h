@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "KeyHandlerEditSession.h"
 #include "BaseStructure.h"
 #include "File.h"
+#include "PhoneticPunctuation.h"
 #include "define.h"
 
 #ifdef DIME_UNIT_TESTING
@@ -77,6 +78,8 @@ public:
     IME_MODE GetImeMode() { return _imeMode; }
 
     _T_RadicalMap* GetRadicalMap(IME_MODE imeMode) {
+        if (imeMode == IME_MODE::IME_MODE_PHONETIC && _punctuation && !_punctuation->radicals.empty())
+            return &_punctuation->radicals;
         if (_pTableDictionaryEngine[(UINT)imeMode])
             return _pTableDictionaryEngine[(UINT)imeMode]->GetRadicalMap();
         else return nullptr;
@@ -89,14 +92,30 @@ public:
   
 
 #ifndef DIMESettings
-	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState);
+	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState, bool inlinePreview = false);
 
     BOOL AddVirtualKey(WCHAR wch);
+    bool IsPhoneticPunctuation(WCHAR key) const;
+    bool OpensSymbolList() const
+    {
+        return HasPhoneticPunctuation() && *_keystrokeBuffer.Get() == L'`';
+    }
+    bool HasPhoneticPunctuation() const
+    {
+        return _keystrokeBuffer.GetLength() == 1 && _keystrokeBuffer.Get() &&
+            IsPhoneticPunctuation(*_keystrokeBuffer.Get());
+    }
     void RemoveVirtualKey(DWORD_PTR dwIndex);
     void PurgeVirtualKey();
 
     DWORD_PTR GetVirtualKeyLength() { return _keystrokeBuffer.GetLength(); }
     WCHAR GetVirtualKey(DWORD_PTR dwIndex);
+    double PhoneticReadingShare(const CCandidateListItem& item) const
+    {
+        auto file = GetDictionaryFile();
+        return file ? file->ReadingShare(item._ItemString.Get(),item._ItemString.GetLength(),
+            item._FindKeyCode.Get(),item._FindKeyCode.GetLength()) : 1;
+    }
 
 
 	void GetReadingString(_Inout_ CStringRange *pReadingString, _Inout_opt_ BOOL *pIsWildcardIncluded, _In_opt_ CStringRange *pKeyCode = nullptr);
@@ -167,6 +186,7 @@ public:
 #endif // DIMESettings
 private:
 
+    PhoneticPunctuation* _punctuation = nullptr;
     int _phoneticScope = -1;
     __int64 _phoneModified = -1;
     bool _useImportedPhone = false;

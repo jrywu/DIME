@@ -99,7 +99,7 @@ public:
 	DWORD _GetSelectedCandidateKeyCode(_Inout_opt_ const WCHAR **ppwchCandidateString);
 
     BOOL _MoveSelection(_In_ int offSet, _In_ BOOL isNotify);
-    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false);
+    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false, bool inlinePreview = false);
     void _SetSelection(_In_ int nIndex);
     BOOL _MovePage(_In_ int offSet, _In_ BOOL isNotify);
     BOOL _SetSelectionInPage(int nPos);

@@ -50,6 +50,8 @@ enum SettingsControlId {
     CTRL_AUTO_COMPOSE,
     CTRL_CLEAR_ON_BEEP,
     CTRL_MAKE_PHRASE,
+    CTRL_SMART_BUFFER,
+    CTRL_PHONETIC_PUNCTUATION,
     CTRL_PRESELECT_CANDIDATE,
     CTRL_HORIZONTAL_CANDIDATE,
     CTRL_CUSTOM_TABLE_PRIORITY,
@@ -124,7 +126,9 @@ struct SettingsSnapshot {
     BOOL doBeepNotify;
     BOOL doBeepOnCandi;
     BOOL makePhrase;
-    BOOL preselectCandidate;
+    int smartBufferMode;
+    BOOL phoneticPunctuation;
+    int preselectCandidate;
     BOOL horizontalCandidate;
     BOOL customTablePriority;
     BOOL arrowKeySWPages;

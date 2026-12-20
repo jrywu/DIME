@@ -119,6 +119,8 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.doBeepNotify            = CConfig::GetDoBeepNotify();
     snap.doBeepOnCandi           = CConfig::GetDoBeepOnCandi();
     snap.makePhrase              = CConfig::GetMakePhrase();
+    snap.phoneticPunctuation = CConfig::GetPhoneticPunctuation();
+    snap.smartBufferMode = CConfig::GetSmartBufferMode();
     snap.preselectCandidate              = CConfig::GetPreselectCandidate();
     snap.horizontalCandidate              = CConfig::GetHorizontalCandidate();
     snap.customTablePriority     = CConfig::getCustomTablePriority();
@@ -167,6 +169,8 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetDoBeepNotify(snap.doBeepNotify);
     CConfig::SetDoBeepOnCandi(snap.doBeepOnCandi);
     CConfig::SetMakePhrase(snap.makePhrase);
+    CConfig::SetSmartBufferMode(snap.smartBufferMode);
+    CConfig::SetPhoneticPunctuation(snap.phoneticPunctuation);
     CConfig::SetPreselectCandidate(snap.preselectCandidate);
     CConfig::SetHorizontalCandidate(snap.horizontalCandidate);
     CConfig::setCustomTablePriority(snap.customTablePriority);
@@ -202,7 +206,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_AUTO_COMPOSE:        s.autoCompose = isOn; break;
     case CTRL_CLEAR_ON_BEEP:       s.clearOnBeep = isOn; break;
     case CTRL_MAKE_PHRASE:         s.makePhrase = isOn; break;
-    case CTRL_PRESELECT_CANDIDATE:         s.preselectCandidate = isOn; break;
+    case CTRL_PHONETIC_PUNCTUATION: s.phoneticPunctuation = isOn; break;
     case CTRL_HORIZONTAL_CANDIDATE:         s.horizontalCandidate = isOn; break;
     case CTRL_CUSTOM_TABLE_PRIORITY: s.customTablePriority = isOn; break;
     case CTRL_ARROW_KEY_SW_PAGES:  s.arrowKeySWPages = isOn; break;
@@ -542,6 +546,8 @@ int SettingsModel::ModeToIndex(IME_MODE mode)
 void SettingsModel::SyncComboToSnapshot(SettingsSnapshot& s, SettingsControlId id, int sel)
 {
     switch (id) {
+    case CTRL_SMART_BUFFER:        s.smartBufferMode = sel; break;
+    case CTRL_PRESELECT_CANDIDATE: s.preselectCandidate = sel; break;
     case CTRL_CHARSET_SCOPE:       s.charsetScope = sel; break;
     case CTRL_NUMERIC_PAD:         s.numericPad = sel; break;
     case CTRL_PHONETIC_KB:         s.phoneticKeyboardLayout = sel; break;

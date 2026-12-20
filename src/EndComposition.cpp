@@ -91,6 +91,9 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     _compositionPrefix = {};
     auto* context = _pContext;
     _pComposition = nullptr;
+    _smart = {};
+    lastReadingString.Set(nullptr,0);
+    _smartDisplay.clear();
     _pContext = nullptr;
 
     if (isCalledFromDeactivate)

@@ -1255,8 +1255,20 @@ HWND SettingsWindow::FindControl(WindowData* wd, SettingsControlId id)
 // Map toggle control ID → snapshot bool field, update snapshot from checkbox state
 // SyncToggleToSnapshot moved to SettingsController.cpp — use SettingsModel::SyncToggleToSnapshot()
 
-static void UpdateArrayOptions(SettingsWindow::WindowData* wd)
+static void UpdateInputOptions(SettingsWindow::WindowData* wd)
 {
+    const bool smart = wd->snapshot.preselectCandidate == 2;
+    if (HWND h = SettingsWindow::FindControl(wd, CTRL_SMART_BUFFER)) EnableWindow(h, smart);
+    if (HWND h = SettingsWindow::FindControl(wd, CTRL_MAKE_PHRASE))
+    {
+        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
+        EnableWindow(h, !smart);
+    }
+    if (HWND h = SettingsWindow::FindControl(wd, CTRL_AUTO_COMPOSE))
+    {
+        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.autoCompose ? BST_CHECKED : BST_UNCHECKED, 0);
+        EnableWindow(h, !smart);
+    }
     if (wd->currentMode != IME_MODE::IME_MODE_ARRAY) return;
     const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(wd->snapshot.arrayScope));
     if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_AUTO_COMMIT))
@@ -1268,7 +1280,7 @@ static void UpdateArrayOptions(SettingsWindow::WindowData* wd)
 
 void SettingsWindow::ApplyAndSave(WindowData* wd)
 {
-    UpdateArrayOptions(wd);
+    UpdateInputOptions(wd);
     SettingsModel::ApplyToConfig(wd->snapshot);
     CConfig::WriteConfig(wd->currentMode);
 }
@@ -2790,8 +2802,18 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.clearOnBeep ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_MAKE_PHRASE)))
         SendMessage(h, BM_SETCHECK, s.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
+    if ((h = FindControl(wd, CTRL_SMART_BUFFER)))
+    {
+        const wchar_t* lengths[] = { L"8 字", L"16 字", L"32 字", L"64 字" };
+        ComboAddAndSelect(h, lengths, 4, s.smartBufferMode);
+    }
+    if ((h = FindControl(wd, CTRL_PHONETIC_PUNCTUATION)))
+        SendMessage(h, BM_SETCHECK, s.phoneticPunctuation ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_PRESELECT_CANDIDATE)))
-        SendMessage(h, BM_SETCHECK, s.preselectCandidate ? BST_CHECKED : BST_UNCHECKED, 0);
+    {
+        const wchar_t* modes[] = { L"手動選字", L"聯想預選", L"智慧選字" };
+        ComboAddAndSelect(h, modes, 3, s.preselectCandidate);
+    }
     if ((h = FindControl(wd, CTRL_HORIZONTAL_CANDIDATE)))
         SendMessage(h, BM_SETCHECK, s.horizontalCandidate ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_CUSTOM_TABLE_PRIORITY)))
@@ -2847,7 +2869,7 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.arraySingleQuoteCustomPhrase ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_ARRAY_AUTO_COMMIT)))
         SendMessage(h, BM_SETCHECK, s.arrayAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
-    UpdateArrayOptions(wd);
+    UpdateInputOptions(wd);
 }
 
 // ============================================================================

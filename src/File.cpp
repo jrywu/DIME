@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Private.h"
 #include "File.h"
 #include "BaseStructure.h"
+#include <algorithm>
 #include <ShlObj.h>   // SHGetSpecialFolderPathW — used by CMemoryFile::BuildCachePath
 
 //---------------------------------------------------------------------
@@ -309,10 +310,81 @@ namespace
     }
 }
 
+// 字頻包含同一個字的各種讀音。以各讀音在碼表的候選名次倒數估計比例。
+// 智慧選字載入碼表時建立索引。切換模式後也可以在首次查詢時補建。
+double CPhoneticFile::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength)
+{
+    if (!value || !key || !keyLength || !length || length > 2 || !_pReadBuffer) return 1;
+    if (!_ranked) BuildReadingIndex();
+    auto found = _readings.find(std::wstring(value,length));
+    if (found == _readings.end()) return 1;
+    double sum = 0, weight = 0;
+    for (const auto& item : found->second)
+    {
+        sum += item.second;
+        if (item.first.size() == keyLength && !_wcsnicmp(item.first.c_str(),key,keyLength))
+            weight += item.second;
+    }
+    return weight > 0 ? weight / sum : 1;
+}
+
+void CPhoneticFile::BuildReadingIndex()
+{
+    try
+    {
+        decltype(_readings) readings;
+        auto p = _pReadBuffer;
+        const auto end = p + _fileSize / sizeof(WCHAR);
+        bool mapping = false;
+        std::wstring last;
+        unsigned rank = 0;
+        while (p < end)
+        {
+            const auto line = p;
+            while (p < end && *p != L'\n') ++p;
+            const auto stop = p;
+            if (p < end) ++p;
+            if (stop-line >= 8 && !_wcsnicmp(line,L"%chardef",8))
+            {
+                auto arg = line+8;
+                while (arg < stop && (*arg == L' ' || *arg == L'\t')) ++arg;
+                mapping = stop-arg >= 5 && !_wcsnicmp(arg,L"begin",5);
+                continue;
+            }
+            if (!mapping || stop-line < 7 || *line != L'"') continue;
+            const auto split = std::find(line+1,stop,L'"');
+            if (split == stop) continue;
+            auto start = split+1;
+            while (start < stop && (*start == L' ' || *start == L'\t')) ++start;
+            if (stop-start < 3 || *start != L'"') continue;
+            ++start;
+            const size_t width = IS_HIGH_SURROGATE(*start) ? 2 : 1;
+            if (size_t(stop-start) <= width || start[width] != L'"') continue;
+            std::wstring code(line+1,split);
+            if (code != last) { rank = 0; last = code; }
+            readings[std::wstring(start,width)].emplace_back(code,1.0 / ++rank);
+        }
+        for (auto it = readings.begin(); it != readings.end();)
+        {
+            if (it->second.size() == 1) it = readings.erase(it);
+            else ++it;
+        }
+        _readings.swap(readings);
+        _ranked = true;
+    }
+    catch (...) { _ranked = false; }
+}
+
 BOOL CPhoneticFile::SetupReadBuffer()
 {
+    _ranked = false;
+    _readings.clear();
     if (!CFile::SetupReadBuffer()) return FALSE;
-    if (_scope == 2) return TRUE;
+    if (_scope == 2)
+    {
+        if (_eager) BuildReadingIndex();
+        return TRUE;
+    }
     // 原地篩選，再縮小緩衝區。保留檔頭、注音鍵名及索引指示。
     WCHAR* out = const_cast<WCHAR*>(_pReadBuffer);
     const WCHAR* p = _pReadBuffer;
@@ -343,6 +415,7 @@ BOOL CPhoneticFile::SetupReadBuffer()
         delete[] _pReadBuffer;
         _pReadBuffer = compact;
     }
+    if (_eager) BuildReadingIndex();
     return TRUE;
 }
 

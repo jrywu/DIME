@@ -516,8 +516,17 @@
         </Component>
 
         <!-- .cin input method table files -->
+        <Component Id="CmpPhraseDb" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\Phrase.db" KeyPath="yes" />
+        </Component>
+        <Component Id="CmpPhraseLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
+        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
+        </Component>
+        <Component Id="CmpCin_bpmf_punctuations" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\bpmf-punctuations.cin" KeyPath="yes" />
         </Component>
         <Component Id="CmpCin_TCFreq" Guid="*">
           <File Source="$(var.InstallerSourceDir)\TCFreq.cin" KeyPath="yes" />
@@ -597,7 +606,10 @@
       <ComponentRef Id="CmpDIMEArm64" />
       <ComponentRef Id="CmpDIMEx86" />
       <ComponentRef Id="CmpDIMESettings" />
+      <ComponentRef Id="CmpPhraseDb" />
+      <ComponentRef Id="CmpPhraseLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
+      <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />
       <ComponentRef Id="CmpCin_TCSC" />
       <ComponentRef Id="CmpCin_ArrayPhrase" />

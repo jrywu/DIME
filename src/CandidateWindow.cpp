@@ -1408,6 +1408,7 @@ void CCandidateWindow::_ClearList()
         }
     }
     _firstPagePreselection = -1;
+    _dontAdjustOnEmptyItemPage = FALSE;
     _currentSelection = 0;
     _candidateList.Clear();
     _PageIndex.Clear();
@@ -1587,7 +1588,7 @@ BOOL CCandidateWindow::_MoveSelection(_In_ int offSet, _In_ BOOL isNotify)
 //
 //----------------------------------------------------------------------------
 
-BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify, bool preselected)
+BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify, bool preselected, bool inlinePreview)
 {
     if (selectedIndex == -2)
     {
@@ -1608,8 +1609,9 @@ BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify,
     _firstPagePreselection = preselected ? selectedIndex : -1;
     _currentSelection = static_cast<UINT>(selectedIndex);
 
-    // 預選不改變分頁起點及數字鍵對應的候選字。
-    BOOL ret = preselected ? TRUE : _AdjustPageIndexForSelection();
+    // 智慧選字可標示任一頁的候選字。保留原分頁，讓數字鍵仍對應該頁的順序。
+    if (inlinePreview) _dontAdjustOnEmptyItemPage = TRUE;
+    BOOL ret = (preselected || inlinePreview) ? TRUE : _AdjustPageIndexForSelection();
 
     if (_pVScrollBarWnd && isNotify)
     {

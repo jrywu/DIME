@@ -1,0 +1,142 @@
+﻿#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace Smart
+{
+// 每組已輸入的字碼保留自己的候選字。使用者選過的字不再參與改選。
+struct Unit
+{
+    std::vector<std::wstring> words;
+    unsigned selected = 0;
+    unsigned initial = 0;
+    bool locked = false;
+    std::vector<double> readingScores;
+    std::wstring key;
+    size_t span = 0;
+    bool segmentEnd = true;
+    bool punctuation = false;
+    const std::wstring& value() const { return words[selected]; }
+};
+
+class Model;
+struct Graph;
+struct Option
+{
+    std::wstring word;
+    size_t start;
+    std::vector<unsigned> indices;
+    double score = 0;
+};
+struct Buffer
+{
+    std::vector<Unit> units;
+    std::shared_ptr<Graph> graph;
+    std::shared_ptr<Model> model;
+    std::vector<Option> menu;
+    bool learningBlocked = false;
+    bool phonetic = false;
+    size_t cursor = 0;
+    size_t anchor = std::wstring::npos;
+    bool marked() const { return anchor < units.size() && anchor != cursor; }
+    void unmark() { anchor = std::wstring::npos; }
+    size_t first() const { return anchor < cursor ? anchor : cursor; }
+    size_t last() const { return anchor < units.size() && anchor > cursor ? anchor : cursor; }
+    bool mark(bool right)
+    {
+        if (!phonetic || empty() || current().key.empty() || (right ? cursor+1>=units.size() : !cursor))
+            return false;
+        size_t next = right ? cursor+1 : cursor-1;
+        size_t origin = marked() ? anchor : cursor;
+        if (units[next].key.empty() || (next>origin ? next-origin : origin-next)>=8) return false;
+        anchor = origin;
+        cursor = next;
+        if (cursor==anchor) unmark();
+        return true;
+    }
+    std::wstring before;
+    bool empty() const { return units.empty(); }
+    Unit& current() { return units[cursor]; }
+    std::wstring text(size_t end = std::wstring::npos) const
+    {
+        std::wstring result;
+        for (size_t i = 0; i < units.size() && i < end; ++i) result += units[i].value();
+        return result;
+    }
+    void append(Unit unit)
+    {
+        menu.clear();
+        unmark();
+        if (phonetic && !empty() && cursor+1 < units.size())
+        {
+            graph.reset();
+            units.insert(units.begin() + cursor + 1, std::move(unit));
+            ++cursor;
+            return;
+        }
+        units.push_back(std::move(unit));
+        cursor = units.size()-1;
+    }
+    unsigned menuSelection() const
+    {
+        if (cursor >= units.size()) return 0;
+        if (menu.empty()) return units[cursor].selected;
+        size_t firstUnit = cursor, lastUnit = cursor;
+        while (firstUnit && !units[firstUnit-1].segmentEnd) --firstUnit;
+        while (lastUnit+1 < units.size() && !units[lastUnit].segmentEnd) ++lastUnit;
+        unsigned single = 0;
+        for (unsigned i=0; i<menu.size(); ++i)
+        {
+            const auto& item = menu[i];
+            if (item.start == cursor && item.indices.size()==1 && item.indices[0]==units[cursor].selected)
+                single = i;
+            if (item.start != firstUnit || item.indices.size()!=lastUnit-firstUnit+1) continue;
+            size_t j = 0;
+            while (j<item.indices.size() && item.indices[j]==units[firstUnit+j].selected) ++j;
+            if (j==item.indices.size()) return i;
+        }
+        return single;
+    }
+    void choose(unsigned index)
+    {
+        if (!menu.empty())
+        {
+            if (index >= menu.size()) return;
+            const auto& choice = menu[index];
+            if (choice.indices.empty() || choice.start >= units.size() ||
+                choice.indices.size() > units.size()-choice.start) return;
+            for (size_t i=0; i<choice.indices.size(); ++i)
+                if (choice.indices[i] >= units[choice.start+i].words.size()) return;
+            graph.reset();
+            cursor = choice.start;
+            for (unsigned i : choice.indices)
+            {
+                units[cursor].selected = i;
+                units[cursor].locked = true;
+                units[cursor++].span = 0;
+            }
+            units[choice.start].span = choice.indices.size();
+            --cursor;
+            menu.clear();
+        }
+        else if (!empty() && index < current().words.size())
+        {
+            graph.reset();
+            current().selected = index;
+            current().locked = true;
+            current().span = 1;
+        }
+    }
+    void erase()
+    {
+        menu.clear();
+        unmark();
+        if (empty()) return;
+        graph.reset();
+        units.erase(units.begin()+cursor);
+        if (cursor) --cursor;
+        if (!phonetic && !empty() && !current().locked) current().selected = current().initial;
+    }
+};
+}
