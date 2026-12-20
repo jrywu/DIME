@@ -207,7 +207,7 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 	else if (CConfig::GetIMEMode() == IME_MODE::IME_MODE_GENERIC)
 		StringCchCat(dialogCaption, MAX_PATH, L"DIME 自建輸入法設定");
 	else if (CConfig::GetIMEMode() == IME_MODE::IME_MODE_PHONETIC)
-		StringCchCat(dialogCaption, MAX_PATH, L"DIME 傳統注音輸入法設定");
+		StringCchCat(dialogCaption, MAX_PATH, L"DIME 注音輸入法設定");
 
 	StringCchPrintf(dialogCaption, MAX_PATH, L"%s v%d.%d.%d.%d", dialogCaption,
 		BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT, BUILD_DATE_1);

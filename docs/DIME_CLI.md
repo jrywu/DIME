@@ -231,7 +231,7 @@ DIMESettings.exe --reset-ui --mode array
 
 | Key | 設定介面 | Default | Accepted values |
 |-----|---------|---------|----------------|
-| `Big5Filter` | 字集查詢範圍 | 0 | 傳統注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易和自建使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
+| `Big5Filter` | 字集查詢範圍 | 0 | 注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易和自建使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
 | `MaxCodes` | 組字區最大長度 | 4 (Array: 5) | 1–20 |
 | `FontSize` | 字型大小 | 12 | 8–72 |
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
@@ -242,11 +242,11 @@ DIMESettings.exe --reset-ui --mode array
 | `ArrayScope` | 字集查詢範圍 (行列) | 0 | 0=行列30 Ext-A, 1=Ext-AB, 2=Ext-ABCD, 3=Ext-ABCDE, 4=行列40 Big5, 5=行列30 Big5 |
 | `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=倚天鍵盤 |
 | `PreselectCandidate` | 重碼選字方式（所有輸入法） | 0 | 0=手動選字，1=聯想預選（限第一頁），2=智慧選字（不限頁次） |
-| `SmartBufferMode` | 智慧選字保留長度（傳統注音） | 2 | 0=8 字，1=16 字，2=32 字，3=64 字 |
+| `SmartBufferMode` | 智慧選字保留長度（注音） | 2 | 0=8 字，1=16 字，2=32 字，3=64 字 |
 | `ShiftEnglishDigitMode` | Shift 英數模式數字鍵行為 | 0 | 0=CapsLock 關輸出符號，1=CapsLock 關輸出數字，2=永遠輸出符號 |
 | `ShiftEnglishPunctuationMode` | Shift 英數模式其他符號鍵行為 | 0 | 0=CapsLock 關輸出基礎符號，1=CapsLock 關輸出上排符號，2=永遠輸出上排符號 |
 
-[注音標點符號](../README.md#注音標點符號)讓你在中文模式下用 Shift 搭配符號鍵輸入中文標點。傳統注音預設開啟此功能，適用於手動選字、聯想預選和智慧選字。
+[注音標點符號](../README.md#注音標點符號)讓你在中文模式下用 Shift 搭配符號鍵輸入中文標點。注音預設開啟此功能，適用於手動選字、聯想預選和智慧選字。
 
 - 設為 1 時，關閉 Caps Lock 後，按 **Shift + ,** 可輸入「，」，按 **Shift + .** 可輸入「。」。按反引號（<kbd>&#96;</kbd>）可開啟[完整符號表](PHONETIC_SYMBOLS.md)。碼表有對應的標點時，DIME 會優先組字。
 - 設為 0 時，DIME 會依「Shift英數模式其他符號鍵行為」的設定直接輸出符號。
@@ -308,7 +308,7 @@ DIMESettings.exe --mode array --set ColorMode 2
 # Set a custom font
 DIMESettings.exe --mode dayi --set FontFaceName "Noto Sans TC" --set FontSize 14
 
-# 選用傳統注音的 Unicode ExtA 字集
+# 選用注音的 Unicode ExtA 字集
 DIMESettings.exe --mode phonetic --set Big5Filter 3
 
 # Reset Dayi to defaults

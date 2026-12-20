@@ -914,6 +914,36 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
     return ERROR_SUCCESS;
 }
 
+// 升級時保留原有的 TSF 設定。只更新舊版注音名稱，不建立遺失的登錄機碼。
+extern "C" __declspec(dllexport)
+UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
+{
+    static const wchar_t path[] =
+        L"SOFTWARE\\Microsoft\\CTF\\TIP\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}"
+        L"\\LanguageProfile\\0x00000404\\{26892981-14E3-447B-AF2C-9067CD4A4A8A}";
+    static const wchar_t oldName[] = L"DIME傳統注音";
+    static const wchar_t newName[] = L"DIME注音";
+    const REGSAM views[] = { KEY_WOW64_64KEY, KEY_WOW64_32KEY };
+    for (REGSAM view : views)
+    {
+        HKEY key = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path, 0, KEY_QUERY_VALUE | KEY_SET_VALUE | view, &key) != ERROR_SUCCESS)
+            continue;
+
+        wchar_t name[ARRAYSIZE(oldName)] = {};
+        DWORD size = sizeof(name);
+        if (RegGetValueW(key, nullptr, L"Description", RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS &&
+            size == sizeof(oldName) && CompareStringOrdinal(name, -1, oldName, -1, FALSE) == CSTR_EQUAL)
+        {
+            if (RegSetValueExW(key, L"Description", 0, REG_SZ,
+                reinterpret_cast<const BYTE*>(newName), sizeof(newName)) != ERROR_SUCCESS)
+                CaBurnLog(L"[RenamePhoneticProfile] Cannot update Description");
+        }
+        RegCloseKey(key);
+    }
+    return ERROR_SUCCESS;
+}
+
 // ============================================================================
 // RollbackMoveLockedDimeDll  Execute="rollback"  Impersonate="no" (SYSTEM)
 //

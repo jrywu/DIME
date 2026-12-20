@@ -1,4 +1,4 @@
-; DIMEInstallerCA.def
+﻿; DIMEInstallerCA.def
 ;
 ; Explicit export table so that x86 (__stdcall) decorated names
 ; (_FunctionName@N) are suppressed.  MSI's GetProcAddress looks for the
@@ -17,6 +17,7 @@ EXPORTS
     ConfirmDowngrade
     EarlyRenameForValidate
     MoveLockedDimeDll
+    RenamePhoneticProfile
     RollbackMoveLockedDimeDll
     SelfElevate
     UnregisterDimeDll

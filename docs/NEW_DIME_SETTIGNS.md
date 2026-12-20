@@ -114,7 +114,7 @@ Segoe MDL2 Assets glyphs (Win10+). Fallback: no icons on Win7/8 (`hasMDL2` detec
 
 ### DIME Settings Pages
 
-**Sidebar**: 大易輸入法, 行列輸入法, 傳統注音輸入法, 自建輸入法, separator, 自定碼表
+**Sidebar**: 大易輸入法, 行列輸入法, 注音輸入法, 自建輸入法, separator, 自定碼表
 
 **Level 0 (IME mode page)**: 4 cards — 外觀設定 `>`, 聲音與通知 `∨` (default collapsed), 輸入設定 `∨` (default expanded), 自建詞庫 `>`
 

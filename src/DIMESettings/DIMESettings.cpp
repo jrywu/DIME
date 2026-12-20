@@ -495,7 +495,7 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
     else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
     {
         guidProfile = Global::DIMEPhoneticGuidProfile;
-        StringCchCat(dialogCaption, MAX_PATH, L"DIME 傳統注音輸入法設定");
+        StringCchCat(dialogCaption, MAX_PATH, L"DIME 注音輸入法設定");
     }
     // Reload reverse conversion list from system.
     CConfig::EnumerateReverseConversionProviders(langid);

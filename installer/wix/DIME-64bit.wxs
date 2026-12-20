@@ -177,6 +177,13 @@
                   Return="ignore"
                   Impersonate="no" />
 
+    <CustomAction Id="RenamePhoneticProfile"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="RenamePhoneticProfile"
+                  Execute="commit"
+                  Return="ignore"
+                  Impersonate="no" />
+
     <!-- Commit: mark baks delete-pending + glob-scan stale baks -->
     <!-- Two aliases for the same export (install vs uninstall context) -->
     <CustomAction Id="CleanupDimeDllBakInstall"
@@ -418,8 +425,7 @@
 
       <!-- Register DLLs after InstallFiles.
            Skip on upgrade/downgrade (WIX_UPGRADE_DETECTED set for both directions):
-           CLSID, profile GUIDs, categories, and install path never change between
-           DIME versions, so re-registering is pointless redundant work.
+           升級時保留既有的 TSF 設定。RenamePhoneticProfile 只更新舊版注音名稱。
            Repair (same-version reinstall) is NOT an upgrade, so WIX_UPGRADE_DETECTED
            is not set and register CAs run, self-healing any broken registry state. -->
       <Custom Action="RollbackRegisterAmd64Dll" After="InstallFiles"
@@ -436,6 +442,9 @@
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="RegisterX86Dll" After="RollbackRegisterX86Dll"
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
+
+      <Custom Action="RenamePhoneticProfile" Before="CleanupDimeDllBakInstall"
+              Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
 
       <!-- Commit: mark baks delete-pending after successful install -->
       <Custom Action="CleanupDimeDllBakInstall" Before="InstallFinalize"

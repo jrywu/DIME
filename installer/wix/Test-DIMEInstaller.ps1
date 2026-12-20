@@ -908,6 +908,20 @@ function Invoke-ScenarioC($installers) {
         Assert-InstalledClean $OldVersion "$ctx-OldInstalled"
         Assert-NoPendingReboot "$ctx-InstallOld"
 
+        # 測試套件可能用同一份原始碼建立兩個版本，先模擬升級前的注音名稱。
+        $phoneticKey = 'SOFTWARE\Microsoft\CTF\TIP\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}\LanguageProfile\0x00000404\{26892981-14E3-447B-AF2C-9067CD4A4A8A}'
+        $original = if ($combo.OldMethod -eq 'MSI') { 'DIME傳統注音' } else { 'DIME傳統注音（自訂）' }
+        $expected = if ($original -ceq 'DIME傳統注音') { 'DIME注音' } else { $original }
+        foreach ($view in 'Registry64','Registry32') {
+            $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $view)
+            try {
+                $key = $base.OpenSubKey($phoneticKey, $true)
+                if (!$key) { throw "找不到 $view 注音設定" }
+                try { $key.SetValue('Description', $original, 'String') }
+                finally { $key.Close() }
+            } finally { $base.Close() }
+        }
+
         # ConfirmDowngrade fires on ALL WIX_UPGRADE_DETECTED; for upgrades it returns ERROR_SUCCESS silently
         $code = if ($combo.NewMethod -eq 'Burn') { Install-ViaBurn $installers.NewExe } else { Install-ViaMsi $installers.NewMsi64 }
         Assert-ExitCodeSuccess $code "$ctx-Upgrade"
@@ -915,6 +929,10 @@ function Invoke-ScenarioC($installers) {
         # no MSI CA slot exists post-Apply so the entry is expected and skipped here.
         $isBurnToBurn = ($combo.OldMethod -eq 'Burn' -and $combo.NewMethod -eq 'Burn')
         Assert-InstalledClean $NewVersion "$ctx-NewInstalled" -SkipBurnArp:$isBurnToBurn
+        $actual64 = Get-RegValue64 LocalMachine $phoneticKey 'Description'
+        $actual32 = Get-RegValue32 LocalMachine $phoneticKey 'Description'
+        Assert-True ($actual64 -ceq $expected) "$ctx 注音名稱 (64)" "預期 $expected，實際為 $actual64"
+        Assert-True ($actual32 -ceq $expected) "$ctx 注音名稱 (32)" "預期 $expected，實際為 $actual32"
         Assert-NoPendingReboot "$ctx-Upgrade"
         Assert-NoOrphanBaks "$ctx-Upgrade"
 

@@ -150,7 +150,7 @@ static const int s_loadTablePageLayoutCount = COUNTOF(s_loadTablePageLayout);
 static const SidebarItemDef s_sidebarItems[] = {
     { L"大易輸入法",       IDI_DAYI },
     { L"行列輸入法",       IDI_ARRAY },
-    { L"傳統注音輸入法",   IDI_PHONETIC },
+    { L"注音輸入法",   IDI_PHONETIC },
     { L"自建輸入法",       IDI_GENERIC },
     { nullptr,             -1 },         // separator (iconResourceId == -1)
     { L"自定碼表",         IDI_DIMESETTINGS },
