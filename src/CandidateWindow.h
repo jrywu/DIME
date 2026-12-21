@@ -61,6 +61,7 @@ public:
     virtual ~CCandidateWindow();
     virtual bool _IsHorizontal() const { return false; }
     virtual bool _HandleGridKey(UINT) { return false; }
+    virtual bool _IsGridExpanded() const { return false; }
     virtual bool _HandleGridWheel(int) { return false; }
     virtual void _SetGridAnchor(const RECT&) {}
 

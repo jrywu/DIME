@@ -499,7 +499,7 @@ BOOL CCompositionProcessorEngine::IsDoubleSingleByte(WCHAR wch)
 //     If engine need this virtual key code, returns true. Otherwise returns false.
 //----------------------------------------------------------------------------
 
-BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool inlinePreview)
+BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool inlinePreview, bool gridExpanded)
 {
 	hasCandidateWithWildcard;
 	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyNeed() uCode = %d, pwch = %c, pKeyState = %d, fComposing = %d, candidateMode = %d, hasCandidateWithWildcard = %d, candiCount = %d", uCode, *pwch, pKeyState, fComposing, candidateMode, hasCandidateWithWildcard, candiCount);
@@ -565,6 +565,19 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 	//Processing cand keys ------------------------------------------------------------------------------
 	if (candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL || candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
 	{
+		// 聯想清單不攔截游標移動鍵。關閉清單，按鍵交給應用程式。
+		// 使用者展開清單後，游標移動鍵用於瀏覽清單。
+		if (candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE && !gridExpanded &&
+			(uCode == VK_UP || uCode == VK_DOWN || uCode == VK_LEFT || uCode == VK_RIGHT ||
+			 uCode == VK_PRIOR || uCode == VK_NEXT || uCode == VK_HOME || uCode == VK_END))
+		{
+			if (pKeyState)
+			{
+				pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
+				pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL;
+			}
+			return FALSE;
+		}
 		switch (uCode)
 		{
 			case VK_UP:     if (pKeyState) { pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE; pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_MOVE_UP; } return TRUE;

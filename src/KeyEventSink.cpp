@@ -220,7 +220,8 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		}
 
 		if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
-            _pUIPresenter && _pUIPresenter->InlinePreview()))
+            _pUIPresenter && _pUIPresenter->InlinePreview(),
+            _pUIPresenter && _pUIPresenter->IsCandidateGridExpanded()))
         {
             return TRUE;
 		}
@@ -466,6 +467,16 @@ bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM, bool test)
     return skip;
 }
 
+// 應用程式自行處理的按鍵只需關閉上字後的聯想清單。直接關閉，不要求編輯工作階段。
+// 在 Windows 11 記事本中，按鍵測試階段要求的編輯工作階段不會關閉清單。
+bool CDIME::_DismissPhraseForPassedKey(ITfContext* context, BOOL eaten, const _KEYSTROKE_STATE& state)
+{
+    if (eaten || state.Function != KEYSTROKE_FUNCTION::FUNCTION_CANCEL ||
+        _candidateMode != CANDIDATE_MODE::CANDIDATE_PHRASE || _IsComposing()) return false;
+    _DeleteCandidateList(TRUE, context);
+    return true;
+}
+
 //+---------------------------------------------------------------------------
 //
 // ITfKeyEventSink::OnTestKeyDown
@@ -516,6 +527,9 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 
     if (_previousCommit.length && (!*pIsEaten || KeystrokeState.Function != KEYSTROKE_FUNCTION::FUNCTION_INPUT))
         _ForgetPreviousCommit();
+
+    if (_DismissPhraseForPassedKey(pContext, *pIsEaten, KeystrokeState))
+        return S_OK;
 
     if (KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_INVOKE_COMPOSITION_EDIT_SESSION)
     {
@@ -595,6 +609,10 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
             _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState, pIsEaten);
             if (!*pIsEaten) return S_OK;
         }
+    }
+    else if (_DismissPhraseForPassedKey(pContext, *pIsEaten, KeystrokeState))
+    {
+        // 應用程式未先測試按鍵時，在此關閉聯想清單。
     }
     else if (KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_INVOKE_COMPOSITION_EDIT_SESSION)
     {

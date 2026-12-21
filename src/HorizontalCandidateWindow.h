@@ -13,6 +13,7 @@ public:
     void _SetScrollInfo(int, int) override;
     void _Move(int x, int y) override;
     bool _HandleGridKey(UINT key) override;
+    bool _IsGridExpanded() const override { return _expanded; }
     bool _HandleGridWheel(int delta) override;
     void _SetGridAnchor(const RECT& anchor) override { _anchor = anchor; _anchored = true; }
     void _OnPaint(HDC dc, PAINTSTRUCT* paint) override;

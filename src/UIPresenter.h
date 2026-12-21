@@ -156,6 +156,7 @@ public:
         Show(_isShowMode);
     }
     bool CollapseCandidateGrid() { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_HandleGridKey(VK_ESCAPE); }
+    bool IsCandidateGridExpanded() const { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_IsGridExpanded(); }
     void AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey);
 
 	void GetCandLocation(_Out_ POINT *lpPoint) const;

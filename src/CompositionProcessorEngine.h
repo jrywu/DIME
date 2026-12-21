@@ -92,7 +92,7 @@ public:
   
 
 #ifndef DIMESettings
-	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState, bool inlinePreview = false);
+	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState, bool inlinePreview = false, bool gridExpanded = false);
 
     BOOL AddVirtualKey(WCHAR wch);
     bool IsPhoneticPunctuation(WCHAR key) const;

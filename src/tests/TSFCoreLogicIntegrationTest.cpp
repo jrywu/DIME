@@ -16,6 +16,7 @@
 #endif
 #include "../DIME.h"
 #include "../UIPresenter.h"
+#include "../HorizontalCandidateWindow.h"
 #include "../Globals.h"
 #include "../Config.h"
 #include "../CompositionProcessorEngine.h"
@@ -1617,6 +1618,191 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(0UL, ime->_previousCommit.length);
         }
 
+        TEST_METHOD(Issue160_PassedKeysClosePhraseListInBothCallbacks)
+        {
+            struct RefusingContext : StubTfContext
+            {
+                int requests = 0;
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    ++requests;
+                    if (result) *result = TF_E_SYNCHRONOUS;
+                    return S_OK;
+                }
+            } context;
+            struct PhrasePresenter : CUIPresenter
+            {
+                PhrasePresenter(CCompositionProcessorEngine* engine) : CUIPresenter(nullptr,engine) {}
+                void open(CCandidateRange* keys)
+                {
+                    _pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr,nullptr,keys,FALSE);
+                    CCandidateListItem item = {};
+                    item._ItemString.Set(L"話",1);
+                    _pCandidateWnd->_AddString(&item,FALSE);
+                    _pCandidateWnd->_SetSelection(-1);
+                }
+                void expand(CCandidateRange* keys)
+                {
+                    auto grid = std::make_unique<CHorizontalCandidateWindow>(nullptr,nullptr,keys,FALSE);
+                    for (auto text : {L"話",L"確",L"當"})
+                    {
+                        CCandidateListItem item = {};
+                        item._ItemString.Set(text,1);
+                        grid->_AddString(&item,FALSE);
+                    }
+                    UINT pages[] = {0,1,2};
+                    grid->_Move(0,0);
+                    grid->_SetPageIndex(pages,3);
+                    grid->_SetSelection(-1);
+                    grid->_SetScrollInfo(3,1);
+                    RECT rc = {};
+                    grid->_GetClientRect(&rc);
+                    Assert::IsTrue(rc.right > rc.bottom && rc.bottom > 0,L"Missing phrase grid layout");
+                    grid->_OnLButtonDown({rc.right-rc.bottom/2,rc.bottom/2});
+                    _pCandidateWnd = std::move(grid);
+                }
+            };
+
+            // 用實際的 TSF 焦點與輸入法狀態判斷按鍵。由測試用的內容物件拒絕編輯要求。
+            CComPtr<ITfThreadMgr> manager;
+            Assert::IsTrue(SUCCEEDED(manager.CoCreateInstance(CLSID_TF_ThreadMgr)));
+            TfClientId client = TF_CLIENTID_NULL;
+            Assert::IsTrue(SUCCEEDED(manager->Activate(&client)));
+            CComPtr<ITfDocumentMgr> document, previous;
+            manager->GetFocus(&previous);
+            CCompositionProcessorEngine engine(nullptr);
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CCompartment open(manager,client,Global::DIMEGuidCompartmentIMEMode);
+            BOOL wasOpen = FALSE;
+            open._GetCompartmentBOOL(wasOpen);
+            struct Cleanup
+            {
+                CDIME* service;
+                ITfThreadMgr* manager;
+                ITfDocumentMgr* previous;
+                CCompartment& open;
+                BOOL wasOpen;
+                BOOL notify;
+                IME_MODE mode;
+                ~Cleanup()
+                {
+                    service->_pCompositionProcessorEngine = nullptr;
+                    service->_pThreadMgr = nullptr;
+                    service->_DisconnectUI();
+                    open._SetCompartmentBOOL(wasOpen);
+                    manager->SetFocus(previous);
+                    manager->Deactivate();
+                    CConfig::SetShowNotifyDesktop(notify);
+                    Global::imeMode = mode;
+                }
+            } cleanup{ime, manager, previous, open, wasOpen, CConfig::GetShowNotifyDesktop(), Global::imeMode};
+            CConfig::SetShowNotifyDesktop(FALSE);
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            Assert::AreEqual(S_OK,manager->CreateDocumentMgr(&document));
+            CComPtr<ITfContext> focused;
+            TfEditCookie cookie = 0;
+            Assert::AreEqual(S_OK,document->CreateContext(client,0,nullptr,&focused,&cookie));
+            Assert::AreEqual(S_OK,document->Push(focused));
+            Assert::IsTrue(SUCCEEDED(manager->SetFocus(document)));
+            CCompartment disabled(focused,client,GUID_COMPARTMENT_KEYBOARD_DISABLED);
+            CCompartment empty(focused,client,GUID_COMPARTMENT_EMPTYCONTEXT);
+            Assert::AreEqual(S_OK,disabled._SetCompartmentBOOL(FALSE));
+            Assert::AreEqual(S_OK,empty._SetCompartmentBOOL(FALSE));
+            Assert::AreEqual(S_OK,open._SetCompartmentBOOL(TRUE));
+            ime->_tfClientId = client;
+            ime->_pThreadMgr = manager;
+            ime->_pCompositionProcessorEngine = &engine;
+            auto ui = new PhrasePresenter(&engine);
+            ime->_pUIPresenter = ui;
+            auto keys = engine.GetCandidateListIndexRange();
+            keys->Append()->CandIndex = L'1';
+            const UINT passed[] = {VK_BACK,VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
+                VK_LEFT,VK_RIGHT,VK_UP,VK_DOWN,VK_HOME,VK_END,VK_PRIOR,VK_NEXT};
+            for (bool test : {true,false})
+            {
+                for (UINT key : passed)
+                {
+                    ui->open(keys);
+                    ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+                    UINT count = 0;
+                    ui->GetCount(&count);
+                    Assert::AreEqual(1u,count);
+                    BOOL eaten = TRUE;
+                    HRESULT hr = test ? ime->OnTestKeyDown(&context,key,0,&eaten)
+                                      : ime->OnKeyDown(&context,key,0,&eaten);
+                    Assert::AreEqual(S_OK,hr);
+                    Assert::IsFalse(eaten != FALSE);
+                    Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+                    ui->GetCount(&count);
+                    Assert::AreEqual(0u,count);
+                    Assert::AreEqual(0,context.requests);
+                }
+            }
+            ui->expand(keys);
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+            Assert::IsTrue(ui->IsCandidateGridExpanded(),L"Toggle did not expand phrase grid");
+            BOOL eaten = FALSE;
+            Assert::AreEqual(S_OK,ime->OnTestKeyDown(&context,VK_NEXT,0,&eaten));
+            Assert::IsTrue(eaten != FALSE);
+            ui->AdviseUIChangedByArrowKey(KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_DOWN);
+            Assert::AreEqual(1,ui->_GetCandidateSelection());
+            ui->AdviseUIChangedByArrowKey(KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_UP);
+            Assert::AreEqual(0,ui->_GetCandidateSelection());
+            Assert::AreEqual(S_OK,ime->OnKeyDown(&context,VK_ESCAPE,0,&eaten));
+            Assert::IsTrue(eaten && !ui->IsCandidateGridExpanded());
+            Assert::AreEqual(0,ui->_GetCandidateSelection());
+            for (UINT key : {VK_RETURN,VK_SPACE})
+            {
+                Assert::AreEqual(S_OK,ime->OnTestKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE);
+            }
+            Assert::AreEqual(0,context.requests);
+        }
+
+        TEST_METHOD(PhraseListClosesForPassedKeyWithoutEditSession)
+        {
+            // 這個內容拒絕所有編輯工作階段。應用程式自行處理的按鍵仍須關閉聯想清單。
+            struct RefusingContext : StubTfContext
+            {
+                int requests = 0;
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    ++requests;
+                    if (result) *result = TF_E_SYNCHRONOUS;
+                    return S_OK;
+                }
+            } context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            const _KEYSTROKE_STATE cancel = { KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE,
+                KEYSTROKE_FUNCTION::FUNCTION_CANCEL };
+            const _KEYSTROKE_STATE enter = { KEYSTROKE_CATEGORY::CATEGORY_INVOKE_COMPOSITION_EDIT_SESSION,
+                KEYSTROKE_FUNCTION::FUNCTION_CANCEL };
+            const _KEYSTROKE_STATE input = { KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                KEYSTROKE_FUNCTION::FUNCTION_INPUT };
+
+            // 輸入法處理的按鍵（例如 Esc）及一般輸入不走這條路徑。
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+            Assert::IsFalse(ime->_DismissPhraseForPassedKey(&context, TRUE, cancel));
+            Assert::IsFalse(ime->_DismissPhraseForPassedKey(&context, FALSE, input));
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE);
+
+            // 直接測試兩種取消類別。實際按鍵經過 _IsKeyEaten 後會改用候選取消。
+            Assert::IsTrue(ime->_DismissPhraseForPassedKey(&context, FALSE, cancel));
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+            Assert::IsTrue(ime->_DismissPhraseForPassedKey(&context, FALSE, enter));
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            Assert::AreEqual(0, context.requests);
+
+            // 一般候選清單不受影響。
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
+            Assert::IsFalse(ime->_DismissPhraseForPassedKey(&context, FALSE, cancel));
+            Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL);
+            ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
+        }
+
         TEST_METHOD(Issue129_NavigationBreaksContinuityWithoutCaretMovement)
         {
             CComPtr<CDIME> ime;
@@ -1730,7 +1916,8 @@ namespace DIMEIntegratedTests
         TEST_METHOD(Issue142_PhraseEditingKeys_ReachApplication)
         {
             CCompositionProcessorEngine engine(nullptr);
-            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT };
+            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+                VK_PRIOR, VK_NEXT, VK_HOME, VK_END };
             for (UINT key : keys)
             {
                 _KEYSTROKE_STATE state = {};
@@ -1739,6 +1926,30 @@ namespace DIMEIntegratedTests
                     CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state) != FALSE);
                 Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
             }
+        }
+
+        TEST_METHOD(Issue160_ExpandedPhraseGridKeepsNavigationKeys)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            const std::pair<UINT, KEYSTROKE_FUNCTION> keys[] = {
+                { VK_UP, KEYSTROKE_FUNCTION::FUNCTION_MOVE_UP }, { VK_DOWN, KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN },
+                { VK_LEFT, KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT }, { VK_RIGHT, KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT },
+                { VK_HOME, KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP }, { VK_END, KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM },
+                { VK_PRIOR, KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_UP }, { VK_NEXT, KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_DOWN } };
+            for (const auto& key : keys)
+            {
+                _KEYSTROKE_STATE state = {};
+                WCHAR wch = 0;
+                Assert::IsTrue(engine.IsVirtualKeyNeed(key.first, &wch, FALSE,
+                    CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 30, -1, &state, false, true) != FALSE);
+                Assert::IsTrue(state.Function == key.second);
+            }
+            // 一般選字清單不受影響。
+            _KEYSTROKE_STATE state = {};
+            WCHAR wch = 0;
+            Assert::IsTrue(engine.IsVirtualKeyNeed(VK_DOWN, &wch, TRUE,
+                CANDIDATE_MODE::CANDIDATE_ORIGINAL, FALSE, 30, -1, &state) != FALSE);
+            Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN);
         }
 
         TEST_METHOD(Issue142_ShiftDigit_SelectsPhrase)
