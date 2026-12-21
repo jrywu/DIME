@@ -505,20 +505,64 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(eaten);
         }
 
+        class ActiveComposition : public ITfComposition
+        {
+        public:
+            STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
+            STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+            STDMETHODIMP_(ULONG) Release() override { return 1; }
+            STDMETHODIMP GetRange(ITfRange**) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+            STDMETHODIMP EndComposition(TfEditCookie) override { ended = true; return S_OK; }
+            bool ended = false;
+        };
+
+        TEST_METHOD(SmartSwitchToEnglishCommitsOnlyTheOriginalComposition)
+        {
+            struct DeferredContext : StubTfContext
+            {
+                CComPtr<ITfEditSession> pending;
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession* edit, DWORD, HRESULT* result) override
+                {
+                    pending = edit;
+                    *result = TF_S_ASYNC;
+                    return S_OK;
+                }
+            } context;
+            ActiveComposition first, next;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_pContext = &context;
+            context.AddRef();
+            ime->_pComposition = &first;
+            ime->_smart.append({{L"天"}});
+            ime->_smart.append({{L"氣"}});
+            ime->_smartDisplay = ime->_smart.text();
+            ime->_commitString[0] = 0;
+            ime->OnKeyboardClosed();
+            Assert::IsNotNull(context.pending.p);
+            // 延遲的編輯要求不可送出另一段組字。
+            ime->_pComposition = &next;
+            Assert::AreEqual(S_OK, context.pending->DoEditSession(1));
+            Assert::IsTrue(!next.ended && !first.ended && !ime->_commitString[0]);
+            ime->_pComposition = &first;
+            context.pending.Release();
+            ime->OnKeyboardOpen();
+            ime->OnKeyboardClosed();
+            Assert::IsNotNull(context.pending.p);
+            const BOOL convert = CConfig::GetDoHanConvert();
+            CConfig::SetDoHanConvert(FALSE);
+            const auto result = context.pending->DoEditSession(1);
+            CConfig::SetDoHanConvert(convert);
+            Assert::AreEqual(S_OK, result);
+            Assert::AreEqual(L"天氣", static_cast<const wchar_t*>(ime->_commitString));
+            Assert::IsTrue(first.ended && ime->_smart.empty() && !ime->_IsComposing());
+        }
+
         TEST_METHOD(Issue156_ActiveCompositionSurvivesEmptyContext)
         {
-            class ActiveComposition : public ITfComposition
-            {
-            public:
-                STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
-                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
-                STDMETHODIMP_(ULONG) Release() override { return 1; }
-                STDMETHODIMP GetRange(ITfRange**) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
-                STDMETHODIMP EndComposition(TfEditCookie) override { ended = true; return S_OK; }
-                bool ended = false;
-            } active;
+            ActiveComposition active;
             CComPtr<CDIME> ime;
             ime.Attach(new CDIME());
             ime->_pComposition = &active;

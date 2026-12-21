@@ -1121,11 +1121,11 @@ void CDIME::OnKeyboardClosed()
 {
     _LeaveGameMode();
 	debugPrint(L"CDIME::OnKeyboardClosed()\n");
-	// switching to English (native) mode delete the phrase candidate window before exiting.
 	_isChinese = FALSE;
-	if(_IsComposing()) 
+	if (_IsComposing())
 	{
-		_EndComposition(_pContext);
+		// 切換到英文時，先送出智慧選字緩衝區內的文字。
+		_EndComposition(_pContext, !_smart.empty());
 	}
 	_DeleteCandidateList(TRUE,_pContext);
 }
