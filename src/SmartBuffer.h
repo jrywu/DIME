@@ -5,6 +5,8 @@
 
 namespace Smart
 {
+enum class ArrayInput { None, ShortCode, Symbol };
+
 // 每組已輸入的字碼保留自己的候選字。使用者選過的字不再參與改選。
 struct Unit
 {
@@ -17,6 +19,27 @@ struct Unit
     size_t span = 0;
     bool segmentEnd = true;
     bool punctuation = false;
+    ArrayInput arrayInput = ArrayInput::None;
+
+    // 簡碼的空格保留原來的選字鍵，選定後才從可修改的候選清單移除。
+    bool selectArraySlot(unsigned slot)
+    {
+        if (slot >= words.size() || words[slot].empty()) return false;
+        if (arrayInput == ArrayInput::ShortCode && words[slot] == L"⎔") return false;
+        unsigned count = 0;
+        for (unsigned i = 0; i < words.size(); ++i)
+        {
+            if (words[i].empty() || (arrayInput == ArrayInput::ShortCode && words[i] == L"⎔")) continue;
+            if (i == slot) initial = selected = count;
+            if (i != count) words[count] = std::move(words[i]);
+            ++count;
+        }
+        words.resize(count);
+        locked = true;
+        span = 1;
+        return true;
+    }
+
     const std::wstring& value() const { return words[selected]; }
 };
 
@@ -71,6 +94,13 @@ struct Buffer
         for (size_t i = 0; i < units.size() && i <= cursor; ++i)
             offset += units[i].value().size();
         return offset;
+    }
+    // 未完成的字碼會插在游標前，不影響游標到組字結尾的距離。
+    size_t trailingLength() const
+    {
+        size_t length = 0;
+        for (size_t i = cursor + 1; i < units.size(); ++i) length += units[i].value().size();
+        return length;
     }
     // 編輯已選定的詞時，保留選字結果，取消被拆開的詞界。
     void splitAt(size_t pos)

@@ -343,6 +343,12 @@ public:
         {
             if (!ok) break;
             const auto& word = pair.second;
+            // 相鄰字只累計次數。只有選字紀錄才取代同一組字碼的舊選擇。
+            if (pair.first.find(L'@') != 0 && word.find(L'@') != 0)
+            {
+                record(pair.first,word);
+                continue;
+            }
             Text prefix = word.substr(0,word.rfind(L':')+1);
             ok = bind(replace,1,pair.first) && bind(replace,2,word) &&
                 bind(replace,3,prefix) && bind(replace,4,prefix) && api.step(replace)==SQLITE_DONE;
@@ -811,6 +817,11 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
     return model.sync(head,words);
 }
 
+inline bool learnableCharacter(const Unit& unit)
+{
+    return unit.arrayInput != ArrayInput::Symbol && !unit.value().empty() && tail(unit.value(),1)==unit.value();
+}
+
 // 只記錄這次組字中實際選過的字。相鄰兩字都選過時，該詞只計一次。
 inline Words corrections(const Buffer& buffer)
 {
@@ -833,12 +844,12 @@ inline Words corrections(const Buffer& buffer)
     {
         const auto& unit = buffer.units[i];
         // 詞中其餘的字和拆開後的片段都沒有獨立選過，不能用來學習新詞。
-        if (!unit.locked || !unit.span || unit.value().empty() || tail(unit.value(),1) != unit.value()) continue;
+        if (!unit.locked || !unit.span || !learnableCharacter(unit)) continue;
         if (unit.span > 1 && unit.span <= 8 && unit.span <= buffer.units.size()-i)
         {
             Text word = unit.value();
             size_t j = 1;
-            for (; j < unit.span && buffer.units[i+j].locked && !buffer.units[i+j].span; ++j)
+            for (; j < unit.span && learnableCharacter(buffer.units[i+j]) && buffer.units[i+j].locked && !buffer.units[i+j].span; ++j)
                 word += buffer.units[i+j].value();
             if (j == unit.span && tail(word)==word)
             {
@@ -847,13 +858,15 @@ inline Words corrections(const Buffer& buffer)
             }
             continue;
         }
-        if (i && !buffer.units[i-1].value().empty() && tail(buffer.units[i-1].value(),1) == buffer.units[i-1].value())
+        if (unit.arrayInput == ArrayInput::ShortCode && buffer.units.size() > 1)
+            result.push_back(unit.value());
+        if (i && learnableCharacter(buffer.units[i-1]))
         {
             if (i+1 == buffer.units.size() || !buffer.units[i+1].locked || buffer.units[i-1].locked)
                 result.push_back(buffer.units[i-1].value()+unit.value());
         }
         else if (i+1 < buffer.units.size() && !buffer.units[i+1].locked &&
-                 !buffer.units[i+1].value().empty() && tail(buffer.units[i+1].value(),1) == buffer.units[i+1].value())
+                 learnableCharacter(buffer.units[i+1]))
             result.push_back(unit.value()+buffer.units[i+1].value());
         else if (buffer.units.size()==1) result.push_back(unit.value());
     }
@@ -864,6 +877,16 @@ inline Pairs contextChoices(const Buffer& buffer)
 {
     Pairs result;
     if (buffer.learningBlocked) return result;
+    // 簡碼沒有完整字碼。只記錄相鄰的字，不把選字鍵當成字碼。
+    for (size_t i=1; !buffer.phonetic && i<buffer.units.size(); ++i)
+    {
+        const auto& left = buffer.units[i-1];
+        const auto& right = buffer.units[i];
+        if (((left.arrayInput == ArrayInput::ShortCode && left.locked) ||
+             (right.arrayInput == ArrayInput::ShortCode && right.locked)) &&
+            learnableCharacter(left) && learnableCharacter(right))
+            result.emplace_back(left.value(),right.value());
+    }
     Text previous;
     for (size_t i=0; i<buffer.units.size();)
     {

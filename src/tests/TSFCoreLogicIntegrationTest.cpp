@@ -1074,6 +1074,43 @@ namespace DIMEIntegratedTests
             }
         }
 
+        TEST_METHOD(SmartArraySelectionKeepsSlotsAndContext)
+        {
+            Smart::Unit row{{L"⎔",L"到",L"⎔",L"要"}};
+            row.arrayInput = Smart::ArrayInput::ShortCode;
+            Assert::IsFalse(row.selectArraySlot(2));
+            Assert::IsFalse(row.selectArraySlot(4));
+            Assert::IsTrue(row.selectArraySlot(1));
+            Assert::IsTrue(row.locked && row.words.size()==2 && row.value()==L"到");
+            Smart::Buffer b;
+            b.append({{L"看"}});
+            b.append({{L"你"}});
+            b.cursor = 0;
+            b.append(row);
+            Assert::IsTrue(b.text()==L"看到你" && b.cursor==1);
+            Assert::IsTrue(Smart::contextChoices(b)==Smart::Pairs{{L"看",L"到"},{L"到",L"你"}});
+            Assert::IsTrue(Smart::corrections(b)==Smart::Words{L"到",L"看到"});
+            b.choose(1);
+            Assert::IsTrue(b.text()==L"看要你");
+            b.learningBlocked = true;
+            Assert::IsTrue(Smart::corrections(b).empty() && Smart::contextChoices(b).empty());
+        }
+
+        TEST_METHOD(SmartArraySymbolsBreakLearning)
+        {
+            for (auto mark : {L"，",L"。",L"？",L"兛"})
+            {
+                Smart::Unit item{{mark}};
+                item.arrayInput = *mark==L'兛' ? Smart::ArrayInput::Symbol : Smart::ArrayInput::ShortCode;
+                Assert::IsTrue(item.selectArraySlot(0));
+                Smart::Buffer b;
+                b.append({{L"天"}});
+                b.append(item);
+                b.append({{L"氣"}});
+                Assert::IsTrue(Smart::corrections(b).empty() && Smart::contextChoices(b).empty());
+            }
+        }
+
         TEST_METHOD(SmartCaretFollowsCandidateTarget)
         {
             Smart::Buffer b;
@@ -1081,11 +1118,12 @@ namespace DIMEIntegratedTests
             b.append({{L"天", L"添"}});
             b.append({{L"𠀀"}});
             b.append({{L"氣象"}});
-            Assert::IsTrue(b.caretOffset() == 5);
+            Assert::IsTrue(b.caretOffset() == 5 && b.trailingLength() == 0);
             --b.cursor;
+            Assert::IsTrue(b.trailingLength() == 2);
             Assert::IsTrue(b.caretOffset() == 3 && b.current().value() == L"𠀀");
             --b.cursor;
-            Assert::IsTrue(b.caretOffset() == 1);
+            Assert::IsTrue(b.caretOffset() == 1 && b.trailingLength() == 4);
             b.choose(1);
             Assert::IsTrue(b.text() == L"添𠀀氣象" && b.caretOffset() == 1);
             b.anchor = 0;
@@ -1265,6 +1303,8 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(model.learnChoices({},{{L"@m3 rm4",L"語句"},{L"帶",L"@m3 rm4:語句"}}));
             Assert::IsTrue(model.learnChoices({},recorded));
             Assert::IsTrue(model.learnChoices({},{{L"帶",L"@m3 rm4:雨具"}}));
+            Assert::IsTrue(model.learnChoices({},{{L"帶",L"走"},{L"帶",L"來"}}));
+            Assert::AreEqual(1,model.lookup(L"帶",L"走").uses);
             Assert::AreEqual(0,model.lookup(L"@m3 rm4",L"語句").uses);
             Assert::AreEqual(0,model.lookup(L"帶",L"@m3 rm4:語句").uses);
             Assert::AreEqual(1,model.lookup(L"帶",L"@m3 rm4:雨具").uses);

@@ -341,12 +341,41 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
         return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
 
     if (pCompositionProcessorEngine->HasPhoneticPunctuation()) return hr;
-	if (CConfig::GetAutoCompose() && CConfig::GetPreselectCandidate() != 2)
+    const bool smartRow = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
+        pCompositionProcessorEngine->GetVirtualKeyLength() && pCompositionProcessorEngine->IsArrayShortCode() && !isWildcardIncluded &&
+        !pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
+    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
+    {
+        _arrayInput = {};
+        if (!smartRow && _pUIPresenter)
+        {
+            _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
+            _pUIPresenter->_EndCandidateList();
+        }
+    }
+	if (smartRow || (CConfig::GetAutoCompose() && CConfig::GetPreselectCandidate() != 2))
 	{
 		CDIMEArray<CCandidateListItem> candidateList;
 	    pCompositionProcessorEngine->GetCandidateList(&candidateList, TRUE, isWildcardIncluded);
 		
 		UINT nCount = candidateList.Count();
+        if (smartRow)
+        {
+            bool available = false;
+            for (UINT i = 0; i < nCount; ++i)
+            {
+                const auto& value = candidateList.GetAt(i)->_ItemString;
+                if (value.Get() && value.GetLength() && !(value.GetLength() == 1 && *value.Get() == 0x2394))
+                    available = true;
+            }
+            if (!available)
+            {
+                _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
+                if (_pUIPresenter) _pUIPresenter->_EndCandidateList();
+                return hr;
+            }
+            if (_pUIPresenter) _pUIPresenter->SetInlinePreview(false);
+        }
 
 		if (nCount)
 		{
@@ -360,6 +389,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                 
 				_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
                 _isCandidateWithWildcard = FALSE;
+                if (smartRow) _SetSmartArrayInput(candidateList, Smart::ArrayInput::ShortCode);
                 const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
                     Global::imeMode == IME_MODE::IME_MODE_GENERIC ||
                     (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
@@ -686,7 +716,13 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
     const UINT nCount = candidateList.Count();
     if (nCount)
     {
-        const bool preview = CConfig::GetPreselectCandidate() == 2;
+        const bool hadShortCode = _arrayInput.arrayInput == Smart::ArrayInput::ShortCode;
+        _arrayInput = {};
+        const bool symbols = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
+            Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
+            pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
+        const bool preview = CConfig::GetPreselectCandidate() == 2 && !symbols;
+        if (hadShortCode && preview && _pUIPresenter) _pUIPresenter->Show(FALSE);
         if (_pUIPresenter) _pUIPresenter->SetInlinePreview(preview);
         hr = _isGameMode ? _GameStartCandidateList(ec, pContext) : _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
         if (hr != S_OK || !_pUIPresenter)
@@ -699,6 +735,11 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
         _pUIPresenter->_ClearCandidateList();
         _pUIPresenter->_SetCandidateText(&candidateList, pCompositionProcessorEngine->GetCandidateListIndexRange(),
             TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
+        if (symbols)
+        {
+            _SetSmartArrayInput(candidateList, Smart::ArrayInput::Symbol);
+            return S_OK;
+        }
         Smart::Unit unit;
         unit.punctuation = pCompositionProcessorEngine->HasPhoneticPunctuation();
         if (preview && !_isGameMode && _pComposition) _SmartLearningAllowed(ec,pContext);

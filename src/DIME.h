@@ -185,6 +185,8 @@ public:
     bool _ShiftSmart(TfEditCookie ec, ITfContext* context);
     HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);
     HRESULT _CancelSmartKey(TfEditCookie ec, ITfContext* context);
+    void _SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind);
+    HRESULT _SelectSmartArrayInput(TfEditCookie ec, ITfContext* context);
     HRESULT _HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext);
     HRESULT _HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, _In_ KEYSTROKE_FUNCTION keyFunction);
     HRESULT _HandleCandidateSelectByNumber(TfEditCookie ec, _In_ ITfContext *pContext, _In_ UINT uCode, _In_ WCHAR wch);
@@ -222,6 +224,10 @@ public:
 	void _ProbeComposition(_In_ ITfContext *pContext);
 
 	BOOL _IsComposing();
+    LONG _SmartCaretTrailingLength() const
+    {
+        return _pComposition && !_smart.empty() ? static_cast<LONG>(_smart.trailingLength()) : -1;
+    }
 
 	//warning beeps and messages in notify window
 	void DoBeep(BEEP_TYPE type);
@@ -465,6 +471,7 @@ private:
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
     Smart::Buffer _smart;
+    Smart::Unit _arrayInput;
     std::wstring _smartDisplay;
     ITfContext* _autoSpaceContext = nullptr; // 僅比對識別值，不透過此指標存取內容。
     LONG _autoSpacePosition = -1;

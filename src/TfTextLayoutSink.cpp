@@ -261,12 +261,23 @@ HRESULT CTfTextLayoutSink::_GetTextExt(TfEditCookie ec, _Out_ RECT *lpRect)
     // The host can change focus while TSF calls into the text store.
     ITfRange* range = _pRangeComposition;
     range->AddRef();
+    const LONG trailing = _pTextService ? _pTextService->_SmartCaretTrailingLength() : -1;
     ITfContextView* view = nullptr;
     HRESULT hr = _pContextDocument->GetActiveView(&view);
     if (SUCCEEDED(hr) && view)
     {
         BOOL clipped = FALSE;
-        hr = view->GetTextExt(ec, range, lpRect, &clipped);
+        // 智慧選字的游標可能在句中。只移動副本，保留原組字範圍供後續排版使用。
+        ITfRange* caret = nullptr;
+        LONG moved = 0;
+        hr = E_FAIL;
+        if (trailing >= 0 && range->Clone(&caret) == S_OK && caret &&
+            (!trailing || (SUCCEEDED(caret->ShiftEnd(ec, -trailing, &moved, nullptr)) && moved == -trailing)) &&
+            caret->Collapse(ec, TF_ANCHOR_END) == S_OK)
+            hr = view->GetTextExt(ec, caret, lpRect, &clipped);
+        if (caret) caret->Release();
+        if (hr != S_OK)
+            hr = view->GetTextExt(ec, range, lpRect, &clipped);
         // Some text stores return a point on the view boundary for hidden text.
         if (hr == S_OK && clipped && lpRect->top == lpRect->bottom)
             SetRectEmpty(lpRect);

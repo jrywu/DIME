@@ -51,7 +51,7 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
     if (!_pComposition || !context || _smart.empty()) return S_FALSE;
     auto display = _smart.text();
     const size_t caret = _smart.caretOffset();
-    const LONG trailing = static_cast<LONG>(display.size() - caret);
+    const LONG trailing = _SmartCaretTrailingLength();
     if (reading && reading->Get()) display.insert(caret, reading->Get(), reading->GetLength());
     auto composition = _pComposition;
     ITfRange* range = nullptr;
@@ -96,6 +96,7 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
 HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
 {
     if (!_pUIPresenter || _smart.empty()) return S_FALSE;
+    _arrayInput = {};
     auto composition = _pComposition;
     _pCompositionProcessorEngine->PurgeVirtualKey();
     _pUIPresenter->Show(FALSE);
@@ -250,8 +251,41 @@ bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
     return true;
 }
 
+void CDIME::_SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind)
+{
+    _arrayInput = {};
+    _arrayInput.arrayInput = kind;
+    for (UINT i = 0; i < list.Count(); ++i)
+    {
+        const auto& value = list.GetAt(i)->_ItemString;
+        _arrayInput.words.emplace_back(value.Get() ? value.Get() : L"", value.Get() ? value.GetLength() : 0);
+    }
+}
+
+HRESULT CDIME::_SelectSmartArrayInput(TfEditCookie ec, ITfContext* context)
+{
+    if (!_pUIPresenter || !_pComposition || !_pCompositionProcessorEngine) return S_FALSE;
+    auto composition = _pComposition;
+    const int slot = _pUIPresenter->_GetCandidateSelection();
+    if (slot < 0 || !_arrayInput.selectArraySlot(static_cast<unsigned>(slot)))
+    {
+        _ClearFailedCode(ec,context);
+        DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR);
+        return S_OK;
+    }
+    Smart::Unit choice = std::move(_arrayInput);
+    _arrayInput = {};
+    _SmartLearningAllowed(ec,context);
+    if (composition != _pComposition || !_pUIPresenter) return S_FALSE;
+    _smart.append(std::move(choice));
+    if (!_IsSecureMode()) Smart::reconsider(_smart);
+    return _RestoreSmart(ec,context);
+}
+
 HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing)
 {
+    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
+        return _SelectSmartArrayInput(ec,pContext);
     if (!_smart.empty())
     {
         _smart.unmark();
@@ -278,6 +312,8 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
 
 HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext)
 {
+    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
+        return _SelectSmartArrayInput(ec,pContext);
     if (!_smart.empty() && _pUIPresenter)
     {
         if (_pUIPresenter->InlinePreview() && _smart.marked())
@@ -715,7 +751,7 @@ HRESULT CDIME::_CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompo
 
 VOID CDIME::_DeleteCandidateList(BOOL isForce, _In_opt_ ITfContext *pContext)
 {
-	//isForce;
+    _arrayInput = {};
 	pContext;
 	debugPrint(L"CDIME::_DeleteCandidateList()\n");
 	if(_pCompositionProcessorEngine) 
