@@ -238,7 +238,7 @@ namespace DIMEUnitTests
                 for (UINT i = 0; i < items.Count(); ++i)
                 {
                     auto& item = *items.GetAt(i);
-                    Assert::AreEqual(wcslen(code), item._FindKeyCode.GetLength());
+                    Assert::AreEqual(wcslen(code), static_cast<size_t>(item._FindKeyCode.GetLength()));
                     result.append(item._ItemString.Get(), item._ItemString.GetLength());
                 }
                 return result;

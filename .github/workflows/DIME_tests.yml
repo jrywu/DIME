@@ -55,6 +55,36 @@ jobs:
         configuration: [Debug, Release]
     steps:
       - uses: actions/checkout@v4
+      - name: Install required MSVC components
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $vswhere = Join-Path $installer 'vswhere.exe'
+          $components = @(
+            'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+            'Microsoft.VisualStudio.Component.VC.ATL'
+          )
+          if ('${{ matrix.configuration }}' -eq 'Release') {
+            $components += @(
+              'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+              'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+              'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+            )
+          }
+
+          $vsArgs = @('-latest', '-products', '*', '-version', '[18.0,19.0)', '-property', 'installationPath')
+          $vs = & $vswhere @vsArgs -requires Microsoft.Component.MSBuild
+          if (-not $vs) { throw 'Visual Studio 2026 with MSBuild is required.' }
+          if ((& $vswhere @vsArgs -requires @components) -ne $vs) {
+            $arguments = @('modify', '--installPath', ('"{0}"' -f $vs), '--quiet', '--norestart', '--nocache')
+            foreach ($component in $components) {
+              $arguments += @('--add', $component)
+            }
+            $setup = Start-Process -FilePath "$installer\setup.exe" -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+            if ($setup.ExitCode -notin 0, 3010) { throw "Visual Studio setup failed with exit code $($setup.ExitCode)." }
+            if ((& $vswhere @vsArgs -requires @components) -ne $vs) { throw 'Required MSVC components are missing.' }
+          }
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@v2
       - name: Setup VSTest
@@ -62,11 +92,12 @@ jobs:
       - name: Build
         run: |
           cd src
-          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }} /p:PlatformToolset=v143
+          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }}
       - name: Run Tests
         run: |
           cd src
-          vstest.console.exe bin\${{ matrix.platform }}\${{ matrix.configuration }}\DIMETests.dll /logger:trx
+          $arch = if ('${{ matrix.platform }}' -eq 'Win32') { 'x86' } else { 'x64' }
+          vstest.console.exe bin\${{ matrix.platform }}\${{ matrix.configuration }}\DIMETests.dll /Platform:$arch /logger:trx
       - name: Upload Results
         uses: actions/upload-artifact@v4
         with:
