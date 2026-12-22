@@ -123,6 +123,7 @@ public:
             int origX, origY;  // original position (before scroll offset)
             int origW, origH;  // window size (combobox origH = dropdown-open height)
             int visH;          // visible/painted height (for combo == closed control height)
+            bool hidden;       // the option does not apply; keep the window hidden
         };
         std::vector<ControlHandle> controlHandles;
 
@@ -174,7 +175,8 @@ private:
     static void CreateRichEditorControl(WindowData* wd, const LayoutRow& lr,
         int margin, int cardW, int pad, int curY, int thisH, int ctrlRight, int btnW, int btnH, UINT dpi);
     static int HitTestCardList(int y, const LayoutCard* cards, int cardCount,
-        int modeMask, const bool* cardExpanded, int expandBaseIdx, UINT dpi, int scrollPos);
+        int modeMask, const bool* cardExpanded, int expandBaseIdx, UINT dpi, int scrollPos,
+        const SettingsSnapshot& snapshot);
     static int HitTestRowCards(int y, HWND hWnd, WindowData* wd, const LayoutCard& card, UINT dpi);
     static bool HandleCardListClick(int y, HWND hWnd, HWND hParent, WindowData* wd,
         const LayoutCard* cards, int cardCount, int modeMask, int expandBaseIdx, UINT dpi);
@@ -184,6 +186,8 @@ private:
     static void UpdateScrollInfo(WindowData* wd);
     static void RepositionControlsForScroll(WindowData* wd);
     static void ApplyAndSave(WindowData* wd);
+    static bool LayoutOptionCards(WindowData* wd, int ctrlRight, UINT dpi);
+    static void UpdateOptionVisibility(WindowData* wd);
     static void PopulateControls(WindowData* wd);
 public:
     static HWND FindControl(WindowData* wd, SettingsControlId id);

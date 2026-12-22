@@ -199,6 +199,22 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetShiftEnglishPunctuationMode((IME_SHIFT_ENGLISH_PUNCTUATION_MODE)snap.shiftEnglishPunctuationMode);
 }
 
+bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& s)
+{
+    const bool smart = s.preselectCandidate == 2;   // 智慧選字
+    const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(s.arrayScope));
+    switch (id) {
+    case CTRL_SMART_BUFFER:       return smart;
+    case CTRL_AUTO_COMPOSE:
+    case CTRL_MAKE_PHRASE:        return !smart;
+    case CTRL_ARRAY_AUTO_COMMIT:  return big5;
+    case CTRL_ARRAY_SINGLE_QUOTE: return !(big5 && s.arrayAutoCommit);
+    // 行列40沒有特別碼提示。
+    case CTRL_ARRAY_NOTIFY_SP:    return static_cast<ARRAY_SCOPE>(s.arrayScope) != ARRAY_SCOPE::ARRAY40_BIG5;
+    default:                      return true;
+    }
+}
+
 void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId id, bool isOn)
 {
     switch (id) {

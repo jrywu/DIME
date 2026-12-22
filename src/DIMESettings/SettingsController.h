@@ -179,6 +179,11 @@ public:
     static SettingsSnapshot LoadFromConfig();
     static void ApplyToConfig(const SettingsSnapshot& snap);
 
+    // --- Does the option have an effect with the current settings? ---
+    // The settings page hides an option that does not apply. Add new rules here.
+    // Rows of another IME are already excluded by LayoutRow::visibleModes.
+    static bool OptionApplies(SettingsControlId id, const SettingsSnapshot& s);
+
     // --- Toggle dispatch (maps control ID → snapshot field) ---
     static void SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId id, bool isOn);
 

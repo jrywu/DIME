@@ -83,6 +83,7 @@ namespace DIMEUnitTests {
 namespace DIMEIntegratedTests {
 	class SettingsDialogIntegrationTest; // IT-01 Settings Dialog tests
 	class CustomTableValidationIntegrationTest; // IT-CV custom table validation integration tests
+	class SettingsWindowTest; // IT-CV custom table validation integration tests
 }
 #endif
 
@@ -109,6 +110,7 @@ class CConfig
 	friend class DIMEUnitTests::CustomTableValidationUnitTest;
 	friend class DIMEIntegratedTests::SettingsDialogIntegrationTest;
 	friend class DIMEIntegratedTests::CustomTableValidationIntegrationTest;
+	friend class DIMEIntegratedTests::SettingsWindowTest;
 #endif
 
 public:

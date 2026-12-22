@@ -67,6 +67,124 @@ namespace DIMEUnitTests
         }
 
         // ================================================================
+        // Hidden options: OptionApplies() and the card layout rules
+        // ================================================================
+        static SettingsSnapshot MakeSnapshot(int preselect, ARRAY_SCOPE scope, BOOL autoCommit)
+        {
+            SettingsSnapshot s = {};
+            s.preselectCandidate = preselect;
+            s.arrayScope = static_cast<int>(scope);
+            s.arrayAutoCommit = autoCommit;
+            return s;
+        }
+
+        TEST_METHOD(HiddenOption_SmartBufferNeedsSmartSelection)
+        {
+            for (int preselect = 0; preselect <= 2; ++preselect)
+            {
+                const auto s = MakeSnapshot(preselect, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+                Assert::AreEqual(preselect == 2, SettingsModel::OptionApplies(CTRL_SMART_BUFFER, s));
+            }
+        }
+
+        TEST_METHOD(HiddenOption_AutoComposeAndMakePhraseNotWithSmartSelection)
+        {
+            for (int preselect = 0; preselect <= 2; ++preselect)
+            {
+                const auto s = MakeSnapshot(preselect, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+                Assert::AreEqual(preselect != 2, SettingsModel::OptionApplies(CTRL_AUTO_COMPOSE, s));
+                Assert::AreEqual(preselect != 2, SettingsModel::OptionApplies(CTRL_MAKE_PHRASE, s));
+            }
+        }
+
+        TEST_METHOD(HiddenOption_ArrayAutoCommitNeedsBig5)
+        {
+            const struct { ARRAY_SCOPE scope; bool big5; } cases[] = {
+                { ARRAY_SCOPE::ARRAY30_BIG5, true },
+                { ARRAY_SCOPE::ARRAY40_BIG5, true },
+                { ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, false },
+                { ARRAY_SCOPE::ARRAY30_UNICODE_EXT_AB, false },
+                { ARRAY_SCOPE::ARRAY30_UNICODE_EXT_ABCD, false },
+                { ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, false },
+            };
+            for (const auto& c : cases)
+            {
+                const auto s = MakeSnapshot(0, c.scope, FALSE);
+                Assert::AreEqual(c.big5, SettingsModel::OptionApplies(CTRL_ARRAY_AUTO_COMMIT, s));
+            }
+        }
+
+        TEST_METHOD(HiddenOption_SingleQuoteNotWithBig5AutoCommit)
+        {
+            const auto applies = [](ARRAY_SCOPE scope, BOOL autoCommit) {
+                return SettingsModel::OptionApplies(CTRL_ARRAY_SINGLE_QUOTE, MakeSnapshot(0, scope, autoCommit));
+            };
+            Assert::IsFalse(applies(ARRAY_SCOPE::ARRAY30_BIG5, TRUE));
+            Assert::IsFalse(applies(ARRAY_SCOPE::ARRAY40_BIG5, TRUE));
+            Assert::IsTrue(applies(ARRAY_SCOPE::ARRAY30_BIG5, FALSE));
+            // The stored auto commit value has no effect on a Unicode scope.
+            Assert::IsTrue(applies(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, TRUE));
+        }
+
+        TEST_METHOD(HiddenOption_SpecialCodeHintNotWithArray40)
+        {
+            for (auto scope : { ARRAY_SCOPE::ARRAY30_BIG5, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A,
+                ARRAY_SCOPE::ARRAY30_UNICODE_EXT_AB, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_ABCD,
+                ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, ARRAY_SCOPE::ARRAY40_BIG5 })
+            {
+                auto s = MakeSnapshot(0, scope, FALSE);
+                s.arrayNotifySP = TRUE;
+                Assert::AreEqual(scope != ARRAY_SCOPE::ARRAY40_BIG5, SettingsModel::OptionApplies(CTRL_ARRAY_NOTIFY_SP, s));
+                Assert::IsTrue(s.arrayNotifySP != FALSE, L"the stored value stays");
+                // Smart selection reads this option for Array40, so it stays visible.
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_ARRAY_FORCE_SP, s));
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_MAX_CODES, s));
+            }
+        }
+
+        TEST_METHOD(HiddenOption_CardWithoutShownRowIsHidden)
+        {
+            static const LayoutRow rows[] = {
+                { CTRL_SMART_BUFFER, RowType::ComboBox, RowAction::None, CTRL_NONE, 0, L"", nullptr, SM_MODE_ALL, false, 0 },
+                { CTRL_DAYI_ARTICLE, RowType::Toggle, RowAction::ToggleValue, CTRL_NONE, 0, L"", nullptr, SM_MODE_DAYI, false, 0 },
+            };
+            const LayoutCard card = { L"", L"", RowAction::ExpandSection, rows, 2, 0, 0, true };
+            const auto manual = MakeSnapshot(0, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+            const auto smart = MakeSnapshot(2, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+            Assert::IsFalse(IsCardShown(card, SM_MODE_ARRAY, manual));
+            Assert::IsTrue(IsCardShown(card, SM_MODE_ARRAY, smart));
+            Assert::IsTrue(IsCardShown(card, SM_MODE_DAYI, manual));
+        }
+
+        TEST_METHOD(HiddenOption_HidingKeepsStoredValues)
+        {
+            const auto original = SettingsModel::LoadFromConfig();
+            auto s = original;
+            s.preselectCandidate = 0;
+            s.arrayScope = static_cast<int>(ARRAY_SCOPE::ARRAY30_BIG5);
+            s.autoCompose = TRUE;
+            s.makePhrase = TRUE;
+            s.smartBufferMode = 3;
+            s.arraySingleQuoteCustomPhrase = TRUE;
+            s.arrayAutoCommit = TRUE;
+            // Change to the modes that hide each of the options, then write the settings.
+            s.preselectCandidate = 2;
+            SettingsModel::ApplyToConfig(s);
+            auto stored = SettingsModel::LoadFromConfig();
+            Assert::AreEqual((BOOL)TRUE, stored.autoCompose);
+            Assert::AreEqual((BOOL)TRUE, stored.makePhrase);
+            Assert::AreEqual((BOOL)TRUE, stored.arraySingleQuoteCustomPhrase);
+            Assert::AreEqual((BOOL)TRUE, stored.arrayAutoCommit);
+            s.preselectCandidate = 0;
+            s.arrayScope = static_cast<int>(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+            SettingsModel::ApplyToConfig(s);
+            stored = SettingsModel::LoadFromConfig();
+            Assert::AreEqual(3, stored.smartBufferMode);
+            Assert::AreEqual((BOOL)TRUE, stored.arrayAutoCommit);
+            SettingsModel::ApplyToConfig(original);
+        }
+
+        // ================================================================
         // UT-SM-03: Visibility rules — Array mode
         // ================================================================
         TEST_METHOD(UT_SM_03_ArrayVisibility)

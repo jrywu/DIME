@@ -910,6 +910,7 @@ void SettingsWindow::RepositionControlsForScroll(WindowData* wd)
     for (auto& ch : wd->controlHandles) {
         if (!(ch.hWnd && IsWindow(ch.hWnd) && (ch.origW > 0 || ch.origH > 0)))
             continue;
+        if (ch.hidden) { ShowWindow(ch.hWnd, SW_HIDE); continue; }
         int newY = ch.origY - wd->scrollPos;
         SetWindowPos(ch.hWnd, nullptr, ch.origX, newY,
             ch.origW, ch.origH, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -975,7 +976,7 @@ static void DrawCardWithShadow(HDC hdc, int x, int y, int w, int h, int cornerR,
 void SettingsWindow::ShowAllControls(WindowData* wd)
 {
     for (auto& ch : wd->controlHandles) {
-        if (ch.hWnd && IsWindow(ch.hWnd) && (ch.origW > 0 || ch.origH > 0))
+        if (ch.hWnd && IsWindow(ch.hWnd) && !ch.hidden && (ch.origW > 0 || ch.origH > 0))
             ShowWindow(ch.hWnd, SW_SHOW);
     }
 }
@@ -986,7 +987,8 @@ static void PaintCandidatePreviewCard(HDC hdc, const SettingsSnapshot& s, int ma
 static int CalcRowHeight(HDC hdc, const LayoutRow& lr, const SettingsSnapshot& s, UINT dpi);
 
 int SettingsWindow::HitTestCardList(int y, const LayoutCard* cards, int cardCount,
-    int modeMask, const bool* cardExpanded, int expandBaseIdx, UINT dpi, int scrollPos)
+    int modeMask, const bool* cardExpanded, int expandBaseIdx, UINT dpi, int scrollPos,
+    const SettingsSnapshot& snapshot)
 {
     int pad = ScaleForDpi(g_geo.cardPad, dpi);
     int catRowH = ScaleForDpi(g_geo.categoryRowH, dpi);
@@ -994,15 +996,12 @@ int SettingsWindow::HitTestCardList(int y, const LayoutCard* cards, int cardCoun
     int cRowH = ScaleForDpi(g_geo.childRowH, dpi);
     int curY2 = ScaleForDpi(g_geo.topMargin, dpi) + pad - scrollPos;
     for (int i = 0; i < cardCount; i++) {
-        bool vis = (cards[i].rowCount == 0);
-        if (!vis) for (int r = 0; !vis && r < cards[i].rowCount; r++)
-            if (IsRowVisible(cards[i].rows[r], modeMask)) vis = true;
-        if (!vis) continue;
+        if (!IsCardShown(cards[i], modeMask, snapshot)) continue;
         int numCh = 0;
         int expIdx = expandBaseIdx + i;
         if (cards[i].action == RowAction::ExpandSection && cardExpanded[expIdx] && cards[i].rows)
             for (int r = 0; r < cards[i].rowCount; r++)
-                if (IsRowVisible(cards[i].rows[r], modeMask)) numCh++;
+                if (IsRowShown(cards[i].rows[r], modeMask, snapshot)) numCh++;
         int cardH = 2 * pad + catRowH + (numCh > 0 ? numCh * (cRowH + 1) : 0);
         if (y >= curY2 - pad && y < curY2 - pad + cardH) return i;
         curY2 += cardH - 2 * pad + 2 * pad + cardGap;
@@ -1020,10 +1019,7 @@ bool SettingsWindow::HandleCardListClick(int y, HWND hWnd, HWND hParent, WindowD
     int curY = ScaleForDpi(g_geo.topMargin, dpi) + pad - wd->scrollPos;
 
     for (int i = 0; i < cardCount; i++) {
-        bool vis = (cards[i].rowCount == 0);
-        if (!vis) for (int r = 0; !vis && r < cards[i].rowCount; r++)
-            if (IsRowVisible(cards[i].rows[r], modeMask)) vis = true;
-        if (!vis) continue;
+        if (!IsCardShown(cards[i], modeMask, wd->snapshot)) continue;
 
         int expIdx = expandBaseIdx + i;
 
@@ -1048,7 +1044,7 @@ bool SettingsWindow::HandleCardListClick(int y, HWND hWnd, HWND hParent, WindowD
             int numCh = 0;
             for (int r = 0; r < cards[i].rowCount; r++) {
                 const LayoutRow& lr = cards[i].rows[r];
-                if (!IsRowVisible(lr, modeMask)) continue;
+                if (!IsRowShown(lr, modeMask, wd->snapshot)) continue;
                 childY += 1; // 1px separator
                 if (y >= childY && y < childY + cRowH) {
                     if (lr.type == RowType::Toggle) {
@@ -1086,7 +1082,7 @@ bool SettingsWindow::HandleRowCardClick(int y, HWND hWnd, WindowData* wd,
     HDC hdcTmp = GetDC(hWnd);
     auto calcH = [&](const LayoutRow& lr) { return CalcRowHeight(hdcTmp, lr, wd->snapshot, dpi); };
     auto isShown = [&](const LayoutRow& lr) -> bool {
-        if (!IsRowVisible(lr, modeMask)) return false;
+        if (!IsRowShown(lr, modeMask, wd->snapshot)) return false;
         if (lr.expandParent != CTRL_NONE && lr.expandParent == CTRL_COLOR_MODE
             && (wd->snapshot.colorMode != 3 || !wd->colorGridExpanded)) return false;
         return true;
@@ -1158,7 +1154,7 @@ int SettingsWindow::HitTestRowCards(int y, HWND hWnd, WindowData* wd,
     HDC hdcTmp = GetDC(hWnd);
     auto calcH = [&](const LayoutRow& lr) { return CalcRowHeight(hdcTmp, lr, wd->snapshot, dpi); };
     auto isShown = [&](const LayoutRow& lr) -> bool {
-        if (!IsRowVisible(lr, modeMask)) return false;
+        if (!IsRowShown(lr, modeMask, wd->snapshot)) return false;
         if (lr.expandParent != CTRL_NONE && lr.expandParent == CTRL_COLOR_MODE
             && (wd->snapshot.colorMode != 3 || !wd->colorGridExpanded)) return false;
         return true;
@@ -1255,35 +1251,83 @@ HWND SettingsWindow::FindControl(WindowData* wd, SettingsControlId id)
 // Map toggle control ID → snapshot bool field, update snapshot from checkbox state
 // SyncToggleToSnapshot moved to SettingsController.cpp — use SettingsModel::SyncToggleToSnapshot()
 
-static void UpdateInputOptions(SettingsWindow::WindowData* wd)
+// Place the controls of the IME page. Create a missing control, move an existing one,
+// and hide the control of an option that does not apply. The snapshot keeps its value.
+// Returns true when a control changed between shown and hidden.
+bool SettingsWindow::LayoutOptionCards(WindowData* wd, int ctrlRight, UINT dpi)
 {
-    const bool smart = wd->snapshot.preselectCandidate == 2;
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_SMART_BUFFER)) EnableWindow(h, smart);
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_MAKE_PHRASE))
-    {
-        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
-        EnableWindow(h, !smart);
+    int pad = ScaleForDpi(g_geo.cardPad, dpi);
+    int catRowH = ScaleForDpi(g_geo.categoryRowH, dpi);
+    int cardGap = ScaleForDpi(g_geo.cardGap, dpi);
+    int childRowH = ScaleForDpi(g_geo.childRowH, dpi);
+    int ctrlH = ScaleForDpi(g_geo.ctrlHeight, dpi);
+    int btnH = ScaleForDpi(g_geo.buttonHeight, dpi);
+    int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
+    int layoutCount = 0;
+    const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
+    int curY = ScaleForDpi(g_geo.topMargin, dpi) + pad; // first card starts at topMargin + pad
+    bool changed = false;
+
+    for (int i = 0; i < layoutCount; i++) {
+        const bool cardShown = IsCardShown(cards[i], modeMask, wd->snapshot);
+        int numCh = 0;
+        if (cards[i].action == RowAction::ExpandSection && wd->cardExpanded[i] && cards[i].rows) {
+            // Children inside parent card, after parent row
+            int childY = curY + catRowH + pad;  // after title row's bottom padding
+            for (int r = 0; r < cards[i].rowCount; r++) {
+                const LayoutRow& lr = cards[i].rows[r];
+                if (!IsRowVisible(lr, modeMask)) continue;
+                const bool shown = IsRowShown(lr, modeMask, wd->snapshot);
+                if (shown) childY += 1; // 1px separator (including before first child)
+                int cy = childY + (childRowH - ctrlH) / 2;
+                if (!FindControl(wd, lr.id))
+                    CreateRowControl(wd, lr, ctrlRight, cy, ctrlH, btnH, dpi);
+                for (auto& ch : wd->controlHandles) {
+                    if (ch.id != lr.id) continue;
+                    if (ch.origH > 0) ch.origY = cy;
+                    if (ch.hidden == shown) changed = true;
+                    ch.hidden = !shown;
+                    if (ch.hidden) ShowWindow(ch.hWnd, SW_HIDE);
+                }
+                if (shown) { childY += childRowH; numCh++; }
+            }
+        }
+        // Card height = pad + catRowH + children + pad
+        if (cardShown) curY += 2 * pad + catRowH + numCh * (childRowH + 1) + cardGap;
     }
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_AUTO_COMPOSE))
-    {
-        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.autoCompose ? BST_CHECKED : BST_UNCHECKED, 0);
-        EnableWindow(h, !smart);
+    wd->totalContentHeight = curY;
+    return changed;
+}
+
+// Call after a setting changes. Hidden rows close up in place and the scroll position stays.
+void SettingsWindow::UpdateOptionVisibility(WindowData* wd)
+{
+    if (!wd->hContentArea || wd->navLevel != 0 || wd->selectedModeIndex >= 4) return;
+    UINT dpi = CConfig::GetDpiForHwnd(GetParent(wd->hContentArea));
+    int margin = ScaleForDpi(g_geo.contentMargin, dpi);
+    int cardW = CalcCardW(GetParent(wd->hContentArea), dpi, !wd->sidebarNarrowMode && !wd->sidebarCollapsed);
+    HWND focus = GetFocus();
+    if (LayoutOptionCards(wd, CalcCtrlRight(margin, cardW, dpi, false), dpi)) {
+        UpdateScrollInfo(wd);   // new range; clamps the position only when the page is now too short
+        RepositionControlsForScroll(wd);
+        for (auto& ch : wd->controlHandles) {
+            if (!ch.hidden || ch.hWnd != focus) continue;
+            // 重碼選字方式 is always shown, so it can take the focus.
+            HWND next = FindControl(wd, CTRL_PRESELECT_CANDIDATE);
+            SetFocus(next ? next : wd->hContentArea);
+            break;
+        }
+        RedrawWindow(wd->hContentArea, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
     }
-    // 自建輸入法的「滿碼自動上字」提示會隨組字區最大長度改變。
-    if (wd->currentMode == IME_MODE::IME_MODE_GENERIC && wd->hContentArea)
+    else {
+        // 自建輸入法的「滿碼自動上字」提示會隨組字區最大長度改變。
         InvalidateRect(wd->hContentArea, nullptr, FALSE);
-    if (wd->currentMode != IME_MODE::IME_MODE_ARRAY) return;
-    const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(wd->snapshot.arrayScope));
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_AUTO_COMMIT))
-        EnableWindow(h, big5);
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_SINGLE_QUOTE))
-        EnableWindow(h, !(big5 && wd->snapshot.arrayAutoCommit));
-    if (wd->hContentArea) InvalidateRect(wd->hContentArea, nullptr, FALSE);
+    }
 }
 
 void SettingsWindow::ApplyAndSave(WindowData* wd)
 {
-    UpdateInputOptions(wd);
+    UpdateOptionVisibility(wd);
     SettingsModel::ApplyToConfig(wd->snapshot);
     CConfig::WriteConfig(wd->currentMode);
 }
@@ -1522,11 +1566,7 @@ void SettingsWindow::PaintCardList(HWND hWnd, HDC hdc, WindowData* wd,
     int curY = ScaleForDpi(g_geo.topMargin, dpi) - wd->scrollPos;
 
     for (int i = 0; i < layoutCount; i++) {
-        bool vis = (cards[i].rowCount == 0);
-        if (!vis) for (int r = 0; !vis && r < cards[i].rowCount; r++) {
-            if (IsRowVisible(cards[i].rows[r], modeMask)) vis = true;
-        }
-        if (!vis) continue;
+        if (!IsCardShown(cards[i], modeMask, wd->snapshot)) continue;
 
         // Card wraps parent row + expanded children (Win11 style)
         int cRowH = ScaleForDpi(g_geo.childRowH, dpi);
@@ -1534,7 +1574,7 @@ void SettingsWindow::PaintCardList(HWND hWnd, HDC hdc, WindowData* wd,
         int expIdx = expandBaseIdx + i;
         if (cards[i].action == RowAction::ExpandSection && wd->cardExpanded[expIdx] && cards[i].rows) {
             for (int r = 0; r < cards[i].rowCount; r++)
-                if (IsRowVisible(cards[i].rows[r], modeMask)) numChildren++;
+                if (IsRowShown(cards[i].rows[r], modeMask, wd->snapshot)) numChildren++;
         }
         int cardH = 2 * pad + catRowH + (numChildren > 0 ? numChildren * (cRowH + 1) : 0);
 
@@ -1611,7 +1651,7 @@ void SettingsWindow::PaintCardList(HWND hWnd, HDC hdc, WindowData* wd,
             int childIdx = 0;
             for (int r = 0; r < cards[i].rowCount; r++) {
                 const LayoutRow& lr = cards[i].rows[r];
-                if (!IsRowVisible(lr, modeMask)) continue;
+                if (!IsRowShown(lr, modeMask, wd->snapshot)) continue;
 
                 // 1px separator — full width, including before first child (after parent row)
                 {
@@ -1751,8 +1791,7 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
     // Label + description
     if (lr.type != RowType::ColorGrid) {
         SelectObject(hdc, isChild ? wd->hFontBody : wd->hFontCardHeader);
-        HWND toggle = lr.type == RowType::Toggle ? FindControl(wd, lr.id) : nullptr;
-        SetTextColor(hdc, toggle && !IsWindowEnabled(toggle) ? GetSysColor(COLOR_GRAYTEXT) : tc.textPrimary);
+        SetTextColor(hdc, tc.textPrimary);
         int lt = curY + ScaleForDpi(lr.description ? g_geo.rowLabelTopOff : 0, dpi);
         int lb = lr.description ? curY + thisH / 2 + ScaleForDpi(g_geo.rowLabelMidOff, dpi) : curY + thisH;
         // Label extends to ctrlRightEdge — WS_CLIPCHILDREN prevents label from
@@ -1803,10 +1842,7 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
         HWND hCtrl = FindControl(wd, lr.id);
         bool isOn = hCtrl ? (SendMessage(hCtrl, BM_GETCHECK, 0, 0) == BST_CHECKED) : false;
         RECT rcTog = { tx, ty, tx + tw, ty + th };
-        ThemeColors toggleColors = tc;
-        if (hCtrl && !IsWindowEnabled(hCtrl))
-            toggleColors.toggleOnTrack = toggleColors.toggleOffBorder = toggleColors.toggleOffKnob = GetSysColor(COLOR_GRAYTEXT);
-        SettingsWindow::PaintToggleSwitch(hdc, rcTog, isOn, false, toggleColors);
+        SettingsWindow::PaintToggleSwitch(hdc, rcTog, isOn, false, tc);
         SetTextColor(hdc, tc.textPrimary);
         SelectObject(hdc, wd->hFontBody);
         RECT rcSt = { tx - ScaleForDpi(g_geo.toggleLabelW, dpi), ty, tx - ScaleForDpi(g_geo.toggleLabelGapR, dpi), ty + th };
@@ -2337,7 +2373,7 @@ void SettingsWindow::PaintSettingsDetail(HWND hWnd, HDC hdc, WindowData* wd)
 
     // Helper: check if row is visible in current context
     auto isRowShown = [&](const LayoutRow& lr) -> bool {
-        if (!IsRowVisible(lr, modeMask)) return false;
+        if (!IsRowShown(lr, modeMask, wd->snapshot)) return false;
         if (lr.expandParent != CTRL_NONE && lr.expandParent == CTRL_COLOR_MODE
             && (wd->snapshot.colorMode != 3 || !wd->colorGridExpanded)) return false;
         return true;
@@ -2591,46 +2627,7 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
         // =========================================================
         // Level 0: IME mode page — create controls for expanded cards
         // =========================================================
-        int layoutCount = 0;
-        const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
-        int cardGapL0 = ScaleForDpi(g_geo.cardGap, dpi);
-        int curY = ScaleForDpi(g_geo.topMargin, dpi) + pad; // first card starts at topMargin + pad
-
-        for (int i = 0; i < layoutCount; i++) {
-            // Check card visibility
-            bool vis = (cards[i].rowCount == 0);
-            if (!vis) {
-                for (int r = 0; !vis && r < cards[i].rowCount; r++) {
-                    if (IsRowVisible(cards[i].rows[r], modeMask))
-                        vis = true;
-                }
-            }
-            if (!vis) continue;
-
-            if (cards[i].action == RowAction::ExpandSection && wd->cardExpanded[i] && cards[i].rows) {
-                // Children inside parent card, after parent row
-                int cRowHL0 = ScaleForDpi(g_geo.childRowH, dpi);
-                int childY = curY + catRowH + pad;  // after title row's bottom padding
-                int childIdx = 0;
-                int numCh = 0;
-                for (int r = 0; r < cards[i].rowCount; r++) {
-                    const LayoutRow& lr = cards[i].rows[r];
-                    if (!IsRowVisible(lr, modeMask)) continue;
-                    childY += 1; // 1px separator (including before first child)
-                    int cy = childY + (cRowHL0 - ctrlH) / 2;
-                    CreateRowControl(wd, lr, ctrlRight, cy, ctrlH, btnH, dpi);
-                    childY += cRowHL0;
-                    childIdx++;
-                    numCh++;
-                }
-                // Card height = pad + catRowH + children + pad
-                int totalCardH = 2 * pad + catRowH + numCh * (cRowHL0 + 1);
-                curY += totalCardH + cardGapL0;
-            } else {
-                curY += catRowH + 2 * pad + cardGapL0;
-            }
-        }
-        wd->totalContentHeight = curY;
+        LayoutOptionCards(wd, ctrlRight, dpi);
         PopulateControls(wd);
 
     } else if (wd->navLevel == 1 && wd->selectedModeIndex < 4) {
@@ -2650,7 +2647,7 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
             if (card.rows) {
                 for (int r = 0; r < card.rowCount; r++) {
                     const LayoutRow& lr = card.rows[r];
-                    if (!IsRowVisible(lr, modeMask)) continue;
+                    if (!IsRowShown(lr, modeMask, wd->snapshot)) continue;
                     if (lr.expandParent != CTRL_NONE) {
                         if (lr.expandParent == CTRL_COLOR_MODE
                             && (wd->snapshot.colorMode != 3 || !wd->colorGridExpanded))
@@ -2878,7 +2875,6 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.arrayAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_FULL_CODE_AUTO_COMMIT)))
         SendMessage(h, BM_SETCHECK, s.fullCodeAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
-    UpdateInputOptions(wd);
 }
 
 // ============================================================================
@@ -3489,11 +3485,11 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             int layoutCount = 0;
             const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
             int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
-            newHover = HitTestCardList(y, cards, layoutCount, modeMask, wd->cardExpanded, 0, dpi, wd->scrollPos);
+            newHover = HitTestCardList(y, cards, layoutCount, modeMask, wd->cardExpanded, 0, dpi, wd->scrollPos, wd->snapshot);
         } else if (wd->selectedModeIndex == 5) {
             int ltCount = 0;
             const LayoutCard* ltCards = GetLoadTablePageLayout(&ltCount);
-            newHover = HitTestCardList(y, ltCards, ltCount, SM_MODE_ALL, wd->cardExpanded, 4, dpi, wd->scrollPos);
+            newHover = HitTestCardList(y, ltCards, ltCount, SM_MODE_ALL, wd->cardExpanded, 4, dpi, wd->scrollPos, wd->snapshot);
         } else if (wd->navLevel == 1 && wd->selectedModeIndex < 4) {
             int layoutCount = 0;
             const LayoutCard* allCards = GetIMEPageLayout(&layoutCount);
