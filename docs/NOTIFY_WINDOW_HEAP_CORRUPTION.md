@@ -115,7 +115,22 @@ The two full runs used a temporary profile (`USERPROFILE`, `APPDATA`, `LOCALAPPD
 - The page heap settings for `Notepad.exe` are removed.
 - `C:\dimeheap` has the script, the two test DLLs, the run output and 15 dumps.
 
-## 7. Not verified
+## 7. Merge check
+
+`git merge-tree --write-tree` of commit `1bc9fa8` with each branch below reports no conflict. The check was made on 2026-12-22.
+
+| Branch | Commit | Changes to the files of the fix |
+| --- | --- | --- |
+| `jrywu/array-candidate-selection-modes` | `1183490` | `TSFCoreLogicIntegrationTest.cpp` only |
+| `jrywu/fix-issue-139-xjackie` | `6178d8f` | `TSFCoreLogicIntegrationTest.cpp` only |
+| `jrywu/rename-phrase-db-to` | `7873004` | `TSFCoreLogicIntegrationTest.cpp` only |
+| `jrywu/split-lime-core-rust` | `5958ca7` | `TSFCoreLogicIntegrationTest.cpp` only |
+| `jrywu/dime-2-integration` | `12f6782` | `TSFCoreLogicIntegrationTest.cpp` only |
+| `jrywu/dime-2.0` | `4388893` | `TSFCoreLogicIntegrationTest.cpp` only |
+
+No branch changes `src/UIPresenter.cpp` or `src/UIPresenter.h`. Git merges the test file automatically. The merged trees were not built.
+
+## 8. Not verified
 
 - Windows versions other than Windows 11 24H2 build 26100.4349.
 - Applications other than Store Notepad.
@@ -125,3 +140,4 @@ The two full runs used a temporary profile (`USERPROFILE`, `APPDATA`, `LOCALAPPD
 - The ARM64 and ARM64EC builds.
 - The reason for the input profile change in the VM (section 3).
 - A link to issues #139, #141 and #148.
+- A build and a test run of the merge with the branches in section 7.
