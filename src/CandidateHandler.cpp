@@ -258,7 +258,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         _smartDisplay = _smart.text();
         lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
     }
-    const auto cleanup = current ? DimeStore::dime_session_begin() : 0;
+    const auto cleanup = current ? LimeStore::lime_session_begin() : 0;
     if (current) _smart.pending = cleanup;
 #endif
     rest->Release();
@@ -273,7 +273,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
     }
     if (done) done->Release();
 #ifdef DIME_RUST_SESSION
-    if (!current || !DimeStore::dime_session_finish(&_smart.pending,cleanup,1) || composition != _pComposition)
+    if (!current || !LimeStore::lime_session_finish(&_smart.pending,cleanup,1) || composition != _pComposition)
         return E_ABORT;
     if (!applied) return S_FALSE;
 #else

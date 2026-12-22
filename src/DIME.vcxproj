@@ -61,7 +61,7 @@
     <None Include="rust\tests\binding.cpp" />
     <None Include="tests\RustParity\model_parity.cpp" />
     <None Include="tests\RustParity\selection_parity.cpp" />
-    <ClInclude Include="rust\include\dime_core.h" />
+    <ClInclude Include="rust\include\lime_core.h" />
     <ClInclude Include="rust\include\model.h" />
     <ClInclude Include="rust\include\selection.h" />
     <ClInclude Include="rust\include\session.h" />

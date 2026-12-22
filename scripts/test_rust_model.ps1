@@ -17,7 +17,7 @@ try {
     & cargo build --offline --release --target $target
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
     $output = "target\$target\release"
-    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc ..\tests\RustParity\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\dime_core.lib" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
+    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc ..\tests\RustParity\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\lime_core.lib" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
     & cmd.exe /d /c $cmd
     if ($LASTEXITCODE) { throw 'The reference client did not compile.' }
     Copy-Item -LiteralPath $seed -Destination $copy

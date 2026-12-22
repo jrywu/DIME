@@ -5,21 +5,21 @@ namespace Smart
 {
 namespace Session
 {
-using DimeStore::Operation;
-inline DimeStore::Text view(const std::wstring& word) { return {word.data(),word.size()}; }
+using LimeStore::Operation;
+inline LimeStore::Text view(const std::wstring& word) { return {word.data(),word.size()}; }
 
 // Only the metadata changes during an edit. The Windows buffer owns candidate strings.
 struct Edit
 {
-    std::vector<DimeStore::Cell> cells;
-    std::vector<DimeStore::MenuEntry> menu;
-    DimeStore::EditState state;
+    std::vector<LimeStore::Cell> cells;
+    std::vector<LimeStore::MenuEntry> menu;
+    LimeStore::EditState state;
     explicit Edit(const Buffer& b, bool withMenu = false)
         : state{b.cursor,b.anchor,b.phonetic,0,0}
     {
         cells.reserve(b.units.size());
         for (const auto& u : b.units)
-            cells.push_back({view(u.key),u.selected < u.words.size() ? view(u.value()) : DimeStore::Text{},
+            cells.push_back({view(u.key),u.selected < u.words.size() ? view(u.value()) : LimeStore::Text{},
                              u.words.size(),u.span,u.selected,u.initial,u.locked,u.segmentEnd});
         if (withMenu)
         {
@@ -30,8 +30,8 @@ struct Edit
     }
     size_t run(Operation op, size_t arg = 0)
     {
-        DimeStore::Request request{state,cells.data(),cells.size(),menu.data(),menu.size()};
-        const auto result = dime_session_edit(&request,op,arg);
+        LimeStore::Request request{state,cells.data(),cells.size(),menu.data(),menu.size()};
+        const auto result = lime_session_edit(&request,op,arg);
         state = request.state;
         return result;
     }
@@ -63,12 +63,12 @@ inline bool change(Buffer& b, Operation op, size_t arg)
 
 inline bool Unit::selectArraySlot(unsigned slot)
 {
-    std::vector<DimeStore::Text> input;
+    std::vector<LimeStore::Text> input;
     input.reserve(words.size());
     for (const auto& word : words) input.push_back(Session::view(word));
     std::vector<unsigned> keep(words.size());
     unsigned choice = 0;
-    const auto count = DimeStore::dime_session_slot(input.data(),input.size(),
+    const auto count = LimeStore::lime_session_slot(input.data(),input.size(),
         arrayInput==ArrayInput::ShortCode,slot,keep.data(),&choice);
     if (count==std::wstring::npos) return false;
     for (size_t i=0; i<count; ++i)
@@ -119,15 +119,15 @@ struct PrefixEdit
     {
         if (count==std::wstring::npos) return;
         context = b.before + b.text(count);
-        context.erase(0,context.size()-DimeStore::dime_session_context(Session::view(context)));
-        b.generation = b.pending = id = DimeStore::dime_session_begin();
+        context.erase(0,context.size()-LimeStore::lime_session_context(Session::view(context)));
+        b.generation = b.pending = id = LimeStore::lime_session_begin();
     }
     PrefixEdit(const PrefixEdit&) = delete;
     ~PrefixEdit() { if (id==owner.pending) owner.pending=0; }
     bool current(const Buffer& b) const { return &owner==&b && id && id==b.pending && edit.cells.size()==b.units.size(); }
     bool finish(Buffer& b, bool accepted)
     {
-        return current(b) && DimeStore::dime_session_finish(&b.pending,id,accepted)==1 && release(b);
+        return current(b) && LimeStore::lime_session_finish(&b.pending,id,accepted)==1 && release(b);
     }
     // Windows accepted the range change, even if a focus change ended the action.
     bool release(Buffer& b)
