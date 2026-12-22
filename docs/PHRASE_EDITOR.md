@@ -47,7 +47,7 @@
 
 ## 資料與相容性
 
-只操作 `%LOCALAPPDATA%\DIME\Phrase.db` 的 `ngram` 資料表。沿用現有欄位，不改寫安裝目錄的初始詞庫、`Phrase.cin` 或各輸入法的自建碼表。
+只操作 `%LOCALAPPDATA%\DIME\lime.db` 的 `ngram` 資料表。沿用現有欄位，不改寫安裝目錄的初始詞庫、`Phrase.cin` 或各輸入法的自建碼表。
 
 - 自加詞須符合 [addPhrase](../src/SmartSelection.h) 寫入的注音鍵格式，且 `customorder` 有值。一般匯入詞的 `context` 為空，也有 `customorder`，不可只靠該欄判定。
 - 學習紀錄以 `userscore > 0` 辨識。用完整的 `(context, word)` 指定一筆資料。依 [contextChoices](../src/SmartSelection.h) 區分讀音與前詞，避免把同形異音詞合併。

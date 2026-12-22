@@ -69,7 +69,7 @@ Install the [build tools](HOW_TO_BUILD.md#系統需求--system-requirements) for
 
 ## 4. Run automated tests
 
-Use a dedicated Windows test profile. Some tests write settings or import custom tables. A different working directory alone does not isolate the profile. See [PR #156](%23156_ISSUE.md). Run one configuration at a time. Keep logs and TRX reports in `$run`. The project files determine binary output paths.
+Use a dedicated Windows test profile. Some tests write settings or import custom tables. A different working directory alone does not isolate the profile. See [PR #156](%23156_ISSUE.md). On a PC without a dedicated profile, use [test_isolated_profile.ps1](../scripts/test_isolated_profile.ps1). It builds `DIME` and `DIMETests`, copies `installer\Array.cin` into the temporary profile, and runs the suite with `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` set to a temporary folder. Run one configuration at a time. Keep logs and TRX reports in `$run`. The project files determine binary output paths.
 
 The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses a separate ARM64EC input method DLL. The [GitHub test workflow](../.github/workflows/DIME_tests.yml) uses a different runner and matrix. It tests the C++ and Rust cores separately.
 
@@ -83,7 +83,7 @@ The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses 
 
 Use the configurations that Windows and the installed runner can execute. For example, the reference ARM64 VM ran both emulated architectures and the native suite. An x64 PC or VM can run the Win32 and x64 suites. Use another compatible system for the remaining targets. Record any gaps.
 
-If you move the test binaries to another PC, keep the same folder structure under `src`. Copy `Phrase.db`, `bpmf-ext.cin` and `bpmf-punctuations.cin` from the same build into one folder. Set `$env:DIME_TEST_INSTALLER_DIR` to the full path of that folder. For `SmartSelectionDatabase`, `DIME_TEST_PHRASE_DB` takes priority.
+If you move the test binaries to another PC, keep the same folder structure under `src`. Copy `lime.db`, `bpmf-ext.cin` and `bpmf-punctuations.cin` from the same build into one folder. Set `$env:DIME_TEST_INSTALLER_DIR` to the full path of that folder. For `SmartSelectionDatabase`, `DIME_TEST_PHRASE_DB` takes priority.
 
 The function below captures the console log and TRX report. Some negative CLI tests intentionally write to standard error. Check the process exit code, the TRX counters and the test messages together.
 
@@ -140,7 +140,7 @@ For a focused run after building, use `Test-DimeConfiguration $matrix[0] Release
 
 ### Test the Rust core
 
-Run these scripts from the build session. They need `cargo`, the x64 and x86 Rust targets, and the MSVC tools. They use a temporary copy of `installer\Phrase.db` and do not change the test profile.
+Run these scripts from the build session. They need `cargo`, the x64 and x86 Rust targets, and the MSVC tools. They use a temporary copy of `installer\lime.db` and do not change the test profile.
 
 ```powershell
 foreach ($arch in 'x64','x86') {
