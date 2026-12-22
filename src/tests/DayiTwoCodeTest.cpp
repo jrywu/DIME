@@ -297,8 +297,9 @@ namespace DIMEIntegratedTests
             Kind action = Kind::Pass; // The decision for the last key.
 #endif
             Text passed;              // The keys that the application receives.
+            size_t before = 0;        // The length of the text before the open text.
 
-            explicit Host(bool live = true, const wchar_t* before = L"", bool password = false)
+            explicit Host(bool live = true, const wchar_t* start = L"", bool password = false) : before(wcslen(start))
             {
                 // The learned rows of an earlier test have no effect.
                 Rows(true);
@@ -324,7 +325,7 @@ namespace DIMEIntegratedTests
                 window = CreateWindowExW(0, password ? L"EDIT" : L"STATIC", L"", WS_OVERLAPPED | (password ? ES_PASSWORD : 0), 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
                 SetFocus(window);
                 store.window = window;
-                store.text = before;
+                store.text = start;
                 store.first = store.last = LONG(store.text.size());
                 Assert::IsTrue(SUCCEEDED(manager.CoCreateInstance(CLSID_TF_ThreadMgr)));
                 Assert::IsTrue(SUCCEEDED(manager->Activate(&client)));
@@ -426,7 +427,45 @@ namespace DIMEIntegratedTests
                 MOUSEHOOKSTRUCTEX mouse = {};
                 mouse.hwnd = window;
                 mouse.pt = point;
+                if (CDIME::_openText && CDIME::_ClickHook(HC_ACTION, message, reinterpret_cast<LPARAM>(&mouse))) return false;
                 return GetCapture() == nullptr && !CCandidateWindow::_WheelHook(HC_ACTION, message, reinterpret_cast<LPARAM>(&mouse));
+            }
+            // Edge ends the text before DIME gets a posted message. The page keeps the text of that time and ignores the later writes of DIME.
+            // If the focus moves to the address bar, Edge deletes the open text instead. The Chromium file tsf_text_store.cc has these rules.
+            void EdgeEnds(bool deletes)
+            {
+                if (!Composing()) return;
+                Text page = store.text;
+                if (deletes) page.erase(before, page.size() - before);
+                CComQIPtr<ITfContextOwnerCompositionServices> services(context);
+                Assert::AreEqual(S_OK, services->TerminateComposition(nullptr));
+                const TS_TEXTCHANGE change = {0, LONG(store.text.size()), LONG(page.size())};
+                store.text = page;
+                store.first = store.last = LONG(page.size());
+                store.sink->OnTextChange(0, &change);
+            }
+            // A click in the page of Edge, or in its address bar.
+            void EdgeClick(POINT point, LONG place, bool addressBar = false)
+            {
+                Assert::IsTrue(Mouse(WM_LBUTTONDOWN, point), L"The application does not get the click");
+                EdgeEnds(addressBar);
+                if (!addressBar) Click(place);
+                Pump();
+            }
+            // Windows calls the keyboard hook. TSF does not call DIME.
+            void SystemKey(UINT key, bool alt)
+            {
+                BYTE state[256] = {};
+                if (alt) state[VK_MENU] = state[VK_LMENU] = 0x80;
+                SetKeyboardState(state);
+                if (CDIME::_openText) CDIME::_AltKeyHook(HC_ACTION, key, MAKELPARAM(1, alt ? KF_ALTDOWN : 0));
+            }
+            // Edge moves the focus to its address bar with this key.
+            void EdgeKey(UINT key, bool control)
+            {
+                Assert::IsFalse(Press(key, false, control), L"The application does not get the key");
+                EdgeEnds(true);
+                Pump();
             }
             void ApplicationEnds()
             {
@@ -586,6 +625,103 @@ namespace DIMEIntegratedTests
                     }
         }
         TEST_METHOD(ClickKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.Click(0); }, 0); }
+        TEST_METHOD(EdgeClickKeepsTheOpenText)
+        {
+            KeepsOpenText([](Host& host) { host.EdgeClick({500, 500}, 0); }, 0);
+            ListWindows windows;
+            KeepsOpenText([](Host& host) { host.EdgeClick({500, 500}, 0); }, 0);
+        }
+        TEST_METHOD(EdgeAddressBarKeepsTheOpenText)
+        {
+            const auto click = [](Host& host) { host.EdgeClick({500, 500}, 0, true); };
+            // With an open full code, DIME takes Ctrl+L and does nothing. Then the address bar does not get the focus.
+            const auto key = [](Host& host) {
+                if (!host.ime->_smart.twoKey && host.Open())
+                {
+                    const Text shown = host.store.text;
+                    if (host.Press('L', false, true))
+                    {
+                        Same(shown.c_str(), host.store.text);
+                        Assert::IsTrue(host.Composing());
+                        host.EdgeKey(VK_F6, false);
+                    }
+                    else host.EdgeEnds(true);
+                }
+                else host.EdgeKey('L', true);
+            };
+            // Alt+D and F10 are system keys. Only the keyboard hook gets them.
+            const auto alt = [](Host& host) { host.SystemKey('D', true); host.EdgeEnds(true); };
+            const auto menu = [](Host& host) { host.SystemKey(VK_F10, false); host.EdgeEnds(true); };
+            KeepsOpenText(alt, -2);
+            KeepsOpenText(menu, -2);
+            KeepsOpenText(click, -2);
+            KeepsOpenText(key, -2);
+            KeepsOpenText([](Host& host) { host.EdgeKey(VK_F6, false); }, -2);
+            ListWindows windows;
+            KeepsOpenText(click, -2);
+            KeepsOpenText(key, -2);
+        }
+        // A click in the text has the same effect in the page. The converted text stays, and the open code goes.
+        TEST_METHOD(EdgeClickInTheTextRemovesTheOpenCode)
+        {
+            for (const bool lists : {false, true})
+            {
+                std::unique_ptr<ListWindows> windows(lists ? new ListWindows : nullptr);
+                for (const bool two : modes)
+                    for (const bool open : {false, true})
+                    {
+                        Host host(true, L"XYZ");
+                        host.Mode(two);
+                        host.ime->_InitTextEditSink(host.document);
+                        host.Type(two ? L"atlg" : L"at lg ");
+                        if (open) host.Type(L"a");
+                        host.EdgeClick({135, 110}, 4);
+                        Same(L"XYZ你好", host.store.text);
+                        Assert::IsFalse(host.Composing() || host.ListShown());
+                        host.Type(two ? L"at" : L"at ");
+                        Same(L"XYZ你你好", host.store.text);
+                    }
+            }
+        }
+        // The keys that change only the keyboard state do not end the text.
+        TEST_METHOD(ModifierKeysKeepTheTextOpen)
+        {
+            for (const bool two : modes)
+                for (const UINT key : {VK_CONTROL, VK_LCONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_CAPITAL, VK_NUMLOCK})
+                {
+                    Host host(true, L"XYZ");
+                    host.Mode(two);
+                    host.Type(two ? L"atlga" : L"at lg a");
+                    const Text shown = host.store.text;
+                    host.Press(key, key == VK_SHIFT, key == VK_CONTROL || key == VK_LCONTROL);
+                    if (key == VK_MENU) host.SystemKey(key, true);
+                    Assert::IsTrue(host.Composing());
+                    Same(shown.c_str(), host.store.text);
+                }
+        }
+        // DIME sees the clicks only while text is open.
+        TEST_METHOD(ClickHookFollowsTheOpenText)
+        {
+            for (int end = 0; end < 4; ++end)
+            {
+                Host host(true, L"XYZ");
+                host.Mode(modes[0]);
+                Assert::IsNull(host.ime->_clickHook);
+                Assert::IsNull(host.ime->_altKeyHook);
+                host.Type(modes[0] ? L"atlg" : L"at lg ");
+                Assert::IsNotNull(host.ime->_clickHook);
+                Assert::IsNotNull(host.ime->_altKeyHook);
+                Assert::IsTrue(CDIME::_openText == host.ime);
+                if (end == 0) host.Press(VK_RETURN);
+                else if (end == 1) host.ApplicationEnds();
+                else if (end == 2) host.ime->_EndComposition(host.context);
+                else host.Mouse(WM_LBUTTONDOWN, {500, 500});
+                Same(L"XYZ你好", host.store.text);
+                Assert::IsNull(host.ime->_clickHook);
+                Assert::IsNull(host.ime->_altKeyHook);
+                Assert::IsNull(CDIME::_openText);
+            }
+        }
         TEST_METHOD(ApplicationEndKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.ApplicationEnds(); }, -2); }
         TEST_METHOD(SettingsWindowKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.ime->_EndComposition(host.context); host.ime->_DeleteCandidateList(TRUE, host.context); }, -2); }
         TEST_METHOD(WidthKeepsTheOpenText)
@@ -806,7 +942,8 @@ namespace DIMEIntegratedTests
             host.Type(L"at ");
             Same(L"你", host.store.text);
         }
-        // The password field of Edge and a game have an empty text context. Only the password field has the input scope.
+        // The password field of Edge and a game have an empty text context, and both disable the keyboard.
+        // Only the password field has the input scope.
         TEST_METHOD(EmptyContextOfAPasswordFieldIsNotAGame)
         {
             Host host;
@@ -815,11 +952,20 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(host.ime->_IsPasswordField(host.context));
             Assert::IsTrue(!!host.ime->_ApplyKeyboardState(TRUE, TRUE, host.window));
             Assert::IsTrue(!!host.ime->_isGameMode);
-            host.store.scopes = {IS_PASSWORD};
-            Assert::IsTrue(host.ime->_IsPasswordField(host.context));
-            host.Type(L"atlg");
-            Same(L"atlg", host.passed);
-            Assert::IsFalse(host.ime->_isGameMode || host.ime->_IsComposing());
+            // Edge gives IS_PRIVATE for a password field. Firefox gives IS_PASSWORD.
+            for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD})
+                for (int mode = 0; mode < 3; ++mode)
+                {
+                    CConfig::SetDayiTwoCode(mode == 0);
+                    CConfig::SetPreselectCandidate(mode == 1 ? 2 : 0);
+                    host.store.scopes = {scope};
+                    host.passed.clear();
+                    Assert::IsTrue(host.ime->_IsPasswordField(host.context));
+                    host.Type(L"atlg =");
+                    Same(L"atlg =", host.passed);
+                    Assert::IsFalse(host.ime->_isGameMode || host.ime->_IsComposing());
+                    Assert::AreEqual(0u, host.store.writes);
+                }
             // An application can also give no text store at all.
             CComPtr<ITfContext> none;
             TfEditCookie cookie = 0;
@@ -1770,7 +1916,10 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(host.Composing());
             host.Type(L"at");
             Assert::IsFalse(host.Press('C', false, true));
-            Same(L"你", host.Value());
+            // The key can move the focus, so the text ends before the application gets the key.
+            Assert::IsFalse(host.Composing());
+            Same(L"你", host.store.text);
+            host.Type(L"at");
             Assert::IsTrue(host.Press(VK_SUBTRACT));
             Same(L"你-", host.Value());
             Assert::IsTrue(host.Press(VK_NUMPAD1)); // The mark has no list.

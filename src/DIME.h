@@ -211,7 +211,7 @@ public:
     HRESULT _HandlePhraseSelectByNumber(TfEditCookie ec, _In_ ITfContext *pContext, _In_ UINT uCode, _In_ WCHAR wch);
 
     static BOOL _IsSecureMode(void) { return (_dwActivateFlags & TF_TMAE_SECUREMODE) ? TRUE : FALSE; }
-    bool _EndTextAfterClick(POINT point);
+    bool _HasOpenText() const { return _pComposition != nullptr; }
     static BOOL _IsComLess(void) { return (_dwActivateFlags & TF_TMAE_COMLESS) ? TRUE : FALSE; }
 	static BOOL _IsStoreAppMode(void) { return (_dwActivateFlags & TF_TMF_IMMERSIVEMODE) ? TRUE : FALSE; }
 	BOOL _IsUILessMode(void);
@@ -472,6 +472,16 @@ private:
                 EqualRect(&caret, &gui.rcCaret);
         }
     };
+    // Open text follows the clicks and the Alt keys of its thread, also when no list is visible.
+    static thread_local CDIME* _openText;
+    static LRESULT CALLBACK _ClickHook(int code, WPARAM message, LPARAM data);
+    static LRESULT CALLBACK _AltKeyHook(int code, WPARAM key, LPARAM data);
+    void _FollowOpenText();
+    void _EndTextBeforeClick(POINT point);
+    static bool _KeyLeavesText(WPARAM key);
+    void _EndTextBeforeKey(WPARAM key, BOOL eaten);
+    HHOOK _clickHook = nullptr;
+    HHOOK _altKeyHook = nullptr;
     static thread_local unsigned _mouseSequence;
     static LRESULT CALLBACK _PreviousCommitMouse(int code, WPARAM message, LPARAM data);
     static void _ObserveCommitMouse(WPARAM message);

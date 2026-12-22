@@ -583,6 +583,7 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 	{
 		_InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState);
 	}
+    _EndTextBeforeKey(wParam, *pIsEaten);
     return S_OK;
 }
 
@@ -658,6 +659,9 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
         KeystrokeState.Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
         _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState);
     }
+
+    // The application did not test the key first.
+    _EndTextBeforeKey(wParam, *pIsEaten);
 
     // Track shifted english mode for wildcard key handling
     // §5 fix: preserve _isShiftedEnglish across Shift+Backspace (VK_BACK with Shift held)

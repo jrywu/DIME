@@ -57,6 +57,7 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
     auto* context = _pContext;
     _pContext = nullptr;
     _pComposition = nullptr;
+    _FollowOpenText();
     _ResetCommitState();
     const Smart::Buffer buffer = std::move(_smart);
     const std::wstring display = std::move(_smartDisplay);
@@ -97,6 +98,7 @@ BOOL CDIME::_IsComposing()
 void CDIME::_SetComposition(_In_ ITfComposition *pComposition)
 {
     _pComposition = pComposition;
+    _FollowOpenText();
 	lastReadingString.Set(nullptr, 0); //reset lastReadingString
 }
 

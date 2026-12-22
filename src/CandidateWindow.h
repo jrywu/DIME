@@ -46,7 +46,7 @@ enum class CANDWND_ACTION
 {
     CAND_ITEM_SELECT,
 	CAND_CANCEL,
-    CAND_CLICK_OUTSIDE // The application has the click. _GetClick gives its place.
+    CAND_CLICK_OUTSIDE // The application has the click.
 };
 
 typedef HRESULT (*CANDWNDCALLBACK)(void *pv, enum CANDWND_ACTION action);
@@ -65,7 +65,8 @@ public:
     virtual bool _IsGridExpanded() const { return false; }
     virtual bool _HandleGridWheel(int) { return false; }
     virtual void _SetGridAnchor(const RECT&) {}
-    POINT _GetClick() const { return _click; }
+    // A mouse hook uses this for each message. The result is true for a button that goes down outside the windows of DIME.
+    static bool _IsOutsideClick(int code, WPARAM message, LPARAM data);
 
     BOOL _Create(_In_ UINT wndWidth, _In_ UINT fontSize, _In_opt_ HWND parentWndHandle);
 
@@ -123,7 +124,6 @@ private:
     static LRESULT CALLBACK _WheelHook(int code, WPARAM message, LPARAM data);
     void _StopWheelTracking();
     bool _wheelPending = false;
-    POINT _click = {};
     void _ObserveWheel(POINT point);
     bool _ApplyWheelDismissal();
     void _HandleMouseMsg(_In_ UINT mouseMsg, _In_ POINT point);

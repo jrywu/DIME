@@ -529,6 +529,11 @@ static bool IsPasswordScope(InputScope scope)
         scope == IS_ALPHANUMERIC_PIN || scope == IS_ALPHANUMERIC_PIN_SET;
 }
 
+static bool IsPrivateOrPasswordScope(InputScope scope)
+{
+    return scope == IS_PRIVATE || IsPasswordScope(scope);
+}
+
 // 輸入範圍由應用程式提供，須透過唯讀屬性查詢。應用程式提供無法讀取的內容時，視為符合。
 bool CDIME::_HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope))
 {
@@ -560,8 +565,8 @@ bool CDIME::_HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range
 class CPasswordEditSession : public CEditSessionBase
 {
 public:
-    CPasswordEditSession(CDIME* service, ITfContext* context, bool& password)
-        : CEditSessionBase(service, context), _password(password)
+    CPasswordEditSession(CDIME* service, ITfContext* context, bool (*match)(InputScope), bool& password)
+        : CEditSessionBase(service, context), _match(match), _password(password)
     {
     }
 
@@ -570,21 +575,26 @@ public:
         TF_SELECTION selection = {};
         ULONG count = 0;
         if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1 || !selection.range) return S_OK;
-        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, IsPasswordScope);
+        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, _match);
         selection.range->Release();
         return S_OK;
     }
 
 private:
+    bool (*const _match)(InputScope);
     bool& _password; // 只要求同步作業，因此呼叫端的變數仍然存在。
 };
 
-// Edge 的密碼欄位和遊戲相同，都將文字存放區標示為空白。只有輸入範圍可以區分。
+// Edge 的密碼欄位和遊戲相同，都將文字存放區標示為空白，並停用鍵盤。密碼欄位另外提供輸入範圍 IS_PRIVATE，遊戲沒有。
+// 私密視窗的一般欄位也是 IS_PRIVATE，但沒有這兩個標示，因此仍可輸入中文。
 bool CDIME::_IsPasswordField(ITfContext* context)
 {
     if (IsPasswordWindow(GetFocus())) return true;
     bool password = false;
-    auto* session = context ? new (std::nothrow) CPasswordEditSession(this, context, password) : nullptr;
+    BOOL disabled = FALSE, empty = FALSE;
+    const bool blocked = _ReadContextFlags(context, disabled, empty) && (disabled || empty);
+    auto* session = context ? new (std::nothrow) CPasswordEditSession(this, context,
+        blocked ? IsPrivateOrPasswordScope : IsPasswordScope, password) : nullptr;
     if (!session) return false;
     HRESULT result = S_OK;
     const HRESULT request = context->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
@@ -611,7 +621,7 @@ bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange*
     HWND focus = GetFocus();
     if (!focus) return false;
     return !IsPasswordWindow(focus) &&
-        !_HasInputScope(ec, context, range, [](InputScope scope) { return scope == IS_PRIVATE || IsPasswordScope(scope); });
+        !_HasInputScope(ec, context, range, IsPrivateOrPasswordScope);
 }
 
 void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value)

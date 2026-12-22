@@ -594,7 +594,7 @@ Read from `HKCU\Control Panel\Accessibility\DynamicScrollbars` via `CConfig::Get
 
 Mouse tracking uses `TrackMouseEvent(TME_LEAVE)` registered from `CCandidateWindow::_OnMouseMove`. When the mouse leaves the candidate window's bounding rect, Windows delivers `WM_MOUSELEAVE` to the candidate, which calls `_SetCandidateMouseIn(FALSE)` to collapse the scrollbar back to the thin line. Moving the mouse from the candidate content area onto the scrollbar child does **not** fire `WM_MOUSELEAVE` on the candidate (child HWNDs are within the parent's bounding rect), so the full scrollbar remains visible while interacting with it.
 
-The candidate window does not hold the mouse while it is visible. A captured mouse prevents clicks in the application. The window captures the mouse only while the user holds the button on the scrollbar, or on the horizontal list. The scrollbar child returns `HTTRANSPARENT` for `WM_NCHITTEST`, so the candidate window gets its mouse messages. The mouse hook of the candidate window sees a click outside the list and lets it through. Then the window sends `CAND_CLICK_OUTSIDE`.
+The candidate window does not hold the mouse while it is visible. A captured mouse prevents clicks in the application. The window captures the mouse only while the user holds the button on the scrollbar, or on the horizontal list. The scrollbar child returns `HTTRANSPARENT` for `WM_NCHITTEST`, so the candidate window gets its mouse messages. The mouse hook of the candidate window sees a click outside the list and lets it through. Then the window sends `CAND_CLICK_OUTSIDE`, which closes a list of suggestions for sent text. A different hook, `CDIME::_ClickHook`, ends open text before the application gets the click.
 
 ### Dark mode
 

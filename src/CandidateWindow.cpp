@@ -288,7 +288,8 @@ void CCandidateWindow::_OnTimerID(UINT_PTR timerID)
 // Wheel events, and clicks outside the list
 //
 // The list does not hold the mouse, so the application gets each click outside the list.
-// The hook only sees the click. The list ends the text after the application handles the click.
+// The hook only sees the click. It closes a list of suggestions after the application handles the click.
+// CDIME::_ClickHook ends open text before the application handles the click.
 //----------------------------------------------------------------------------
 
 namespace
@@ -317,6 +318,12 @@ namespace
         return atom && (atom == Global::AtomCandidateWindow || atom == Global::AtomCandidateShadowWindow ||
             atom == Global::AtomCandidateScrollBarWindow || atom == Global::AtomNotifyWindow || atom == Global::AtomNotifyShadowWindow);
     }
+}
+
+bool CCandidateWindow::_IsOutsideClick(int code, WPARAM message, LPARAM data)
+{
+    return code == HC_ACTION && data && IsButtonDown(message) &&
+        !IsDimeWindow(reinterpret_cast<const MOUSEHOOKSTRUCT*>(data)->hwnd);
 }
 
 void CCandidateWindow::_StopWheelTracking()
@@ -354,15 +361,8 @@ bool CCandidateWindow::_ApplyWheelDismissal()
 
 LRESULT CALLBACK CCandidateWindow::_WheelHook(int code, WPARAM message, LPARAM data)
 {
-    if (code == HC_ACTION && wheelOwner && data && IsButtonDown(message))
-    {
-        const auto* mouse = reinterpret_cast<const MOUSEHOOKSTRUCT*>(data);
-        if (wheelOwner->_GetWnd() && !IsDimeWindow(mouse->hwnd))
-        {
-            wheelOwner->_click = mouse->pt;
-            PostMessageW(wheelOwner->_GetWnd(), endAfterClick, 0, 0);
-        }
-    }
+    if (wheelOwner && wheelOwner->_GetWnd() && _IsOutsideClick(code, message, data))
+        PostMessageW(wheelOwner->_GetWnd(), endAfterClick, 0, 0);
     if (code == HC_ACTION && wheelOwner && data &&
         (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL))
     {

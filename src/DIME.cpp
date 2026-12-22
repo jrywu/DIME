@@ -363,6 +363,8 @@ void CDIME::_DisconnectUI()
 
 CDIME::~CDIME()
 {
+    _pComposition = nullptr;
+    _FollowOpenText();
     _ResetCommitState();
 	debugPrint(L"CDIME:~CDIME() destructor");
     _DisconnectUI();

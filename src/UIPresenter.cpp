@@ -1236,8 +1236,8 @@ HRESULT CUIPresenter::_CandidateChangeNotification(_In_ enum CANDWND_ACTION acti
     if (_pTextService == nullptr) return hr;
     if (action == CANDWND_ACTION::CAND_CLICK_OUTSIDE)
     {
-        // Without a composition, the list has suggestions for sent text. A click closes it.
-        if (_pCandidateWnd && _pTextService->_EndTextAfterClick(_pCandidateWnd->_GetClick())) return S_OK;
+        // CDIME::_ClickHook handled the open text. Without open text, the list has suggestions for sent text. A click closes it.
+        if (_pTextService->_HasOpenText()) return S_OK;
         action = CANDWND_ACTION::CAND_CANCEL;
     }
 

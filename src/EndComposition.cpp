@@ -38,6 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "DIME.h"
 #include "CompositionProcessorEngine.h"
 #include "SmartSelection.h"
+#include "UIPresenter.h"
 #include <wrl/client.h>
 
 //////////////////////////////////////////////////////////////////////
@@ -67,10 +68,16 @@ public:
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
         if (_commitSmart && !_pTextService->_smart.empty())
             return _pTextService->_CommitSmart(ec, _pContext);
-        _pTextService->_KeepSmartText(ec, _pContext, _expected.Get(), _pTextService->_smart, _pTextService->_smartDisplay);
-        _pTextService->_TerminateComposition(ec, _pContext, FALSE, _expected.Get());
-        if (!_pTextService->_pComposition) _pTextService->_DeleteCandidateList(TRUE, _pContext);
+        End(_pTextService, ec, _pContext, _expected.Get());
         return S_OK;
+    }
+
+    // Keep the converted text, remove the open code, and end the text.
+    static void End(CDIME* service, TfEditCookie ec, ITfContext* context, ITfComposition* composition)
+    {
+        service->_KeepSmartText(ec, context, composition, service->_smart, service->_smartDisplay);
+        service->_TerminateComposition(ec, context, FALSE, composition);
+        if (!service->_pComposition) service->_DeleteCandidateList(TRUE, context);
     }
 
 private:
@@ -78,7 +85,9 @@ private:
     const bool _commitSmart;
 };
 
-// The user clicked outside the visible list. A click in the text moves the insertion point. Another click ends the text.
+// The user clicks, and the application does not know it yet. A click in the text removes the open code, and the application
+// moves the insertion point. Another click ends the text.
+// Edge ends the text on each click in a page, and keeps the text that is visible at that time. It ignores a later change.
 class CClickEditSession : public CEditSessionBase
 {
 public:
@@ -89,15 +98,29 @@ public:
 
     STDMETHODIMP DoEditSession(TfEditCookie ec)
     {
-        // The application can end the text while it handles the click.
+        // The application can delay this session and end the text before it.
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
         if (_pTextService->_smart.empty()) return _pTextService->_HandleCancel(ec, _pContext);
-        if (InText(ec)) return _pTextService->_smart.twoKey ? S_OK : _pTextService->_CancelSmartKey(ec, _pContext);
-        _pTextService->_EndComposition(_pContext);
+        if (InText(ec)) return RemoveCode(ec);
+        CEndCompositionEditSession::End(_pTextService, ec, _pContext, _expected.Get());
         return S_OK;
     }
 
 private:
+    HRESULT RemoveCode(TfEditCookie ec)
+    {
+        auto* engine = _pTextService->_pCompositionProcessorEngine;
+        if (_pTextService->_smart.twoKey)
+        {
+            if (!engine || !engine->GetVirtualKeyLength()) return S_OK;
+            engine->PurgeVirtualKey();
+            return _pTextService->_RestoreSmart(ec, _pContext);
+        }
+        // Without a code and without a visible list, there is nothing to remove.
+        if (!_pTextService->_pUIPresenter || _pTextService->_pUIPresenter->InlinePreview()) return S_OK;
+        return _pTextService->_CancelSmartKey(ec, _pContext);
+    }
+
     bool InText(TfEditCookie ec)
     {
         using Microsoft::WRL::ComPtr;
@@ -134,6 +157,7 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     _compositionPrefix = {};
     auto* context = _pContext;
     _pComposition = nullptr;
+    _FollowOpenText();
     _smart = {};
     lastReadingString.Set(nullptr,0);
     _smartDisplay.clear();
@@ -222,16 +246,72 @@ void CDIME::_KeepSmartText(TfEditCookie ec, ITfContext* context, ITfComposition*
     if (place) context->SetSelection(ec, 1, &selection);
 }
 
-// The result is false when there is no composition.
-bool CDIME::_EndTextAfterClick(POINT point)
+thread_local CDIME* CDIME::_openText = nullptr;
+
+// Install the hooks when text opens. Remove them when the text ends.
+void CDIME::_FollowOpenText()
 {
-    if (!_pComposition || !_pContext) return false;
+    if (_pComposition)
+    {
+        if (!_clickHook) _clickHook = SetWindowsHookExW(WH_MOUSE, _ClickHook, nullptr, GetCurrentThreadId());
+        if (!_altKeyHook) _altKeyHook = SetWindowsHookExW(WH_KEYBOARD, _AltKeyHook, nullptr, GetCurrentThreadId());
+        _openText = this;
+        return;
+    }
+    if (_openText == this) _openText = nullptr;
+    for (HHOOK* hook : {&_clickHook, &_altKeyHook})
+    {
+        if (*hook) UnhookWindowsHookEx(*hook);
+        *hook = nullptr;
+    }
+}
+
+// Windows calls the hook before the application gets the click. The application always gets the click.
+LRESULT CALLBACK CDIME::_ClickHook(int code, WPARAM message, LPARAM data)
+{
+    if (_openText && CCandidateWindow::_IsOutsideClick(code, message, data))
+        _openText->_EndTextBeforeClick(reinterpret_cast<const MOUSEHOOKSTRUCT*>(data)->pt);
+    return CallNextHookEx(nullptr, code, message, data);
+}
+
+// TSF does not give DIME the keys with Alt, or F10. Windows sends them to the application as system keys.
+// Alt+D moves the focus to the address bar of Edge.
+LRESULT CALLBACK CDIME::_AltKeyHook(int code, WPARAM key, LPARAM data)
+{
+    if (code == HC_ACTION && _openText && !(HIWORD(data) & KF_UP) && ((HIWORD(data) & KF_ALTDOWN) || key == VK_F10))
+        _openText->_EndTextBeforeKey(key, FALSE);
+    return CallNextHookEx(nullptr, code, key, data);
+}
+
+void CDIME::_EndTextBeforeClick(POINT point)
+{
+    if (!_pComposition || !_pContext) return;
     Microsoft::WRL::ComPtr<ITfContext> context = _pContext;
     Microsoft::WRL::ComPtr<ITfEditSession> session;
     session.Attach(new (std::nothrow) CClickEditSession(this, context.Get(), _pComposition, point));
     HRESULT result = S_OK;
     if (session) context->RequestEditSession(_tfClientId, session.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
-    return true;
+}
+
+// These keys can move the focus: a key with Ctrl or Alt, Tab, and the function keys.
+bool CDIME::_KeyLeavesText(WPARAM key)
+{
+    switch (key)
+    {
+    case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
+    case VK_MENU: case VK_LMENU: case VK_RMENU:
+    case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT:
+    case VK_LWIN: case VK_RWIN: case VK_CAPITAL: case VK_NUMLOCK: case VK_SCROLL:
+        return false;
+    }
+    return key == VK_TAB || (key >= VK_F1 && key <= VK_F24) || ((GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU)) & 0x8000);
+}
+
+// The application handles this key. Edge deletes open text when the focus moves to its address bar, for example with Ctrl+L.
+// Therefore the text ends before the application gets the key.
+void CDIME::_EndTextBeforeKey(WPARAM key, BOOL eaten)
+{
+    if (!eaten && _pComposition && _KeyLeavesText(key)) _EndComposition(_pContext);
 }
 
 //+---------------------------------------------------------------------------
