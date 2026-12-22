@@ -93,6 +93,9 @@
     <Image Include="..\image\DIMESettings.ico">
       <Filter>Resource Files</Filter>
     </Image>
+    <Image Include="..\image\DIMELogo.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
     <Image Include="..\image\TSFArray.ico">
       <Filter>Resource Files</Filter>
     </Image>

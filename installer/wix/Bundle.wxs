@@ -23,6 +23,7 @@
           Id="DIMEBundle"
           Manufacturer="Jeremy Wu"
           Version="$(var.ProductVersion)"
+          IconSourceFile="$(sys.SOURCEFILEDIR)..\..\src\image\DIMELogo.ico"
           AboutUrl="https://github.com/jrywu/DIME"
           Compressed="yes">
 

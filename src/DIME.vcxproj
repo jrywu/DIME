@@ -199,6 +199,7 @@
     <ResourceCompile Include="DIME.rc" />
   </ItemGroup>
   <ItemGroup>
+    <Image Include="image\DIMELogo.ico" />
     <Image Include="image\DIMESettings.ico" />
     <Image Include="image\TSFArray.ico" />
     <Image Include="image\TSFDayi.ico" />
