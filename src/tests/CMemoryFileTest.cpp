@@ -275,7 +275,7 @@ namespace DIMEUnitTests
                 L"\"283\"\t\"打\"\r\n\"283\"\t\"碁\"\r\n\"283\"\t\"兀\"\r\n\"283\"\t\"酶\"\r\n"
                 L"\"283\"\t\"㐀\"\r\n\"283\"\t\"𥕇\"\r\n\"3\"\t\"ˇ\"\r\n%chardef end\r\n"));
             Assert::IsNotNull(source.get());
-            const WCHAR* expected[] = { L"打碁兀", L"打碁酶㐀", L"打碁兀酶㐀𥕇" };
+            const WCHAR* expected[] = { L"打碁兀", L"打碁兀酶㐀", L"打碁兀酶㐀𥕇" };
             for (int scope = 0; scope <= 2; ++scope)
             {
                 CPhoneticFile file(scope);

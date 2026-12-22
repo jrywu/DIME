@@ -119,7 +119,8 @@ namespace DIMEUnitTests
             if ((ch >= 0x3105 && ch <= 0x3129) || ch == 0x02C7 || ch == 0x02CA || ch == 0x02CB || ch == 0x02D9)
                 return true;
             if (scope == 0) return IsBig5Han(ch);
-            return ch == 0x3007 || (ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF);
+            // ExtA contains the Standard set, including the CP950 compatibility characters.
+            return ch == 0x3007 || (ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || IsBig5Han(ch);
         }
 
         struct Table
@@ -388,7 +389,7 @@ namespace DIMEUnitTests
 
         TEST_METHOD(EveryMappingUnicodeExtA)
         {
-            RunScope(1, L"ExtA", 35562, 27254);
+            RunScope(1, L"ExtA", 35564, 27256);
         }
 
         TEST_METHOD(EveryMappingUnicodeExtAB)
@@ -479,6 +480,29 @@ namespace DIMEUnitTests
             }
             file.close();
             Assert::IsTrue(!file.fail());
+        }
+
+        // For every code, each set keeps all candidates of the smaller set, in the same order.
+        TEST_METHOD(EachCharacterSetContainsTheSmallerSet)
+        {
+            const fs::path path = TablePath();
+            Table standard(path, 0), extA(path, 1), extAB(path, 2);
+            std::set<Text> codes;
+            for (const auto& row : ReadRows(ReadUtf16(path))) codes.insert(row.code);
+            for (const auto& code : codes)
+            {
+                const Words fewest = Lookup(*standard.engine, code);
+                const Words more = Lookup(*extA.engine, code);
+                const Words most = Lookup(*extAB.engine, code);
+                auto contains = [](const Words& outer, const Words& inner) {
+                    size_t at = 0;
+                    for (const auto& word : outer)
+                        if (at < inner.size() && word == inner[at]) ++at;
+                    return at == inner.size();
+                };
+                Assert::IsTrue(contains(more, fewest), (L"ExtA misses a Standard candidate: " + code).c_str());
+                Assert::IsTrue(contains(most, more), (L"ExtAB misses an ExtA candidate: " + code).c_str());
+            }
         }
 
         // A row placed after its group shows that the indexed lookup of this table stops early.
