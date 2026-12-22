@@ -97,3 +97,15 @@ const SidebarItemDef* GetSidebarItems(int* count);
 inline bool IsRowVisible(const LayoutRow& row, int modeBitmask) {
     return (row.visibleModes & modeBitmask) != 0;
 }
+
+// The row belongs to this IME and its option applies to the current settings.
+inline bool IsRowShown(const LayoutRow& row, int modeBitmask, const SettingsSnapshot& s) {
+    return IsRowVisible(row, modeBitmask) && SettingsModel::OptionApplies(row.id, s);
+}
+
+// A card with no shown row is hidden.
+inline bool IsCardShown(const LayoutCard& card, int modeBitmask, const SettingsSnapshot& s) {
+    for (int r = 0; r < card.rowCount; r++)
+        if (IsRowShown(card.rows[r], modeBitmask, s)) return true;
+    return card.rowCount == 0;
+}
