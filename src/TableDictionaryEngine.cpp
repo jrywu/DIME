@@ -351,6 +351,7 @@ void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
     }
 }
 
+#ifdef DIME_RUST_STORE
 // 碼表使用 ASCII 字碼。LIME 的字碼使用小寫，Windows TTS 碼表使用大寫。
 static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
 {
@@ -378,6 +379,7 @@ namespace
         }
     };
 }
+#endif
 
 bool CTableDictionaryEngine::DayiCurrent() const
 {
