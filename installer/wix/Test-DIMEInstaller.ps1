@@ -280,12 +280,23 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'Phrase.db', 'Phrase-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin',
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin',
         'Array-Phrase.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin',
         'Array.cin', 'Array40.cin', 'Array-shortcode.cin', 'Array-special.cin'
     )) {
         Assert-FileExists "$base\$cin" $ctx
     }
+
+    # 13b. The bundled database has the name lime.db. No Phrase.db stays in the program folder.
+    Assert-FileAbsent "$base\Phrase.db" $ctx
+
+    # 13c. Active Setup runs "DIMESettings.exe --rename-phrase-db" at the next sign-in of each user.
+    $activeSetup = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}'
+    $stubPath = (Get-ItemProperty $activeSetup -Name StubPath -EA SilentlyContinue).StubPath
+    Assert-True ($stubPath -like '*\DIMESettings.exe" --rename-phrase-db') "$ctx -- Active Setup StubPath" `
+        "StubPath was '$stubPath'"
+    $stubVersion = (Get-ItemProperty $activeSetup -Name Version -EA SilentlyContinue).Version
+    Assert-True ($stubVersion -match '^\d+(,\d+){2}$') "$ctx -- Active Setup Version" "Version was '$stubVersion'"
 
     # 14. DIMESettings.exe present
     Assert-FileExists "$base\DIMESettings.exe" $ctx
@@ -356,6 +367,9 @@ function Assert-UninstalledClean($ctx = 'Assert-UninstalledClean') {
 
     # SOFTWARE\DIME key entirely absent after uninstall (InstalledVersion is a value, not a subkey)
     Assert-RegKeyAbsent 'HKLM:\SOFTWARE\DIME' $ctx
+
+    # Active Setup entry absent. No command runs at sign-in after uninstall.
+    Assert-RegKeyAbsent 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}' $ctx
 
     # InstallerState absent
     Assert-InstallerStateClean $ctx

@@ -11,6 +11,7 @@
 //       MoveLockedDimeDll             -- deferred, SYSTEM
 //       RollbackMoveLockedDimeDll     -- rollback, SYSTEM
 //       CleanupDimeDllBak             -- commit, SYSTEM
+//       RenameUserDatabases           -- commit, SYSTEM (Phrase.db -> lime.db)
 //       CleanupBurnARPEarly           -- immediate, UISequence (registry only)
 //       CleanupBurnRegistration       -- commit, SYSTEM (registry + folder)
 //
@@ -33,6 +34,9 @@
 #include <msi.h>
 #include <msiquery.h>
 #pragma comment(lib, "msi.lib")
+
+// Shared with DIMESettings.exe --rename-phrase-db.
+#include "..\..\..\src\LimeDbRename.h"
 
 // FileDispositionInfoEx / POSIX_SEMANTICS -- defined since Win10 1709 (SDK 10.0.16299).
 // Define manually so this file compiles against older SDKs without change.
@@ -941,6 +945,113 @@ UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
         }
         RegCloseKey(key);
     }
+    return ERROR_SUCCESS;
+}
+
+// ============================================================================
+// RenameUserDatabases  Execute="commit"  Impersonate="no" (SYSTEM)
+//
+// Renames %LOCALAPPDATA%\DIME\Phrase.db to lime.db for the user profiles on
+// this PC.  The database format and the contents do not change.  The CA never
+// replaces an existing lime.db.
+//
+// Signed-in users:
+//   Their applications can still hold the old DIME.dll, which knows only
+//   Phrase.db.  The CA leaves the file of a signed-in user alone.  Active Setup
+//   runs "DIMESettings.exe --rename-phrase-db" for that user at the next
+//   sign-in.  Until then the new DIME.dll uses Phrase.db in place.
+//
+// Signed-out users:
+//   No process of the user runs, so the CA renames the file now.
+//
+// The CA runs as SYSTEM in folders that the users control:
+//   - The profile path comes from HKLM ProfileList.  Only administrators can
+//     change that key.
+//   - LimeDb::RenameInFolder compares the final path of each file handle with
+//     the expected path below the profile.  A junction or a symbolic link in
+//     the profile makes the paths different.  The CA then leaves that profile
+//     alone.
+//   - Each rename uses the open handle and a name without a path.
+//
+// This is a commit action.  It runs only after the installation succeeds, so a
+// rollback has nothing to undo.  If Windows Installer does not run commit
+// actions, Active Setup still does the rename at each sign-in.
+//
+// Returns ERROR_SUCCESS always (best-effort, never aborts).
+// ============================================================================
+extern "C" __declspec(dllexport)
+UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
+{
+    static const wchar_t kProfiles[] =
+        L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList";
+
+    HKEY list = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kProfiles, 0,
+                      KEY_READ | KEY_WOW64_64KEY, &list) != ERROR_SUCCESS)
+    {
+        CaBurnLog(L"[RenameUserDatabases] cannot open ProfileList");
+        return ERROR_SUCCESS;
+    }
+
+    for (DWORD index = 0; ; ++index)
+    {
+        wchar_t sid[128] = {};
+        DWORD cchSid = ARRAYSIZE(sid);
+        LONG r = RegEnumKeyExW(list, index, sid, &cchSid, nullptr, nullptr, nullptr, nullptr);
+        if (r == ERROR_NO_MORE_ITEMS) break;
+        if (r != ERROR_SUCCESS) continue;
+
+        // Local and domain accounts start with S-1-5-21-.  Microsoft Entra
+        // accounts start with S-1-12-1-.  Service accounts have no DIME data.
+        // A key with a suffix such as ".bak" is not a live profile.
+        if (wcsncmp(sid, L"S-1-5-21-", 9) != 0 && wcsncmp(sid, L"S-1-12-1-", 9) != 0) continue;
+        if (wcschr(sid, L'.')) continue;
+
+        wchar_t logBuf[256] = {};
+
+        // The registry hive of a signed-in user is loaded below HKEY_USERS.
+        // Only "not found" proves that the user is signed out.
+        HKEY hive = nullptr;
+        r = RegOpenKeyExW(HKEY_USERS, sid, 0, KEY_QUERY_VALUE, &hive);
+        if (r == ERROR_SUCCESS) RegCloseKey(hive);
+        if (r != ERROR_FILE_NOT_FOUND)
+        {
+            wsprintfW(logBuf, L"[RenameUserDatabases] %s: signed in, waits for the next sign-in", sid);
+            CaBurnLog(logBuf);
+            continue;
+        }
+
+        wchar_t raw[MAX_PATH] = {}, profile[MAX_PATH] = {};
+        DWORD cb = sizeof(raw);
+        if (RegGetValueW(list, sid, L"ProfileImagePath",
+                         RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                         nullptr, raw, &cb) != ERROR_SUCCESS)
+            continue;
+        const DWORD expanded = ExpandEnvironmentStringsW(raw, profile, MAX_PATH);
+        if (!expanded || expanded > MAX_PATH) continue;
+
+        // Get the normalized path of the profile folder.  The expected path
+        // of the database is this path plus fixed names.
+        HANDLE dir = CreateFileW(profile, FILE_READ_ATTRIBUTES,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (dir == INVALID_HANDLE_VALUE) continue;
+        wchar_t folder[LimeDb::kPathChars] = {};
+        const DWORD length = GetFinalPathNameByHandleW(dir, folder, LimeDb::kPathChars,
+                                                       FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+        CloseHandle(dir);
+        if (!length || length + 32 >= DWORD(LimeDb::kPathChars)) continue;
+        lstrcatW(folder, L"\\AppData\\Local\\DIME");
+
+        const LimeDb::Result result = LimeDb::RenameInFolder(folder, true);
+        if (result != LimeDb::Result::NoLegacyFile)
+        {
+            wsprintfW(logBuf, L"[RenameUserDatabases] %s: %s", sid, LimeDb::Describe(result));
+            CaBurnLog(logBuf);
+        }
+    }
+
+    RegCloseKey(list);
     return ERROR_SUCCESS;
 }
 

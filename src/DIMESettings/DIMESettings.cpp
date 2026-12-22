@@ -11,6 +11,7 @@
 #include "..\BuildInfo.h"
 #include "..\TfInputProcessorProfile.h"
 #include "SettingsWindow.h"
+#include "..\LimeDbRename.h"
 
 #include <io.h>      // _open_osfhandle, _dup2, _fileno
 #include <fcntl.h>   // _O_WRONLY, _O_TEXT
@@ -111,12 +112,36 @@ enum _PROCESS_DPI_AWARENESS
 
 INT_PTR CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 
+// --rename-phrase-db: rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for the current user.
+// The installer registers this command in Active Setup. Windows starts it once
+// for each user at the next sign-in, before applications can load DIME.
+// Returns 0 when no work remains, 2 when the rename must run again later.
+static int RenamePersonalDatabase()
+{
+    wchar_t folder[MAX_PATH] = {};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH);
+    if (!length || length >= MAX_PATH || FAILED(StringCchCatW(folder, MAX_PATH, L"\\DIME"))) return 2;
+    switch (LimeDb::RenameInFolder(folder))
+    {
+    case LimeDb::Result::Renamed:
+    case LimeDb::Result::NoLegacyFile:
+    case LimeDb::Result::TargetExists:
+        return 0;
+    default:
+        return 2;
+    }
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_opt_ HINSTANCE hPrevInstance,
                      _In_ LPWSTR    lpCmdLine,
                      _In_ int       nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
+
+    // This command shows no window and opens no console.
+    if (lpCmdLine && wcsstr(lpCmdLine, L"--rename-phrase-db"))
+        return RenamePersonalDatabase();
 
     // Initialize Windows version flags (same as DllMain.cpp)
     if (IsWindowsVersionOrGreater(10, 0, 17763))

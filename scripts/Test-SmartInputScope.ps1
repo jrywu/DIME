@@ -39,7 +39,7 @@ function Test-ProbeScope([int]$Scope, [bool]$AddPhrase) {
     $env:LOCALAPPDATA = Join-Path $tempRoot "$Scope-$AddPhrase"
     $folder = Join-Path $env:LOCALAPPDATA 'DIME'
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    $db = Join-Path $folder 'Phrase.db'
+    $db = Join-Path $folder 'lime.db'
     Copy-Item -LiteralPath $seed -Destination $db
     (Get-Item $db).IsReadOnly = $false
     $form = New-Object Windows.Forms.Form
@@ -83,7 +83,7 @@ function Test-ProbeScope([int]$Scope, [bool]$AddPhrase) {
     }
 }
 
-$seed = Join-Path $env:ProgramW6432 'DIME\Phrase.db'
+$seed = Join-Path $env:ProgramW6432 'DIME\lime.db'
 $seedHash = (Get-FileHash $seed).Hash
 $original = $env:LOCALAPPDATA
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('DimeScope-' + [guid]::NewGuid())

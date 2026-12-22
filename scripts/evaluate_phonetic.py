@@ -42,7 +42,7 @@ class Scorer:
         self.pairs = defaultdict(dict)
         self.mass = defaultdict(float)
         self.extra = {}
-        db = sqlite3.connect((ROOT / "installer/Phrase.db").as_uri() + "?mode=ro", uri=True)
+        db = sqlite3.connect((ROOT / "installer/lime.db").as_uri() + "?mode=ro", uri=True)
         for prev, word, score in db.execute("SELECT context,word,basescore FROM ngram"):
             if prev.startswith("@"):
                 self.sounds[prev[1:]][word] = score

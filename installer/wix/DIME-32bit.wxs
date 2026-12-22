@@ -16,6 +16,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
+  <!-- Active Setup compares versions with commas, for example "2,0,730".
+       deploy-wix-installer.ps1 sets this variable. -->
+  <?ifndef ActiveSetupVersion?>
+  <?define ActiveSetupVersion = "1,0,0" ?>
+  <?endif?>
+
   <Package Name="DIME 輸入法 (x86)"
            Manufacturer="Jeremy Wu"
            Version="$(var.ProductVersion)"
@@ -145,6 +151,18 @@
     <CustomAction Id="RenamePhoneticProfile"
                   BinaryRef="BinDIMEInstallerCA"
                   DllEntry="RenamePhoneticProfile"
+                  Execute="commit"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <!-- Rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for users who are not
+         signed in.  The format and the contents do not change.  The CA never
+         replaces an existing lime.db.  It is a commit action, so a rollback has
+         nothing to undo.  Signed-in users get the rename at the next sign-in
+         (see CmpRenameUserDb). -->
+    <CustomAction Id="RenameUserDatabases"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="RenameUserDatabases"
                   Execute="commit"
                   Return="ignore"
                   Impersonate="no" />
@@ -312,6 +330,10 @@
       <Custom Action="RenamePhoneticProfile" Before="CleanupDimeDllBakInstall"
               Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
 
+      <!-- Install, upgrade and repair.  Not on uninstall: user data stays as it is. -->
+      <Custom Action="RenameUserDatabases" Before="CleanupDimeDllBakInstall"
+              Condition="NOT REMOVE" />
+
       <!-- Commit: clean up baks after successful install -->
       <Custom Action="CleanupDimeDllBakInstall" Before="InstallFinalize"
               Condition="NOT REMOVE" />
@@ -361,8 +383,30 @@
         </Component>
 
         <!-- .cin input method table files -->
-        <Component Id="CmpPhraseDb" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Phrase.db" KeyPath="yes" />
+        <!-- Bundled smart-selection database.  Releases before DIME 2.0 named it
+             Phrase.db.  RemoveFile deletes an old copy that the removal of the
+             previous version left in this folder. -->
+        <Component Id="CmpLimeDb" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\lime.db" KeyPath="yes" />
+          <RemoveFile Id="RemoveOldPhraseDb" Name="Phrase.db" On="install" />
+        </Component>
+
+        <!-- Active Setup: Windows runs StubPath once for each user at the next
+             sign-in, as that user and before the shell starts.  The command
+             renames %LOCALAPPDATA%\DIME\Phrase.db to lime.db.  It completes the
+             rename for users who were signed in during the installation.
+             Version changes with each build, so each upgrade tries again. -->
+        <Component Id="CmpRenameUserDb" Guid="{9DAF18EE-8492-458C-9AF3-08433DECA692}">
+          <RegistryKey Root="HKLM"
+                       Key="SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}">
+            <RegistryValue Type="string" Value="DIME" />
+            <RegistryValue Name="StubPath"
+                           Type="string"
+                           Value="&quot;[INSTALLDIR]DIMESettings.exe&quot; --rename-phrase-db"
+                           KeyPath="yes" />
+            <RegistryValue Name="Version" Type="string" Value="$(var.ActiveSetupVersion)" />
+            <RegistryValue Name="IsInstalled" Type="integer" Value="1" />
+          </RegistryKey>
         </Component>
         <Component Id="CmpPhraseLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
@@ -445,7 +489,8 @@
     <Feature Id="FeatureMain" Title="DIME 輸入法" Level="1">
       <ComponentRef Id="CmpDIMEx86" />
       <ComponentRef Id="CmpDIMESettings" />
-      <ComponentRef Id="CmpPhraseDb" />
+      <ComponentRef Id="CmpLimeDb" />
+      <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />

@@ -217,7 +217,7 @@ pip-log.txt
 DIME.VC.db
 *.opendb
 *.db
-!installer/Phrase.db
+!installer/lime.db
 *.db-shm
 *.db-wal
 *.vsidx

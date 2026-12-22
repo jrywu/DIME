@@ -6,7 +6,7 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) { throw 'MSVC tools are missing.' }
 $target = if ($Architecture -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-$seed = Join-Path $PSScriptRoot '..\installer\Phrase.db'
+$seed = Join-Path $PSScriptRoot '..\installer\lime.db'
 $copy = Join-Path $env:TEMP ("DimeModel-" + [guid]::NewGuid() + ".db")
 Push-Location "$PSScriptRoot\..\src\rust"
 try {

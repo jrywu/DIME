@@ -87,6 +87,18 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+// 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
+// 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
+// 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
+inline Text profileDatabase(const Text& dir, bool& legacy)
+{
+    const Text file = dir + L"\\lime.db";
+    const Text old = dir + L"\\Phrase.db";
+    legacy = GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES &&
+        GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES;
+    return legacy ? old : file;
+}
+
 #if !defined(DIME_RUST_STORE) || defined(DIME_UNIT_TESTING)
 #define DIME_SQL_FUNCS(X) X(open_v2) X(close) X(prepare_v2) X(step) X(reset) X(finalize) \
     X(bind_text16) X(column_text16) X(column_double) X(column_int) X(column_type) X(exec)
@@ -167,7 +179,7 @@ public:
         {
             seed = directory(L"ProgramW6432");
             if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\Phrase.db";
+            if (!seed.empty()) seed += L"\\lime.db";
             if (readOnly) file = seed;
         }
         if (file.empty())
@@ -175,8 +187,9 @@ public:
             if (readOnly) return;
             Text dir = directory(L"LOCALAPPDATA");
             if (dir.empty()) return;
-            file = dir + L"\\Phrase.db";
-            if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
+            bool legacy = false;
+            file = profileDatabase(dir, legacy);
+            if (!legacy && GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
             {
                 if (seed.empty()) return;
                 CreateDirectoryW(dir.c_str(), nullptr);
