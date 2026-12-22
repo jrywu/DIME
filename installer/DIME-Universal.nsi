@@ -1,11 +1,12 @@
 ﻿Unicode True
 !include MUI2.nsh
 !include x64.nsh
+!include WinVer.nsh
 
 
 !define PRODUCT_NAME "DIME"
-!define PRODUCT_VERSION "1.2.478"
-!define PRODUCT_SUBVERSION "60305"
+!define PRODUCT_VERSION "2.0.730"
+!define PRODUCT_SUBVERSION "61222"
 !define PRODUCT_PUBLISHER "Jeremy Wu"
 !define PRODUCT_WEB_SITE "http://github.com/jrywu/DIME"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
@@ -94,6 +95,10 @@ Var "URL_VCX64"
 Var "URL_VCARM64"
 
 Function .onInit
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "DIME 2.0 需要 Windows 10 以上版本。Windows 8 請使用 DIME v1.3.730。" /SD IDOK
+    Abort
+  ${EndIf}
   InitPluginsDir
   StrCpy $URL_VCX86 "${URL_VC_REDISTX86}"
   StrCpy $URL_VCX64 "${URL_VC_REDISTX64}"

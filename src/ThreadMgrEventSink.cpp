@@ -77,6 +77,9 @@ STDAPI CDIME::OnUninitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
 
 STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocumentMgr *pDocMgrPrevFocus)
 {
+#ifdef DIME_RUST_SESSION
+    if (pDocMgrFocus != pDocMgrPrevFocus) _smart.pending = 0;
+#endif
     _ResetCommitState();
 	debugPrint(L"CDIME::OnSetFocus() _isChinese = %d, _lastKeyboardMode = %d\n", _isChinese, _lastKeyboardMode);
     if (pDocMgrFocus != pDocMgrPrevFocus) _LeaveGameMode();

@@ -7,6 +7,9 @@
 # 3. Creates ZIP archive from the installer
 # 4. Calculates SHA-256 checksums for both .exe and .zip
 # 5. Updates README.md with the checksums
+#
+# -RustCore builds all four Release targets with the Rust core before packaging.
+# Without it, the script packages the existing build output.
 # ==============================================================================
 param(
     # If non-empty, skip BuildInfo.h parsing and use this exact version string (e.g. "1.3.001.0")
@@ -19,7 +22,10 @@ param(
     [switch] $NonInteractive,
 
     # Skip ZIP creation and README.md checksum update steps
-    [switch] $SkipChecksumUpdate
+    [switch] $SkipChecksumUpdate,
+
+    # Build the Release targets with the Rust core before packaging (DIME 2.0)
+    [switch] $RustCore
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +41,50 @@ $srcDir = if ($OutputDir -ne "") {
     (Resolve-Path $OutputDir).Path
 } else {
     (Resolve-Path $PSScriptRoot).Path
+}
+
+# ==============================================================================
+# Step 0: Build the Release targets with the Rust core (-RustCore)
+# ==============================================================================
+if ($RustCore) {
+    Write-Host "Building Release targets with the Rust core..." -ForegroundColor Yellow
+    if (-not (Get-Command rustc -ErrorAction SilentlyContinue)) {
+        throw 'rustc is missing. Install Rust with rustup. See docs/HOW_TO_BUILD.md.'
+    }
+    # The ARM64X DLL needs both ARM64 targets.
+    foreach ($arch in 'i686','x86_64','aarch64','arm64ec') {
+        $target = "$arch-pc-windows-msvc"
+        $libDir = & rustc --print target-libdir --target $target
+        if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $libDir)) {
+            throw "Rust target $target is missing. Run: rustup target add $target"
+        }
+    }
+    $finder = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $required = @(
+        'Microsoft.Component.MSBuild'
+        'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+        'Microsoft.VisualStudio.Component.VC.ATL'
+        'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
+        'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+        'Microsoft.VisualStudio.Component.VC.Tools.ARM64EC'
+        'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+        'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre'
+        'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64EC.Spectre'
+        'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+        'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+    )
+    $rustMsbuild = & $finder -latest -version '[18.0,19.0)' -products * -requires $required `
+        -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+    if (-not $rustMsbuild) { throw 'Check the Visual Studio components in docs/HOW_TO_BUILD.md.' }
+
+    # The builds share src\BuildInfo.h, so run them in sequence.
+    foreach ($build in @(@('DIME','ARM64EC'), @('DIME','x64'), @('DIME','Win32'), @('DIMESettings','Win32'))) {
+        Write-Host "  Building $($build[0]) Release|$($build[1])..." -ForegroundColor Yellow
+        & $rustMsbuild "$PSScriptRoot\..\src\DIME.sln" "/t:$($build[0])" /p:Configuration=Release `
+            "/p:Platform=$($build[1])" /p:DimeRustSession=true /nologo /v:minimal
+        if ($LASTEXITCODE) { throw "$($build[0]) $($build[1]) build failed." }
+    }
+    Write-Host ""
 }
 
 # ==============================================================================

@@ -182,7 +182,7 @@ public:
     HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing = false);
     HRESULT _RenderSmart(TfEditCookie ec, ITfContext* context, const CStringRange* reading = nullptr);
     HRESULT _RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal = false);
-    bool _ShiftSmart(TfEditCookie ec, ITfContext* context);
+    HRESULT _ShiftSmart(TfEditCookie ec, ITfContext* context);
     HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);
     HRESULT _CancelSmartKey(TfEditCookie ec, ITfContext* context);
     void _SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind);
@@ -275,7 +275,7 @@ private:
     HRESULT _AddCharAndFinalize(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
 	HRESULT _AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
 	BOOL _FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_ ITfRange *pSelection, _Outptr_result_maybenull_ ITfRange **ppRange);
-    HRESULT _SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing = 0);
+    HRESULT _SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing = 0, bool* accepted = nullptr);
     static HRESULT _PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing);
     HRESULT _InsertAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString, _Outptr_ ITfRange **ppCompRange);
 

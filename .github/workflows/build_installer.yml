@@ -13,6 +13,8 @@ on:
       - 'src/**/*.sln'
       - 'src/**/*.vcxproj'
       - 'src/**/*.vcxproj.filters'
+      - 'src/rust/**'
+      - 'src/buildInfo.cmd'
       - 'installer/wix/**'
       - 'installer/*.ps1'
       - 'installer/*.cin'
@@ -26,12 +28,15 @@ on:
       - 'src/**/*.sln'
       - 'src/**/*.vcxproj'
       - 'src/**/*.vcxproj.filters'
+      - 'src/rust/**'
+      - 'src/buildInfo.cmd'
       - 'installer/wix/**'
       - 'installer/*.ps1'
       - 'installer/*.cin'
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  RUST_VERSION: 1.100.1
 
 concurrency:
   group: build-installer-${{ github.ref }}
@@ -102,7 +107,16 @@ jobs:
             }
           }
 
-      - name: Build All Platforms (Release)
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --target i686-pc-windows-msvc,x86_64-pc-windows-msvc,aarch64-pc-windows-msvc,arm64ec-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'The Rust toolchain did not install.' }
+          rustup default $env:RUST_VERSION
+          if ($LASTEXITCODE) { throw 'The Rust toolchain was not selected.' }
+          rustc --version
+
+      - name: Build All Platforms with Rust Core (Release)
         shell: pwsh
         run: |
           cd src
@@ -114,7 +128,7 @@ jobs:
           )
 
           foreach ($build in $builds) {
-            msbuild DIME.sln /p:Configuration=Release "/p:Platform=$($build.Platform)" "/t:$($build.Target)"
+            msbuild DIME.sln /p:Configuration=Release "/p:Platform=$($build.Platform)" "/t:$($build.Target)" /p:DimeRustSession=true
             if ($LASTEXITCODE -ne 0) {
               exit $LASTEXITCODE
             }

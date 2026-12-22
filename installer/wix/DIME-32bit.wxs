@@ -32,6 +32,21 @@
     <Launch Condition="NOT VersionNT64"
             Message="!(loc.x86OnlyWarning)" />
 
+    <!-- Require Windows 10. Windows Installer reports VersionNT 603 on Windows 8.1 and later.
+         CurrentMajorVersionNumber exists only on Windows 10 and later.
+         The property is secure because the execute sequence does not repeat AppSearch.
+         "Installed" keeps repair and uninstall available. -->
+    <Property Id="WINDOWS_MAJOR_VERSION" Secure="yes">
+      <RegistrySearch Id="SearchWindowsMajorVersion"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentMajorVersionNumber"
+                      Type="raw"
+                      Bitness="always32" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWS_MAJOR_VERSION"
+            Message="!(loc.Windows10Required)" />
+
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowDowngrades="yes" />
 

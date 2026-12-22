@@ -8,9 +8,9 @@ Use this guide to build DIME and package the installer. See the [test environmen
 
 ### 必要軟體 / Required Software
 
-在 Windows 上安裝 Git、PowerShell 和 Visual Studio。請選取「使用 C++ 的桌面開發」、Windows SDK、ATL、Spectre 防護程式庫及 C++ 原生測試工具。製作安裝程式另需 .NET SDK 與 WiX。
+在 Windows 上安裝 Git、PowerShell 和 Visual Studio。請選取「使用 C++ 的桌面開發」、Windows SDK、ATL、Spectre 防護程式庫及 C++ 原生測試工具。DIME 2.0 的 Rust 核心需要 Rust 工具鏈。製作安裝程式另需 .NET SDK 與 WiX。
 
-Install Git, PowerShell and Visual Studio on Windows. Select Desktop development with C++, the Windows SDK, ATL, Spectre libraries and native C++ test tools. Packaging also requires the .NET SDK and WiX.
+Install Git, PowerShell and Visual Studio on Windows. Select Desktop development with C++, the Windows SDK, ATL, Spectre libraries and native C++ test tools. The Rust core in DIME 2.0 requires a Rust toolchain. Packaging also requires the .NET SDK and WiX.
 
 | 專案 / Project | 工具組 / Toolset | 用途 / Purpose |
 | --- | --- | --- |
@@ -68,6 +68,28 @@ git --version
 dotnet --list-sdks
 ```
 
+### Rust
+
+請用執行建置的帳號安裝 Rust 1.100.1 與四個 Windows 目標。通用安裝程式的 ARM64X DLL 同時需要 `aarch64` 和 `arm64ec`。版本須與[安裝程式工作流程](../.github/workflows/build_installer.yml)一致。若已安裝 rustup，請略過 WinGet 指令。
+
+Install Rust 1.100.1 and the four Windows targets in the account that runs the build. The ARM64X DLL in the universal installer needs both `aarch64` and `arm64ec`. Use the same version as the [installer workflow](../.github/workflows/build_installer.yml). If rustup is already installed, skip the WinGet command.
+
+```powershell
+winget install --id Rustlang.Rustup --exact --source winget
+```
+
+安裝後請開啟新的 PowerShell 視窗，再執行下列指令。
+
+Open a new PowerShell window after installation. Then run these commands.
+
+```powershell
+rustup toolchain install 1.100.1 --profile minimal
+rustup default 1.100.1
+rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc aarch64-pc-windows-msvc arm64ec-pc-windows-msvc
+rustc --version
+rustup target list --installed
+```
+
 ### WiX
 
 請用製作安裝程式的帳號安裝 WiX 6.0.2 與三個擴充套件。版本須與[安裝程式工作流程](../.github/workflows/build_installer.yml)一致。若已安裝相同版本，請略過安裝指令。
@@ -108,9 +130,9 @@ git rev-parse --is-shallow-repository
 git rev-list HEAD --count
 ```
 
-若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。切換版本後請重新建置所有安裝程式所需的目標。
+若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`。切換版本後請重新建置所有安裝程式所需的目標。
 
-If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
+If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
 
 ### 2. 開啟專案 / Open Project
 
@@ -141,7 +163,13 @@ $ErrorActionPreference = 'Stop'
 $repo = Join-Path $HOME 'Documents\GitHub\DIME'
 Set-Location -LiteralPath $repo
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+$required = @(
+    'Microsoft.Component.MSBuild'
+    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+    'Microsoft.VisualStudio.Component.VC.ATL'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+)
+$vs = & $vswhere -latest -version '[18.0,19.0)' -products * -requires $required -property installationPath
 if (!$vs) { throw 'Check the Visual Studio installation and MSBuild component' }
 $osArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 $bin = Join-Path $vs 'MSBuild\Current\Bin'
@@ -159,14 +187,21 @@ $run = Join-Path $repo ('txt\TestResults\{0}-{1}' -f (git rev-parse --short HEAD
 New-Item -ItemType Directory -Path $run -Force | Out-Null
 $run
 
+# Build the Rust core. Use 'false' only to build the C++ core for comparison.
+$rustCore = 'true'
+
 function Build-DimeTarget($Target, $Platform, $Configuration = 'Release') {
     $log = Join-Path $run "$Target-$Platform-$Configuration.log"
     & $msbuild src\DIME.sln "/t:$Target" "/p:Platform=$Platform" `
-        "/p:Configuration=$Configuration" /m:3 /verbosity:minimal /nologo *> $log
+        "/p:Configuration=$Configuration" "/p:DimeRustSession=$rustCore" /m:3 /verbosity:minimal /nologo *> $log
     if ($LASTEXITCODE) { throw "Build failed. Inspect $log" }
     Get-Content $log -Tail 1
 }
 ```
+
+`Build-DimeTarget` 使用 `DimeRustSession=true` 建置 Rust 核心。Visual Studio 的一般建置及未加此屬性的 MSBuild 指令仍會使用 C++ 核心。若要在 Visual Studio 建置 Rust 核心，請先關閉 Visual Studio，再從已設定 `$env:DimeRustSession = 'true'` 的 PowerShell 開啟方案。切換核心後，請重新建置所有目標。
+
+`Build-DimeTarget` uses `DimeRustSession=true` to build the Rust core. A normal Visual Studio build and an MSBuild command without this property still use the C++ core. To build the Rust core in Visual Studio, close Visual Studio first. Then open the solution from a PowerShell session where `$env:DimeRustSession = 'true'` is set. Rebuild all targets after you change the core.
 
 #### 編譯單一平台 / Build Single Platform
 
@@ -207,7 +242,7 @@ To verify a change, run the [automated tests](BUILD_TEST_ENV.md#4-run-automated-
 
 ## 編譯安裝程式 / Build Installer
 
-DIME v1.3 起使用 [WiX 封裝指令碼](../installer/deploy-wix-installer.ps1)。v1.2 及更早版本使用 [NSIS](../installer/deploy-installer.ps1)。
+DIME v1.3 及 2.0 使用 [WiX 封裝指令碼](../installer/deploy-wix-installer.ps1)。v1.2 及更早版本使用 [NSIS](../installer/deploy-installer.ps1)。
 
 Use the [WiX packaging script](../installer/deploy-wix-installer.ps1) for DIME v1.3 and later. The [legacy NSIS script](../installer/deploy-installer.ps1) applies to v1.2 and earlier.
 
@@ -273,6 +308,21 @@ git status --short
 
 Save the `$package` and `$repo` paths. Continue with [local installation checks](BUILD_TEST_ENV.md#5-verify-a-local-installation).
 
+若要一次完成 Rust 核心建置與封裝，請加上 `-RustCore`。指令碼會先檢查 Rust 目標，再依序建置四個 Release 目標。未加此參數時，指令碼會封裝現有的建置輸出，不檢查使用的核心。
+
+To build the Rust core and package it in one step, add `-RustCore`. The script checks the Rust targets and builds the four Release targets in sequence. Without this option, the script packages the existing build output and does not check which core it contains.
+
+```powershell
+Push-Location (Join-Path $repo 'installer')
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 `
+        -RustCore -NonInteractive -SkipChecksumUpdate -OutputDir (Join-Path $run 'installer')
+    if ($LASTEXITCODE) { throw 'Packaging failed' }
+} finally {
+    Pop-Location
+}
+```
+
 #### 發行套件 / Distribution package
 
 [建置工作流程](../.github/workflows/build_installer.yml)會製作發行套件。若要在本機重現此步驟，請從儲存庫根目錄執行下列指令。這會覆寫 `installer` 中的發行檔案並更新 README 的 SHA-256 校驗碼。
@@ -282,7 +332,7 @@ The [build workflow](../.github/workflows/build_installer.yml) packages develope
 ```powershell
 Push-Location (Join-Path $repo 'installer')
 try {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 -NonInteractive
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 -RustCore -NonInteractive
     if ($LASTEXITCODE) { throw 'Packaging failed' }
 } finally {
     Pop-Location
@@ -293,7 +343,8 @@ try {
 
 | 參數 Parameter | 說明 Description |
 | --- | --- |
-| `-ProductVersionOverride "1.3.500.0"` | 指定套件版本 / Override the package version |
+| `-RustCore` | 封裝前建置 Rust 核心 / Build the Rust core before packaging |
+| `-ProductVersionOverride "2.0.500.0"` | 指定套件版本 / Override the package version |
 | `-OutputDir "path"` | 指定輸出目錄 / Specify output directory |
 | `-NonInteractive` | 無人值守模式（CI/CD 用）/ Unattended mode (for CI/CD) |
 | `-SkipChecksumUpdate` | 跳過 ZIP 與校驗和步驟 / Skip ZIP and checksum steps |

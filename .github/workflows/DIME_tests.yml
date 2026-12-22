@@ -7,6 +7,7 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  RUST_VERSION: 1.100.1
 
 jobs:
   check-changes:
@@ -36,7 +37,7 @@ jobs:
             exit 0
           }
           # Check for source changes in last 24 hours
-          $changes = git log --since="24 hours ago" --name-only --pretty=format: -- 'src/**/*.cpp' 'src/**/*.h' 'src/**/*.rc' 'src/**/*.def' 'src/**/*.sln' 'src/**/*.vcxproj' 'src/**/*.vcxproj.filters' | Sort-Object -Unique | Where-Object { $_ -ne "" }
+          $changes = git log --since="24 hours ago" --name-only --pretty=format: -- 'src/' 'scripts/test_rust_*.ps1' 'scripts/verify_rust_baseline.py' 'installer/Phrase.db' '.github/workflows/DIME_tests.yml' | Sort-Object -Unique | Where-Object { $_ -ne "" }
           if ($changes) {
             Write-Host "Source changes detected in last 24 hours"
             echo "should-run=true" >> $env:GITHUB_OUTPUT
@@ -53,6 +54,8 @@ jobs:
       matrix:
         platform: [Win32, x64]
         configuration: [Debug, Release]
+        # Test both implementations until Stage 5 removes the C++ core.
+        core: [cpp, rust]
     steps:
       - uses: actions/checkout@v4
       - name: Install required MSVC components
@@ -85,6 +88,15 @@ jobs:
             if ($setup.ExitCode -notin 0, 3010) { throw "Visual Studio setup failed with exit code $($setup.ExitCode)." }
             if ((& $vswhere @vsArgs -requires @components) -ne $vs) { throw 'Required MSVC components are missing.' }
           }
+      - name: Install Rust
+        if: matrix.core == 'rust'
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --target i686-pc-windows-msvc,x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'The Rust toolchain did not install.' }
+          rustup default $env:RUST_VERSION
+          if ($LASTEXITCODE) { throw 'The Rust toolchain was not selected.' }
+          rustc --version
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@v2
       - name: Setup VSTest
@@ -92,14 +104,46 @@ jobs:
       - name: Build
         run: |
           cd src
-          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }}
+          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }} /p:DimeRustSession=${{ matrix.core == 'rust' }}
       - name: Run Tests
         run: |
           cd src
           $arch = if ('${{ matrix.platform }}' -eq 'Win32') { 'x86' } else { 'x64' }
-          vstest.console.exe bin\${{ matrix.platform }}\${{ matrix.configuration }}\DIMETests.dll /Platform:$arch /logger:trx
+          $name = '${{ matrix.platform }}-${{ matrix.configuration }}'
+          $dll = 'bin\${{ matrix.platform }}\${{ matrix.configuration }}\DIMETests.dll'
+          New-Item -ItemType Directory -Force TestResults | Out-Null
+          vstest.console.exe $dll /Platform:$arch /ListTests > "TestResults\$name-list.log"
+          if ($LASTEXITCODE) { throw 'Test discovery failed.' }
+          vstest.console.exe $dll /Platform:$arch /ResultsDirectory:TestResults "/Logger:trx;LogFileName=$name.trx"
+          if ($LASTEXITCODE) { throw 'VSTest failed.' }
+          python ..\scripts\verify_rust_baseline.py TestResults --run $name
       - name: Upload Results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-${{ matrix.platform }}-${{ matrix.configuration }}
-          path: src/TestResults/*.trx
+          name: test-results-${{ matrix.core }}-${{ matrix.platform }}-${{ matrix.configuration }}
+          path: src/TestResults/
+
+  rust-core:
+    needs: check-changes
+    if: needs.check-changes.outputs.should-run == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --target i686-pc-windows-msvc,x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'The Rust toolchain did not install.' }
+          rustup default $env:RUST_VERSION
+          if ($LASTEXITCODE) { throw 'The Rust toolchain was not selected.' }
+          rustc --version
+      - name: Compare C++ and Rust
+        shell: pwsh
+        run: |
+          foreach ($arch in 'x64','x86') {
+            ./scripts/test_rust_model.ps1 -Architecture $arch
+          }
+      - name: Test Rust binding
+        shell: pwsh
+        run: ./scripts/test_rust_binding.ps1

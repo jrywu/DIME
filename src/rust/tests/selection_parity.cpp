@@ -1,0 +1,227 @@
+﻿// Compile this trace client once for C++ and once for Rust with test_rust_model.ps1.
+#define NOMINMAX
+#include <windows.h>
+#include <cstdio>
+#include <random>
+#include "../../SmartSelection.h"
+
+using namespace Smart;
+
+static void writeText(const Text& value)
+{
+    std::printf("[");
+    for (auto ch : value) std::printf("%04x",unsigned(ch));
+    std::printf("]");
+}
+
+static void trace(Buffer& b, Model& model)
+{
+    std::printf("prefix=%zu ",firstSegment(b));
+    for (const auto& u : b.units)
+        std::printf("%u/%d/%d/%zu ",u.selected,u.segmentEnd,u.locked,u.span);
+    writeText(b.text());
+    std::printf(" corrections");
+    for (const auto& word : corrections(b)) writeText(word);
+    std::printf(" pairs");
+    for (const auto& pair : contextChoices(b)) { writeText(pair.first); writeText(pair.second); }
+    const size_t cursor = b.cursor;
+    for (b.cursor=0; b.cursor<b.units.size(); ++b.cursor)
+    {
+        options(b,model);
+        std::printf(" menu%zu=%u",b.cursor,b.menuSelection());
+        for (const auto& item : b.menu)
+        {
+            writeText(item.word);
+            std::printf("%zu/%.10f",item.start,item.score);
+            for (auto i : item.indices) std::printf("/%u",i);
+        }
+    }
+    b.cursor = cursor;
+    b.menu.clear();
+    std::puts("");
+}
+
+static bool sessionCases(const wchar_t* seed)
+{
+    Buffer b;
+    b.model=std::make_shared<Model>(seed,Text{},true);
+    if (!*b.model) return false;
+    auto report = [&] {
+        std::printf("cursor=%zu anchor=%zu caret=%zu trailing=%zu menu=%u ",
+            b.cursor,b.anchor,b.caretOffset(),b.trailingLength(),b.menuSelection());
+        writeText(b.before);
+        writeText(b.text());
+        for (const auto& u : b.units)
+            std::printf(" %u/%d/%d/%zu",u.selected,u.segmentEnd,u.locked,u.span);
+        std::puts("");
+    };
+    auto add = [&](const wchar_t* word){
+        Unit u{{word,L"\u7532"}};
+        u.key=L"x";
+        b.append(std::move(u));
+        report();
+    };
+    add(L"\u5929");
+    add(L"\U00020000");
+    add(L"\u6c23\u8c61");
+    if (b.caretOffset()!=5) return false;
+    b.cursor=1;
+    if (b.caretOffset()!=3 || b.trailingLength()!=2) return false;
+    report();
+    b.erase();
+    report();
+    b.erase();
+    report();
+    b.erase();
+    report();
+    for (auto word : {L"\u4eba",L"\u5de5",L"\u667a",L"\u6167",L"\u5929",L"\u6c23",L"\u96e8",L"\u5177",L"\u4e2d"}) add(word);
+    for (unsigned i=0; i<7; ++i)
+    {
+        if (!b.mark(false)) return false;
+        report();
+    }
+    if (b.mark(false)) return false;
+    report();
+    for (unsigned i=0; i<7; ++i)
+    {
+        if (!b.mark(true)) return false;
+        report();
+    }
+    if (b.marked() || b.mark(true)) return false;
+    b.cursor=0;
+    b.menu={{L"\u4eba\u5de5\u667a\u6167",0,{0,0,0,0}},{L"\u7532",0,{1}},{L"invalid",1,{0,99}}};
+    b.choose(2);
+    report();
+    b.choose(0);
+    report();
+    b.cursor=1;
+    add(L"\u8a9e");
+    if (b.units[0].span!=0 || !b.units[0].locked) return false;
+    b.erase();
+    report();
+    reconsider(b);
+    report();
+    b.cursor=3;
+    b.before=L"\u3002\u5929\u6c23";
+    auto release = [&](bool accept){
+        size_t n=firstSegment(b);
+        if (!n || n>=b.units.size()) return false;
+#ifdef DIME_RUST_SESSION
+        PrefixEdit action(b,n);
+        if (!action.current(b) || action.finish(b,accept)!=accept || action.finish(b,true)) return false;
+#else
+        if (accept)
+        {
+            b.before=tail(b.before+b.text(n));
+            b.units.erase(b.units.begin(),b.units.begin()+n);
+            b.cursor=b.cursor>=n ? b.cursor-n : 0;
+            b.menu.clear();
+            b.unmark();
+            b.graph.reset();
+        }
+#endif
+        report();
+        return true;
+    };
+    if (!release(false) || !release(true)) return false;
+#ifdef DIME_RUST_SESSION
+    {
+        PrefixEdit old(b,1);
+        PreviewEdit nested(b);
+        if (old.finish(b,true)) return false;
+        const auto text=b.text();
+        b.erase();
+        b.learningBlocked=true;
+        nested.finish(E_FAIL);
+        if (b.text()!=text || !b.learningBlocked) return false;
+        nested.finish(S_OK);
+        if (b.text()!=text) return false;
+        b.learningBlocked=false;
+    }
+    {
+        PreviewEdit old(b);
+        PreviewEdit nested(b);
+        if (!b.moveCursor(0)) return false;
+        nested.finish(S_OK);
+        old.finish(E_FAIL);
+        if (b.cursor!=0) return false;
+        if (!b.moveCursor(1) || b.cursor+1!=b.units.size()) return false;
+        if (b.moveCursor(3) || !b.moveCursor(2) || !b.moveCursor(3)) return false;
+    }
+    {
+        PreviewEdit old(b);
+        b.pending=0;
+        b.erase();
+        const auto retained=b.text();
+        old.finish(E_FAIL);
+        if (b.text()!=retained) return false;
+        PreviewEdit replaced(b);
+        b={};
+        replaced.finish(E_FAIL);
+        if (!b.empty()) return false;
+    }
+#else
+    b={};
+#endif
+    report();
+    Unit slots{{L"",L"\u5230",L"\u2394",L"\u4f60"}};
+    slots.arrayInput=ArrayInput::ShortCode;
+    if (slots.selectArraySlot(0) || slots.selectArraySlot(2) || !slots.selectArraySlot(3)) return false;
+    b.append(std::move(slots));
+    report();
+    return true;
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    if (argc!=2 || !sessionCases(argv[1])) return 1;
+    Model model(argv[1],{},true);
+    if (!model.beginRead()) return 2;
+    Model::Read scope{model};
+    const Words candidates[] = {
+        {L"仁",L"人",L"人"}, {L"功",L"工"}, {L"智",L"至"}, {L"惠",L"慧"},
+        {L"語",L"雨"}, {L"句",L"具"}, {L"添",L"天"}, {L"器",L"氣"},
+        {L"看",L"刊"}, {L"一",L"到"}, {L"你",L"妳"}, {L"\U00020000",L"甲"},
+        {L"。",L"？"}, {L"台灣",L"中文"}, {L"中",L"忠"}, {L"國",L"果"}
+    };
+    const wchar_t* keys[] = {L"bp6",L"ej/",L"5",L"cj4",L"m3",L"rm4",L"wu0",L"fu4",
+                             L"dk4",L"a",L"su3",L"v",L"",L"",L"5j/",L"eji6"};
+    std::mt19937 rng(730);
+    for (unsigned trial=0; trial<96; ++trial)
+    {
+        Buffer b;
+        b.phonetic = (trial%2)!=0;
+        if (trial%3==1) b.before=L"。人工";
+        if (trial%3==2) b.before=L"天氣";
+        std::printf("case=%u\n",trial);
+        for (unsigned step=0; step<6; ++step)
+        {
+            unsigned id = trial<8 ? (trial/2*4+step)%16 : rng()%16;
+            Unit unit;
+            unit.words=candidates[id];
+            unit.key=keys[id];
+            unit.readingScores={-0.1,-0.3};
+            unit.punctuation=b.phonetic && id==12;
+            if (!b.phonetic && id==9) unit.arrayInput=ArrayInput::ShortCode;
+            if (!b.phonetic && id==12) unit.arrayInput=ArrayInput::Symbol;
+            if (!unit.punctuation)
+                unit.selected=revise(model,b,unit.words,unit.readingScores,unit.key);
+            else b.graph.reset();
+            if (unit.selected>=unit.words.size() || !model) return 3;
+            b.append(std::move(unit));
+            trace(b,model);
+            if ((step==2 || step==5) && trial%4!=0)
+            {
+                b.cursor=rng()%b.units.size();
+                options(b,model);
+                if (!b.menu.empty()) b.choose(trial%3 ? unsigned(rng()%b.menu.size()) : 0);
+                b.cursor=b.units.size()-1;
+                trace(b,model);
+            }
+        }
+        b.learningBlocked=true;
+        trace(b,model);
+        if (!model || !corrections(b).empty() || !contextChoices(b).empty()) return 4;
+    }
+    return 0;
+}

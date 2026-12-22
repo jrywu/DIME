@@ -73,6 +73,9 @@ STDAPI CDIME::OnSetThreadFocus()
 
 STDAPI CDIME::OnKillThreadFocus()
 {
+#ifdef DIME_RUST_SESSION
+    _smart.pending = 0;
+#endif
     _ResetCommitState();
     debugPrint(L"CDIME::OnKillThreadFocus()\n");
     _LeaveGameMode();

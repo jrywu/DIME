@@ -741,6 +741,7 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             return S_OK;
         }
         Smart::Unit unit;
+        Smart::PreviewEdit edit(_smart,preview && !_isGameMode && _pComposition);
         unit.punctuation = pCompositionProcessorEngine->HasPhoneticPunctuation();
         if (preview && !_isGameMode && _pComposition) _SmartLearningAllowed(ec,pContext);
         if (!unit.punctuation && (nCount > 1 || preview) && CConfig::GetPreselectCandidate() && !_isGameMode &&
@@ -749,6 +750,7 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             UINT index = _Preselect(ec, pContext, candidateList, unit);
             if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, !preview);
         }
+        if (!edit.current()) return S_FALSE;
         if (preview && !_isGameMode && _pComposition && !_IsSecureMode() &&
             (!_smart.empty() || (!isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput() &&
             !(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayForceSP()) && !automatic)))
@@ -769,13 +771,13 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             bool insert = _smart.cursor+1 < _smart.units.size();
             const bool showSymbols = pCompositionProcessorEngine->OpensSymbolList();
             _smart.append(std::move(unit));
-            if (showSymbols) return _RestoreSmart(ec,pContext,true);
+            if (showSymbols) return edit.finish(_RestoreSmart(ec,pContext,true));
             if (insert)
             {
                 if (!_IsSecureMode()) Smart::reconsider(_smart);
-                return _RestoreSmart(ec,pContext);
+                return edit.finish(_RestoreSmart(ec,pContext));
             }
-            return _RenderSmart(ec,pContext);
+            return edit.finish(_RenderSmart(ec,pContext));
         }
         if (preview && (nCount > 1 || refresh))
         {
@@ -826,9 +828,10 @@ HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pCo
 {
     if (!_smart.empty() && _candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL)
     {
+        Smart::PreviewEdit edit(_smart);
         _smart.erase();
         if (!_IsSecureMode()) Smart::reconsider(_smart);
-        return _smart.empty() ? _HandleCancel(ec,pContext) : _RestoreSmart(ec,pContext);
+        return edit.finish(_smart.empty() ? _HandleCancel(ec,pContext) : _RestoreSmart(ec,pContext));
     }
     if (!_IsComposing()) return S_FALSE;
 
