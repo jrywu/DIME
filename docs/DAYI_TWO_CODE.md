@@ -43,7 +43,7 @@ The mode reads the settings before the first key of a text. A change of the sett
 
 - The mode never reads a `Dayi.cin`. Characters that exist only in that file are not available.
 - The candidates have the learning keys `#e/` and the two-key code. The learned choices of the full-code mode stay separate.
-- After a selection, the insertion point goes to the end of the selected phrase.
+- A selection does not move the insertion point. A selected phrase of two or more characters gets a phrase boundary on each side. A phrase that starts the text gets no boundary.
 - The list starts on its first page after each change of the text or the cursor.
 - A mark has no list. So the ten single keys give their marks when the character at the cursor is a mark.
 - The operators of the keypad are text. They are not codes and not selection keys.
@@ -53,7 +53,31 @@ The mode reads the settings before the first key of a text. A change of the sett
 - Password fields give no scoring and no learning.
 - The old settings dialog (`ConfigDialog`) has no switch for this mode.
 
-## 6. Tests
+## 6. Learning
+
+智慧選字 learns when it sends the text, and only from selected candidates. 二碼模式 adds two rules:
+
+- A selection teaches at once. Enter teaches the other parts that 智慧選字 also learns, for example the selected character with its neighbor.
+- Enter also teaches each phrase of the text that has no selected character.
+
+The table `ngram` holds these rows. The other modes do not read the rows with the keys `#e/`.
+
+| Context | Word | Written by |
+|---|---|---|
+| `@#e/at` | The selected character or phrase | A selection |
+| The previous word | `@#e/at:` and the selection | Enter |
+| Empty | The selected phrase, or the selected character with its neighbor | Enter, in the same way as 智慧選字. All modes read this row. |
+| `+#e/at` | A phrase without a selected character | Enter |
+
+A row with `+` has a smaller effect than a selection:
+
+- One use adds 0.30 to the logarithmic score of the phrase. Four or more uses add 0.70. One selection adds 1.49 to a phrase in the empty context.
+- The core ignores the `+` rows of a code if the user made a selection for the same code.
+- A selection removes the learned rows of the same codes that have a different character at the selected position. So sent text with a wrong guess does not prevent a later correction.
+
+DIME writes the learned rows in the order of the actions. It writes nothing in a password field or in an AppContainer process. If Windows ends the text without Enter, or if DIME sends the first part of a long text, the text without a selection is not learned.
+
+## 7. Tests
 
 `src/tests/DayiTwoCodeTest.cpp` sends key events through the TSF thread manager to a text store. It uses the installed Windows Dayi table and a temporary profile. If the Windows table is missing, these tests fail.
 
@@ -70,6 +94,8 @@ The mode reads the settings before the first key of a text. A change of the sett
 | 2.2 Tab | `TabSetsAPhraseBoundary` |
 | 2.2 Long text | `LongTextSendsTheFirstPart` |
 | 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
+| 2.3 Insertion point and boundaries of a selection | `SelectionKeepsTheInsertionPoint` |
+| 2.3 Learning | `SelectionIsLearnedAtOnce`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `NoLearningInAPasswordField`, `SentTextIsOnlyForThisMode` |
 | 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
 | 2.3 即時選字 off | `HiddenListOpensWithDown` |
 | 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |

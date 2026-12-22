@@ -203,6 +203,10 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     {
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
+#ifdef DIME_TWO_CODE
+        if (_smart.twoKey && _smart.sent)
+            for (auto& pair : Smart::contextChoices(_smart,Smart::Learning::Sent)) pairs.push_back(std::move(pair));
+#endif
     }
     _DeleteCandidateList(TRUE,context);
     HRESULT result = _HandleComplete(ec,context);

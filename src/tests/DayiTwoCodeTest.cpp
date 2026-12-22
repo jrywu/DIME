@@ -200,8 +200,10 @@ namespace DIMEIntegratedTests
             Kind action = Kind::Pass; // The decision for the last key.
             Text passed;              // The keys that the application receives.
 
-            explicit Host(bool live = true, const wchar_t* before = L"")
+            explicit Host(bool live = true, const wchar_t* before = L"", bool password = false)
             {
+                // The learned rows of an earlier test have no effect.
+                Rows(true);
                 Global::imeMode = IME_MODE::IME_MODE_DAYI;
                 CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
                 CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
@@ -215,7 +217,7 @@ namespace DIMEIntegratedTests
                 CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
                 Assert::IsTrue(CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI));
                 GetKeyboardState(keyboard);
-                window = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
+                window = CreateWindowExW(0, password ? L"EDIT" : L"STATIC", L"", WS_OVERLAPPED | (password ? ES_PASSWORD : 0), 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
                 SetFocus(window);
                 store.window = window;
                 store.text = before;
@@ -340,6 +342,37 @@ namespace DIMEIntegratedTests
             }
             void Clear() { ime->_EndComposition(context); store.text.clear(); store.first = store.last = 0; passed.clear(); }
         };
+
+        // The learned rows, after all writes. Each row is the context, the word, and the number of uses.
+        static std::vector<Text> Rows(bool clear = false)
+        {
+            Smart::LearningQueue::get().wait();
+            std::vector<Text> rows;
+            if (!fs::exists(profile->Lime())) return rows;
+            if (clear)
+            {
+                Assert::IsTrue(Smart::Model(profile->Lime().wstring()).clearLearning());
+                return rows;
+            }
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            sqlite3_stmt* stmt = nullptr;
+            Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+            Assert::AreEqual(SQLITE_OK, api.prepare_v2(db, "SELECT context||'='||word||':'||userscore FROM ngram WHERE userscore>0 ORDER BY 1", -1, &stmt, nullptr));
+            while (api.step(stmt) == SQLITE_ROW) rows.emplace_back(static_cast<const wchar_t*>(api.column_text16(stmt, 0)));
+            api.finalize(stmt);
+            api.close(db);
+            return rows;
+        }
+        static void SameRows(std::vector<Text> wanted)
+        {
+            std::sort(wanted.begin(), wanted.end());
+            auto rows = Rows();
+            std::sort(rows.begin(), rows.end());
+            Text all;
+            for (const auto& row : rows) all += row + L"\n";
+            Assert::IsTrue(wanted == rows, all.c_str());
+        }
 
         static void Same(const wchar_t* wanted, const Text& value, const wchar_t* message = nullptr) { Assert::AreEqual(wanted, value.c_str(), message); }
         static constexpr const wchar_t* keys = L"'[]-\\\"{}_|";
@@ -616,6 +649,54 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(L'l', host.Open());
             host.Type(L"g");
             Assert::AreEqual(size_t(2), host.Value().size());
+        }
+
+        // A selection keeps the insertion point. A phrase that does not start the text gets two boundaries.
+        TEST_METHOD(SelectionKeepsTheInsertionPoint)
+        {
+            Host host;
+            const Text phrase = host.Code(L"大") + host.Code(L"家");
+            host.Type((L"a " + phrase + L"at").c_str());
+            Same(L"人大家你", host.Value());
+            host.Press(VK_HOME);
+            host.Press(VK_RIGHT);
+            const int index = host.Find(L"大家");
+            Assert::IsTrue(index >= 0);
+            const wchar_t select[] = {keys[index], 0};
+            host.Type(select);
+            Same(L"人大家你", host.Value());
+            Assert::AreEqual(size_t(1), host.Caret());
+            Assert::AreEqual(1L, host.store.first);
+            const auto& units = host.ime->_smart.units;
+            Assert::IsTrue(units[0].boundary && !units[1].boundary && units[2].boundary && !units[3].boundary);
+            Assert::IsTrue(units[1].locked && units[2].locked);
+            // The list still belongs to the same character. A new character goes to the insertion point.
+            Assert::AreEqual(size_t(1), host.ime->_smart.target());
+            Assert::IsTrue(host.Find(L"大家") >= 0 && host.Find(L"人大") < 0); // 人 is outside the boundary.
+            host.Type(L"at");
+            Same(L"人你大家你", host.Value());
+            Assert::AreEqual(size_t(2), host.Caret());
+
+            // A phrase at the start of the text gets no boundary.
+            host.Clear();
+            host.Type((phrase + L"at").c_str());
+            host.Press(VK_HOME);
+            host.Type(L"'");
+            Assert::AreEqual(size_t(0), host.Caret());
+            for (const auto& unit : host.ime->_smart.units) Assert::IsFalse(unit.boundary);
+
+            // One character gets no boundary.
+            host.Clear();
+            host.Type(L"a atlg");
+            host.Press(VK_HOME);
+            host.Press(VK_RIGHT);
+            const auto page = host.Page();
+            const auto one = std::find_if(page.begin(), page.end(), [](const Text& word) { return Smart::tail(word, 1) == word; });
+            Assert::IsTrue(one != page.end());
+            const wchar_t key[] = {keys[one - page.begin()], 0};
+            host.Type(key);
+            Assert::AreEqual(size_t(1), host.Caret());
+            for (const auto& unit : host.ime->_smart.units) Assert::IsFalse(unit.boundary);
         }
 
         TEST_METHOD(SelectedCandidateStaysFixed)
@@ -902,28 +983,117 @@ namespace DIMEIntegratedTests
         }
 
         // Scoring uses the text before the insertion point and the choices of the user.
-        TEST_METHOD(SelectionIsLearned)
+        TEST_METHOD(SelectionIsLearnedAtOnce)
         {
+            Host host;
+            host.Type(L"atat");
+            const auto page = host.Page();
+            Assert::IsTrue(page.size() > 2);
+            host.Type(L"[");
+            const Text first = page[1], second = page[2];
+            SameRows({L"@#e/at=" + first + L":1"});
+            // A new selection for the same character replaces the row.
+            host.Type(L"'");
+            const Text last = host.ime->_smart.units[1].value();
+            Assert::IsTrue(last != first);
+            SameRows({L"@#e/at=" + last + L":1"});
+            // The text is not sent, and the selection stays learned.
+            host.Press(VK_BACK);
+            host.Press(VK_BACK);
+            Assert::IsFalse(host.Composing());
+            SameRows({L"@#e/at=" + last + L":1"});
+        }
+
+        TEST_METHOD(EnterLearnsTheTextWithoutASelection)
+        {
+            Host host;
+            host.Type((host.Code(L"大") + host.Code(L"家")).c_str());
+            const auto& units = host.ime->_smart.units;
+            const Text codes = units[0].key + L" " + units[1].key;
+            host.Type(L",mat");
+            Same(L"大家，你", host.Value());
+            SameRows({});
+            host.Press(VK_RETURN);
+            SameRows({L"+" + codes + L"=大家:1", L"+#e/at=你:1"});
+            // Text that Windows ends without Enter is not learned.
+            Rows(true);
+            host.Type(L"at");
+            host.Clear();
+            SameRows({});
+            // The selected part has its own rows. The other part has the rows of Enter.
+            host.Type(L"at,mlg");
+            host.Press(VK_HOME);
+            const Text chosen = host.Page().at(1);
+            host.Type(L"[");
+            host.Press(VK_RETURN);
+            SameRows({L"@#e/at=" + chosen + L":1", L"+#e/lg=好:1"});
+        }
+
+        // One Enter with a wrong guess does not prevent the correction by one selection.
+        TEST_METHOD(OneSelectionCorrectsSentText)
+        {
+            for (int sent : {0, 1, 5})
             {
                 Host host;
-                host.Type(L"at");
-                Same(L"你", host.Value());
-                const auto page = host.Page();
-                Assert::IsTrue(page.size() > 1);
-                host.Type(L"[");
-                const Text chosen = host.Value();
-                Assert::IsFalse(host.ime->_smart.learningBlocked);
-                host.Press(VK_RETURN);
-                bool learned = false;
-                for (int i = 0; i < 100 && !learned; ++i)
+                for (int i = 0; i < sent; ++i)
                 {
-                    Sleep(20);
-                    Smart::Model model(profile->Lime().wstring());
-                    learned = model.lookup(L"", chosen).uses > 0;
-                    if (learned) Assert::IsTrue(model.clearLearning());
+                    host.Type(L"atlg");
+                    Same(L"你好", host.Value());
+                    host.Press(VK_RETURN);
                 }
-                Assert::IsTrue(learned);
+                Rows();
+                host.Clear();
+                host.Type(L"atlg");
+                Same(L"你好", host.Value());
+                host.Press(VK_HOME);
+                // The first other character for this code
+                const auto page = host.Page();
+                const auto other = std::find_if(page.begin(), page.end(), [](const Text& word) { return Smart::tail(word, 1) == word && word != L"你"; });
+                Assert::IsTrue(other != page.end());
+                const Text wanted = *other + L"好";
+                const wchar_t key[] = {keys[other - page.begin()], 0};
+                host.Type(key);
+                Same(wanted.c_str(), host.Value());
+                host.Press(VK_RETURN);
+                Rows();
+                host.Clear();
+                host.Type(L"atlg");
+                Same(wanted.c_str(), host.Value(), std::to_wstring(sent).c_str());
             }
+        }
+
+        TEST_METHOD(NoLearningInAPasswordField)
+        {
+            Host host(true, L"", true);
+            host.Type(L"at[lg");
+            host.Press(VK_RETURN);
+            Assert::AreEqual(size_t(2), host.store.text.size());
+            SameRows({});
+        }
+
+        // The rows of Enter have no effect on the full-code mode with 智慧選字, and it adds none.
+        TEST_METHOD(SentTextIsOnlyForThisMode)
+        {
+            Host host;
+            const auto full = [&] {
+                CConfig::SetDayiTwoCode(FALSE);
+                CConfig::SetPreselectCandidate(2);
+                host.Clear();
+                host.Type(L"at lg ");
+                const auto result = host.Value();
+                host.Press(VK_RETURN);
+                CConfig::SetDayiTwoCode(TRUE);
+                return result;
+            };
+            const auto before = full();
+            Assert::AreEqual(size_t(2), before.size());
+            SameRows({});
+            for (int i = 0; i < 3; ++i) { host.Clear(); host.Type(L"atlg"); host.Press(VK_RETURN); }
+            const auto rows = Rows();
+            Assert::IsFalse(rows.empty());
+            for (const auto& row : rows) Assert::AreEqual(size_t(0), row.find(L"+#e/"), row.c_str());
+            Same(before.c_str(), full());
+            SameRows(rows);
         }
 
         // The text can be longer than the setting. The first part goes to the application.

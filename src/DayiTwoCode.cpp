@@ -323,6 +323,7 @@ HRESULT CDIME::_HandleTwoKey(TfEditCookie ec, ITfContext* context, UINT code, WC
         return _AppendTwoKey(ec, context, std::move(unit));
     }
     case Action::Send:
+        _smart.sent = true;
         return _CommitSmart(ec, context);
     case Action::ClearCode:
         engine->PurgeVirtualKey();
@@ -438,11 +439,29 @@ HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)
         _pCompositionProcessorEngine->GetVirtualKeyLength()) return S_OK;
     const int selected = _pUIPresenter->_GetCandidateSelection();
     if (selected < 0) return S_OK;
-    Smart::PreviewEdit guard(_smart);
-    _smart.choose(UINT(selected));
-    _smart.opened = false;
-    _RescoreTwoKey(false);
-    return guard.finish(_ShowTwoKey(ec, context));
+    auto composition = _pComposition;
+    const size_t start = _smart.menu.empty() ? _smart.target() :
+        size_t(selected) < _smart.menu.size() ? _smart.menu[selected].start : 0;
+    HRESULT result;
+    {
+        Smart::PreviewEdit guard(_smart);
+        _smart.choose(UINT(selected));
+        _smart.opened = false;
+        _RescoreTwoKey(false);
+        result = guard.finish(_ShowTwoKey(ec, context));
+    }
+    // 選字立即學習，不等到送出文字。
+    if (result == S_OK && composition == _pComposition && !_smart.empty() &&
+        !_IsSecureMode() && _SmartLearningAllowed(ec, context))
+    {
+        try
+        {
+            auto pairs = Smart::contextChoices(_smart, Smart::Learning::Selection, start);
+            if (!pairs.empty()) Smart::remember({}, std::move(pairs));
+        }
+        catch (...) {}
+    }
+    return result;
 }
 
 // 顯示文字，並更新游標所在的字的清單。

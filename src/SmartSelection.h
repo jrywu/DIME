@@ -41,6 +41,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <set>
 #include <cmath>
 #include <memory>
+#include <deque>
+#include <mutex>
 
 namespace Smart
 {
@@ -1023,10 +1025,43 @@ struct Pending
     Pairs pairs;
 };
 
+// 後來的選字可以取代先前的紀錄，所以依照送出的順序寫入。
+struct LearningQueue
+{
+    std::mutex run, guard;
+    std::deque<std::unique_ptr<Pending>> jobs;
+    static LearningQueue& get() { static LearningQueue queue; return queue; }
+    void add(std::unique_ptr<Pending> job) { std::lock_guard<std::mutex> lock(guard); jobs.push_back(std::move(job)); }
+    std::unique_ptr<Pending> take(const Pending* wanted = nullptr)
+    {
+        std::lock_guard<std::mutex> lock(guard);
+        for (auto it = jobs.begin(); it != jobs.end(); ++it)
+            if (!wanted || it->get() == wanted)
+            {
+                auto job = std::move(*it);
+                jobs.erase(it);
+                return job;
+            }
+        return nullptr;
+    }
+    // 測試使用：等到所有紀錄寫入。
+    void wait()
+    {
+        for (;;)
+        {
+            { std::lock_guard<std::mutex> order(run); std::lock_guard<std::mutex> lock(guard); if (jobs.empty()) return; }
+            Sleep(5);
+        }
+    }
+};
+
 inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 {
-    std::unique_ptr<Pending> job(static_cast<Pending*>(data));
-    FreeLibraryWhenCallbackReturns(instance,job->module);
+    FreeLibraryWhenCallbackReturns(instance,static_cast<HMODULE>(data));
+    auto& queue = LearningQueue::get();
+    std::lock_guard<std::mutex> order(queue.run);
+    const auto job = queue.take();
+    if (!job) return;
     try { Model model; model.learnChoices(job->words,job->pairs); }
     catch (...) {}
 }
@@ -1038,7 +1073,12 @@ inline void remember(Words words, Pairs pairs = {})
     job->pairs = std::move(pairs);
     job->words = std::move(words);
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&job->module)) return;
-    if (TrySubmitThreadpoolCallback(save,job.get(),nullptr)) job.release();
-    else FreeLibrary(job->module);
+    const HMODULE module = job->module;
+    const Pending* const added = job.get();
+    auto& queue = LearningQueue::get();
+    queue.add(std::move(job));
+    if (TrySubmitThreadpoolCallback(save,module,nullptr)) return;
+    queue.take(added);
+    FreeLibrary(module);
 }
 }

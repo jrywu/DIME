@@ -27,7 +27,8 @@ struct Input
             if (unit.selected < unit.words.size()) item.value = view(unit.value());
             item.span = unit.span;
             item.punctuation = unit.punctuation;
-            item.kind = static_cast<int>(unit.arrayInput) | (unit.boundary ? 4 : 0) | (unit.twoKey ? 8 : 0);
+            item.kind = static_cast<int>(unit.arrayInput) | (unit.boundary ? 4 : 0) | (unit.twoKey ? 8 : 0) |
+                (unit.twoKey && unit.segmentEnd ? 16 : 0);
             units.push_back(item);
         }
     }
@@ -194,12 +195,16 @@ inline Words corrections(const Buffer& buffer)
     return words;
 }
 
-inline Pairs contextChoices(const Buffer& buffer)
+// 二碼模式另有兩種學習。Selection 是從 start 開始的一次選字，Sent 是送出時沒有選字的部分。
+enum class Learning { Context = 1, Selection = 2, Sent = 3 };
+inline Pairs contextChoices(const Buffer& buffer, Learning kind = Learning::Context, size_t start = 0)
 {
     Pairs pairs;
     if (buffer.learningBlocked) return pairs;
     Bridge::Input input(buffer,true);
-    if (!lime_graph_learning(buffer.graph ? buffer.graph->handle : nullptr,input.borrow(buffer),1,&pairs,
+    auto view = input.borrow(buffer);
+    if (kind==Learning::Selection) view.cursor = start;
+    if (!lime_graph_learning(buffer.graph ? buffer.graph->handle : nullptr,view,static_cast<int>(kind),&pairs,
         [](void* data,LimeStore::Text key,LimeStore::Text word) -> int {
             try { static_cast<Pairs*>(data)->emplace_back(Bridge::copy(key),Bridge::copy(word)); return 1; }
             catch (...) { return 0; }
