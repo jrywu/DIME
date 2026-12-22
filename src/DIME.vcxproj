@@ -49,7 +49,7 @@
   </ItemGroup>
   <ItemGroup Label="RustCore">
     <None Include="rust\Cargo.toml" />
-    <None Include="rust\Store.props" />
+    <None Include="RustStore.props" />
     <None Include="rust\src\lib.rs" />
     <None Include="rust\src\model.rs" />
     <None Include="rust\src\model_ffi.rs" />
@@ -59,9 +59,9 @@
     <None Include="rust\src\sqlite.rs" />
     <None Include="rust\src\model\tests.rs" />
     <None Include="rust\tests\binding.cpp" />
-    <None Include="rust\tests\model_parity.cpp" />
-    <None Include="rust\tests\selection_parity.cpp" />
-    <ClInclude Include="rust\include\dime_core.h" />
+    <None Include="tests\RustParity\model_parity.cpp" />
+    <None Include="tests\RustParity\selection_parity.cpp" />
+    <ClInclude Include="rust\include\lime_core.h" />
     <ClInclude Include="rust\include\model.h" />
     <ClInclude Include="rust\include\selection.h" />
     <ClInclude Include="rust\include\session.h" />
@@ -347,7 +347,7 @@
     <BuildAsX>true</BuildAsX>
     <RunCodeAnalysis>true</RunCodeAnalysis>
   </PropertyGroup>
-  <Import Project="rust\Store.props" Condition="'$(DimeRustStore)'=='true' Or '$(DimeRustSelection)'=='true' Or '$(DimeRustSession)'=='true'" />
+  <Import Project="RustStore.props" Condition="'$(DimeRustStore)'=='true' Or '$(DimeRustSelection)'=='true' Or '$(DimeRustSession)'=='true'" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <PrecompiledHeader>

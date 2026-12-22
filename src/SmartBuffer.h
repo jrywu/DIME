@@ -234,14 +234,14 @@ public:
         // A shared graph would force a full rebuild on every new key.
         previous.graph.reset();
         previous.pending = 0;
-        active.generation = active.pending = id = DimeStore::dime_session_begin();
+        active.generation = active.pending = id = LimeStore::lime_session_begin();
     }
     PreviewEdit(const PreviewEdit&) = delete;
     ~PreviewEdit() { if (id && active.pending==id) active.pending=0; }
     bool current() const { return !id || id==active.pending; }
     long finish(long status)
     {
-        if (id && DimeStore::dime_session_finish(&active.pending,id,status==0)<0)
+        if (id && LimeStore::lime_session_finish(&active.pending,id,status==0)<0)
         {
             previous.learningBlocked |= active.learningBlocked;
             active = std::move(previous);

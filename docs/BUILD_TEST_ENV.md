@@ -140,23 +140,24 @@ For a focused run after building, use `Test-DimeConfiguration $matrix[0] Release
 
 ### Test the Rust core
 
-Run these scripts from the build session. They need `cargo`, the x64 and x86 Rust targets, and the MSVC tools. They use a temporary copy of `installer\Phrase.db` and do not change the test profile.
+Run these scripts from the build session. They need the [Rust core submodule](HOW_TO_BUILD.md#1-取得原始碼--get-source-code), `cargo`, the x64 and x86 Rust targets, and the MSVC tools. They use a temporary copy of `installer\Phrase.db` and do not change the test profile.
 
 ```powershell
 foreach ($arch in 'x64','x86') {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\test_rust_model.ps1" -Architecture $arch
     if ($LASTEXITCODE) { throw "Check test_rust_model.ps1 for $arch" }
 }
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\test_rust_binding.ps1"
-if ($LASTEXITCODE) { throw 'Check test_rust_binding.ps1' }
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo\src\rust\scripts\test_binding.ps1"
+if ($LASTEXITCODE) { throw 'Check test_binding.ps1' }
 ```
 
-`test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_rust_binding.ps1` checks the C interface and repeated library loading.
+`test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_binding.ps1` is in the Rust core submodule. It checks the C interface and repeated library loading.
 
 To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](RUST_CORE.md#2-test-contract) for the required evidence.
 
 ### Diagnose test failures
 
+- If the build reports that the Rust core is missing, run `git submodule update --init` in the repository root.
 - If the build cannot find `rustc`, open a new PowerShell window after the Rust installation. If `rustc` reports that it cannot find crate `std`, add the missing [Rust target](HOW_TO_BUILD.md#rust).
 - If ARM64 tests skip with a C++ unit test framework load error, check the runner name. The x64 runner gave a successful exit code with skipped ARM64 tests on the reference VM.
 - Some settings tests return early when dialog creation fails. Look for error 1406, missing resources and skip messages in the console log and TRX. Record the coverage gap even if VSTest reports a pass. See the [settings test observations](TSF_CARET_TRACKING_RESEARCH.md#automated-checks).

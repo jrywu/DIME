@@ -824,7 +824,7 @@ inline void reconsider(Buffer& buffer)
 #ifdef DIME_RUST_SESSION
         auto graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!dime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
+        if (!lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
 #else
         if (!model.beginRead()) return;
         Model::Read readScope{model};

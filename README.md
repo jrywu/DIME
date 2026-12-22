@@ -945,6 +945,10 @@ DIME is an open-source project. Developers are welcome to fork and build derivat
 
 Follow the build guide to install Visual Studio components, clone the full Git history, compile each target and package the installer.
 
+選用的 Rust 核心位於 Git 子模組 `src/rust`，來源是 [lime-core](https://github.com/jrywu/lime-core)。預設的 C++ 建置不需要子模組。
+
+The optional Rust core is the Git submodule `src/rust`. Its source is [lime-core](https://github.com/jrywu/lime-core). The default C++ build does not need the submodule.
+
 📖 **[建置與測試環境設定指南 / Build and test environment setup](docs/BUILD_TEST_ENV.md)**
 
 請依照指南設定繁體中文（臺灣）輸入環境、執行自動化測試、驗證本機安裝結果，並在常用應用程式中測試 DIME。

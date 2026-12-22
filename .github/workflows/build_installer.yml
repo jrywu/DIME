@@ -13,7 +13,9 @@ on:
       - 'src/**/*.sln'
       - 'src/**/*.vcxproj'
       - 'src/**/*.vcxproj.filters'
-      - 'src/rust/**'
+      - 'src/**/*.props'
+      - 'src/rust'
+      - '.gitmodules'
       - 'src/buildInfo.cmd'
       - 'installer/wix/**'
       - 'installer/*.ps1'
@@ -28,7 +30,9 @@ on:
       - 'src/**/*.sln'
       - 'src/**/*.vcxproj'
       - 'src/**/*.vcxproj.filters'
-      - 'src/rust/**'
+      - 'src/**/*.props'
+      - 'src/rust'
+      - '.gitmodules'
       - 'src/buildInfo.cmd'
       - 'installer/wix/**'
       - 'installer/*.ps1'
@@ -50,6 +54,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The Rust core is the lime-core submodule at src/rust.
+          submodules: true
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@v2

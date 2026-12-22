@@ -5,9 +5,9 @@
 #include <cstdio>
 #include <string_view>
 #include "../../SmartSelection.h"
-#include "../include/model.h"
+#include "../../rust/include/model.h"
 
-namespace Store = DimeStore;
+namespace Store = LimeStore;
 
 static Store::Text view(const Smart::Text& text)
 {
@@ -26,8 +26,8 @@ int wmain(int argc, wchar_t** argv)
     CHECK(argc == 2);
     const Smart::Text path(argv[1]);
     Smart::Model reference(path, {}, true);
-    std::unique_ptr<Store::Model, decltype(&Store::dime_model_close)> rust(
-        Store::dime_model_open(view(path), {}, 1, 0), Store::dime_model_close);
+    std::unique_ptr<Store::Model, decltype(&Store::lime_model_close)> rust(
+        Store::lime_model_open(view(path), {}, 1, 0), Store::lime_model_close);
     CHECK(reference && rust);
     Smart::Sql api;
     CHECK(api.available());
@@ -41,20 +41,20 @@ int wmain(int argc, wchar_t** argv)
     int rc = SQLITE_ROW;
     while (rc == SQLITE_ROW)
     {
-        CHECK(reference.beginRead() && dime_model_begin(rust.get()));
+        CHECK(reference.beginRead() && lime_model_begin(rust.get()));
         Smart::Model::Read snapshot{reference};
         for (size_t i = 0; i < 5000 && (rc = api.step(keys)) == SQLITE_ROW; ++i)
         {
             Smart::Text context(static_cast<const wchar_t*>(api.column_text16(keys, 0)));
             Smart::Text word(static_cast<const wchar_t*>(api.column_text16(keys, 1)));
             Store::Entry actual{};
-            CHECK(dime_model_lookup(rust.get(), view(context), view(word), &actual));
+            CHECK(lime_model_lookup(rust.get(), view(context), view(word), &actual));
             CHECK(same(reference.lookup(context, word), actual));
             ++compared;
         }
-        dime_model_end(rust.get());
+        lime_model_end(rust.get());
     }
-    CHECK(rc == SQLITE_DONE && compared > 0 && reference && dime_model_valid(rust.get()));
+    CHECK(rc == SQLITE_DONE && compared > 0 && reference && lime_model_valid(rust.get()));
     CHECK(api.finalize(keys) == SQLITE_OK && api.close(db) == SQLITE_OK);
 
     size_t scanned = 0;
@@ -64,9 +64,9 @@ int wmain(int argc, wchar_t** argv)
     {
         const Store::Row* data = nullptr;
         size_t count = 0;
-        std::unique_ptr<Store::Batch, decltype(&Store::dime_model_free_rows)> rows(
-            dime_model_scan(rust.get(), view(query.first), view(query.second), 0, &data, &count),
-            Store::dime_model_free_rows);
+        std::unique_ptr<Store::Batch, decltype(&Store::lime_model_free_rows)> rows(
+            lime_model_scan(rust.get(), view(query.first), view(query.second), 0, &data, &count),
+            Store::lime_model_free_rows);
         size_t index = 0;
         bool equal = true;
         reference.scan(query.first, query.second, [&](const wchar_t* word, const Smart::Entry& value) {
@@ -74,7 +74,7 @@ int wmain(int argc, wchar_t** argv)
                 || !same(value, data[index].entry)) equal = false;
             ++index;
         });
-        CHECK(equal && index == count && reference && dime_model_valid(rust.get()));
+        CHECK(equal && index == count && reference && lime_model_valid(rust.get()));
         scanned += count;
     }
     CHECK(scanned > 0);

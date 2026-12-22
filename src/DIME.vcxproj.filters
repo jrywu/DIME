@@ -81,7 +81,7 @@
     <None Include="rust\Cargo.toml">
       <Filter>Rust Core</Filter>
     </None>
-    <None Include="rust\Store.props">
+    <None Include="RustStore.props">
       <Filter>Rust Core</Filter>
     </None>
     <None Include="rust\src\lib.rs">
@@ -111,13 +111,13 @@
     <None Include="rust\tests\binding.cpp">
       <Filter>Rust Core\tests</Filter>
     </None>
-    <None Include="rust\tests\model_parity.cpp">
+    <None Include="tests\RustParity\model_parity.cpp">
       <Filter>Rust Core\tests</Filter>
     </None>
-    <None Include="rust\tests\selection_parity.cpp">
+    <None Include="tests\RustParity\selection_parity.cpp">
       <Filter>Rust Core\tests</Filter>
     </None>
-    <ClInclude Include="rust\include\dime_core.h">
+    <ClInclude Include="rust\include\lime_core.h">
       <Filter>Rust Core\include</Filter>
     </ClInclude>
     <ClInclude Include="rust\include\model.h">

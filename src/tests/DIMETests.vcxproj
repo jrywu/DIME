@@ -173,7 +173,7 @@
     <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
   </PropertyGroup>
-  <Import Project="..\rust\Store.props" Condition="'$(DimeRustStore)'=='true' Or '$(DimeRustSelection)'=='true' Or '$(DimeRustSession)'=='true'" />
+  <Import Project="..\RustStore.props" Condition="'$(DimeRustStore)'=='true' Or '$(DimeRustSelection)'=='true' Or '$(DimeRustSession)'=='true'" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>

@@ -5,14 +5,14 @@ namespace Smart
 {
 namespace Bridge
 {
-inline DimeStore::Text view(const Text& text) { return {text.data(),text.size()}; }
-inline Text copy(DimeStore::Text text) { return text.size ? Text(text.data,text.size) : Text(); }
+inline LimeStore::Text view(const Text& text) { return {text.data(),text.size()}; }
+inline Text copy(LimeStore::Text text) { return text.size ? Text(text.data,text.size) : Text(); }
 
 // The graph copies all data that it needs after the call.
 struct Input
 {
-    std::vector<DimeStore::Text> words;
-    std::vector<DimeStore::Input> units;
+    std::vector<LimeStore::Text> words;
+    std::vector<LimeStore::Input> units;
 
     explicit Input(const Buffer& buffer, bool valuesOnly = false)
     {
@@ -32,7 +32,7 @@ struct Input
         }
     }
     Input() = default;
-    DimeStore::Input candidates(const Words* list, unsigned selected, bool locked,
+    LimeStore::Input candidates(const Words* list, unsigned selected, bool locked,
                                const std::vector<double>& scores, const Text& key)
     {
         const size_t offset = words.size();
@@ -41,13 +41,13 @@ struct Input
         return {count ? words.data()+offset : nullptr,count,scores.data(),scores.size(),
                 view(key),{},0,selected,locked,0,0};
     }
-    DimeStore::Buffer borrow(const Buffer& buffer) const
+    LimeStore::Buffer borrow(const Buffer& buffer) const
     {
         return {units.data(),units.size(),view(buffer.before),buffer.cursor,buffer.phonetic};
     }
 };
 
-inline DimeStore::Source source(Model& model)
+inline LimeStore::Source source(Model& model)
 {
     return {model.handle(),nullptr,nullptr,nullptr};
 }
@@ -55,17 +55,17 @@ inline DimeStore::Source source(Model& model)
 #ifdef DIME_UNIT_TESTING
 // The original graph tests supply a dictionary without a database.
 template<class Dictionary>
-DimeStore::Source source(Dictionary& fixture)
+LimeStore::Source source(Dictionary& fixture)
 {
     return {nullptr,&fixture,
-        [](void* data,DimeStore::Text word,DimeStore::Entry* out) -> int {
+        [](void* data,LimeStore::Text word,LimeStore::Entry* out) -> int {
             try {
                 auto e = static_cast<Dictionary*>(data)->lookup(L"",copy(word));
                 *out = {e.base,e.uses,e.order};
                 return 1;
             } catch (...) { return 0; }
         },
-        [](void* data,DimeStore::Text context,DimeStore::Text head,void* output,DimeStore::Visitor visit) -> int {
+        [](void* data,LimeStore::Text context,LimeStore::Text head,void* output,LimeStore::Visitor visit) -> int {
             try {
                 int ok = 1;
                 static_cast<Dictionary*>(data)->scan(copy(context),copy(head),[&](const wchar_t* word,const Entry& e){
@@ -80,16 +80,16 @@ DimeStore::Source source(Dictionary& fixture)
 
 inline double findHighestScorePair(double unigram, double bigram, double backoff)
 {
-    return DimeStore::dime_graph_highest(unigram,bigram,backoff);
+    return LimeStore::lime_graph_highest(unigram,bigram,backoff);
 }
 
-struct Graph : DimeStore::State
+struct Graph : LimeStore::State
 {
-    DimeStore::Graph* handle = DimeStore::dime_graph_new();
-    Graph() : DimeStore::State{} { if (!handle) throw std::bad_alloc(); }
+    LimeStore::Graph* handle = LimeStore::lime_graph_new();
+    Graph() : LimeStore::State{} { if (!handle) throw std::bad_alloc(); }
     Graph(const Graph&) = delete;
     Graph& operator=(const Graph&) = delete;
-    ~Graph() { DimeStore::dime_graph_free(handle); }
+    ~Graph() { LimeStore::lime_graph_free(handle); }
 
 #ifdef DIME_UNIT_TESTING
     struct Layers
@@ -97,7 +97,7 @@ struct Graph : DimeStore::State
         const Graph& owner;
         struct Layer { double fallback; };
         size_t size() const { return owner.count; }
-        Layer operator[](size_t i) const { return {DimeStore::dime_graph_fallback(owner.handle,i)}; }
+        Layer operator[](size_t i) const { return {LimeStore::lime_graph_fallback(owner.handle,i)}; }
     } layers{*this};
 #endif
 
@@ -105,7 +105,7 @@ struct Graph : DimeStore::State
     bool build(Dictionary& model, const Buffer& buffer)
     {
         Bridge::Input input(buffer);
-        return dime_graph_build(handle,Bridge::source(model),input.borrow(buffer),this) != 0;
+        return lime_graph_build(handle,Bridge::source(model),input.borrow(buffer),this) != 0;
     }
     template<class Dictionary>
     bool extend(Dictionary& model, const Words& words, unsigned selected = 0, bool locked = false,
@@ -114,12 +114,12 @@ struct Graph : DimeStore::State
         Bridge::Input input;
         input.words.reserve(words.size());
         auto unit = input.candidates(&words,selected,locked,scores,key);
-        return dime_graph_extend(handle,Bridge::source(model),&unit,this) != 0;
+        return lime_graph_extend(handle,Bridge::source(model),&unit,this) != 0;
     }
     unsigned apply(Buffer& buffer) const
     {
         struct Output { Buffer& buffer; unsigned selected; } output{buffer,0};
-        dime_graph_apply(handle,&output,[](void* data,size_t pos,unsigned selected,int end){
+        lime_graph_apply(handle,&output,[](void* data,size_t pos,unsigned selected,int end){
             auto& out = *static_cast<Output*>(data);
             auto& units = out.buffer.units;
             if (pos == units.size()) out.selected = selected;
@@ -159,8 +159,8 @@ inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
     Bridge::Input input(buffer);
-    if (!dime_graph_menu(Bridge::source(model),input.borrow(buffer),&buffer,
-        [](void* data,DimeStore::Text word,size_t start,const unsigned* indices,size_t count,double score) -> int {
+    if (!lime_graph_menu(Bridge::source(model),input.borrow(buffer),&buffer,
+        [](void* data,LimeStore::Text word,size_t start,const unsigned* indices,size_t count,double score) -> int {
             try {
                 static_cast<Buffer*>(data)->menu.push_back({Bridge::copy(word),start,
                     std::vector<unsigned>(indices,indices+count),score});
@@ -172,7 +172,7 @@ inline void options(Buffer& buffer, Model& model)
 inline size_t firstSegment(const Buffer& buffer)
 {
     if (buffer.graph && !buffer.graph->skipped && buffer.graph->count==buffer.graph->fixed+buffer.units.size())
-        return dime_graph_first(buffer.graph->handle);
+        return lime_graph_first(buffer.graph->handle);
     for (size_t i=0; i<buffer.units.size(); ++i)
         if (buffer.units[i].segmentEnd) return i+1;
     return 1;
@@ -183,8 +183,8 @@ inline Words corrections(const Buffer& buffer)
     Words words;
     if (buffer.learningBlocked) return words;
     Bridge::Input input(buffer,true);
-    if (!dime_graph_learning(nullptr,input.borrow(buffer),0,&words,
-        [](void* data,DimeStore::Text,DimeStore::Text word) -> int {
+    if (!lime_graph_learning(nullptr,input.borrow(buffer),0,&words,
+        [](void* data,LimeStore::Text,LimeStore::Text word) -> int {
             try { static_cast<Words*>(data)->push_back(Bridge::copy(word)); return 1; }
             catch (...) { return 0; }
         })) words.clear();
@@ -196,8 +196,8 @@ inline Pairs contextChoices(const Buffer& buffer)
     Pairs pairs;
     if (buffer.learningBlocked) return pairs;
     Bridge::Input input(buffer,true);
-    if (!dime_graph_learning(buffer.graph ? buffer.graph->handle : nullptr,input.borrow(buffer),1,&pairs,
-        [](void* data,DimeStore::Text key,DimeStore::Text word) -> int {
+    if (!lime_graph_learning(buffer.graph ? buffer.graph->handle : nullptr,input.borrow(buffer),1,&pairs,
+        [](void* data,LimeStore::Text key,LimeStore::Text word) -> int {
             try { static_cast<Pairs*>(data)->emplace_back(Bridge::copy(key),Bridge::copy(word)); return 1; }
             catch (...) { return 0; }
         })) pairs.clear();

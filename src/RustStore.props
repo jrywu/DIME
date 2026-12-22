@@ -1,18 +1,21 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- Build the dependency-free store in the project's own intermediate directory. -->
+  <!-- The Rust sources are in the lime-core Git submodule at src\rust. -->
   <PropertyGroup>
     <RustSelectionDefine Condition="'$(DimeRustSelection)'=='true'">DIME_RUST_SELECTION;</RustSelectionDefine>
     <RustSelectionDefine Condition="'$(DimeRustSession)'=='true'">DIME_RUST_SELECTION;DIME_RUST_SESSION;</RustSelectionDefine>
-    <RustStoreSource>$(MSBuildThisFileDirectory)src\</RustStoreSource>
-    <RustStoreLib>$(IntDir)dime_core.lib</RustStoreLib>
+    <RustStoreSource>$(MSBuildThisFileDirectory)rust\src\</RustStoreSource>
+    <RustStoreLib>$(IntDir)lime_core.lib</RustStoreLib>
     <!-- The ARM64X link needs both the native and the ARM64EC store. -->
-    <RustStoreLink Condition="'$(Platform)'=='ARM64EC' and '$(MSBuildProjectName)'=='DIME'">$(Configuration)\ARM64\dime_core.lib</RustStoreLink>
+    <RustStoreLink Condition="'$(Platform)'=='ARM64EC' and '$(MSBuildProjectName)'=='DIME'">$(Configuration)\ARM64\lime_core.lib</RustStoreLink>
     <RustStoreArch Condition="'$(Platform)'=='Win32'">i686</RustStoreArch>
     <RustStoreArch Condition="'$(Platform)'=='x64'">x86_64</RustStoreArch>
     <RustStoreArch Condition="'$(Platform)'=='ARM64'">aarch64</RustStoreArch>
     <RustStoreArch Condition="'$(Platform)'=='ARM64EC'">arm64ec</RustStoreArch>
     <RustStoreOptions Condition="'$(MSBuildProjectName)'=='DIMETests'">--cfg feature=\&quot;model-tests\&quot;</RustStoreOptions>
+    <!-- The lime-core headers declare the test functions only with this macro. -->
+    <RustTestDefine Condition="'$(MSBuildProjectName)'=='DIMETests'">LIME_UNIT_TESTING;</RustTestDefine>
     <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) -C opt-level=3</RustStoreOptions>
     <RustStoreOptions Condition="'$(Configuration)'=='Release' and '$(MSBuildProjectName)'=='DIME'">$(RustStoreOptions) -C target-feature=+crt-static</RustStoreOptions>
   </PropertyGroup>
@@ -21,13 +24,16 @@
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>DIME_RUST_STORE;$(RustSelectionDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>DIME_RUST_STORE;$(RustSelectionDefine)$(RustTestDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <AdditionalDependencies>$(RustStoreLib);$(RustStoreLink);ntdll.lib;userenv.lib;ws2_32.lib;dbghelp.lib;synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
-  <Target Name="CompileRustStore" BeforeTargets="ClCompile" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
-    <Exec Command="rustc --edition 2024 --crate-name dime_core --crate-type staticlib --target $(RustStoreArch)-pc-windows-msvc $(RustStoreOptions) &quot;$(RustStoreSource)lib.rs&quot; -o &quot;$(RustStoreLib)&quot;" />
+  <Target Name="CheckRustStoreSource">
+    <Error Condition="!Exists('$(RustStoreSource)lib.rs')" Text="The Rust core is missing: $(RustStoreSource)lib.rs. Run 'git submodule update --init' in the repository root. A build without DimeRustStore, DimeRustSelection and DimeRustSession does not need the Rust core." />
+  </Target>
+  <Target Name="CompileRustStore" BeforeTargets="ClCompile" DependsOnTargets="CheckRustStoreSource" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
+    <Exec Command="rustc --edition 2024 --crate-name lime_core --crate-type staticlib --target $(RustStoreArch)-pc-windows-msvc $(RustStoreOptions) &quot;$(RustStoreSource)lib.rs&quot; -o &quot;$(RustStoreLib)&quot;" />
   </Target>
 </Project>

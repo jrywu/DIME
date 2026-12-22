@@ -1,5 +1,6 @@
 ﻿# Compare C++ and Rust on a read-only copy of the DIME seed.
 # Run scripts\test_rust_model.ps1 from PowerShell with Rust and MSVC installed.
+# The Rust core is the lime-core Git submodule at src\rust. The comparison clients are in src\tests\RustParity.
 param([ValidateSet('x64','x86')][string]$Architecture = 'x64')
 $ErrorActionPreference = 'Stop'
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -8,6 +9,7 @@ if (!$vs) { throw 'MSVC tools are missing.' }
 $target = if ($Architecture -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
 $seed = Join-Path $PSScriptRoot '..\installer\Phrase.db'
 $copy = Join-Path $env:TEMP ("DimeModel-" + [guid]::NewGuid() + ".db")
+if (!(Test-Path -LiteralPath "$PSScriptRoot\..\src\rust\Cargo.toml")) { throw 'The Rust core is missing. Run git submodule update --init in the repository root.' }
 Push-Location "$PSScriptRoot\..\src\rust"
 try {
     & cargo test --offline --all-features --target $target
@@ -15,7 +17,7 @@ try {
     & cargo build --offline --release --target $target
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
     $output = "target\$target\release"
-    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc tests\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\dime_core.lib" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
+    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc ..\tests\RustParity\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\lime_core.lib" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
     & cmd.exe /d /c $cmd
     if ($LASTEXITCODE) { throw 'The reference client did not compile.' }
     Copy-Item -LiteralPath $seed -Destination $copy
@@ -24,7 +26,7 @@ try {
     $traces = @{}
     foreach ($variant in 'cpp','rust') {
         $flags = if ($variant -eq 'rust') { '/DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION' } else { '' }
-        $client = $cmd.Replace('model_parity', "selection_$variant").Replace("tests\selection_$variant.cpp", "$flags tests\selection_parity.cpp")
+        $client = $cmd.Replace('model_parity', "selection_$variant").Replace("..\tests\RustParity\selection_$variant.cpp", "$flags ..\tests\RustParity\selection_parity.cpp")
         & cmd.exe /d /c $client
         if ($LASTEXITCODE) { throw "The $variant selection client did not compile." }
         $traces[$variant] = @(& ".\$output\selection_$variant.exe" $copy)
