@@ -169,7 +169,11 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 			//check if the itemText is dupped.
 			for (UINT i = 0; i < pItemList->Count(); i++)
 			{
-				if (CStringRange::Compare(_locale, &pItemList->GetAt(i)->_ItemString, pdret->_FindPhraseList.GetAt(iIndex)) == CSTR_EQUAL)
+				// Compare the exact characters. CompareString treats some distinct characters,
+				// such as U+9F9C and U+F907, as equal.
+				const auto& item = pItemList->GetAt(i)->_ItemString;
+				const auto* found = pdret->_FindPhraseList.GetAt(iIndex);
+				if (item.GetLength() == found->GetLength() && wmemcmp(item.Get(), found->Get(), item.GetLength()) == 0)
 				{
 					dupped = TRUE;
 					break;
