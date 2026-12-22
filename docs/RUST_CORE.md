@@ -222,7 +222,8 @@ The change has two steps. Step 1 changes only the file name. Step 2 changes the 
 Step 1 is implemented. It renames `Phrase.db` to `lime.db`. The database format, the schema, `user_version` (3), and the contents do not change. **Learning is kept. The one-time reset does not apply to this step.**
 
 - Program Files: on the first upgrade, the old MSI removes `%ProgramFiles%\DIME\Phrase.db` during uninstall. The new MSI installs the bundled `%ProgramFiles%\DIME\lime.db` as the read-only seed. Fresh installations and later upgrades install only `lime.db`. No data migration is necessary in Program Files.
-- Each user: the installer renames `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db`. It never replaces an existing `lime.db`. For a user who is signed in during the installation, the rename runs at the next sign-in.
+- Each user: the installer renames `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db`. It never replaces an existing `lime.db`. The owner approved the next sign-in for users who are signed in during installation.
+- When the DIME Settings window opens, a background thread tries once to rename the database for the current user. If an application has the file open, the thread stops. The window opens without waiting and shows no error.
 - Until the rename is complete, DIME opens the personal `Phrase.db` in place. It does not create `lime.db` from the seed while only `Phrase.db` exists. If both files exist, DIME uses `lime.db`.
 
 See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb) for the procedure, the test results, and the limits. This step did not change the Rust store. The [C++ adapter](../src/RustModel.h) and the [C++ model](../src/SmartSelection.h) select the file name.

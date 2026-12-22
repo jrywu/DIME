@@ -53,11 +53,13 @@ These names stay, because they are not the name of the database file: the enviro
 1. Signed-out users. The commit custom action `RenameUserDatabases` reads the profile list from `HKLM`, and it renames `<profile>\AppData\Local\DIME\Phrase.db` during the installation.
 2. Signed-in users. The installer does not touch their files. It registers `"[INSTALLDIR]DIMESettings.exe" --rename-phrase-db` with Active Setup. Windows runs this command as the user at the next sign-in, before the desktop starts.
 
-Signed-in users wait because their applications can have the old `DIME.dll` in memory. The old DLL knows only `Phrase.db`. A rename at that time stops smart selection in those applications until they restart. At the next sign-in, no application of that user has the old DLL. This is also the answer for a file that an application holds open: the rename is complete at the next sign-in, and thus at the next restart.
+The owner approved the next sign-in for users who are signed in during installation. These users wait because their applications can have the old `DIME.dll` in memory. The old DLL knows only `Phrase.db`. A rename at that time stops smart selection in those applications until they restart. At the next sign-in, no application of that user has the old DLL. This is also the answer for a file that an application holds open: the rename is complete at the next sign-in, and thus at the next restart.
 
 **Safety as SYSTEM.** The action takes profile paths only from `HKLM`. It uses only `S-1-5-21-` and `S-1-12-1-` accounts. It opens each file with `FILE_FLAG_OPEN_REPARSE_POINT`, rejects reparse points and directories, and compares the final path of each handle with the expected path. It renames through the open handle with a name that has no path, so the target stays in the same folder. A unit test with a junction shows that the action stops.
 
 **Journal, WAL, and SHM files.** The procedure opens `Phrase.db` with share mode 0. SQLite opens a database without delete sharing, so this open is successful only when no connection is open, and it blocks new connections during the work. The procedure deletes the `-shm` file, moves the `-journal` and `-wal` files to the new name, and renames the database last. If the last step fails, it moves the files back. A hot journal thus stays with its database, and SQLite recovers at the next open. DIME uses `journal_mode=delete`, so a journal exists only after a process stopped during a write.
+
+**DIME Settings.** When the window opens, a background thread tries once to rename the database for the current user. If an application has the file open, the thread stops. The window opens without waiting and shows no error.
 
 **Never replace `lime.db`.** If `lime.db` exists, the procedure does nothing. The rename call uses `ReplaceIfExists = FALSE`. The procedure never deletes `Phrase.db`.
 
@@ -155,7 +157,7 @@ The VM logs are in `txt\TestResults\vm-final-logs` in this worktree. The VM is s
 
 ## Other observations
 
-The final automated test matrix has six completed configurations and two untested Rust Win32 configurations. The Rust Win32 build failure is a test environment or build invocation issue; no product test failure was observed. The C++ and Rust x64 completed logs and all four C++ completed logs are in `txt\TestResults`.
+All eight configurations in the rename test matrix passed. The Rust Win32 builds completed after removal of the NoDefaultCurrentDirectoryInExePath environment variable.
 
 
 - `msiexec /fa ... /qn /norestart` restarted the VM. An application had `DIME.dll` in memory, `/fa` replaces all files, and the installer moves a locked DLL only during an installation or an upgrade. The log shows that Windows Installer started the restart. The rename did not cause it. The released v1.3.730 has the same conditions on these actions.
@@ -165,11 +167,9 @@ The final automated test matrix has six completed configurations and two unteste
 
 ## Open questions for the owner
 
-1. **Signed-in users.** The installer process renames only for signed-out users. For signed-in users, the installer registers a command, and `DIMESettings.exe` renames at the next sign-in. Is this acceptable under decision 1?
-2. **Step 2.** After this step, a personal `lime.db` has the v3 schema. Does the shared schema step reset that learning or upgrade it? `RUST_CORE.md` now records this as an open decision.
-3. **Downgrade.** There is no reverse rename. After a downgrade, the old version starts with a new `Phrase.db`, and the learning in `lime.db` is not visible until the next upgrade. Is this acceptable?
-4. **Old `Phrase.db` beside `lime.db`.** The installer and DIME never delete it. Should a later version remove it?
-5. **Retry.** If the file is in use during the sign-in command, Active Setup does not run the command again for the same version. DIME continues with `Phrase.db`, and the next version tries again. Is a second trigger necessary, for example at the start of DIME Settings?
-6. **NSIS.** The NSIS script installs no database, so it has no change. Its version defines changed in the master checkout after the snapshot.
-7. **README.md encoding.** `README.md` has no byte order mark, and I kept that. The deployment script writes the file again without a mark.
-8. **Log file in the shared public folder.** See "Other observations". Should the custom action write only to `C:\Windows\Temp`?
+1. **Step 2.** After this step, a personal `lime.db` has the v3 schema. Does the shared schema step reset that learning or upgrade it? `RUST_CORE.md` now records this as an open decision.
+2. **Downgrade.** There is no reverse rename. After a downgrade, the old version starts with a new `Phrase.db`, and the learning in `lime.db` is not visible until the next upgrade. Is this acceptable?
+3. **Old `Phrase.db` beside `lime.db`.** The installer and DIME never delete it. Should a later version remove it?
+4. **NSIS.** The NSIS script installs no database, so it has no change. Its version defines changed in the master checkout after the snapshot.
+5. **README.md encoding.** `README.md` has no byte order mark, and I kept that. The deployment script writes the file again without a mark.
+6. **Log file in the shared public folder.** See "Other observations". Should the custom action write only to `C:\Windows\Temp`?

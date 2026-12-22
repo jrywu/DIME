@@ -177,9 +177,11 @@ The MSI is a per-machine package. Its deferred and commit actions run as SYSTEM.
 | Signed out. The registry hive of the user is not loaded. | Commit custom action `RenameUserDatabases`, as SYSTEM | At the end of the installation |
 | Signed in | `DIMESettings.exe --rename-phrase-db`, as the user. Active Setup starts it. | At the next sign-in of that user |
 
-**Signed-in users wait.** Applications of a signed-in user can have the old `DIME.dll` in memory. The old DLL knows only the name `Phrase.db`. If the installer renames the file at that time, smart selection stops in those applications until they restart. At the next sign-in, no application of that user has the old DLL.
+**Signed-in users wait.** The owner approved the next sign-in for these users. Applications of a signed-in user can have the old `DIME.dll` in memory. The old DLL knows only the name `Phrase.db`. If the installer renames the file at that time, smart selection stops in those applications until they restart. At the next sign-in, no application of that user has the old DLL.
 
 **Active Setup.** Component `CmpRenameUserDb` writes `HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}`. `StubPath` is `"[INSTALLDIR]DIMESettings.exe" --rename-phrase-db`. `Version` is the build version with commas, for example `2,0,732`. Windows runs the command one time for each user and each version at sign-in, before the desktop starts. The command shows no window. [deploy-wix-installer.ps1](../installer/deploy-wix-installer.ps1) supplies the version to `wix build`.
+
+**DIME Settings.** When the window opens, a background thread tries once to rename the database for the current user. If an application has the file open, the thread stops. The window opens without waiting and shows no error.
 
 ### Rename procedure for one folder
 
@@ -231,8 +233,8 @@ A new DIME thus continues to learn into `Phrase.db` until the rename. The rename
 ### Limits
 
 - A sandboxed (AppContainer) application that has the old `DIME.dll` in memory cannot open `[INSTALLDIR]Phrase.db` after the upgrade. Smart selection stops in that application until it restarts.
-- Active Setup runs when the Explorer shell starts. A user who gets a different shell does not run the command. DIME continues to use `Phrase.db` for that user.
-- If an application holds `Phrase.db` open during the sign-in command, the rename does not occur. Active Setup does not run the command again for the same version. DIME continues to use `Phrase.db`. The next version of the installer tries again.
+- Active Setup runs when the Explorer shell starts. A user who gets a different shell does not run the command. DIME continues to use `Phrase.db` until the rename succeeds.
+- If an application holds `Phrase.db` open during the sign-in command, the rename does not occur. Active Setup does not run the command again for the same version. DIME continues to use `Phrase.db`. DIME Settings tries again when the user opens its window. The next version of the installer also tries again.
 - The SYSTEM action expects the local data folder at `<profile>\AppData\Local`. For a signed-out user with a redirected folder, the sign-in command does the rename.
 
 ### Test results

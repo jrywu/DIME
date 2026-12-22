@@ -118,10 +118,7 @@ INT_PTR CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 // Returns 0 when no work remains, 2 when the rename must run again later.
 static int RenamePersonalDatabase()
 {
-    wchar_t folder[MAX_PATH] = {};
-    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, MAX_PATH);
-    if (!length || length >= MAX_PATH || FAILED(StringCchCatW(folder, MAX_PATH, L"\\DIME"))) return 2;
-    switch (LimeDb::RenameInFolder(folder))
+    switch (LimeDb::RenameCurrentUserDatabase())
     {
     case LimeDb::Result::Renamed:
     case LimeDb::Result::NoLegacyFile:
@@ -131,6 +128,28 @@ static int RenamePersonalDatabase()
         return 2;
     }
 }
+
+class SettingsDatabaseRename
+{
+public:
+    ~SettingsDatabaseRename()
+    {
+        if (thread)
+        {
+            WaitForSingleObject(thread, INFINITE);
+            CloseHandle(thread);
+        }
+    }
+
+private:
+    static DWORD WINAPI Run(void*)
+    {
+        LimeDb::RenameCurrentUserDatabase(1);
+        return 0;
+    }
+
+    HANDLE thread = CreateThread(nullptr, 0, Run, nullptr, 0, nullptr);
+};
 
 int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_opt_ HINSTANCE hPrevInstance,
@@ -303,6 +322,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         }
         return -1;
     }
+
+    // Wait for the rename thread only after the settings window closes.
+    const SettingsDatabaseRename databaseRename;
 
     // DPI awareness: tiered approach with runtime fallback
     // Tier 1: Per-Monitor V2 (Win10 1703+) — automatic non-client/dialog/control scaling

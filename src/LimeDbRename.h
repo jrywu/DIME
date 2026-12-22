@@ -3,11 +3,12 @@
 // Rename the personal smart-selection database from Phrase.db to lime.db.
 // The database format and the contents do not change.
 //
-// Two callers use this file:
+// These callers use this file:
 //   - The installer custom action RenameUserDatabases. It runs as SYSTEM for
 //     each user who is not signed in.
 //   - DIMESettings.exe --rename-phrase-db. Active Setup starts it as the user
 //     at the next sign-in.
+//   - The DIME Settings window. It tries again when it opens.
 //
 // This file uses only Win32 functions, because the installer DLL includes it.
 
@@ -242,6 +243,16 @@ inline Result RenameInFolder(const wchar_t* folder, bool verify = false, int att
     return exists ? Result::TargetExists : Result::Failed;
 }
 
+inline Result RenameCurrentUserDatabase(int attempts = 10)
+{
+    wchar_t folder[kPathChars] = {};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", folder, ARRAYSIZE(folder));
+    const wchar_t suffix[] = L"\\DIME";
+    if (!length || length > ARRAYSIZE(folder) - ARRAYSIZE(suffix)) return Result::Failed;
+    lstrcatW(folder, suffix);
+    return RenameInFolder(folder, false, attempts);
+}
+
 inline const wchar_t* Describe(Result result)
 {
     switch (result)
@@ -249,7 +260,7 @@ inline const wchar_t* Describe(Result result)
     case Result::Renamed:      return L"renamed";
     case Result::NoLegacyFile: return L"no Phrase.db";
     case Result::TargetExists: return L"lime.db exists, no change";
-    case Result::Busy:         return L"in use, waits for the next sign-in";
+    case Result::Busy:         return L"in use, no change";
     case Result::Unsafe:       return L"link or reparse point, no change";
     default:                   return L"failed, no change";
     }

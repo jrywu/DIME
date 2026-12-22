@@ -1,8 +1,8 @@
 ﻿// LimeDbRenameTest.cpp - rename of the personal database from Phrase.db to lime.db
 //
-// LimeDb::RenameInFolder is the code that the installer custom action and
-// DIMESettings.exe --rename-phrase-db use. Smart::Model selects the file that
-// DIME opens. Each test uses its own folder below %TEMP%.
+// The installer and DIME Settings use LimeDb::RenameInFolder.
+// Smart::Model selects the database that DIME opens.
+// Each test uses its own folder in %TEMP%.
 
 #include "pch.h"
 #include "CppUnitTest.h"
@@ -198,6 +198,42 @@ namespace DIMEIntegratedTests
             CloseHandle(open);
             AreEqual(LimeDb::Result::Renamed, LimeDb::RenameInFolder(dir.path.c_str()));
             Assert::AreEqual(std::string("journal"), Read(dir / L"lime.db-journal"));
+        }
+
+        TEST_METHOD(SettingsRetryRenamesCurrentUserDatabaseAfterItCloses)
+        {
+            Folder profile;
+            Directory(profile / L"DIME");
+            Environment local(L"LOCALAPPDATA", profile.path);
+            const Text legacy = profile / L"DIME\\Phrase.db";
+            const Text target = profile / L"DIME\\lime.db";
+            Write(legacy, "database");
+            HANDLE open = CreateFileW(legacy.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(open != INVALID_HANDLE_VALUE);
+            const auto busy = LimeDb::RenameCurrentUserDatabase(1);
+            CloseHandle(open);
+            AreEqual(LimeDb::Result::Busy, busy);
+            Assert::AreEqual(std::string("database"), Read(legacy));
+            Assert::IsFalse(Exists(target));
+            AreEqual(LimeDb::Result::Renamed, LimeDb::RenameCurrentUserDatabase(1));
+            Assert::AreEqual(std::string("database"), Read(target));
+            Assert::IsFalse(Exists(legacy));
+        }
+
+        TEST_METHOD(SettingsRetryPreservesBothDatabasesWhenTargetExists)
+        {
+            Folder profile;
+            Directory(profile / L"DIME");
+            Environment local(L"LOCALAPPDATA", profile.path);
+            const Text legacy = profile / L"DIME\\Phrase.db";
+            const Text target = profile / L"DIME\\lime.db";
+            AreEqual(LimeDb::Result::NoLegacyFile, LimeDb::RenameCurrentUserDatabase(1));
+            Write(legacy, "legacy");
+            Write(target, "current");
+            AreEqual(LimeDb::Result::TargetExists, LimeDb::RenameCurrentUserDatabase(1));
+            Assert::AreEqual(std::string("legacy"), Read(legacy));
+            Assert::AreEqual(std::string("current"), Read(target));
         }
 
         TEST_METHOD(RenameHandlesFilesOfAnInterruptedRun)
