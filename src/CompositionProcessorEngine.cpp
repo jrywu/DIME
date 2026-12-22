@@ -326,6 +326,11 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 
 	_pActiveCandidateListIndexRange = &_candidateListIndexRange;  // Reset the active cand list range
 
+	// 行列30依「以'鍵查詢自建詞庫」決定由哪個鍵查詢自建詞庫。行列40沒有 ' 查詞鍵，一律查詢自建詞庫。
+	const BOOL searchCustomTable = Global::imeMode != IME_MODE::IME_MODE_ARRAY ||
+		CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5 ||
+		CConfig::GetArraySingleQuoteCustomPhrase() == isArrayPhraseEnding;
+
 	// check keystroke buffer already has wildcard char which end user want wildcard search
 	DWORD wildcardIndex = 0;
 	BOOL isFindWildcard = FALSE;
@@ -466,7 +471,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		{
 			if (phoneticAnyTone)
 				_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&noToneKeyStroke, pCandidateList);
-			if (Global::imeMode != IME_MODE::IME_MODE_ARRAY || ( Global::imeMode == IME_MODE::IME_MODE_ARRAY && (CConfig::GetArraySingleQuoteCustomPhrase() == isArrayPhraseEnding) ) )
+			if (searchCustomTable)
 				_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 		}
 
@@ -494,8 +499,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		{
 			if (phoneticAnyTone)
 				_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&noToneKeyStroke, pCandidateList);
-			else if (Global::imeMode != IME_MODE::IME_MODE_ARRAY || (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5
-				&& (CConfig::GetArraySingleQuoteCustomPhrase() == isArrayPhraseEnding)))
+			else if (searchCustomTable)
 				_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 		}
 
@@ -538,10 +542,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		
 		// search custom table with priority
 		BOOL customPhrasePriority = CConfig::getCustomTablePriority();
-		if (_pCustomTableDictionaryEngine[(UINT)Global::imeMode] && customPhrasePriority \
-			&& (Global::imeMode != IME_MODE::IME_MODE_ARRAY || 
-				(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
-					(CConfig::GetArraySingleQuoteCustomPhrase() == isArrayPhraseEnding))) )
+		if (_pCustomTableDictionaryEngine[(UINT)Global::imeMode] && customPhrasePriority && searchCustomTable)
 			_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWord(&_keystrokeBuffer, pCandidateList);
 
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
@@ -556,9 +557,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		// search custom table without priority
 		debugPrint(L"CCompositionProcessorEngine::GetCandidateList(), CConfig::GetArraySingleQuoteCustomPhrase() = %d, isArrayPhraseEnding = %d ", 
 			CConfig::GetArraySingleQuoteCustomPhrase(), isArrayPhraseEnding);
-		if (_pCustomTableDictionaryEngine[(UINT)Global::imeMode] && !customPhrasePriority \
-			&& (Global::imeMode != IME_MODE::IME_MODE_ARRAY || (Global::imeMode == IME_MODE::IME_MODE_ARRAY 
-				&& (CConfig::GetArraySingleQuoteCustomPhrase() == isArrayPhraseEnding))))
+		if (_pCustomTableDictionaryEngine[(UINT)Global::imeMode] && !customPhrasePriority && searchCustomTable)
 			_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWord(&_keystrokeBuffer, pCandidateList);
 
 

@@ -3159,5 +3159,181 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(std::get<2>(four), L"a limit of 4 takes the punctuation key");
         }
 
+        // Custom phrases for the two Array layouts. The code "ab" has two characters in the main table and one
+        // custom phrase, and so has the four-key code "abab".
+        struct CustomPhraseFixture : HiddenOptionFixture
+        {
+            const BOOL priority = CConfig::getCustomTablePriority(), quote = CConfig::GetArraySingleQuoteCustomPhrase();
+            const BOOL autoCommit = CConfig::GetArrayAutoCommit(), autoCompose = CConfig::GetAutoCompose();
+            Table table{ L"dime-custom-main.cin",
+                L"%gen_inp\n%ename Test\n%selkey 1234567890\n%keyname begin\na\t日\nb\t月\n%keyname end\n"
+                L"%chardef begin\nab\t人\nab\t入\nabab\t天\nabab\t地\n%chardef end\n" };
+            Table custom{ L"dime-custom-phrase.cin", L"%chardef begin\nab\t甲\nabab\t乙\n%chardef end\n" };
+            const UINT slot = static_cast<UINT>(IME_MODE::IME_MODE_ARRAY);
+
+            CustomPhraseFixture()
+            {
+                engine->_pTableDictionaryEngine[slot] = table.engine.get();
+                engine->_pCustomTableDictionaryEngine[slot] = custom.engine.get();
+                CConfig::SetArrayForceSP(FALSE);
+                CConfig::SetArrayNotifySP(FALSE);
+                CConfig::SetAutoCompose(FALSE);
+            }
+            ~CustomPhraseFixture()
+            {
+                engine->_pCustomTableDictionaryEngine[slot] = nullptr;
+                CConfig::setCustomTablePriority(priority);
+                CConfig::SetArraySingleQuoteCustomPhrase(quote);
+                CConfig::SetArrayAutoCommit(autoCommit);
+                CConfig::SetAutoCompose(autoCompose);
+            }
+
+            static void Set(ARRAY_SCOPE arrayScope, BOOL first, BOOL quoteKey, BOOL fourCodes)
+            {
+                CConfig::SetArrayScope(arrayScope);
+                CConfig::setCustomTablePriority(first);
+                CConfig::SetArraySingleQuoteCustomPhrase(quoteKey);
+                CConfig::SetArrayAutoCommit(fourCodes);
+            }
+            static std::wstring Name(int selection)
+            {
+                return L"selection " + std::to_wstring(selection) + L", scope " + std::to_wstring((int)CConfig::GetArrayScope()) +
+                    L", priority " + std::to_wstring(CConfig::getCustomTablePriority()) +
+                    L", single quote " + std::to_wstring(CConfig::GetArraySingleQuoteCustomPhrase()) +
+                    L", auto commit " + std::to_wstring(CConfig::GetArrayAutoCommit());
+            }
+
+            // The candidates of a code. The last key is Space, or ' when phraseKey is TRUE.
+            std::wstring Lookup(const wchar_t* keys, BOOL phraseKey)
+            {
+                CDIMEArray<CCandidateListItem> list;
+                engine->_keystrokeBuffer.Set(keys, wcslen(keys));
+                engine->GetCandidateList(&list, FALSE, wcspbrk(keys, L"?*") != nullptr, phraseKey);
+                engine->_keystrokeBuffer.Set(nullptr, 0);
+                std::wstring text;
+                for (UINT i = 0; i < list.Count(); ++i)
+                    text.append(list.GetAt(i)->_ItemString.Get(), list.GetAt(i)->_ItemString.GetLength());
+                return text;
+            }
+
+            // True when the ' key starts a phrase lookup.
+            bool HasPhraseKey(CANDIDATE_MODE candidates)
+            {
+                _KEYSTROKE_STATE state = {};
+                WCHAR key = L'\'';
+                engine->IsVirtualKeyNeed(VK_OEM_7, &key, TRUE, candidates, FALSE, 2, 0, &state);
+                return state.Function == KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE ||
+                    state.Function == KEYSTROKE_FUNCTION::FUNCTION_CONVERT_ARRAY_PHRASE_WILDCARD;
+            }
+
+            // Type "abab" in the input path of the IME. The fourth key converts when auto commit is on.
+            // Otherwise convert as the Space key does.
+            std::wstring Type(int selection)
+            {
+                CConfig::SetPreselectCandidate(selection);
+                ime->_smart = {};
+                engine->PurgeVirtualKey();
+                for (const wchar_t* key = L"abab"; *key; ++key) Assert::IsTrue(engine->AddVirtualKey(*key) != FALSE);
+                presenter->open(engine->GetCandidateListIndexRange());
+                presenter->_ClearCandidateList();
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+                ime->_pComposition = &composition;
+                StubTfContext context;
+                if (CConfig::GetArrayAutoCommit())
+                    ime->_HandleCompositionInputWorker(engine.get(), 1, &context, true);
+                else
+                    ime->_HandleCompositionConvert(1, &context, FALSE);
+                ime->_pComposition = nullptr;
+
+                std::wstring text;
+                if (!ime->_smart.empty())
+                {
+                    for (const auto& word : ime->_smart.units.back().words) text += word;
+                    return text;
+                }
+                UINT count = 0;
+                presenter->GetCount(&count);
+                for (UINT i = 0; i < count; ++i)
+                {
+                    CComBSTR value;
+                    presenter->GetString(i, &value);
+                    text += value;
+                }
+                return text;
+            }
+        };
+
+        // Array40 has no ' lookup, so the Space key must always find the custom phrases.
+        TEST_METHOD(CustomPhrase_Array40IsAlwaysReachable)
+        {
+            CustomPhraseFixture fixture;
+            std::wstring wrong;     // every state with a wrong result
+            for (BOOL priority : { FALSE, TRUE })
+                for (BOOL quote : { FALSE, TRUE })
+                    for (BOOL autoCommit : { FALSE, TRUE })
+                    {
+                        CustomPhraseFixture::Set(ARRAY_SCOPE::ARRAY40_BIG5, priority, quote, autoCommit);
+                        const auto name = CustomPhraseFixture::Name(0);
+                        Assert::IsFalse(fixture.HasPhraseKey(CANDIDATE_MODE::CANDIDATE_NONE), name.c_str());
+                        Assert::IsFalse(fixture.HasPhraseKey(CANDIDATE_MODE::CANDIDATE_INCREMENTAL), name.c_str());
+                        const auto exact = fixture.Lookup(L"ab", FALSE), wildcard = fixture.Lookup(L"a?", FALSE);
+                        if (exact != (priority ? L"甲人入" : L"人入甲")) wrong += L"\nexact " + exact + L": " + name;
+                        if (wildcard.size() != 3 || wildcard.find(L'甲') == std::wstring::npos)
+                            wrong += L"\nwildcard " + wildcard + L": " + name;
+                    }
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // The same check through the input path, with manual selection and smart selection.
+        TEST_METHOD(CustomPhrase_Array40InputPath)
+        {
+            CustomPhraseFixture fixture;
+            std::wstring wrong;
+            for (int selection : { 0, 2 })
+                for (BOOL priority : { FALSE, TRUE })
+                    for (BOOL quote : { FALSE, TRUE })
+                        for (BOOL autoCommit : { FALSE, TRUE })
+                        {
+                            CustomPhraseFixture::Set(ARRAY_SCOPE::ARRAY40_BIG5, priority, quote, autoCommit);
+                            const auto typed = fixture.Type(selection);
+                            if (typed != (priority ? L"乙天地" : L"天地乙"))
+                                wrong += L"\n" + typed + L": " + CustomPhraseFixture::Name(selection);
+                        }
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // Array30 is the control. The option selects the key that finds the custom phrases: Space or '.
+        TEST_METHOD(CustomPhrase_Array30FollowsSingleQuoteOption)
+        {
+            CustomPhraseFixture fixture;
+            for (auto scope : { ARRAY_SCOPE::ARRAY30_BIG5, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_AB,
+                ARRAY_SCOPE::ARRAY30_UNICODE_EXT_ABCD, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J })
+                for (BOOL priority : { FALSE, TRUE })
+                    for (BOOL quote : { FALSE, TRUE })
+                        for (BOOL autoCommit : { FALSE, TRUE })
+                        {
+                            CustomPhraseFixture::Set(scope, priority, quote, autoCommit);
+                            const auto name = CustomPhraseFixture::Name(0);
+                            // Auto commit stops the ' lookup in the Big5 scope only. See docs/#128_129_ISSUE.md.
+                            const bool phraseKey = !(autoCommit && scope == ARRAY_SCOPE::ARRAY30_BIG5);
+                            Assert::AreEqual(phraseKey, fixture.HasPhraseKey(CANDIDATE_MODE::CANDIDATE_INCREMENTAL), name.c_str());
+                            const std::wstring space = quote ? L"人入" : priority ? L"甲人入" : L"人入甲";
+                            Assert::AreEqual(space, fixture.Lookup(L"ab", FALSE), name.c_str());
+                            Assert::AreEqual(std::wstring(quote && phraseKey ? L"甲" : L""), fixture.Lookup(L"ab", TRUE), name.c_str());
+                            Assert::AreEqual(size_t(quote ? 2 : 3), fixture.Lookup(L"a?", FALSE).size(), name.c_str());
+                            Assert::AreEqual(std::wstring(quote && phraseKey ? L"甲" : L""), fixture.Lookup(L"a?", TRUE), name.c_str());
+                        }
+
+            for (int selection : { 0, 2 })
+                for (BOOL priority : { FALSE, TRUE })
+                    for (BOOL quote : { FALSE, TRUE })
+                        for (BOOL autoCommit : { FALSE, TRUE })
+                        {
+                            CustomPhraseFixture::Set(ARRAY_SCOPE::ARRAY30_BIG5, priority, quote, autoCommit);
+                            const std::wstring expected = quote ? L"天地" : priority ? L"乙天地" : L"天地乙";
+                            Assert::AreEqual(expected, fixture.Type(selection), CustomPhraseFixture::Name(selection).c_str());
+                        }
+        }
+
     };
 }

@@ -203,14 +203,15 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
 {
     const bool smart = s.preselectCandidate == 2;   // 智慧選字
     const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(s.arrayScope));
+    const bool array40 = static_cast<ARRAY_SCOPE>(s.arrayScope) == ARRAY_SCOPE::ARRAY40_BIG5;
     switch (id) {
     case CTRL_SMART_BUFFER:       return smart;
     case CTRL_AUTO_COMPOSE:
     case CTRL_MAKE_PHRASE:        return !smart;
     case CTRL_ARRAY_AUTO_COMMIT:  return big5;
-    case CTRL_ARRAY_SINGLE_QUOTE: return !(big5 && s.arrayAutoCommit);
-    // 行列40沒有特別碼提示。
-    case CTRL_ARRAY_NOTIFY_SP:    return static_cast<ARRAY_SCOPE>(s.arrayScope) != ARRAY_SCOPE::ARRAY40_BIG5;
+    // 行列40沒有 ' 查詞鍵，也沒有特別碼提示。
+    case CTRL_ARRAY_SINGLE_QUOTE: return !array40 && !(big5 && s.arrayAutoCommit);
+    case CTRL_ARRAY_NOTIFY_SP:    return !array40;
     default:                      return true;
     }
 }

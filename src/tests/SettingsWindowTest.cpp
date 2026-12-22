@@ -417,6 +417,19 @@ namespace DIMEIntegratedTests
             window.Select(CTRL_ARRAY_SCOPE, kBig5);
             Assert::IsTrue(window.data->snapshot.arrayNotifySP != FALSE, L"the stored value stays");
             window.CheckRows(L"Array30 again");
+
+            // Array40 also hides the single quote option when auto commit is off.
+            window.Scroll(true);
+            window.ClickRow(CTRL_ARRAY_AUTO_COMMIT);
+            window.ClickRow(CTRL_ARRAY_SINGLE_QUOTE);
+            Assert::IsFalse(window.data->snapshot.arrayAutoCommit != FALSE);
+            Assert::IsTrue(window.data->snapshot.arraySingleQuoteCustomPhrase != FALSE);
+            window.Select(CTRL_ARRAY_SCOPE, kArray40);
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_SINGLE_QUOTE) < 0, L"Array40 hides the single quote option");
+            window.CheckRows(L"Array40 without auto commit");
+            window.Select(CTRL_ARRAY_SCOPE, kBig5);
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_SINGLE_QUOTE) >= 0, L"Array30 shows it again");
+            Assert::IsTrue(window.data->snapshot.arraySingleQuoteCustomPhrase != FALSE, L"the stored value stays");
         }
 
         static bool Skip()
