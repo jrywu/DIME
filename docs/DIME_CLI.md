@@ -199,6 +199,13 @@ DIMESettings.exe --reset-ui --mode array
 
 ---
 
+### `--rename-phrase-db`
+Rename `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db` for the current user. The installer registers this command with Active Setup. Windows runs it at the next sign-in of each user. See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
+
+The command shows no window and writes no output. It does not replace an existing `lime.db`. Exit code 0: the rename is complete, or there is nothing to rename. Exit code 2: the rename did not occur, for example because an application holds the file.
+
+---
+
 ## Complete Key Reference
 
 ### Boolean keys (0 = off, 1 = on) — all modes unless noted

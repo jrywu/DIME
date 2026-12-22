@@ -1051,7 +1051,7 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
             CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
             engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
-            Smart::Model model(path+L"Phrase.db");
+            Smart::Model model(path+L"lime.db");
             Assert::IsTrue(model.beginRead());
             Smart::Model::Read transaction{model};
             for (Smart::Text code : {L"u4",L"g4",L"ru4",L"wu0"})
@@ -1171,7 +1171,7 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
             CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
             engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
-            Smart::Model model(path+L"Phrase.db");
+            Smart::Model model(path+L"lime.db");
             Assert::IsTrue(model.beginRead());
             unsigned total = 0, correct = 0;
             auto replay = [&](const Smart::Words& keys,const Smart::Text& expected) {
@@ -1224,7 +1224,7 @@ namespace DIMEIntegratedTests
             wchar_t source[MAX_PATH] = {}, dir[MAX_PATH] = {}, file[MAX_PATH] = {};
             if (!GetEnvironmentVariableW(L"DIME_TEST_PHRASE_DB", source, MAX_PATH))
             {
-                const auto path = InstallerDirectory() + L"Phrase.db";
+                const auto path = InstallerDirectory() + L"lime.db";
                 Assert::IsTrue(SUCCEEDED(StringCchCopyW(source,MAX_PATH,path.c_str())));
             }
             Assert::IsTrue(GetTempPathW(MAX_PATH,dir) > 0 && GetTempFileNameW(dir,L"ime",0,file) != 0);

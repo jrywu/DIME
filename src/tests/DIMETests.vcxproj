@@ -363,6 +363,7 @@
     <ClCompile Include="TSFIntegrationTest.cpp" />
     <ClCompile Include="TSFIntegrationTest_Simple.cpp" />
     <ClCompile Include="TSFCoreLogicIntegrationTest.cpp" />
+    <ClCompile Include="LimeDbRenameTest.cpp" />
     <ClCompile Include="UIPresenterIntegrationTest.cpp" />
     <ClCompile Include="CLIParserTest.cpp" />
     <ClCompile Include="CLIIntegrationTest.cpp" />

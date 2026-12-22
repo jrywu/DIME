@@ -37,7 +37,7 @@ jobs:
             exit 0
           }
           # Check for source changes in last 24 hours
-          $changes = git log --since="24 hours ago" --name-only --pretty=format: -- 'src/' 'scripts/test_rust_*.ps1' 'scripts/verify_rust_baseline.py' 'installer/Phrase.db' '.github/workflows/DIME_tests.yml' | Sort-Object -Unique | Where-Object { $_ -ne "" }
+          $changes = git log --since="24 hours ago" --name-only --pretty=format: -- 'src/' 'scripts/test_rust_*.ps1' 'scripts/verify_rust_baseline.py' 'installer/lime.db' '.github/workflows/DIME_tests.yml' | Sort-Object -Unique | Where-Object { $_ -ne "" }
           if ($changes) {
             Write-Host "Source changes detected in last 24 hours"
             echo "should-run=true" >> $env:GITHUB_OUTPUT

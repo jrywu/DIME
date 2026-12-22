@@ -24,7 +24,7 @@ Status on 2026-12-22: Stages 0 through 4 are implemented on Windows. Rust remain
 | 3. Smart selection | Complete. Enable it with `DimeRustSelection=true`. | Run it on ARM hardware. |
 | 4. Desktop session | Implemented. Enable it with `DimeRustSession=true`. This option includes Stages 2 and 3. | Repeat the application checks after the latest fixes. Run it on ARM hardware. |
 | 5. Replacement | Not started. The C++ model, graph, and buffer code remain in the source. | Make Rust the default. Remove the replaced C++ code. |
-| 6. Common DBServer | Not started. DIME still uses `Phrase.db` v3. | Complete the [database, backup, and restore work for 2.0](#dime-20-release). Then complete the rest of section 5. |
+| 6. Common DBServer | The [file rename](#step-1-file-rename) to `lime.db` is implemented. DIME still uses the v3 schema. The other work is not started. | Complete the [database, backup, and restore work for 2.0](#dime-20-release). Then complete the rest of section 5. |
 | 7. Other clients | Not started. | See the [four-platform plan](DIME_LIME_MACOS_PORT.md). |
 
 ### Latest fixes
@@ -60,16 +60,16 @@ DIME 2.0 will use the Rust core by default, replace `Phrase.db` with `lime.db`, 
 - Enable `DimeRustSession` by default in the project files. See the [build guide](HOW_TO_BUILD.md) for the current build commands.
 - Update the supported versions in the [README](../README.md). Link Windows 8 users to v1.3.730. Update the statements that DIME uses only C++.
 
-The change to `lime.db` also requires this work:
+The change to `lime.db` has two steps. The [file rename](#step-1-file-rename) is a separate first step, and it is implemented. It keeps the v3 schema and all learning. The planned one-time reset does not apply to that step. The change to the common schema is the second step. It requires this work:
 
 - Define the common schema, format identifier, and revision numbers. Later releases must upgrade this format without losing personal data.
 - Make the [model generator](../scripts/build_phrase_db.py) produce the `lime.db` seed.
 - Open, initialize, and update `lime.db` in the Rust store. Follow the [DIME 2.0 database](#dime-20-database) procedure.
-- Install only `lime.db` from the WiX and NSIS packages. Test the removal of the installed `Phrase.db`.
-- Tell users before upgrade that learned counts, corrections, and custom order in `Phrase.db` will reset. External CIN files and settings remain.
+- Done in the first step: the WiX packages install only `lime.db` and remove the installed `Phrase.db`. The NSIS script installs no database.
+- Decide if the second step resets or upgrades a personal `lime.db` that has the v3 schema. If it resets, tell users before upgrade that learned counts, corrections, and custom order will reset. External CIN files and settings remain.
 - Pass the installer, first profile, and restricted host cases in the [maintenance tests](#maintenance-acceptance-tests).
 
-Complete the Stage 4 and Stage 5 checks with `Phrase.db` first. Then change the database. This order separates language migration errors from database errors.
+Complete the Stage 4 and Stage 5 checks with the v3 schema first. Then change the schema. This order separates language migration errors from database errors.
 
 DIME 2.0 also includes backup and restore:
 
@@ -79,7 +79,7 @@ DIME 2.0 also includes backup and restore:
 - Add the operations to DIME Settings and the Windows command line.
 - Pass the backup and restore, interrupted upgrade, and busy host cases in the [maintenance tests](#maintenance-acceptance-tests).
 
-A 2.0 backup does not include learning from `Phrase.db`. The one-time reset still applies. Implement backup and restore after the new database passes its tests.
+The one-time reset does not apply to the file rename. If the second step resets a v3 profile, a 2.0 backup does not include the learning from that profile. Implement backup and restore after the new database passes its tests.
 
 Table downloads and imports are not necessary for 2.0. Their release is not decided.
 
@@ -136,7 +136,7 @@ Use a Rust library with a small C interface. Link the library into the Windows i
 
 | Component | First Windows implementation | Later use |
 |---|---|---|
-| Store | Own all runtime SQLite operations on `Phrase.db` v3 during compatibility testing. | Use one shared `lime.db` schema and migration history for both products. Upgrade existing `lime.db` profiles in place. |
+| Store | Own all runtime SQLite operations on the v3 database during compatibility testing. Its file name is `lime.db`. The name was `Phrase.db` through v1.3.730. | Use one shared `lime.db` schema and migration history for both products. Upgrade existing `lime.db` profiles in place. |
 | Language model | Preserve DIME’s lookup, scoring, segmentation, and correction rules. | Score the same words for desktop and mobile clients. |
 | Desktop session | Maintain editable text, reading units, candidate options, and pending edits. | Supply the same decisions to Swift and InputMethodKit on macOS. |
 | SearchServer | Accept ordered candidates from the Windows dictionary engine. | Add SQLite dictionary queries, mobile continuous input (LD), and Quick Phrase (QP) search. |
@@ -172,7 +172,7 @@ Keep the existing file locations, database schema, trained data, and personal hi
 | Area | Required behavior |
 |---|---|
 | Provider | First preserve dynamic loading of the system `winsqlite3.dll` from System32. Keep the current fallback if SQLite is unavailable. Verify the existing DLL dependencies after linking Rust. |
-| Files | Keep the installed seed and the per-user `%LOCALAPPDATA%\DIME\Phrase.db`. Preserve safe first-use initialization when several applications start together. |
+| Files | Keep the installed seed and the per-user `%LOCALAPPDATA%\DIME\lime.db`. Use the per-user `Phrase.db` in place while the installer rename is not complete. Preserve safe first-use initialization when several applications start together. |
 | AppContainer | Open the installed seed read-only. Do not create a writable personal copy, learn, or add phrases from that host. |
 | Upgrade | Reproduce the v1 and v2 upgrade to v3. Import the seed’s reading and supplementary rows. Preserve personal counts and explicit phrase order. Roll back incomplete upgrades. |
 | Data | Preserve `ngram(context, word, basescore, userscore, customorder)`, its composite key, metadata, null values, and score precision. |
@@ -215,17 +215,31 @@ The installer or app bundle supplies a read-only seed. Each profile owns a writa
 
 ### DIME 2.0 database
 
-On the first upgrade, the old MSI removes `%ProgramFiles%\DIME\Phrase.db` during uninstall. The new MSI installs the bundled `%ProgramFiles%\DIME\lime.db` as the read-only seed. Fresh installations and later upgrades install only `lime.db`. No data migration is necessary in Program Files.
+The change has two steps. Step 1 changes only the file name. Step 2 changes the schema.
 
-Start with a fresh `%LOCALAPPDATA%\DIME\lime.db` on the first release that uses this format. Do not rename or import the personal `Phrase.db`. Tell users before upgrade that learned counts, corrections, and custom order stored only in that file will reset.
+#### Step 1: file rename
+
+Step 1 is implemented. It renames `Phrase.db` to `lime.db`. The database format, the schema, `user_version` (3), and the contents do not change. **Learning is kept. The one-time reset does not apply to this step.**
+
+- Program Files: on the first upgrade, the old MSI removes `%ProgramFiles%\DIME\Phrase.db` during uninstall. The new MSI installs the bundled `%ProgramFiles%\DIME\lime.db` as the read-only seed. Fresh installations and later upgrades install only `lime.db`. No data migration is necessary in Program Files.
+- Each user: the installer renames `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db`. It never replaces an existing `lime.db`. For a user who is signed in during the installation, the rename runs at the next sign-in.
+- Until the rename is complete, DIME opens the personal `Phrase.db` in place. It does not create `lime.db` from the seed while only `Phrase.db` exists. If both files exist, DIME uses `lime.db`.
+
+See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb) for the procedure, the test results, and the limits. This step did not change the Rust store. The [C++ adapter](../src/RustModel.h) and the [C++ model](../src/SmartSelection.h) select the file name.
+
+#### Step 2: common schema
+
+Step 2 is not started. After step 1, a personal `lime.db` can have the v3 schema. The file name does not identify the format. Step 2 must read the format identifier to find a v3 file.
+
+The procedure below was written before step 1. It starts a fresh personal `lime.db` on the first release that uses the common format, and it does not import the v3 data. Learned counts, corrections, and custom order in the v3 file then reset. Step 1 changed one condition: the v3 file now has the name `lime.db`, so items 2 and 3 cannot use the file name to find a new profile. The owner must decide if step 2 resets a v3 `lime.db` or upgrades it. If it resets, tell users before upgrade.
 
 1. Pass all existing tests unchanged against the legacy format before switching databases. Verify the new format separately.
 2. Under the profile lock, open an existing `lime.db` or resume a pending operation. Never replace an existing profile with the seed.
 3. If `lime.db` is absent, stage a copy of the validated seed. Verify it before publication and reopen it before cleanup.
-4. Limit installer cleanup of personal `Phrase.db` to the upgrading user after successful initialization and closure of all legacy connections. If cleanup cannot run safely, leave the unused file in place.
+4. Step 1 does not delete a personal `Phrase.db`. A `Phrase.db` that stays beside `lime.db` is unused. If step 2 adds cleanup, limit it to the upgrading user after successful initialization and closure of all legacy connections. If cleanup cannot run safely, leave the unused file in place.
 5. Preserve settings and external CIN files. Continue normal synchronization of the optional custom association table, [`Phrase.cin`](../README.md#L895).
 
-The reset applies only to the change from `Phrase.db`. All later releases preserve personal data through the common upgrade procedure.
+A reset in step 2 applies only to the change from the v3 schema. All later releases preserve personal data through the common upgrade procedure.
 
 #### Existing LIME profiles
 
@@ -262,7 +276,7 @@ For example, a user installs Array 30, downloads a Dayi variant, and creates a p
 
 ### What happens to an existing Windows profile today
 
-The [installer](../installer/wix/DIME-64bit.wxs) ships a seed `Phrase.db`. The [model constructor](../src/SmartSelection.h) copies it when a writable profile has no personal database. Installing a newer seed does **not** refresh an existing v3 profile.
+The [installer](../installer/wix/DIME-64bit.wxs) ships a seed `lime.db`. The [model constructor](../src/SmartSelection.h) copies it when a writable profile has no personal database. Installing a newer seed does **not** refresh an existing v3 profile.
 
 The current migration handles one case. A writable v1 or v2 database can import `@` readings and `~` supplementary transitions from a v3 seed. It updates base scores for matching keys and retains personal scores and custom order. It does not refresh ordinary vocabulary or ordinary transitions.
 
@@ -349,8 +363,9 @@ Use one installation path for local files and downloads. Follow LIME’s [Androi
 | Scenario | Evidence required |
 |---|---|
 | Fresh install and v1/v2 migration | Existing `SmartSelectionDatabase` results remain unchanged. Reopening a v3 profile during the compatibility phase does not refresh its data. |
+| File rename (step 1) | Upgrade from v1.3.730 with learned data. Test a signed-out user, a signed-in user, an application that holds the file, a restart, an existing `lime.db`, and uninstall. Verify that learned rows stay the same. See the [results](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb). |
 | Windows installer upgrade | Test both MSI architectures. Verify removal of the installed `Phrase.db`. Test deferred cleanup with an active legacy client and failed initialization. |
-| First DIME profile | Test neither file, each file alone, and both files. Verify the one-time reset, preservation of CIN files, interrupted initialization, and retention of new learning after restart. |
+| First DIME profile | Test neither file, each file alone, and both files. For step 2, verify the reset or the upgrade that the owner selects, preservation of CIN files, interrupted initialization, and retention of new learning after restart. |
 | Common profile upgrade | Verify identical target schemas for fresh DIME and upgraded LIME profiles. Preserve existing `lime.db` learning across upgrades and retries. |
 | Shared workflow | Run identical install, edit, upgrade, backup, restore, and removal sequences on DIME and LIME. Exchange backups in both directions. Compare logical rows, revisions, and candidate order for the same IM and settings. |
 | Combined release | Upgrade the model and one managed table together. Verify that downloaded variants, user tables, disabled IMs, explicit removals, and personal scores survive. |
@@ -390,7 +405,7 @@ scripts\test_rust_model.ps1 -Architecture x86
 msbuild src\DIME.sln /p:DimeRustStore=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [build settings](../src/RustStore.props) link Rust into each binary. The store loads `winsqlite3.dll` from the Windows system directory. The [C++ adapter](../src/RustModel.h) selects the profile path and access mode. Rust handles the seed copy, schema upgrades, queries, cache, learning, and custom phrase order. C++ still controls composition and ranking. This stage retains `Phrase.db` and the current schema.
+The [build settings](../src/RustStore.props) link Rust into each binary. The store loads `winsqlite3.dll` from the Windows system directory. The [C++ adapter](../src/RustModel.h) selects the profile path and access mode. Rust handles the seed copy, schema upgrades, queries, cache, learning, and custom phrase order. C++ still controls composition and ranking. This stage retains the current schema. The file name changed to `lime.db` in a [separate step](#step-1-file-rename).
 
 The [comparison client](../src/tests/RustParity/model_parity.cpp) checks a disposable copy of the seed against the C++ model. On x86 and x64, all 509,252 exact lookups and 1,001 ordered scan results matched. The seed copy retained its original hash. Separate [store tests](https://github.com/jrywu/lime-core/blob/main/src/model/tests.rs) cover concurrent initialization, read-only access, failed upgrades, rollback, cache invalidation, and corrections.
 

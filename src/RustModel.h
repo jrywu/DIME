@@ -34,19 +34,21 @@ public:
     explicit Model(Text file = {}, Text seed = {}, bool seedOnly = inAppContainer()) : readOnly(seedOnly)
     {
         const bool firstUse = file.empty() && !readOnly;
+        // 沿用尚未改名的 Phrase.db 時，不從初始詞庫建立檔案。
+        bool legacy = false;
         if (file.empty())
         {
             seed = directory(L"ProgramW6432");
             if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\Phrase.db";
+            if (!seed.empty()) seed += L"\\lime.db";
             if (readOnly) file = seed;
             else
             {
                 file = directory(L"LOCALAPPDATA");
-                if (!file.empty()) file += L"\\Phrase.db";
+                if (!file.empty()) file = profileDatabase(file, legacy);
             }
         }
-        if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse);
+        if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse && !legacy);
     }
 
     LimeStore::Model* handle() const { return *this ? store : nullptr; }

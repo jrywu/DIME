@@ -139,4 +139,4 @@ def build(path):
 
 
 if __name__ == "__main__":
-    build(ROOT / "installer" / "Phrase.db")
+    build(ROOT / "installer" / "lime.db")

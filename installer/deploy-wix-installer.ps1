@@ -181,6 +181,9 @@ if ($ProductVersionOverride -ne "") {
     $fullVersion = "$buildVersionStrShort.$buildSubVersionStr"  # e.g. "1.2.476.60303"
 }
 $displayVersion = "v$buildVersionStrShort"                    # e.g. "v1.2.476" (no build counter)
+# Active Setup compares versions that use commas, e.g. "2,0,730".
+# The MSI registers "DIMESettings.exe --rename-phrase-db" with this version, so each build runs it once for each user.
+$activeSetupVersion = $buildVersionStrShort -replace '\.', ','
 
 # Generate deterministic ProductCode GUIDs from major.minor.commitcount.
 # Same version always gets the same ProductCode so rebuilds of the same version
@@ -286,6 +289,7 @@ wix build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x64 `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
+    -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuid=$productCodeGuid" `
     -d "PackageCodeGuid=$packageCodeGuid" `
     -d "InstallerSourceDir=$PSScriptRoot" `
@@ -308,6 +312,7 @@ wix build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x86 `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
+    -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuidX86=$productCodeGuidX86" `
     -d "PackageCodeGuidX86=$packageCodeGuidX86" `
     -d "InstallerSourceDir=$PSScriptRoot" `

@@ -19,7 +19,7 @@ Use one implementation of lookup, scoring, learning, and database transactions. 
 | Android LIME | Keep the Java keyboard, input connection, and settings UI. | Use a Java Native Interface (JNI) adapter. Replace the Java search implementation behind its existing callers. |
 | iOS LIME | Keep the Swift keyboard, Settings app, and cross-process communication. | Give each process a Rust store for its own copy of `lime.db`. Use the mobile session in the keyboard. |
 
-Use one [model generator](../scripts/build_phrase_db.py). Treat `Phrase.db` v3 as a legacy Windows format and model input. DIME and LIME will share one user database schema, one migration history, and one Rust DBServer workflow. Each installation retains its own personal data. DIME 2.0 ships only `lime.db`. See [profile upgrade rules](RUST_CORE.md#dime-20-database).
+Use one [model generator](../scripts/build_phrase_db.py). Treat the v3 schema as a legacy Windows format and model input. Its file name was `Phrase.db` through v1.3.730. The file name is now `lime.db`, and the schema is still v3. DIME and LIME will share one user database schema, one migration history, and one Rust DBServer workflow. Each installation retains its own personal data. DIME 2.0 ships only `lime.db`. See [profile upgrade rules](RUST_CORE.md#dime-20-database).
 
 ### Why the larger scope changes the decision
 
@@ -210,7 +210,9 @@ Expose dictionary installation, update, removal, import, and export. Include mai
 
 **Windows migration.** During upgrade, the old MSI removes `Phrase.db` from Program Files. The new MSI installs the bundled `lime.db` there. AppContainer clients retain read-only access to the seed.
 
-If no personal `lime.db` exists, DBServer initializes one from the seed. This one-time change resets learning stored only in `Phrase.db`. Preserve external CIN tables, settings, and existing `lime.db` profiles. Follow the [installer cleanup rules](RUST_CORE.md#dime-20-database).
+The file rename is a separate first step, and it is implemented. The installer renames each personal `Phrase.db` to `lime.db` and keeps all learning. The one-time reset does not apply to this step. See [Step 1: file rename](RUST_CORE.md#step-1-file-rename).
+
+The change to the common schema is the second step. If no personal `lime.db` exists, DBServer initializes one from the seed. After the first step, a personal `lime.db` can have the v3 schema. The owner must decide if the second step resets that learning or upgrades it. Preserve external CIN tables, settings, and common-schema `lime.db` profiles. Follow the [installer cleanup rules](RUST_CORE.md#dime-20-database).
 
 **Desktop concurrency.** Several Windows applications can load the input method at once. A library instance in Settings cannot close another process’s SQLite connection. Use a per-user maintenance lock to serialize maintenance requests. Coordinate replacement with readers and learning writers across processes.
 

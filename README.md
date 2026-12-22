@@ -773,7 +773,7 @@ c	3v
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
 
-智慧選字使用隨附的 `Phrase.db`。詞庫取自國家教育研究院通用詞頻表、MozTW 繁體中文例句及 UD Chinese-GSD 訓練集。注音讀音和標點符號取自 McBopomofo 的 BPMFMappings.txt 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY-SA 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
+智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表、MozTW 繁體中文例句及 UD Chinese-GSD 訓練集。注音讀音和標點符號取自 McBopomofo 的 BPMFMappings.txt 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY-SA 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
 
 ## 檔案說明
 
@@ -804,7 +804,7 @@ c	3v
 | `Array-Phrase.cin` | 行列詞庫 |
 | `Array-shortcode.cin` | 行列簡碼表 |
 | `Array-special.cin` | 行列特別碼表 |
-| `Phrase.db` | 智慧選字的初始詞庫 |
+| `lime.db` | 智慧選字的初始詞庫 |
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
@@ -814,7 +814,9 @@ c	3v
 
 ### 智慧選字的個人詞庫
 
-在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\Phrase.db`。這份副本也會儲存學習紀錄和手動新增的詞。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
+在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
+
+v1.3.730 及更早版本的檔名是 `Phrase.db`。升級後，安裝程式將個人詞庫改名為 `lime.db`，內容和學習紀錄不變。安裝時已登入的使用者，在下次登入 Windows 時完成改名。改名完成前，DIME 沿用 `Phrase.db`。若 `lime.db` 已存在，安裝程式不覆寫它。
 
 若 DIME 在 Windows 的 AppContainer 沙箱內執行，只會以唯讀方式開啟安裝目錄的初始詞庫。此時仍可使用內建詞頻選字，但無法使用個人詞庫、記住選字結果或新增詞語。能否讀取初始詞庫仍受應用程式的檔案權限限制。
 

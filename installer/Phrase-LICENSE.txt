@@ -1,6 +1,6 @@
 ﻿DIME 智慧選字詞庫
 
-Phrase.db 依 CC BY-SA 4.0 授權。https://creativecommons.org/licenses/by-sa/4.0/
+lime.db 依 CC BY-SA 4.0 授權。https://creativecommons.org/licenses/by-sa/4.0/
 DIME 依下列資料篩選漢字詞、斷詞、統計相鄰詞次數，並換算單詞及雙詞分數。
 
 國家教育研究院「通用詞頻表」（定稿 1141208），CC BY 4.0
