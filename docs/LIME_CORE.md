@@ -521,9 +521,9 @@ The second command creates the benchmark package. Run `measure_dayi_table.ps1` i
 
 The inputs contain every TTS code, every prefix, every shortcut code, the symbol keys, the phrase heads, every form of each code with one `?` or one `*`, and a reverse lookup for each character of the basic plane. Most inputs use exact and incremental lookup. Thirteen configurations change the custom table, its priority, the Big5 filter, the key sort, the input set, and the source. The sources are the table, the file without a database, and a user `Dayi.cin`.
 
-All 1,005,756 lists had the same text, codes, and order as commit `64faca2`. The branch then merged `620f859`, which changed the wildcard rule: only words with the same characters are duplicates. The table lookup uses the same rule. A second comparison with `620f859` also gave 1,005,756 lists with the same text, codes, and order. The custom table in the test contains characters that Windows treats as equal, such as U+F9BA and U+4E86. Their wildcard lists now contain both characters in both versions.
+All 1,005,756 lists had the same text, codes, and order as commit `64faca2`. The branch then merged `620f859`, which changed the wildcard rule: only words with the same characters are duplicates. The table lookup uses the same rule. A second comparison with `620f859` also gave 1,005,756 lists with the same text, codes, and order. The custom table in the test contains characters that Windows treats as equal, such as U+F9BA and U+4E86. Their wildcard lists now contain both characters in both versions. A third comparison at `f9978d2` with `620f859` also had no difference. It includes the import with a user `Dayi.cin`.
 
-After an import in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 868,352 bytes. The former shortcut table added 139,264 bytes.
+After an import in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 868,352 bytes. With `code3r` and its index, it grows by 1,179,648 bytes. The former shortcut table added 139,264 bytes.
 
 #### Benchmark of three versions
 
@@ -571,11 +571,70 @@ C is faster in all lookups. C is slower or larger in these cases:
 
 In A and B, a new profile does not include the same work. A does not copy the 16 MB seed during setup. B and C copy it.
 
-The merge of `620f859` after the benchmark changed the duplicate check of the wildcard lookup in the file scan and in the table. The wildcard values above are from before that change. No other measured lookup changed.
+The merge of `620f859` after this benchmark changed the duplicate check of the wildcard lookup. Incremental lookup uses the same function, so the change applies to the key presses and the wildcard lookups in the table above. The next benchmark measures both designs with the new rule.
+
+#### Later benchmarks
+
+These versions are additions to the list above:
+
+| Version | Commit | Design |
+|---|---|---|
+| M | `620f859` | Version B with the exact-character rule |
+| C | `8720e72` | The full table with the exact-character rule |
+| D | `dca89d1` | Version C with `code3r` and its index |
+| E | `f9978d2` | Version D with the import for users of `Dayi.cin` |
+
+The method is the same, with 30 rounds for the first two tables and 20 rounds for the last table. The VM started after 60 s of low CPU and disk use. The PC did not have 60 s of low CPU use in 20 minutes, so its runs had some background load. Compare only the columns of one table with each other.
+
+`code3r` and its index:
+
+| Measurement | PC, C | PC, D | VM, C | VM, D |
+|---|---:|---:|---:|---:|
+| Setup, new profile, ms | 103.94 / 122.55 | 116.15 / 127.51 | 96.40 / 141.34 | 105.28 / 135.36 |
+| Setup, existing profile without the table, ms | 80.01 / 85.80 | 94.10 / 105.92 | 69.67 / 134.61 | 80.17 / 336.06 |
+| Setup, upgrade from the shortcut table (B), ms | 68.55 / 74.30 | 80.28 / 88.16 | 55.25 / 77.43 | 64.12 / 73.27 |
+| Setup, upgrade from the full table with rule 1 (C), ms | – | 94.53 / 100.69 | – | 72.29 / 107.04 |
+| Setup, table present, ms | 6.56 / 7.27 | 6.63 / 7.72 | 4.32 / 6.26 | 4.25 / 9.69 |
+| Repeated key press, 1 code, ms | 0.78 / 1.42 | 0.78 / 1.42 | 0.53 / 1.00 | 0.54 / 1.05 |
+| Repeated key press, 4 codes, ms | 0.16 / 0.24 | 0.17 / 0.25 | 0.09 / 0.19 | 0.10 / 0.21 |
+| Repeated complete list, 4 codes, ms | 0.10 / 0.17 | 0.10 / 0.17 | 0.04 / 0.12 | 0.04 / 0.13 |
+| Private memory after the first import, MB | 2.83 / 2.84 | 3.37 / 3.38 | 2.85 / 2.86 | 3.39 / 3.40 |
+| Private memory after the lookups, MB | 3.36 / 3.42 | 3.48 / 3.62 | 3.37 / 3.55 | 3.47 / 3.56 |
+| Size of `lime.db`, MB | 17.10 / 17.10 | 17.41 / 17.41 | 17.10 / 17.10 | 17.41 / 17.41 |
+
+The import needs 9 ms to 14 ms more, one time. The first import uses 0.54 MB more private memory. The file is 311,296 bytes larger. The lookups and the setup with the table present have no clear difference. In the VM, some first imports in both versions needed more than 100 ms.
+
+Activation with a user `Dayi.cin`:
+
+| Measurement | PC, D | PC, E | VM, D | VM, E |
+|---|---:|---:|---:|---:|
+| First activation, new profile, ms | 22.30 / 26.09 | 127.75 / 134.88 | 16.04 / 21.49 | 107.37 / 117.19 |
+| First activation, existing profile without the table, ms | 22.53 / 27.79 | 106.16 / 113.00 | 16.01 / 18.68 | 81.92 / 111.53 |
+| Later activation, ms | 5.56 / 6.65 | 6.90 / 7.91 | 2.86 / 3.47 | 3.98 / 4.65 |
+| Private memory after the first activation, MB | 1.10 / 1.11 | 2.23 / 2.24 | 1.11 / 1.11 | 2.26 / 2.72 |
+| Private memory after a later activation, MB | 1.10 / 1.10 | 1.22 / 1.22 | 1.10 / 1.11 | 1.29 / 1.29 |
+| Size of `lime.db`, MB | 16.23 / 16.23 | 17.41 / 17.41 | 16.23 / 16.23 | 17.41 / 17.41 |
+
+The first activation imports the table and needs 66 ms to 105 ms more, one time. Each later activation needs 1.1 ms to 1.3 ms more to open `lime.db` and read the version. It uses 0.1 MB to 0.2 MB more private memory.
+
+File scan and table with the exact-character rule:
+
+| Measurement | PC, M | PC, E | VM, M | VM, E |
+|---|---:|---:|---:|---:|
+| Repeated key press, 1 code, ms | 22.94 / 44.91 | 0.81 / 1.46 | 11.68 / 22.06 | 0.53 / 0.95 |
+| Repeated key press, 2 codes, ms | 4.85 / 6.71 | 0.29 / 0.40 | 2.96 / 4.39 | 0.18 / 0.30 |
+| Repeated key press, 3 codes, ms | 4.47 / 5.03 | 0.35 / 0.52 | 2.74 / 3.77 | 0.18 / 0.33 |
+| Repeated key press, 4 codes, ms | 4.27 / 4.66 | 0.19 / 0.29 | 2.57 / 3.51 | 0.10 / 0.19 |
+| Repeated complete list, 4 codes, ms | 4.18 / 4.56 | 0.12 / 0.20 | 2.53 / 3.38 | 0.04 / 0.12 |
+| Repeated wildcard lookup, ms | 4.87 / 12.75 | 0.62 / 2.16 | 2.87 / 7.48 | 0.28 / 1.29 |
+| Repeated reverse lookup, ms | 9.03 / 10.12 | 1.23 / 1.42 | 5.73 / 7.40 | 0.79 / 1.21 |
+| Private memory after the lookups, MB | 1.58 / 1.64 | 3.51 / 3.60 | 1.60 / 1.65 | 3.48 / 3.59 |
+
+The table is faster in all these lookups. It uses about 1.9 MB more private memory.
 
 #### Tests
 
-The full suite passed 754 of 754 tests after the merge, with each core in x64 and Win32, Release and Debug. The verifier found no missing or skipped tests. On x64 and x86, all 16 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
+The full suite passed 754 of 754 tests after the merge and 755 of 755 tests at `f9978d2`, with each core in x64 and Win32, Release and Debug. The verifier found no missing or skipped tests. On x64 and x86, all 20 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
 
 `SmartSelectionDatabase` failed one time during these runs. The cause was a script that read `installer/lime.db` in the same tree at the same time. The model upgrade in that test attaches this file and needs an exclusive lock on it if the process can write to the file. A reader makes the upgrade fail, and the model then keeps version 1 until the next start. The failure occurs each time while a reader has the file open. It does not occur if the process cannot write to the seed. This is the usual condition for an installed DIME, so the failure is a problem of the test environment. The C++ core uses the same statements.
 
