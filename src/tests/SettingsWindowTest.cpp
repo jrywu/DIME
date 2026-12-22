@@ -14,6 +14,9 @@
 #include "..\DIMESettings\SettingsWindow.h"
 
 #pragma comment(lib, "userenv.lib")
+// The same common controls that DIMESettings.exe uses. Without them the window shows classic controls.
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' \
+version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -99,6 +102,37 @@ namespace
         return nullptr;
     }
 
+    // Run the window as DIMESettings.exe does: common controls version 6, and the dark app mode for a
+    // dark theme (uxtheme ordinal 135, SetPreferredAppMode). Both change this process only.
+    void RunSettingsWindow()
+    {
+        ACTCTXW request = { sizeof(request) };
+        request.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
+        request.hModule = ThisModule();
+        request.lpResourceName = ISOLATIONAWARE_MANIFEST_RESOURCE_ID;
+        const HANDLE context = CreateActCtxW(&request);
+        ULONG_PTR cookie = 0;
+        const bool active = context != INVALID_HANDLE_VALUE && ActivateActCtx(context, &cookie);
+        const HMODULE controls = LoadLibraryW(L"comctl32.dll");
+        if (controls)
+            if (const auto initialize = reinterpret_cast<void (WINAPI*)()>(GetProcAddress(controls, "InitCommonControls")))
+                initialize();
+        const HMODULE uxtheme = LoadLibraryW(L"uxtheme.dll");
+        const auto setAppMode = uxtheme ? reinterpret_cast<void (WINAPI*)(int)>(
+            GetProcAddress(uxtheme, MAKEINTRESOURCEA(135))) : nullptr;
+        if (g_dark && setAppMode) setAppMode(2);    // ForceDark
+
+        CoInitialize(nullptr);
+        SettingsWindow::Run(ThisModule(), SW_SHOWNOACTIVATE, IME_MODE::IME_MODE_ARRAY);
+        CoUninitialize();
+
+        if (g_dark && setAppMode) setAppMode(0);    // Default
+        if (uxtheme) FreeLibrary(uxtheme);
+        if (controls) FreeLibrary(controls);
+        if (active) DeactivateActCtx(0, cookie);
+        if (context != INVALID_HANDLE_VALUE) ReleaseActCtx(context);
+    }
+
     // True when %APPDATA% is not the folder of the signed-in user. The environment does not change
     // the folder that GetUserProfileDirectoryW returns.
     bool ProfileIsIsolated()
@@ -155,11 +189,7 @@ namespace DIMEIntegratedTests
                 Assert::IsNotNull(g_imports[1]);
                 Assert::IsNotNull(g_imports[2]);
 
-                thread = std::thread([] {
-                    CoInitialize(nullptr);
-                    SettingsWindow::Run(ThisModule(), SW_SHOWNOACTIVATE, IME_MODE::IME_MODE_ARRAY);
-                    CoUninitialize();
-                });
+                thread = std::thread(RunSettingsWindow);
                 done = thread.native_handle();
                 // The window thread makes COM calls before it shows the window. This thread may own a
                 // single-threaded apartment, so it must pump messages while it waits.
@@ -341,10 +371,10 @@ namespace DIMEIntegratedTests
             }
         };
 
-        // Set the four states of the hidden rows. The indexes are the combo box indexes.
-        static constexpr int kManual = 0, kSmart = 2, kBig5 = 0, kExtA = 1;
+        // Set the states of the hidden rows. The indexes are the combo box indexes.
+        static constexpr int kManual = 0, kSmart = 2, kBig5 = 0, kExtA = 1, kArray40 = 5;
 
-        // Go through the four states and check the rows in each one.
+        // Go through the states and check the rows in each one.
         static void CheckStates(Window& window, const std::wstring& pictures)
         {
             const auto picture = [&](const wchar_t* state) {
@@ -376,6 +406,17 @@ namespace DIMEIntegratedTests
             window.CheckRows(L"manual, Big5, auto commit");
             Assert::AreEqual(frame, window.FrameHeight(), L"gap with auto commit");
             picture(L"big5-autocommit");
+
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_NOTIFY_SP) >= 0);
+            window.Select(CTRL_ARRAY_SCOPE, kArray40);
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_NOTIFY_SP) < 0, L"Array40 hides the special code hint");
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_FORCE_SP) >= 0, L"Array40 keeps the special code only option");
+            window.CheckRows(L"Array40");
+            Assert::AreEqual(frame, window.FrameHeight(), L"gap with Array40");
+            picture(L"array40");
+            window.Select(CTRL_ARRAY_SCOPE, kBig5);
+            Assert::IsTrue(window.data->snapshot.arrayNotifySP != FALSE, L"the stored value stays");
+            window.CheckRows(L"Array30 again");
         }
 
         static bool Skip()

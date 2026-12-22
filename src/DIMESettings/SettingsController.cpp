@@ -209,6 +209,8 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
     case CTRL_MAKE_PHRASE:        return !smart;
     case CTRL_ARRAY_AUTO_COMMIT:  return big5;
     case CTRL_ARRAY_SINGLE_QUOTE: return !(big5 && s.arrayAutoCommit);
+    // 行列40沒有特別碼提示。
+    case CTRL_ARRAY_NOTIFY_SP:    return static_cast<ARRAY_SCOPE>(s.arrayScope) != ARRAY_SCOPE::ARRAY40_BIG5;
     default:                      return true;
     }
 }

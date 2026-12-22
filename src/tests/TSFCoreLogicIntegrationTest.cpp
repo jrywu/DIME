@@ -2964,5 +2964,200 @@ namespace DIMEIntegratedTests
 
             Logger::WriteMessage("SUCCESS: Multiple context independence verified\n");
         }
+        // Tables, engine and candidate window for the tests of options that settings can hide.
+        struct HiddenOptionFixture
+        {
+            struct Table
+            {
+                std::wstring path;
+                CFile file;
+                std::unique_ptr<CTableDictionaryEngine> engine;
+                Table(const wchar_t* name, const std::wstring& content)
+                {
+                    WCHAR temp[MAX_PATH] = {};
+                    GetTempPathW(MAX_PATH, temp);
+                    path = std::wstring(temp) + name;
+                    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+                    const std::wstring text = L"\xFEFF" + content;
+                    DWORD written = 0;
+                    WriteFile(handle, text.c_str(), static_cast<DWORD>(text.size() * sizeof(WCHAR)), &written, nullptr);
+                    CloseHandle(handle);
+                    Assert::IsTrue(!!file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+                    engine = std::make_unique<CTableDictionaryEngine>(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+                    engine->ParseConfig(IME_MODE::IME_MODE_ARRAY);
+                }
+                ~Table() { DeleteFileW(path.c_str()); }
+            };
+            struct Presenter : CUIPresenter
+            {
+                Presenter(CCompositionProcessorEngine* engine) : CUIPresenter(nullptr, engine) {}
+                CNotifyWindow* hint = nullptr;
+                void open(CCandidateRange* keys)
+                {
+                    _pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr, nullptr, keys, FALSE);
+                    CCandidateListItem item = {};
+                    item._ItemString.Set(L"\u4eba", 1);
+                    _pCandidateWnd->_AddString(&item, FALSE);
+                    _pCandidateWnd->_SetSelection(0);
+                    // A new special code hint replaces the window in this slot.
+                    auto& slot = _pNotifyWnds[static_cast<size_t>(NOTIFY_TYPE::NOTIFY_SPECIAL_CODE)];
+                    slot = std::make_unique<CNotifyWindow>(nullptr, nullptr, NOTIFY_TYPE::NOTIFY_SPECIAL_CODE);
+                    hint = slot.get();
+                }
+                bool hintReplaced() const
+                {
+                    return _pNotifyWnds[static_cast<size_t>(NOTIFY_TYPE::NOTIFY_SPECIAL_CODE)].get() != hint;
+                }
+            };
+
+            const IME_MODE mode = Global::imeMode;
+            const ARRAY_SCOPE scope = CConfig::GetArrayScope();
+            const int selection = CConfig::GetPreselectCandidate();
+            const BOOL force = CConfig::GetArrayForceSP(), notify = CConfig::GetArrayNotifySP();
+            const BOOL phrase = CConfig::GetMakePhrase(), convert = CConfig::GetDoHanConvert();
+            Table main{ L"dime-hidden-main.cin",
+                L"%gen_inp\n%ename Test\n%selkey 1234567890\n%keyname begin\na\t\u65e5\nb\t\u6708\n%keyname end\n"
+                L"%chardef begin\nab\t\u4eba\nab\t\u5165\n%chardef end\n" };
+            Table special{ L"dime-hidden-special.cin", L"%chardef begin\nba\t\u4eba\n%chardef end\n" };
+            RangeInput composition;
+            CComPtr<CDIME> ime;
+            std::unique_ptr<CCompositionProcessorEngine> engine;
+            Presenter* presenter = nullptr;
+
+            HiddenOptionFixture()
+            {
+                Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+                CConfig::SetMakePhrase(FALSE);
+                CConfig::SetDoHanConvert(FALSE);
+                ime.Attach(new CDIME());
+                engine = std::make_unique<CCompositionProcessorEngine>(ime);
+                engine->SetImeMode(IME_MODE::IME_MODE_ARRAY);
+                engine->_pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_ARRAY] = main.engine.get();
+                engine->_pArraySpecialCodeTableDictionaryEngine = special.engine.get();
+                engine->GetCandidateListIndexRange()->Append()->CandIndex = L'1';
+                ime->_pCompositionProcessorEngine = engine.get();
+                presenter = new Presenter(engine.get());
+                ime->_pUIPresenter = presenter;
+            }
+            ~HiddenOptionFixture()
+            {
+                engine->_pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_ARRAY] = nullptr;
+                engine->_pArraySpecialCodeTableDictionaryEngine = nullptr;
+                ime->_pComposition = nullptr;
+                ime->_pCompositionProcessorEngine = nullptr;
+                Global::imeMode = mode;
+                CConfig::SetArrayScope(scope);
+                CConfig::SetPreselectCandidate(selection);
+                CConfig::SetArrayForceSP(force);
+                CConfig::SetArrayNotifySP(notify);
+                CConfig::SetMakePhrase(phrase);
+                CConfig::SetDoHanConvert(convert);
+            }
+
+            // Commit the selected candidate. Report the result and whether a special code hint was shown.
+            std::pair<HRESULT, bool> Commit(ARRAY_SCOPE arrayScope, BOOL forceCode, BOOL showHint)
+            {
+                CConfig::SetArrayScope(arrayScope);
+                CConfig::SetPreselectCandidate(0);
+                CConfig::SetArrayForceSP(forceCode);
+                CConfig::SetArrayNotifySP(showHint);
+                presenter->open(engine->GetCandidateListIndexRange());
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
+                ime->_pComposition = &composition;
+                StubTfContext context;
+                const HRESULT result = ime->_HandleCandidateWorker(1, &context);
+                ime->_pComposition = nullptr;
+                return { result, presenter->hintReplaced() };
+            }
+
+            // Convert the code "ab" with smart selection. True when the smart buffer takes the result.
+            bool SmartTakes(ARRAY_SCOPE arrayScope, BOOL forceCode)
+            {
+                CConfig::SetArrayScope(arrayScope);
+                CConfig::SetPreselectCandidate(2);
+                CConfig::SetArrayForceSP(forceCode);
+                ime->_smart = {};
+                engine->PurgeVirtualKey();
+                engine->AddVirtualKey(L'a');
+                engine->AddVirtualKey(L'b');
+                presenter->open(engine->GetCandidateListIndexRange());
+                // With a candidate mode already set, the conversion does not open a second window.
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+                ime->_pComposition = &composition;
+                StubTfContext context;
+                ime->_HandleCompositionConvert(1, &context, FALSE);
+                ime->_pComposition = nullptr;
+                return !ime->_smart.empty();
+            }
+        };
+
+        // The settings window hides this option for Array40. This test shows that its value changes nothing.
+        TEST_METHOD(HiddenOptionEffect_Array40SpecialCodeHint)
+        {
+            HiddenOptionFixture fixture;
+            const auto base = fixture.Commit(ARRAY_SCOPE::ARRAY40_BIG5, FALSE, FALSE);
+            for (BOOL force : { FALSE, TRUE })
+                for (BOOL hint : { FALSE, TRUE })
+                {
+                    const auto result = fixture.Commit(ARRAY_SCOPE::ARRAY40_BIG5, force, hint);
+                    Assert::AreEqual(base.first, result.first);
+                    Assert::AreEqual(base.second, result.second);
+                    Assert::IsFalse(result.second, L"Array40 shows no special code hint");
+                }
+
+            // Control: the same steps show the effect with Array30.
+            const ARRAY_SCOPE array30 = ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A;
+            Assert::IsFalse(fixture.Commit(array30, FALSE, FALSE).second);
+            Assert::IsTrue(fixture.Commit(array30, FALSE, TRUE).second, L"Array30 shows the hint");
+            Assert::AreNotEqual(fixture.Commit(array30, FALSE, FALSE).first, fixture.Commit(array30, TRUE, FALSE).first);
+        }
+
+        // This option stays visible for Array40, because smart selection reads it.
+        TEST_METHOD(HiddenOptionEffect_Array40SpecialCodeOnlyChangesSmartSelection)
+        {
+            HiddenOptionFixture fixture;
+            Assert::IsTrue(fixture.SmartTakes(ARRAY_SCOPE::ARRAY40_BIG5, FALSE));
+            Assert::IsFalse(fixture.SmartTakes(ARRAY_SCOPE::ARRAY40_BIG5, TRUE));
+        }
+
+        // The maximum code length stays visible for phonetic, because a punctuation key reads it.
+        TEST_METHOD(HiddenOptionEffect_PhoneticMaxCodesLimitsPunctuation)
+        {
+            const IME_MODE mode = Global::imeMode;
+            const UINT maxCodes = CConfig::GetMaxCodes();
+            const BOOL punctuation = CConfig::GetPhoneticPunctuation();
+            const auto layout = CConfig::getPhoneticKeyboardLayout();
+            Global::imeMode = IME_MODE::IME_MODE_PHONETIC;
+            CConfig::SetPhoneticPunctuation(TRUE);
+            CConfig::setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT);
+
+            auto typed = [](UINT limit) {
+                CConfig::SetMaxCodes(limit);
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                CCompositionProcessorEngine engine(ime);
+                auto table = new PhoneticPunctuation(InstallerDirectory() + L"bpmf-punctuations.cin",
+                    MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT));
+                _T_RadicalMap main;
+                table->merge(main);
+                engine._punctuation = table;    // the engine deletes it
+                const bool symbol = engine.AddVirtualKey(L'1') != FALSE;
+                const DWORD_PTR before = engine.GetVirtualKeyLength();
+                const bool mark = engine.AddVirtualKey(L'<') != FALSE;
+                return std::make_tuple(symbol, before, mark);
+            };
+            const auto one = typed(1);
+            const auto four = typed(4);
+
+            Global::imeMode = mode;
+            CConfig::SetMaxCodes(maxCodes);
+            CConfig::SetPhoneticPunctuation(punctuation);
+            CConfig::setPhoneticKeyboardLayout(layout);
+            Assert::IsTrue(std::get<0>(one) && std::get<1>(one) == 1);
+            Assert::IsFalse(std::get<2>(one), L"a limit of 1 refuses the punctuation key");
+            Assert::IsTrue(std::get<2>(four), L"a limit of 4 takes the punctuation key");
+        }
+
     };
 }

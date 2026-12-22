@@ -126,6 +126,22 @@ namespace DIMEUnitTests
             Assert::IsTrue(applies(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, TRUE));
         }
 
+        TEST_METHOD(HiddenOption_SpecialCodeHintNotWithArray40)
+        {
+            for (auto scope : { ARRAY_SCOPE::ARRAY30_BIG5, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A,
+                ARRAY_SCOPE::ARRAY30_UNICODE_EXT_AB, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_ABCD,
+                ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, ARRAY_SCOPE::ARRAY40_BIG5 })
+            {
+                auto s = MakeSnapshot(0, scope, FALSE);
+                s.arrayNotifySP = TRUE;
+                Assert::AreEqual(scope != ARRAY_SCOPE::ARRAY40_BIG5, SettingsModel::OptionApplies(CTRL_ARRAY_NOTIFY_SP, s));
+                Assert::IsTrue(s.arrayNotifySP != FALSE, L"the stored value stays");
+                // Smart selection reads this option for Array40, so it stays visible.
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_ARRAY_FORCE_SP, s));
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_MAX_CODES, s));
+            }
+        }
+
         TEST_METHOD(HiddenOption_CardWithoutShownRowIsHidden)
         {
             static const LayoutRow rows[] = {
