@@ -131,7 +131,9 @@ These builds and test runs were done on 2026-12-22 with the settings in `src\DIM
 
 One dialog test in the full suite skips its checks when the system cannot create the common dialog (`CreateDialogParam` error 1406). The test framework counts this test as passed.
 
-These items were not run: the full test suite for Win32, the Debug configurations, and a build with `DiagnosticLogging`.
+These items were not run: the full test suite for Win32 and the Debug configurations.
+
+`installer\build-logging-installer.ps1` built the diagnostic installer v1.3.732 on 2026-12-23. The installer is `installer\logging-output\DIME-Universal-logging.zip`. Its x64, ARM64 and x86 DLLs contain the new log lines. The installer was not installed or tested with Office. The diagnostic log records each key that the user types while DIME is active.
 
 The full test suite deletes and writes the configuration files in `%APPDATA%\DIME`. Use a dedicated test profile, or make a copy of this folder before a run.
 
