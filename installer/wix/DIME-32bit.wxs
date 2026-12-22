@@ -63,6 +63,9 @@
 
     <!-- Disable Change button in maintenance dialog: DIME has no selectable features. -->
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Show the DIME logo in Programs and Features. -->
+    <Icon Id="DIMELogo.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\src\image\DIMELogo.ico" />
+    <Property Id="ARPPRODUCTICON" Value="DIMELogo.ico" />
     <!-- Display version shown in dialog titles (e.g. "v1.2.478"), without the trailing build counter. -->
     <Property Id="DisplayVersion" Value="$(var.DisplayVersion)" />
 

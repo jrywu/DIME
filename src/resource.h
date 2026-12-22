@@ -1,4 +1,4 @@
-//{{NO_DEPENDENCIES}}
+﻿//{{NO_DEPENDENCIES}}
 // Microsoft Visual C++ generated include file.
 // Used by DIME.rc
 //
@@ -6,6 +6,7 @@
 
 #define SUBLANG_ENGLISH_US              0x01
 #define LANG_ENGLISH                    0x09
+#define IDI_DIME_LOGO					9
 #define IDI_DIMESETTINGS				10
 #define IDI_DAYI						11
 #define IDI_ARRAY						12

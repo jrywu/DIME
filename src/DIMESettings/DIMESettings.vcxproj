@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -132,6 +132,7 @@
     <ResourceCompile Include="..\DIME.rc" />
   </ItemGroup>
   <ItemGroup>
+    <Image Include="..\image\DIMELogo.ico" />
     <Image Include="..\image\DIMESettings.ico" />
     <Image Include="..\image\DoubleSingleByteOff.ico" />
     <Image Include="..\image\DoubleSingleByteOn.ico" />

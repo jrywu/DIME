@@ -224,6 +224,10 @@ LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
 
+// IDI_DIME_LOGO is the DIME logo. It is the application icon.
+// Run scripts\make_dime_logo.py to make DIMELogo.ico.
+IDI_DIME_LOGO           ICON                    "image\\DIMELogo.ico"
+// IDI_DIMESETTINGS is the gear icon of the 自定碼表 page.
 IDI_DIMESETTINGS        ICON                    "image\\DIMESettings.ico"
 // Include all icons in both DIME.dll and DIMESettings.exe
 IDI_DAYI                ICON                    "image\\TSFDayi.ico"
