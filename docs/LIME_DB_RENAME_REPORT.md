@@ -153,7 +153,7 @@ The VM logs are in `txt\TestResults\vm-final-logs` in this worktree. The VM is s
 - The sign-in command when a process holds the file at the time of the sign-in. I tested the command by hand in that condition.
 - The GitHub workflows. They did not run.
 - `installer\wix\Test-DIMEInstaller.ps1`. I changed its assertions and did not run the script.
-- `scripts\test_rust_binding.ps1`. It does not use the database.
+- `src\rust\scripts\test_binding.ps1`. It does not use the database.
 
 ## Other observations
 
@@ -167,7 +167,7 @@ All eight configurations in the rename test matrix passed. The Rust Win32 builds
 
 ## Open questions for the owner
 
-1. **Step 2.** After this step, a personal `lime.db` has the v3 schema. Does the shared schema step reset that learning or upgrade it? `RUST_CORE.md` now records this as an open decision.
+1. **Step 2.** After this step, a personal `lime.db` has the v3 schema. Does the shared schema step reset that learning or upgrade it? `LIME_CORE.md` now records this as an open decision.
 2. **Downgrade.** There is no reverse rename. After a downgrade, the old version starts with a new `Phrase.db`, and the learning in `lime.db` is not visible until the next upgrade. Is this acceptable?
 3. **Old `Phrase.db` beside `lime.db`.** The installer and DIME never delete it. Should a later version remove it?
 4. **NSIS.** The NSIS script installs no database, so it has no change. Its version defines changed in the master checkout after the snapshot.

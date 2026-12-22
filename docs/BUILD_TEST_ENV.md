@@ -153,7 +153,7 @@ if ($LASTEXITCODE) { throw 'Check test_binding.ps1' }
 
 `test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_binding.ps1` is in the Rust core submodule. It checks the C interface and repeated library loading.
 
-To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](RUST_CORE.md#2-test-contract) for the required evidence.
+To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](LIME_CORE.md#2-test-contract) for the required evidence.
 
 ### Diagnose test failures
 
@@ -165,7 +165,7 @@ To compare the complete suite with the C++ core, open a second build session for
 
 ## 5. Verify a local installation
 
-Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. Use `-RustCore` to build and package the Rust core in one step. Save the paths to the clone and package. Close test applications and protect unsaved work.
+Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. The packaging script rebuilds each DIME DLL with the Rust session. Save the paths to the clone and package. Close test applications and protect unsaved work.
 
 Open an elevated PowerShell session. Replace both example paths with the absolute paths from the build session. Keep this session open for installation and hash checks.
 

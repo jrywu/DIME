@@ -57,15 +57,12 @@ jobs:
           # The Rust core is the lime-core submodule at src/rust.
           submodules: true
 
-      - name: Add MSBuild to PATH
-        uses: microsoft/setup-msbuild@v2
-
-      - name: Install MSVC Spectre libraries
+      - name: Install MSVC components
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsInstallPath = & $vsWhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+          $vsInstallPath = & $vsWhere -latest -version '[18.0,19.0)' -products * -requires Microsoft.Component.MSBuild -property installationPath
           if (-not $vsInstallPath) {
             throw "Visual Studio installation not found."
           }
@@ -73,6 +70,10 @@ jobs:
           $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
           $components = @(
             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "Microsoft.VisualStudio.Component.VC.ATL",
+            "Microsoft.VisualStudio.Component.VC.ATL.ARM64",
+            "Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64",
+            "Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL",
             "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
             "Microsoft.VisualStudio.Component.VC.Tools.ARM64EC",
             "Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre",
@@ -121,24 +122,6 @@ jobs:
           rustup default $env:RUST_VERSION
           if ($LASTEXITCODE) { throw 'The Rust toolchain was not selected.' }
           rustc --version
-
-      - name: Build All Platforms with Rust Core (Release)
-        shell: pwsh
-        run: |
-          cd src
-          $builds = @(
-            @{ Platform = "Win32"; Target = "DIME" },
-            @{ Platform = "x64"; Target = "DIME" },
-            @{ Platform = "ARM64"; Target = "DIME" },
-            @{ Platform = "Win32"; Target = "DIMESettings" }
-          )
-
-          foreach ($build in $builds) {
-            msbuild DIME.sln /p:Configuration=Release "/p:Platform=$($build.Platform)" "/t:$($build.Target)" /p:DimeRustSession=true
-            if ($LASTEXITCODE -ne 0) {
-              exit $LASTEXITCODE
-            }
-          }
 
       - name: Install WiX Toolset v6
         run: |

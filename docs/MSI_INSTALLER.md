@@ -507,7 +507,7 @@ $msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Curr
 & $msbuild installer\wix\DIMEInstallerCA\DIMEInstallerCA.vcxproj /p:Configuration=Release /p:Platform=Win32 /t:Rebuild
 ```
 
-Full installer build (requires DIME binaries in `src\Release\`):
+Build the full installer set from the repository root. The script rebuilds each DIME DLL with the Rust session before packaging.
 ```powershell
 .\installer\deploy-wix-installer.ps1
 ```
@@ -534,7 +534,7 @@ The script requires Administrator rights and accepts these key parameters:
 | `-Rebuild` | off | Force rebuild even if cached installers are fresh |
 | `-Cleanup` | off | Remove all DIME installs and exit |
 
-**Build phase:** the script calls `deploy-wix-installer.ps1` with `-ProductVersionOverride` to build both the old and new installer pairs (`DIME-Universal-{ver}.exe` + `DIME-64bit-{ver}.msi`) using the real production build pipeline. A source-staleness check (comparing `.wxs`, `deploy-wix-installer.ps1`, `DIMEInstallerCA.cpp`, and `.h` file timestamps against the cached MSI) forces a rebuild when any source is newer than the cached output.
+**Build phase:** the script calls `deploy-wix-installer.ps1` with `-ProductVersionOverride` to build both the old and new installer pairs (`DIME-Universal-{ver}.exe` + `DIME-64bit-{ver}.msi`) using the release build procedure. Both version overrides use the Rust core. A source-staleness check (comparing `.wxs`, `deploy-wix-installer.ps1`, `DIMEInstallerCA.cpp`, and `.h` file timestamps against the cached MSI) forces a rebuild when any source is newer than the cached output.
 
 **Framework:** each test calls `Assert-True`, `Assert-FileExists`, `Assert-FileAbsent`, `Assert-RegKeyAbsent`, etc. Results are accumulated in `$Script:Results` and printed as a `PASS/FAIL/WARN` summary at the end. `-StopOnFail` aborts on the first failure.
 

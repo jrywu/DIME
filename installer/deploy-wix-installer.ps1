@@ -8,9 +8,9 @@
 # 4. Calculates SHA-256 checksums for both .exe and .zip
 # 5. Updates README.md with the checksums
 #
-# -RustCore builds all four Release targets with the Rust core before packaging.
-# Without it, the script packages the existing build output.
+# Builds the Rust Release targets before packaging.
 # ==============================================================================
+[CmdletBinding()]
 param(
     # If non-empty, skip BuildInfo.h parsing and use this exact version string (e.g. "1.3.001.0")
     [string] $ProductVersionOverride = "",
@@ -24,8 +24,8 @@ param(
     # Skip ZIP creation and README.md checksum update steps
     [switch] $SkipChecksumUpdate,
 
-    # Build the Release targets with the Rust core before packaging (DIME 2.0)
-    [switch] $RustCore
+    # Enable the diagnostic log in DIME.dll.
+    [switch] $DiagnosticLogging
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,57 +35,99 @@ Write-Host "DIME WiX Installer Deployment" -ForegroundColor Cyan
 Write-Host "===============================================================================" -ForegroundColor Cyan
 Write-Host ""
 
-# Resolve output directory (default to $PSScriptRoot)
-$srcDir = if ($OutputDir -ne "") {
+# ==============================================================================
+# Step 0: Check the tools and build the Rust Release targets
+# ==============================================================================
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$sourceDir = Join-Path $repoRoot 'src'
+if (-not (Test-Path -LiteralPath (Join-Path $sourceDir 'rust\src\lib.rs') -PathType Leaf)) {
+    throw 'The lime-core submodule is missing. Run git submodule update --init from the DIME repository root.'
+}
+
+$rustc = Get-Command rustc -CommandType Application -ErrorAction SilentlyContinue
+if (-not $rustc) {
+    throw 'rustc is missing. Set up the Rust toolchain. See docs/HOW_TO_BUILD.md.'
+}
+& $rustc.Source --version
+if ($LASTEXITCODE -ne 0) {
+    throw 'The Rust toolchain is unavailable. See docs/HOW_TO_BUILD.md.'
+}
+
+# The ARM64X DLL needs the ARM64 and ARM64EC targets.
+foreach ($arch in 'i686', 'x86_64', 'aarch64', 'arm64ec') {
+    $target = "$arch-pc-windows-msvc"
+    $libDir = & $rustc.Source --print target-libdir --target $target
+    $standardLibrary = if ($LASTEXITCODE -eq 0 -and $libDir) {
+        Get-ChildItem -LiteralPath $libDir -Filter 'libstd-*.rlib' -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+    }
+    if (-not $standardLibrary) {
+        throw "Rust target $target is missing. Run rustup target add $target."
+    }
+}
+
+$vswhere = "$([Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))\Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+    throw 'Visual Studio Installer is missing. See docs/HOW_TO_BUILD.md.'
+}
+$required = @(
+    'Microsoft.Component.MSBuild'
+    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
+    'Microsoft.VisualStudio.Component.VC.ATL'
+    'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
+    'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
+    'Microsoft.VisualStudio.Component.VC.Tools.ARM64EC'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre'
+    'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64EC.Spectre'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+    'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+)
+$vs = & $vswhere -latest -version '[18.0,19.0)' -products '*' -requires $required -property installationPath
+if (-not $vs) {
+    throw 'The Visual Studio components for the installer build are missing. See docs/HOW_TO_BUILD.md.'
+}
+$msbuildExe = Join-Path $vs 'MSBuild\Current\Bin\amd64\MSBuild.exe'
+if (-not (Test-Path -LiteralPath $msbuildExe -PathType Leaf)) {
+    throw 'MSBuild is missing. See docs/HOW_TO_BUILD.md.'
+}
+
+$wix = Get-Command wix -CommandType Application -ErrorAction SilentlyContinue
+if (-not $wix) {
+    throw 'WiX is missing. See docs/HOW_TO_BUILD.md.'
+}
+$extensions = & $wix.Source extension list --global
+if ($LASTEXITCODE -ne 0) { throw 'Could not list the WiX extensions.' }
+foreach ($name in 'Util', 'UI', 'BootstrapperApplications') {
+    if ($extensions -notcontains "WixToolset.$name.wixext 6.0.2") {
+        throw "WiX extension WixToolset.$name.wixext 6.0.2 is missing. See docs/HOW_TO_BUILD.md."
+    }
+}
+
+# Resolve the package output directory.
+$srcDir = if ($OutputDir -ne '') {
     New-Item -ItemType Directory -Force $OutputDir | Out-Null
-    (Resolve-Path $OutputDir).Path
+    (Resolve-Path -LiteralPath $OutputDir).Path
 } else {
-    (Resolve-Path $PSScriptRoot).Path
+    $PSScriptRoot
 }
 
-# ==============================================================================
-# Step 0: Build the Release targets with the Rust core (-RustCore)
-# ==============================================================================
-if ($RustCore) {
-    Write-Host "Building Release targets with the Rust core..." -ForegroundColor Yellow
-    if (-not (Get-Command rustc -ErrorAction SilentlyContinue)) {
-        throw 'rustc is missing. Install Rust with rustup. See docs/HOW_TO_BUILD.md.'
-    }
-    # The ARM64X DLL needs both ARM64 targets.
-    foreach ($arch in 'i686','x86_64','aarch64','arm64ec') {
-        $target = "$arch-pc-windows-msvc"
-        $libDir = & rustc --print target-libdir --target $target
-        if ($LASTEXITCODE -or -not (Test-Path -LiteralPath $libDir)) {
-            throw "Rust target $target is missing. Run: rustup target add $target"
-        }
-    }
-    $finder = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    $required = @(
-        'Microsoft.Component.MSBuild'
-        'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'
-        'Microsoft.VisualStudio.Component.VC.ATL'
-        'Microsoft.VisualStudio.Component.VC.ATL.ARM64'
-        'Microsoft.VisualStudio.Component.VC.Tools.ARM64'
-        'Microsoft.VisualStudio.Component.VC.Tools.ARM64EC'
-        'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre'
-        'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64.Spectre'
-        'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64EC.Spectre'
-        'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
-        'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
-    )
-    $rustMsbuild = & $finder -latest -version '[18.0,19.0)' -products * -requires $required `
-        -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
-    if (-not $rustMsbuild) { throw 'Check the Visual Studio components in docs/HOW_TO_BUILD.md.' }
-
-    # The builds share src\BuildInfo.h, so run them in sequence.
-    foreach ($build in @(@('DIME','ARM64EC'), @('DIME','x64'), @('DIME','Win32'), @('DIMESettings','Win32'))) {
-        Write-Host "  Building $($build[0]) Release|$($build[1])..." -ForegroundColor Yellow
-        & $rustMsbuild "$PSScriptRoot\..\src\DIME.sln" "/t:$($build[0])" /p:Configuration=Release `
-            "/p:Platform=$($build[1])" /p:DimeRustSession=true /nologo /v:minimal
-        if ($LASTEXITCODE) { throw "$($build[0]) $($build[1]) build failed." }
-    }
-    Write-Host ""
+$solution = Join-Path $sourceDir 'DIME.sln'
+$properties = @('/p:DimeRustSession=true')
+if ($DiagnosticLogging) {
+    $properties += '/p:DiagnosticLogging=true', '/p:RunCodeAnalysis=false'
 }
+
+# The builds share BuildInfo.h. Run them in sequence.
+foreach ($platform in 'ARM64EC', 'x64', 'Win32') {
+    Write-Host "Building DIME Release|$platform with the Rust session..." -ForegroundColor Yellow
+    & $msbuildExe $solution /t:DIME:Rebuild /p:Configuration=Release "/p:Platform=$platform" @properties /nologo /v:minimal
+    if ($LASTEXITCODE -ne 0) { throw "DIME Release|$platform build failed." }
+}
+
+Write-Host 'Building DIME Settings Release|Win32...' -ForegroundColor Yellow
+& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /nologo /v:minimal
+if ($LASTEXITCODE -ne 0) { throw 'DIME Settings Release|Win32 build failed.' }
 
 # ==============================================================================
 # Step 1: Create directory structure
@@ -93,9 +135,9 @@ if ($RustCore) {
 Write-Host "Creating directory structure..." -ForegroundColor Yellow
 
 $directories = @(
-    "..\Installer\x86",
-    "..\Installer\amd64",
-    "..\Installer\arm64"
+    "$PSScriptRoot\x86"
+    "$PSScriptRoot\amd64"
+    "$PSScriptRoot\arm64"
 )
 
 foreach ($dir in $directories) {
@@ -114,10 +156,10 @@ Write-Host ""
 Write-Host "Copying build artifacts..." -ForegroundColor Yellow
 
 $filesToCopy = @(
-    @{Source = "..\src\Release\DIMESettings.exe"; Dest = "..\Installer\"; Desc = "Settings application"},
-    @{Source = "..\src\Release\x64\DIME.dll"; Dest = "..\Installer\amd64\"; Desc = "AMD64 DLL"},
-    @{Source = "..\src\Release\arm64ec\DIME.dll"; Dest = "..\Installer\arm64\"; Desc = "ARM64 DLL"},
-    @{Source = "..\src\Release\Win32\DIME.dll"; Dest = "..\Installer\x86\"; Desc = "x86 DLL"}
+    @{Source = "$sourceDir\Release\DIMESettings.exe"; Dest = "$PSScriptRoot\"; Desc = "Settings application"},
+    @{Source = "$sourceDir\Release\x64\DIME.dll"; Dest = "$PSScriptRoot\amd64\"; Desc = "AMD64 DLL"},
+    @{Source = "$sourceDir\Release\arm64ec\DIME.dll"; Dest = "$PSScriptRoot\arm64\"; Desc = "ARM64 DLL"},
+    @{Source = "$sourceDir\Release\Win32\DIME.dll"; Dest = "$PSScriptRoot\x86\"; Desc = "x86 DLL"}
 )
 
 $missingArtifacts = @()
@@ -148,7 +190,7 @@ Write-Host ""
 Write-Host "Building WiX installer..." -ForegroundColor Yellow
 
 # Extract version info from BuildInfo.h
-$buildInfoPath = "..\src\BuildInfo.h"
+$buildInfoPath = Join-Path $sourceDir "BuildInfo.h"
 $commitCount = 0
 $buildSubVersionStr = ""
 $buildVersionStrShort = ""
@@ -223,22 +265,6 @@ Write-Host "  PackageCode (x86): $packageCodeGuidX86" -ForegroundColor Gray
 Write-Host ""
 Write-Host "Building DIMEInstallerCA custom action DLL..." -ForegroundColor Yellow
 
-$vsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$msbuildExe = $null
-if (Test-Path $vsWhere) {
-    $msbuildExe = & $vsWhere -latest -requires Microsoft.Component.MSBuild `
-        -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
-}
-if (-not $msbuildExe -or -not (Test-Path $msbuildExe)) {
-    # Fallback: search PATH
-    $msbuildCmd = Get-Command msbuild -ErrorAction SilentlyContinue
-    $msbuildExe = if ($msbuildCmd) { $msbuildCmd.Source } else { $null }
-}
-if (-not $msbuildExe -or -not (Test-Path $msbuildExe)) {
-    Write-Host "  ERROR: MSBuild.exe not found. Install Visual Studio or Build Tools." -ForegroundColor Red
-    if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
-    exit 1
-}
 Write-Host "  Using MSBuild: $msbuildExe" -ForegroundColor Gray
 
 $caProj = "$PSScriptRoot\wix\DIMEInstallerCA\DIMEInstallerCA.vcxproj"
@@ -261,22 +287,6 @@ Copy-Item "$caDir\x64\DIMEInstallerCA_x64.dll" "$PSScriptRoot\" -Force
 Copy-Item "$caDir\x86\DIMEInstallerCA_x86.dll" "$PSScriptRoot\" -Force
 Write-Host "  Copied CA DLLs to staging dir" -ForegroundColor Gray
 
-# Verify wix tool is available
-if (-not (Get-Command "wix" -ErrorAction SilentlyContinue)) {
-    Write-Host "  wix tool not found. Installing via dotnet tool..." -ForegroundColor Yellow
-    dotnet tool install --global wix
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  ERROR: Failed to install wix tool!" -ForegroundColor Red
-        if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
-        exit 1
-    }
-}
-
-# Ensure required WiX extensions are installed (pin to v6 to avoid incompatible v7 from NuGet)
-foreach ($ext in @("WixToolset.Util.wixext/6.0.2", "WixToolset.UI.wixext/6.0.2", "WixToolset.BootstrapperApplications.wixext/6.0.2")) {
-    wix extension add $ext --global 2>$null
-}
-
 $wixDir = "$PSScriptRoot\wix"
 
 # WiX uses the Windows Installer COM API to create MSI databases.
@@ -285,7 +295,7 @@ Start-Service msiserver -ErrorAction SilentlyContinue
 
 # Build x64 MSI (covers AMD64 + ARM64 Windows)
 Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yellow
-wix build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
+& $wix.Source build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x64 `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
@@ -308,7 +318,7 @@ Write-Host "  DIME-64bit.msi built successfully!" -ForegroundColor Green
 
 # Build x86 MSI (32-bit Windows only)
 Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor Yellow
-wix build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
+& $wix.Source build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x86 `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
@@ -331,7 +341,7 @@ Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
 
 # Build Burn Bundle (DIME-Universal.exe)
 Write-Host "  Building DIME-Universal.exe (Burn Bundle)..." -ForegroundColor Yellow
-wix build "$wixDir\Bundle.wxs" `
+& $wix.Source build "$wixDir\Bundle.wxs" `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
     -d "InstallerSourceDir=$srcDir" `
@@ -418,7 +428,7 @@ Write-Host "  SHA-256: $msi32Hash" -ForegroundColor Green
 Write-Host ""
 
 # Update README.md
-$readmePath = "..\README.md"
+$readmePath = Join-Path $repoRoot "README.md"
 
 if (-not (Test-Path $readmePath)) {
     Write-Host "WARNING: README.md not found at $readmePath" -ForegroundColor Red

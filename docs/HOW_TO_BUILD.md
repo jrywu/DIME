@@ -106,7 +106,7 @@ wix --version
 wix extension list --global
 ```
 
-Check that the CLI and all three extensions report 6.0.2. The packaging script also requests those extensions. Run it from the same Windows account.
+Check that the CLI and all three extensions report 6.0.2. The packaging script checks those extensions before it builds. Run it from the same Windows account.
 
 ## 編譯步驟 / Build Steps
 
@@ -289,11 +289,15 @@ The WiX installer produces a Burn bundle (`DIME-Universal.exe`) containing two M
 - `DIME-64bit.msi` — 64 位元 Windows (AMD64 + ARM64)
 - `DIME-32bit.msi` — 32 位元 Windows
 
+DIME 2.0 的 WiX 安裝程式一律包含 Rust 核心。封裝指令碼會先檢查 Git 子模組、Rust 工具鏈及四個 Windows 目標，再依序建置各平台。
+
+The DIME 2.0 WiX installers always include the Rust session. The script checks the submodule, Rust toolchain, and four Windows Rust targets before it builds.
+
 #### 本機測試套件 / Local test package
 
-在建置時使用的 PowerShell 工作階段執行下列指令。指令碼會建置 x64 與 Win32 的 MSI 自訂動作。測試套件存放在 `$run\installer`，並略過 ZIP 與 README 校驗碼更新。
+在建置時使用的 PowerShell 工作階段執行下列指令。指令碼會以 Rust 組字階段重新建置各平台的 DIME DLL，並建置 x64 與 Win32 的 MSI 自訂動作。測試套件存放在 `$run\installer`，並略過 ZIP 與 README 校驗碼更新。
 
-Run this block in the build session. The script uses paths relative to `installer`. It builds the x64 and Win32 custom actions and stages files under `installer`. The options below put the bundle and both MSIs in `$run\installer` and skip ZIP creation and README checksum updates.
+Run this block in the build session. The script rebuilds all DIME DLLs with the Rust session and builds the x64 and Win32 custom actions. The options below put the bundle and both MSIs in `$run\installer` and skip ZIP creation and README checksum updates.
 
 ```powershell
 $package = Join-Path $run 'installer'
@@ -315,21 +319,6 @@ git status --short
 
 Save the `$package` and `$repo` paths. Continue with [local installation checks](BUILD_TEST_ENV.md#5-verify-a-local-installation).
 
-若要一次完成 Rust 核心建置與封裝，請加上 `-RustCore`。指令碼會先檢查 Rust 目標，再依序建置四個 Release 目標。未加此參數時，指令碼會封裝現有的建置輸出，不檢查使用的核心。
-
-To build the Rust core and package it in one step, add `-RustCore`. The script checks the Rust targets and builds the four Release targets in sequence. Without this option, the script packages the existing build output and does not check which core it contains.
-
-```powershell
-Push-Location (Join-Path $repo 'installer')
-try {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 `
-        -RustCore -NonInteractive -SkipChecksumUpdate -OutputDir (Join-Path $run 'installer')
-    if ($LASTEXITCODE) { throw 'Packaging failed' }
-} finally {
-    Pop-Location
-}
-```
-
 #### 發行套件 / Distribution package
 
 [建置工作流程](../.github/workflows/build_installer.yml)會製作發行套件。若要在本機重現此步驟，請從儲存庫根目錄執行下列指令。這會覆寫 `installer` 中的發行檔案並更新 README 的 SHA-256 校驗碼。
@@ -339,7 +328,7 @@ The [build workflow](../.github/workflows/build_installer.yml) packages develope
 ```powershell
 Push-Location (Join-Path $repo 'installer')
 try {
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 -RustCore -NonInteractive
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy-wix-installer.ps1 -NonInteractive
     if ($LASTEXITCODE) { throw 'Packaging failed' }
 } finally {
     Pop-Location
@@ -350,10 +339,10 @@ try {
 
 | 參數 Parameter | 說明 Description |
 | --- | --- |
-| `-RustCore` | 封裝前建置 Rust 核心 / Build the Rust core before packaging |
 | `-ProductVersionOverride "2.0.500.0"` | 指定套件版本 / Override the package version |
 | `-OutputDir "path"` | 指定輸出目錄 / Specify output directory |
 | `-NonInteractive` | 無人值守模式（CI/CD 用）/ Unattended mode (for CI/CD) |
+| `-DiagnosticLogging` | 啟用診斷記錄 / Enable diagnostic logging |
 | `-SkipChecksumUpdate` | 跳過 ZIP 與校驗和步驟 / Skip ZIP and checksum steps |
 
 **輸出檔案 / Output Files:**

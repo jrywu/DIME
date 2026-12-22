@@ -1,87 +1,76 @@
-﻿# Rust core for DIME and LIME
+﻿# lime-core for DIME and LIME
 
 ## Decision
 
-**DIME and LIME will use one SQLite schema, one Rust implementation, and the same database workflow on all four platforms.** Each user database holds installed input methods, user tables, the language model, and personal learning. DIME 2.0 ships only `lime.db`. The filename alone does not establish compatibility.
+Use one Rust core, one SQLite schema, and one database workflow for DIME and LIME. Each profile will keep its installed input methods, user tables, language model, and personal learning.
 
-Start on Windows. Replace DIME’s current Smart IM implementation and all production SQLite access with Rust. Keep the existing C++ Text Services Framework (TSF) integration, dictionary readers, settings, and user interface during this work.
+Start with Windows and use the C++ implementation as the reference. Keep existing behavior and every test. Compare both builds with the same keystrokes, application events, and database input. A passing suite covers only the behavior that it exercises.
 
-**Keep every existing test. The complete suite must pass against the Rust implementation. All existing behavior must remain the same.** A passing suite is necessary. It cannot establish equivalence for behavior that the suite does not cover. Compare the two implementations with identical inputs and application events as well.
-
-The Rust core is in the [lime-core](https://github.com/jrywu/lime-core) repository. DIME includes it as a Git submodule at `src/rust`. The default build uses the C++ model and does not need the submodule. The optional [Rust store](https://github.com/jrywu/lime-core/blob/main/include/model.h) replaces SQLite access in the Windows input method and its tests. The optional [Rust selection engine](https://github.com/jrywu/lime-core/blob/main/src/selection.rs) uses this store to rank candidates and build correction menus. The optional [Rust session](https://github.com/jrywu/lime-core/blob/main/src/session.rs) uses both and calculates composition edits. The standalone [Rust binding](https://github.com/jrywu/lime-core/blob/main/include/lime_core.h) exercises the test interface only. The first Windows baseline uses revision `3a40d54`. Record any later Smart Array fix as a separate baseline.
-
-This plan revises the sequence in [DIME and LIME on macOS](DIME_LIME_MACOS_PORT.md). Windows becomes the first client of the Rust core. The macOS port and LIME integration follow Windows acceptance. Keep new predictions, scoring changes, and database redesign out of the replacement.
+See the [four-platform plan](DIME_LIME_MACOS_PORT.md) for work on macOS, Android, and iOS. Plan changes to predictions, scoring, and the database format separately from the Windows replacement.
 
 ## Current status
 
-Status on 2026-12-22: Stages 0 through 4 are implemented on Windows. Rust remains optional. The default build and all published installers use C++. The Rust work is not committed.
+On 2026-12-22, DIME had implemented and committed stages 0 through 4 on `jrywu/dime-2.0`. The default project build uses C++. Set `DimeRustSession=true` to use all three Rust components.
 
-| Stage | Status | Remaining work |
-|---|---|---|
-| 0. Baseline | Complete for revision `3a40d54`. | None. |
-| 1. Windows binding | Complete on x86 and x64. The ARM64 and ARM64EC libraries build. | Run the binding on ARM hardware. |
-| 2. Store | Complete. Enable it with `DimeRustStore=true`. | Run it on ARM hardware. |
-| 3. Smart selection | Complete. Enable it with `DimeRustSelection=true`. | Run it on ARM hardware. |
-| 4. Desktop session | Implemented. Enable it with `DimeRustSession=true`. This option includes Stages 2 and 3. | Repeat the application checks after the latest fixes. Run it on ARM hardware. |
-| 5. Replacement | Not started. The C++ model, graph, and buffer code remain in the source. | Make Rust the default. Remove the replaced C++ code. |
-| 6. Common DBServer | The [file rename](#step-1-file-rename) to `lime.db` is implemented. DIME still uses the v3 schema. The other work is not started. | Complete the [database, backup, and restore work for 2.0](#dime-20-release). Then complete the rest of section 5. |
-| 7. Other clients | Not started. | See the [four-platform plan](DIME_LIME_MACOS_PORT.md). |
+The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME uses tag [v0.1.0](https://github.com/jrywu/lime-core/tree/v0.1.0) at `src/rust`. The crate is `lime_core`. The C interface uses the `lime_` prefix.
 
-### Latest fixes
-
-Three fixes followed the Stage 4 test runs:
-
-- A formatting error after the host accepts the text no longer restores the previous buffer.
-- An accepted prefix leaves the buffer even if focus changes during the range change.
-- A failed `DETACH` after a model upgrade no longer makes the model unavailable.
-
-The retest on 2026-12-22 included these fixes and used `DimeRustSession=true`:
-
-| Check | Result |
+| Build option | Rust component |
 |---|---|
-| Win32 and x64, Debug and Release | Each run passed all 715 tests. The [baseline checker](../scripts/verify_rust_baseline.py) found every reference test and no skips. |
-| Default C++ core, x64 Release | All 715 tests passed. |
-| C++ and Rust comparison, x86 and x64 | All 509,252 model entries, 1,001 scan rows, and 952 replay lines matched. All seven Rust tests passed. |
-| WPF screenshots, x64 Release | All 88 screenshots, text, and caret traces matched the C++ reference. |
-| ARM64 and ARM64X | The tests and the input method built in Debug and Release. They did not run on ARM hardware. |
+| `DimeRustStore=true` | SQLite profile store, queries, upgrades, and learning writes |
+| `DimeRustSelection=true` | Store, ranking, segmentation, and correction menus |
+| `DimeRustSession=true` | Store, selection engine, and desktop composition edits |
 
-The extended `SmartSessionPrefixRelease` test fails if either of the first two fixes is removed. The `DETACH` fix has no separate test.
-
-### Open checks
-
-- Repeat the application checks with the latest fixes. The earlier Stage 4 build passed the [#129 checks](%23129_ISSUE.md) and entered the expected text in [six input locations](SMART_ARRAY.md). The correction list can stay at the right edge of an Excel cell. The C++ reference has the same defect.
-- Test a browser text field, protected input, an AppContainer, two host processes with one profile, and a pending learning write during shutdown.
-- Run the ARM64 and ARM64X builds on ARM hardware.
+DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) lookup, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
 
 ### DIME 2.0 release
 
-DIME 2.0 will use the Rust core by default, replace `Phrase.db` with `lime.db`, add backup and restore, and require Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. That version includes revision `3a40d54` and uses the C++ core. The version prefix in [buildInfo.cmd](../src/buildInfo.cmd) is now `2.0`. The [installer workflow](../.github/workflows/build_installer.yml) builds the Rust core. The [test workflow](../.github/workflows/DIME_tests.yml) runs the suite with both cores. These workflow changes have not run on GitHub. The WiX and NSIS installers [require Windows 10](MSI_INSTALLER.md#windows-version-check). The check was not tested on Windows 8. The installer workflow publishes a developer build after each push to `master`. Preserve the v1.3.730 installers in a release before the first 2.0 push. Complete these changes before a 2.0 release:
+The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
 
-- Enable `DimeRustSession` by default in the project files. See the [build guide](HOW_TO_BUILD.md) for the current build commands.
-- Update the supported versions in the [README](../README.md). Link Windows 8 users to v1.3.730. Update the statements that DIME uses only C++.
+The [file rename](#step-1-file-rename) is complete. The common LIME schema, the [Dayi shortcut table](#dayi-shortcut-table), and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
 
-The change to `lime.db` has two steps. The [file rename](#step-1-file-rename) is a separate first step, and it is implemented. It keeps the v3 schema and all learning. The planned one-time reset does not apply to that step. The change to the common schema is the second step. It requires this work:
+### Open checks
 
-- Define the common schema, format identifier, and revision numbers. Later releases must upgrade this format without losing personal data.
-- Make the [model generator](../scripts/build_phrase_db.py) produce the `lime.db` seed.
-- Open, initialize, and update `lime.db` in the Rust store. Follow the [DIME 2.0 database](#dime-20-database) procedure.
-- Done in the first step: the WiX packages install only `lime.db` and remove the installed `Phrase.db`. The NSIS script installs no database.
-- Decide if the second step resets or upgrades a personal `lime.db` that has the v3 schema. If it resets, tell users before upgrade that learned counts, corrections, and custom order will reset. External CIN files and settings remain.
-- Pass the installer, first profile, and restricted host cases in the [maintenance tests](#maintenance-acceptance-tests).
+- Native ARM execution remains open. The binding and the Windows input method built for the applicable ARM targets.
+- Repeat the application checks before making Rust the default. Include protected input, AppContainer, two processes with one profile, and a pending learning write during shutdown.
+- Add a platform layer for Android, iOS, and macOS. Their current Cargo checks cover only the text test interface. The layer must supply SQLite access, file publication, paths, and UTF-16 conversion. The model, selection, and session interfaces need pure C headers that use `uint16_t`.
 
-Complete the Stage 4 and Stage 5 checks with the v3 schema first. Then change the schema. This order separates language migration errors from database errors.
+## Clone, build, and test DIME
 
-DIME 2.0 also includes backup and restore:
+Clone DIME with its submodule. Switch to a DIME 2.0 branch that contains the submodule reference.
 
-- Implement full backup, recovery snapshots, and restore in the Rust DBServer. Follow [Backup and restore](#backup-and-restore).
-- Define the archive manifest and backup format version. Later releases must read 2.0 archives.
-- Include `lime.db`, external CIN files, and settings files in a full backup.
-- Add the operations to DIME Settings and the Windows command line.
-- Pass the backup and restore, interrupted upgrade, and busy host cases in the [maintenance tests](#maintenance-acceptance-tests).
+```powershell
+git clone --recurse-submodules https://github.com/jrywu/DIME.git
+cd DIME
+git switch <DIME-2.0-branch>
+git submodule update --init
+```
 
-The one-time reset does not apply to the file rename. If the second step resets a v3 profile, a 2.0 backup does not include the learning from that profile. Implement backup and restore after the new database passes its tests.
+Use an MSVC developer shell with Rust and the x64 and x86 Windows MSVC Rust targets. Remove `NoDefaultCurrentDirectoryInExePath` from the build environment. Build from the DIME root.
 
-Table downloads and imports are not necessary for 2.0. Their release is not decided.
+```powershell
+Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
+msbuild src\DIME.sln /p:Configuration=Release /p:Platform=x64 /p:DimeRustSession=true
+```
+
+Run the full suite with a disposable Windows profile. The tests write to the profile’s DIME folders. Run the two core builds in sequence. They use the same output paths.
+
+```powershell
+.\scripts\test_isolated_profile.ps1 -Core cpp -Platforms x64,Win32 -Configurations Release,Debug
+.\scripts\test_isolated_profile.ps1 -Core rust -Platforms x64,Win32 -Configurations Release,Debug
+.\scripts\test_rust_model.ps1 -Architecture x64
+.\scripts\test_rust_model.ps1 -Architecture x86
+.\src\rust\scripts\test_binding.ps1
+```
+
+See the [build guide](HOW_TO_BUILD.md) and the [test environment guide](BUILD_TEST_ENV.md).
+
+### Change the core
+
+1. In DIME, switch the submodule to its `main` branch with `git -C src/rust switch main`.
+2. Update the core, then run its unit and binding tests.
+3. Commit and push the change in lime-core first.
+4. In DIME, update the submodule to the published commit. Stage `src/rust` and commit the new submodule reference.
+5. Build and test DIME with the new reference.
 
 ## 1. Why Windows first
 
@@ -146,9 +135,9 @@ Keep the first interface narrow. A keystroke should not require a separate nativ
 
 ### Standalone Windows binding
 
-Run [test_binding.ps1](https://github.com/jrywu/lime-core/blob/main/scripts/test_binding.ps1) in `src\rust\scripts` from PowerShell with Rust and MSVC installed. The default run tests x64 and x86 in Debug and Release. Use `-Architecture arm64,arm64ec` for cross-compilation. Install the corresponding Rust targets first.
+Run [test_binding.ps1](https://github.com/jrywu/lime-core/blob/v0.1.0/scripts/test_binding.ps1) in `src\rust\scripts` from PowerShell with Rust and MSVC installed. The default run tests x64 and x86 in Debug and Release. Use `-Architecture arm64,arm64ec` for cross-compilation. Install the corresponding Rust targets first.
 
-The [C++ test client](https://github.com/jrywu/lime-core/blob/main/tests/binding.cpp) loads the library, checks UTF-16 boundaries and error handling, releases the handles, and unloads the library. It repeats this sequence 32 times per configuration. The test interface does not change the DIME loader or implement composition decisions.
+The [C++ test client](https://github.com/jrywu/lime-core/blob/v0.1.0/tests/binding.cpp) loads the library, checks UTF-16 boundaries and error handling, releases the handles, and unloads the library. It repeats this sequence 32 times per configuration. The test interface does not change the DIME loader or implement composition decisions.
 
 ### Session and edit sequence
 
@@ -171,7 +160,7 @@ Keep the existing file locations, database schema, trained data, and personal hi
 
 | Area | Required behavior |
 |---|---|
-| Provider | First preserve dynamic loading of the system `winsqlite3.dll` from System32. Keep the current fallback if SQLite is unavailable. Verify the existing DLL dependencies after linking Rust. |
+| Provider | First use dynamic loading of the system `winsqlite3.dll` from System32. Keep the current fallback if SQLite is unavailable. Verify the existing DLL dependencies after linking Rust. |
 | Files | Keep the installed seed and the per-user `%LOCALAPPDATA%\DIME\lime.db`. Use the per-user `Phrase.db` in place while the installer rename is not complete. Preserve safe first-use initialization when several applications start together. |
 | AppContainer | Open the installed seed read-only. Do not create a writable personal copy, learn, or add phrases from that host. |
 | Upgrade | Reproduce the v1 and v2 upgrade to v3. Import the seed’s reading and supplementary rows. Preserve personal counts and explicit phrase order. Roll back incomplete upgrades. |
@@ -215,44 +204,39 @@ The installer or app bundle supplies a read-only seed. Each profile owns a writa
 
 ### DIME 2.0 database
 
-The change has two steps. Step 1 changes only the file name. Step 2 changes the schema.
+The database change has two steps. Step 1 changes the file name. Step 2 changes the schema.
 
 #### Step 1: file rename
 
-Step 1 is implemented. It renames `Phrase.db` to `lime.db`. The database format, the schema, `user_version` (3), and the contents do not change. **Learning is kept. The one-time reset does not apply to this step.**
+The WiX installer replaces the bundled `Phrase.db` with `lime.db`. It renames the personal database for users who are signed out. For users who are signed in, Active Setup starts the rename at their next sign-in.
 
-- Program Files: on the first upgrade, the old MSI removes `%ProgramFiles%\DIME\Phrase.db` during uninstall. The new MSI installs the bundled `%ProgramFiles%\DIME\lime.db` as the read-only seed. Fresh installations and later upgrades install only `lime.db`. No data migration is necessary in Program Files.
-- Each user: the installer renames `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db`. It never replaces an existing `lime.db`. The owner approved the next sign-in for users who are signed in during installation.
-- When the DIME Settings window opens, a background thread tries once to rename the database for the current user. If an application has the file open, the thread stops. The window opens without waiting and shows no error.
-- Until the rename is complete, DIME opens the personal `Phrase.db` in place. It does not create `lime.db` from the seed while only `Phrase.db` exists. If both files exist, DIME uses `lime.db`.
+When DIME Settings opens, a background thread tries once to rename the database for the current user. The window opens without waiting and shows no error. The procedure leaves the files in place if an application has `Phrase.db` open or if `lime.db` exists.
 
-See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb) for the procedure, the test results, and the limits. This step did not change the Rust store. The [C++ adapter](../src/RustModel.h) and the [C++ model](../src/SmartSelection.h) select the file name.
+DIME uses `Phrase.db` until the rename succeeds. When both files exist, DIME uses `lime.db`. The rename keeps the format, `user_version` 3, and all learning. DIME and lime-core keep the same v3 data rules. See the [installer procedure and results](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
 
 #### Step 2: common schema
 
-Step 2 is not started. After step 1, a personal `lime.db` can have the v3 schema. The file name does not identify the format. Step 2 must read the format identifier to find a v3 file.
+The common LIME schema is planned. Use the database format to identify a v3 file. The file name alone cannot identify the schema. The owner still needs to decide whether to keep or reset learned counts, corrections, and custom order from a v3 profile.
 
-The procedure below was written before step 1. It starts a fresh personal `lime.db` on the first release that uses the common format, and it does not import the v3 data. Learned counts, corrections, and custom order in the v3 file then reset. Step 1 changed one condition: the v3 file now has the name `lime.db`, so items 2 and 3 cannot use the file name to find a new profile. The owner must decide if step 2 resets a v3 `lime.db` or upgrades it. If it resets, tell users before upgrade.
+1. Verify compatibility with the v3 schema before changing the format.
+2. Under the profile lock, open the existing database or resume the pending change.
+3. If there is no personal database, validate the seed in staging before publication.
+4. Preserve settings, external CIN files, and custom `Phrase.cin` synchronization.
+5. Preserve learning in later upgrades of the common schema.
 
-1. Pass all existing tests unchanged against the legacy format before switching databases. Verify the new format separately.
-2. Under the profile lock, open an existing `lime.db` or resume a pending operation. Never replace an existing profile with the seed.
-3. If `lime.db` is absent, stage a copy of the validated seed. Verify it before publication and reopen it before cleanup.
-4. Step 1 does not delete a personal `Phrase.db`. A `Phrase.db` that stays beside `lime.db` is unused. If step 2 adds cleanup, limit it to the upgrading user after successful initialization and closure of all legacy connections. If cleanup cannot run safely, leave the unused file in place.
-5. Preserve settings and external CIN files. Continue normal synchronization of the optional custom association table, [`Phrase.cin`](../README.md#L895).
-
-A reset in step 2 applies only to the change from the v3 schema. All later releases preserve personal data through the common upgrade procedure.
+Step 1 always leaves an unused `Phrase.db` in place. If step 2 adds cleanup, wait until the new database opens and all legacy connections close.
 
 #### Existing LIME profiles
 
 Upgrade LIME v105 in place under its existing `lime.db` name. Retain IM tables, `related` pairs, scores, and per-IM LD and QP preferences. Add `ngram`, model metadata, and missing maintenance tables. Do not count shortcut scores as independent word commits. Both products then use the same schema and upgrade procedure.
 
-### First IM database trial
+### Dayi shortcut table
 
-Test only the in-memory dictionary of generated Dayi shortcuts (`_dayiShortcuts`). This trial is independent of the profile upgrade. Keep the Windows Table Text Service (TTS) reader for all native mappings, including the original four-code entries.
+Move the generated Dayi three-code shortcuts to the `dayi` table in `lime.db`. Use the common LIME schema and generate the table one time. This replaces the separate trial database. Keep Windows TTS lookup for native mappings, including the original four-code entries.
 
-For example, TTS supplies `1fg. → 詩`. The shortcut dictionary adds `1f. → 詩`. Only the second mapping goes into the SQLite trial database.
+For example, TTS supplies `1fg. → 詩`. The shortcut dictionary adds `1f. → 詩`. Only the second mapping goes into the dayi table.
 
-- Use a separate test database with LIME v105’s `dayi` table, `dayi_idx_code` index, and `im` metadata. Compare the schema with LIME’s `Database/lime.db`.
+- Use LIME v105’s `dayi` table, `dayi_idx_code` index, and `im` metadata. Compare the schema with LIME’s `Database/lime.db`.
 - Keep `_id`, `code`, `code3r`, `word`, `related`, `score`, and `basescore`. Store the generated three-code key in `code` and the character in `word`. Reserve `code3r` for toneless phonetic lookup.
 - Insert only generated shortcuts in TTS source order. Use explicit `_id` ordering within each code. Keep equal keys in their original order.
 - Follow [BuildDayiShortcuts](../src/TableDictionaryEngine.cpp#L272). Generate `ABCD → ABD` only for single Big5 level 1 Han characters in the TTS `[Text]` section. Leave custom CIN tables unchanged.
@@ -275,7 +259,7 @@ Run the same version check after installation, application update, and restore. 
 
 For example, a user installs Array 30, downloads a Dayi variant, and creates a personal table. A release updates Array 30 and the model. Only the managed Array package and pretrained model fields change. The Dayi variant, personal table, enabled state, and learned choices survive.
 
-### What happens to an existing Windows profile today
+### Current Windows profile behavior
 
 The [installer](../installer/wix/DIME-64bit.wxs) ships a seed `lime.db`. The [model constructor](../src/SmartSelection.h) copies it when a writable profile has no personal database. Installing a newer seed does **not** refresh an existing v3 profile.
 
@@ -387,14 +371,43 @@ Use one installation path for local files and downloads. Follow LIME’s [Androi
 | 3. Smart selection | Move graph construction, segmentation, ranking, correction options, and learning decisions into Rust. | Every candidate, highlight, segment boundary, and learned record matches the reference traces. |
 | 4. Desktop session | Move buffer editing, marking, locked corrections, prefix release, and recalculation into Rust. Keep TSF operations native. | Compare every event, including rejected edits, reentry, and focus changes. All desktop regression cases pass. |
 | 5. Replacement | Remove the replaced C++ algorithms from the production and test link paths. Retain only bindings and independent test fixtures. | All original tests and new tests pass on the Rust-backed build. Application replays and database comparisons show no unexplained differences. |
-| 6. Common DBServer | For DIME 2.0, initialize fresh DIME profiles. Then add backup, recovery, and restore. Later, upgrade existing LIME profiles and add versioned updates, download, and import. | The maintenance cases listed for 2.0 pass before that release. Verify the one-time DIME reset. All cases in section 5 pass at the end of this stage. |
+| 6. Common DBServer | Adopt the common LIME schema. Add backup, recovery, and restore. Add versioned updates and table installation. | Verify upgrade, retention, and recovery with the maintenance cases in section 5. |
 | 7. Other clients | Connect macOS, Android, and iOS to the same store and maintenance workflow. | Each client retains its own test suite and passes the shared behavioral cases that apply to it. |
-
-Run the [Dayi shortcut trial](#first-im-database-trial) independently once Rust can query SQLite. The profile upgrade does not depend on this trial.
 
 Run the full existing suite at each Windows stage. Focused tests shorten diagnosis but cannot replace the full run. Stop at the first unexplained difference. If the reference has a defect, record it separately and keep the migration behavior unchanged.
 
 ## 7. Evidence for acceptance
+
+### Submodule split
+
+The split validation compared `ac70bae` and `5958ca7` in disposable profiles. Each build passed 715 tests in x64 C++, x64 Rust-session, and Win32 Rust-session. The test identities and outcomes matched. On x64 and x86, 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched. All seven Rust unit tests passed per architecture. The binding client completed 32 load and unload cycles per configuration.
+
+The core CI passed on Windows x64 and x86 in [run 50989161753](https://github.com/jrywu/lime-core/actions/runs/50989161753) and [run 50989834386](https://github.com/jrywu/lime-core/actions/runs/50989834386).
+
+The split VM checks used the two cores in Notepad, Edge, and 32-bit PowerShell ISE. Sixteen of the 17 recorded cases had the same expected text and candidates in both builds. The remaining case was the Notepad focus-loss crash. Both profiles had the same 14 changed rows after typing. All seed rows were present.
+
+### DIME 2.0 integration
+
+The integration at `c3fa82d` merged the database rename, #161 candidate selection modes, the #139 selection mode reload, and the Notepad focus-loss fix. DIME Settings gained the background database rename. The C++ key handlers implement #161 and #139 in both builds. The Rust-session build also uses lime-core for smart selection and session edits.
+
+The Notepad fix keeps native windows and their presenter alive through nested focus callbacks. In the fix branch VM test, Notepad stopped in 10 of 10 runs before the correction and 0 of 12 after it. The VM test used the x64 Release C++ build of `af2526b`. The integration suite checks the lifetime rule with both cores.
+
+| Configuration | C++ | Rust session |
+|---|---:|---:|
+| x64 Release | 740 of 740 | 740 of 740 |
+| Win32 Release | 740 of 740 | 740 of 740 |
+| x64 Debug | 740 of 740 | 740 of 740 |
+
+Each run matched the expected discovery list. The verifier found no missing, repeated, or skipped tests.
+
+The integration retained all branch test identities and added two for the Settings retry. The name comparison included the base and all four input branches. The 12 definitions in `FileIOTest.cpp` were outside the test project in each revision.
+
+Model parity passed on x64 and x86. On each architecture, 509,252 model entries, 1,001 ordered scan rows, and 952 selection traces matched. All seven Rust unit tests passed on each architecture.
+
+The #161 branch passed 725 x64 Release tests and eight Notepad VM cases. The #139 branch reported 715 x64 Release passes. One dialog test in that branch could skip its checks. Its first-composition regression passed after the fix.
+
+The WiX rename branch recorded 725 passes in each of eight core, architecture, and configuration combinations. That branch also tested the 64-bit MSI and universal bundle upgrades in a VM. It verified the seed name, sign-in behavior, learned data, an existing target, repair, uninstall, and downgrade. The integration built the Win32 Settings executable and checked the headless rename in four disposable-profile cases. The integration did not repeat the installer, sign-in, or typing tests in a VM.
+
 
 ### Stage 2 Windows store
 
@@ -408,7 +421,7 @@ msbuild src\DIME.sln /p:DimeRustStore=true /p:Configuration=Release /p:Platform=
 
 The [build settings](../src/RustStore.props) link Rust into each binary. The store loads `winsqlite3.dll` from the Windows system directory. The [C++ adapter](../src/RustModel.h) selects the profile path and access mode. Rust handles the seed copy, schema upgrades, queries, cache, learning, and custom phrase order. C++ still controls composition and ranking. This stage retains the current schema. The file name changed to `lime.db` in a [separate step](#step-1-file-rename).
 
-The [comparison client](../src/tests/RustParity/model_parity.cpp) checks a disposable copy of the seed against the C++ model. On x86 and x64, all 509,252 exact lookups and 1,001 ordered scan results matched. The seed copy retained its original hash. Separate [store tests](https://github.com/jrywu/lime-core/blob/main/src/model/tests.rs) cover concurrent initialization, read-only access, failed upgrades, rollback, cache invalidation, and corrections.
+The [comparison client](../src/tests/RustParity/model_parity.cpp) checks a disposable copy of the seed against the C++ model. On x86 and x64, all 509,252 exact lookups and 1,001 ordered scan results matched. The seed copy retained its original hash. Separate [store tests](https://github.com/jrywu/lime-core/blob/v0.1.0/src/model/tests.rs) cover concurrent initialization, read-only access, failed upgrades, rollback, cache invalidation, and corrections.
 
 The Rust build passed all 714 existing tests in each Win32 and x64 Debug and Release run. Test identities matched the corrected reference. The reports showed no skips. Both architectures also passed all six Rust tests. The ARM64 tests and the combined ARM64X input method built in Debug and Release. Native ARM execution remains open.
 
@@ -420,8 +433,6 @@ The x64 Release DLL grew from 2,580,992 bytes with the current C++ store to 3,28
 
 The standard Rust MSVC targets support Windows 10 and later. DIME 2.0 has the same requirement. The x64 Release `DIME.dll` with the Rust session imports `ProcessPrng` from `bcryptprimitives.dll`. Windows cannot load the DLL if a required import is missing. This build was not tested on Windows 8. The [installers reject Windows 8](MSI_INSTALLER.md#windows-version-check). Do not distribute a Rust build to Windows 8 users.
 
-See [DIME 2.0 release](#dime-20-release) for the change in supported versions.
-
 ### Stage 3 Smart selection
 
 Use the Stage 2 toolchain. The selection option enables the Rust store automatically.
@@ -430,7 +441,7 @@ Use the Stage 2 toolchain. The selection option enables the Rust store automatic
 msbuild src\DIME.sln /p:DimeRustSelection=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [Rust graph](https://github.com/jrywu/lime-core/blob/main/src/selection.rs) extends the existing paths as input arrives. It preserves dictionary order for ties, finds segment boundaries, and ranks corrections. It also selects the words and context pairs to learn. The [adapter](../src/RustSelection.h) keeps the Windows buffer, graph lifetime, and original candidate indices. Existing graph tests supply their own dictionary through the test adapter.
+The [Rust graph](https://github.com/jrywu/lime-core/blob/v0.1.0/src/selection.rs) extends the existing paths as input arrives. It preserves dictionary order for ties, finds segment boundaries, and ranks corrections. It also selects the words and context pairs to learn. The [adapter](../src/RustSelection.h) keeps the Windows buffer, graph lifetime, and original candidate indices. Existing graph tests supply their own dictionary through the test adapter.
 
 Run both architecture commands from Stage 2. The script compiles the [replay client](../src/tests/RustParity/selection_parity.cpp) separately for C++ and Rust. Each client uses the same read-only seed copy. The traces include selected indices, segment boundaries, menu order, highlights, scores to ten decimal places, and proposed learning records. Both architectures matched across 96 cases and 816 states. The replay checks learning decisions before storage. The database tests check writes separately.
 
@@ -446,7 +457,7 @@ The session option enables the Rust store and selection engine. Use the Stage 2 
 msbuild src\DIME.sln /p:DimeRustSession=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [Rust session](https://github.com/jrywu/lime-core/blob/main/src/session.rs) calculates edits from the current unit metadata. It handles insertion, deletion, cursor movement, marking, correction locks, Array slots, menu highlights, UTF-16 offsets, and prefix removal. Rust rebuilds the graph inside a read transaction and closes the transaction before Windows receives the result.
+The [Rust session](https://github.com/jrywu/lime-core/blob/v0.1.0/src/session.rs) calculates edits from the current unit metadata. It handles insertion, deletion, cursor movement, marking, correction locks, Array slots, menu highlights, UTF-16 offsets, and prefix removal. Rust rebuilds the graph inside a read transaction and closes the transaction before Windows receives the result.
 
 The [Windows adapter](../src/RustSession.h) owns the candidate strings and applies the changes to the existing buffer. The [preview handler](../src/SmartBuffer.h) keeps a copy of the previous buffer during an edit. A rejected preview restores the previous units and preserves any new restriction on learning. After the host accepts the text, a later formatting error does not restore the previous units. A new action, a focus change, or composition cleanup invalidates the previous action ID.
 
@@ -454,11 +465,19 @@ The [prefix handler](../src/CandidateHandler.cpp) waits for the host to accept t
 
 The [session replay](../src/tests/RustParity/selection_parity.cpp) adds insertion, deletion, marking limits, invalid corrections, UTF-16 offsets, and prefix decisions to the Stage 3 traces. The [Windows integration test](../src/tests/TSFCoreLogicIntegrationTest.cpp) exercises range rejection, acceptance, and focus loss during the range change and cleanup. It also checks text rejection and formatting errors after text acceptance.
 
-The results in the rest of this section precede the [latest fixes](#latest-fixes). Win32 and x64 passed all 715 tests in Debug and Release. Each run included the original 714 test identities and `SmartSessionPrefixRelease`. The reports showed no skips. The default C++ x64 Release build also passed the prefix and shared selection fixture tests. ARM64 tests and the ARM64X input method built in Debug and Release. Native ARM execution remains open. See [Open checks](#open-checks) for the application checks.
+Before the follow-up fixes, Win32 and x64 passed all 715 tests in Debug and Release. Each run included the original 714 test identities and `SmartSessionPrefixRelease`. The reports showed no skips. The default C++ x64 Release build also passed the prefix and shared selection fixture tests. ARM64 tests and the ARM64X input method built in Debug and Release. Native ARM execution remains open.
 
 Both x86 and x64 matched all 952 replay lines, including 40 additional session records. All seven Rust tests passed on each architecture. The x64 Release WPF run matched all 88 reference screenshots, settings, text, and caret traces.
 
 The x64 Release DLL measured 3,327,488 bytes. This adds 36,352 bytes to Stage 3. Five alternating timing runs per build gave median totals of 21.531 ms for C++ and 21.374 ms for Rust. The first C++ sample took 76.256 ms. The timing test measures four phonetic lookups. It does not measure the cost of copying a long buffer during editing.
+
+### Stage 4 follow-up checks
+
+The 2026-12-22 retest passed all 715 tests in each Rust-session Win32 and x64 Debug and Release run. The default C++ x64 Release run also passed all 715. The verifier found every expected result. The x64 Release WPF run matched all 88 screenshots, text, and caret traces.
+
+The extended `SmartSessionPrefixRelease` test covers two failure cases. A formatting error after text acceptance must keep the accepted state. A host focus change during a range edit must remove the accepted prefix. A separate fix permits the model to stay available after a failed `DETACH`. That fix has no separate test.
+
+An earlier Stage 4 build passed the #129 checks and entered the expected text in six input locations. In Excel, the correction list can stay at the right edge of a cell. Both cores show that behavior.
 
 ### Windows baseline at `3a40d54`
 
@@ -474,11 +493,7 @@ The reference build used a source archive of `3a40d546b6a0f1417b2bd1f7f9dfbb917e
 
 The original settings tests passed a null parent to a [child dialog](../src/DIME.rc#L21). Two tests logged the failure. Others could return silently. The [shared fixture](../src/tests/SettingsDialogIntegrationTest.cpp#L25) gives all 20 tests a parent window and a temporary settings file. The color test checks the [three editable palettes](../README.md#L391) and the disabled controls in System mode. The AutoCompose test uses Array 40 because Array 30 always enables that setting.
 
-Use `txt/TestResults/dialog-3a40d54/results/` as the corrected test reference for the Rust migration. The original reports below document the earlier coverage gap. The production code did not change.
-
 The WPF screenshots confirm the short-code rows, empty slots, symbol and radical groups, and Backspace restoration. The editor retained 到 after an empty slot. It displayed 到，次 after symbol selection and 到次元 after middle insertion. Down opened corrections at the caret. Esc preserved 到元次要. The capture checks composition before commit. Mouse selection, Notepad commits, and the separate issue scenarios below remain open for this revision.
-
-Local evidence resides under `txt/TestResults/3a40d54-rust-core/`. The `results` directory contains test reports, discovery logs, and hashes. The `txt` directory contains screenshots and observations. The reference DLL archive is `txt/TestResults/reference-3a40d54.tar.gz`. Keep these local files out of published documents.
 
 ### Compare replacement builds
 

@@ -436,8 +436,6 @@ function Build-TestInstallers {
         New-Item -ItemType Directory -Force $tmpDir | Out-Null
 
         Write-Host "`nBuilding test installer $ver..." -ForegroundColor Yellow
-        # deploy-wix-installer.ps1 uses bare relative paths (e.g. "..\src\BuildInfo.h") that
-        # must resolve relative to its own directory, so we cd there before invoking it.
         Push-Location (Split-Path $deployScript)
         try {
             & $deployScript -ProductVersionOverride $ver -OutputDir $tmpDir -NonInteractive -SkipChecksumUpdate
