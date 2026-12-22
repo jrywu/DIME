@@ -1,6 +1,6 @@
 ﻿// Tests of 大易二碼模式. docs/DAYI_TWO_CODE.md describes the design.
 // The key sequences use the TSF thread manager of Windows, a small text store, and the Dayi table of Windows.
-// The C++ core has no 二碼模式. Its build tests only that the mode is off.
+// The C++ core has no 二碼模式. Its build tests that the mode is off, and that 智慧選字 keeps the open text.
 #include "pch.h"
 #include "CppUnitTest.h"
 #include <atlbase.h>
@@ -22,9 +22,10 @@ namespace fs = std::filesystem;
 
 namespace DIMEIntegratedTests
 {
-#ifdef DIME_TWO_CODE
     using Text = std::wstring;
+#ifdef DIME_TWO_CODE
     using Kind = LimeStore::TwoKeyActionKind;
+#endif
     using Words = std::vector<Text>;
 
     // The text of an application. It accepts one lock at a time, as a normal edit control does.
@@ -37,6 +38,8 @@ namespace DIMEIntegratedTests
         LONG first = 0, last = 0;
         HWND window = nullptr;
         CComPtr<ITextStoreACPSink> sink;
+        bool readOnly = false;
+        unsigned writes = 0;
 
         STDMETHODIMP QueryInterface(REFIID id, void** out) override
         {
@@ -67,7 +70,7 @@ namespace DIMEIntegratedTests
             }
             return S_OK;
         }
-        STDMETHODIMP GetStatus(TS_STATUS* status) override { *status = {}; return S_OK; }
+        STDMETHODIMP GetStatus(TS_STATUS* status) override { *status = {DWORD(readOnly ? TS_SD_READONLY : 0), 0}; return S_OK; }
         STDMETHODIMP QueryInsert(LONG a, LONG b, ULONG, LONG* start, LONG* end) override { *start = a; *end = b; return S_OK; }
         STDMETHODIMP GetSelection(ULONG, ULONG, TS_SELECTION_ACP* value, ULONG* count) override
         {
@@ -90,6 +93,8 @@ namespace DIMEIntegratedTests
         }
         STDMETHODIMP SetText(DWORD, LONG start, LONG end, const WCHAR* value, ULONG size, TS_TEXTCHANGE* change) override
         {
+            ++writes;
+            if (readOnly) return TS_E_READONLY;
             if (start < 0 || start > end || end > LONG(text.size())) return TS_E_INVALIDPOS;
             text.replace(start, end - start, value, size);
             *change = {start, end, start + LONG(size)};
@@ -163,16 +168,29 @@ namespace DIMEIntegratedTests
         std::unique_ptr<Variable> local, programs;
         Profile()
         {
+            // DIME also copies tables to the folder of the shell. The test needs the temporary profile of
+            // scripts\\test_isolated_profile.ps1. There, TEMP and APPDATA are in the same new folder.
+            wchar_t roaming[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
+            if (!Inside(roaming, fs::temp_directory_path().parent_path().parent_path()))
+                Assert::Fail(L"The profile is not isolated. Use scripts\\test_isolated_profile.ps1.");
             Remove();
             fs::create_directories(root / L"programs\\DIME");
             fs::create_directories(root / L"programs\\Windows NT\\TableTextService");
             fs::create_directories(root / L"local\\DIME");
             fs::copy_file(InstallerDirectory() / L"lime.db", root / L"programs\\DIME\\lime.db");
+            fs::copy_file(InstallerDirectory() / L"TCSC.cin", root / L"programs\\DIME\\TCSC.cin");
             if (fs::exists(WindowsTable())) fs::copy_file(WindowsTable(), Installed());
             local = std::make_unique<Variable>(L"LOCALAPPDATA", (root / L"local").wstring());
             programs = std::make_unique<Variable>(L"ProgramW6432", (root / L"programs").wstring());
         }
         ~Profile() { Remove(); }
+        static bool Inside(const fs::path& path, const fs::path& folder)
+        {
+            const Text start = folder.wstring() + L"\\";
+            return !folder.empty() && !_wcsnicmp(path.c_str(), start.c_str(), start.size());
+        }
+        fs::path Settings() const { return root / L"DayiConfig.ini"; }
         void Remove() { std::error_code error; fs::remove_all(root, error); }
         fs::path Installed() const { return root / L"programs\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt"; }
         fs::path Lime() const { return root / L"local\\DIME\\lime.db"; }
@@ -183,8 +201,26 @@ namespace DIMEIntegratedTests
         // One profile for all tests of the class. The import of the table needs about one second.
         static inline std::unique_ptr<Profile> profile;
 
+        // The settings file is in the temporary profile. CConfig keeps the path while the mode is the same.
+        struct SettingsFile
+        {
+            wchar_t path[MAX_PATH] = {};
+            SettingsFile()
+            {
+                wcscpy_s(path, CConfig::_pwszINIFileName);
+                wcscpy_s(CConfig::_pwszINIFileName, profile->Settings().c_str());
+                CConfig::_imeMode = IME_MODE::IME_MODE_DAYI;
+            }
+            ~SettingsFile()
+            {
+                wcscpy_s(CConfig::_pwszINIFileName, path);
+                CConfig::_imeMode = IME_MODE::IME_MODE_NONE; // The next test calculates its own path.
+            }
+        };
+
         struct Host
         {
+            SettingsFile settings;
             CComPtr<ITfThreadMgr> manager;
             CComPtr<ITfDocumentMgr> document, previous;
             CComPtr<ITfContext> context;
@@ -197,7 +233,9 @@ namespace DIMEIntegratedTests
             BYTE keyboard[256] = {};
             IME_MODE mode = Global::imeMode;
             HWND window = nullptr;
+#ifdef DIME_TWO_CODE
             Kind action = Kind::Pass; // The decision for the last key.
+#endif
             Text passed;              // The keys that the application receives.
 
             explicit Host(bool live = true, const wchar_t* before = L"", bool password = false)
@@ -209,13 +247,19 @@ namespace DIMEIntegratedTests
                 CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
                 CConfig::SetDayiTwoCode(TRUE);
                 CConfig::SetDayiTwoCodeLiveList(live);
+#ifndef DIME_TWO_CODE
+                CConfig::SetPreselectCandidate(2);
+#endif
                 CConfig::SetDoBeep(FALSE);
                 CConfig::SetDoBeepNotify(FALSE);
                 CConfig::SetShowNotifyDesktop(FALSE);
                 // DIME reads the file again when it changes. So the file must contain the mode.
+                Assert::AreEqual(profile->Settings().c_str(), CConfig::_pwszINIFileName, L"The settings file is not in the temporary profile");
                 CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
                 CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+#ifdef DIME_TWO_CODE
                 Assert::IsTrue(CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI));
+#endif
                 GetKeyboardState(keyboard);
                 window = CreateWindowExW(0, password ? L"EDIT" : L"STATIC", L"", WS_OVERLAPPED | (password ? ES_PASSWORD : 0), 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
                 SetFocus(window);
@@ -254,6 +298,7 @@ namespace DIMEIntegratedTests
             ~Host()
             {
                 if (ime->_pContext) ime->_EndComposition(ime->_pContext);
+                ime->_InitTextEditSink(nullptr);
                 ime->_DisconnectUI();
                 ime->_pCompositionProcessorEngine = nullptr;
                 ime->_pThreadMgr = nullptr;
@@ -281,7 +326,9 @@ namespace DIMEIntegratedTests
                 state[VK_NUMLOCK] = 1;
                 SetKeyboardState(state);
                 const WCHAR wch = ime->ConvertVKey(key);
+#ifdef DIME_TWO_CODE
                 action = ime->_DecideTwoKey(key, wch).kind;
+#endif
                 BOOL test = FALSE, eaten = FALSE;
                 Assert::AreEqual(S_OK, ime->OnTestKeyDown(context, key, 1, &test));
                 Assert::AreEqual(S_OK, ime->OnKeyDown(context, key, 1, &eaten));
@@ -303,8 +350,29 @@ namespace DIMEIntegratedTests
             Text Value() const { return ime->_smart.text(); }
             WCHAR Open() const { return engine->GetVirtualKey(0); }
             bool Composing() const { return ime->_pComposition != nullptr; }
+            // The user clicks at another place. The application tells Windows.
+            void Click(LONG place)
+            {
+                store.first = store.last = place;
+                store.sink->OnSelectionChange();
+                Pump();
+            }
+            static void Pump() { MSG message; while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message); }
+            void ApplicationEnds()
+            {
+                CComQIPtr<ITfContextOwnerCompositionServices> services(context);
+                Assert::AreEqual(S_OK, services->TerminateComposition(nullptr));
+                Pump();
+            }
+            // Use 智慧選字 with full codes, or 二碼模式.
+            void Mode(bool two)
+            {
+                CConfig::SetDayiTwoCode(two);
+                CConfig::SetPreselectCandidate(two ? 0 : 2);
+            }
             // The place of the insertion point in the text that is not sent.
             size_t Caret() const { return ime->_smart.caretOffset(); }
+#ifdef DIME_TWO_CODE
             bool Visible() const { return ime->_smart.listed && !ime->_pUIPresenter->InlinePreview(); }
             Words Page()
             {
@@ -340,6 +408,7 @@ namespace DIMEIntegratedTests
                 Assert::Fail(word);
                 return {};
             }
+#endif
             void Clear() { ime->_EndComposition(context); store.text.clear(); store.first = store.last = 0; passed.clear(); }
         };
 
@@ -376,6 +445,11 @@ namespace DIMEIntegratedTests
 
         static void Same(const wchar_t* wanted, const Text& value, const wchar_t* message = nullptr) { Assert::AreEqual(wanted, value.c_str(), message); }
         static constexpr const wchar_t* keys = L"'[]-\\\"{}_|";
+#ifdef DIME_TWO_CODE
+        static constexpr bool modes[] = {true, false};
+#else
+        static constexpr bool modes[] = {false};
+#endif
 
     public:
         TEST_CLASS_INITIALIZE(Setup)
@@ -384,6 +458,245 @@ namespace DIMEIntegratedTests
             profile = std::make_unique<Profile>();
         }
         TEST_CLASS_CLEANUP(Finish) { profile.reset(); }
+
+        TEST_METHOD(SettingsStayInTheTemporaryProfile)
+        {
+            wchar_t roaming[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
+            const fs::path file = fs::path(roaming) / L"DIME\\DayiConfig.ini";
+            const auto read = [&] {
+                std::ifstream stream(file, std::ios::binary);
+                return std::string(std::istreambuf_iterator<char>(stream), {});
+            };
+            const bool existed = fs::exists(file);
+            const auto before = read();
+            { Host host; host.Type(L"at"); }
+            Assert::AreEqual(existed, fs::exists(file));
+            Assert::IsTrue(before == read());
+            Assert::IsTrue(fs::exists(profile->Settings()));
+        }
+
+        // An event outside DIME ends the composition. The converted text stays one time, and the open code goes.
+        void KeepsOpenText(const std::function<void(Host&)>& event, LONG caret)
+        {
+            struct Case { const wchar_t* two; const wchar_t* smart; bool left; const wchar_t* kept; };
+            for (const bool two : modes)
+                for (const Case& c : {Case{L"atlg", L"at lg ", false, L"XYZ你好"}, {L"atlga", L"at lg a", false, L"XYZ你好"},
+                                      {L"atlg", L"at lg ", true, L"XYZ你好"}, {L"a", L"a", false, L"XYZ"}})
+                    for (const bool open : {false, true})
+                    {
+                        Host host(true, L"XYZ");
+                        host.Mode(two);
+                        host.ime->_InitTextEditSink(host.document);
+                        host.Type(two ? c.two : c.smart);
+                        if (c.left)
+                        {
+                            host.Press(VK_LEFT);
+                            if (open) host.Type(L"a");
+                        }
+                        else if (open) continue;
+                        const Text why = Text(two ? L"二碼 " : L"智慧 ") + (two ? c.two : c.smart) + (c.left ? L" Left" : L"") + (open ? L" a" : L"");
+                        Assert::IsTrue(host.Composing(), why.c_str());
+                        event(host);
+                        Same(c.kept, host.store.text, why.c_str());
+                        Assert::IsFalse(host.Composing(), why.c_str());
+                        Assert::AreEqual(L'\0', host.Open(), why.c_str());
+                        Assert::IsTrue(host.Value().empty(), why.c_str());
+                        Assert::IsTrue(host.ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE, why.c_str());
+                        const LONG place = caret >= 0 ? caret : LONG(host.store.text.size());
+                        if (caret != -2) Assert::AreEqual(place, host.store.first, why.c_str());
+                        // The next text starts at the insertion point, with all keys.
+                        const Text shape = host.ime->_isFullShape ? L"" : L"你好";
+                        const LONG start = host.store.first;
+                        host.Type(two ? L"atlg" : L"at lg ");
+                        if (!shape.empty()) Same(shape.c_str(), host.Value(), why.c_str());
+                        Same((Text(c.kept).insert(start, host.Value())).c_str(), host.store.text, why.c_str());
+                        host.Press(VK_RETURN);
+                        Same((Text(c.kept).insert(start, L"你好")).c_str(), host.store.text, why.c_str());
+                    }
+        }
+        TEST_METHOD(ClickKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.Click(0); }, 0); }
+        TEST_METHOD(ApplicationEndKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.ApplicationEnds(); }, -2); }
+        TEST_METHOD(SettingsWindowKeepsTheOpenText) { KeepsOpenText([](Host& host) { host.ime->_EndComposition(host.context); host.ime->_DeleteCandidateList(TRUE, host.context); }, -2); }
+        TEST_METHOD(WidthKeepsTheOpenText)
+        {
+            KeepsOpenText([](Host& host) { host.ime->OnSwitchedToFullShape(); }, -1);
+            KeepsOpenText([](Host& host) { host.ime->OnSwitchedToHalfShape(); }, -1);
+        }
+        TEST_METHOD(EnglishKeepsTheOpenText)
+        {
+            KeepsOpenText([](Host& host) { host.ime->OnKeyboardClosed(); host.ime->OnKeyboardOpen(); }, -1);
+        }
+
+        // The application can remove or change the text before it ends the composition. DIME adds nothing.
+        TEST_METHOD(ApplicationTextIsNotRestored)
+        {
+            for (const bool two : modes)
+                for (const wchar_t* text : {L"", L"XYZ", L"XYZ好你人"})
+                {
+                    Host host(true, L"XYZ");
+                    host.Mode(two);
+                    host.Type(two ? L"atlga" : L"at lg a");
+                    const TS_TEXTCHANGE change = {0, LONG(host.store.text.size()), LONG(wcslen(text))};
+                    host.store.text = text;
+                    host.store.first = host.store.last = LONG(wcslen(text));
+                    host.store.sink->OnTextChange(0, &change);
+                    host.store.writes = 0;
+                    host.ApplicationEnds();
+                    Same(text, host.store.text);
+                    Assert::AreEqual(0u, host.store.writes);
+                    Assert::IsFalse(host.Composing());
+                    Assert::AreEqual(L'\0', host.Open());
+                }
+        }
+
+        TEST_METHOD(ReadOnlyTextGetsNoChange)
+        {
+            for (const bool two : modes)
+                for (const bool click : {false, true})
+                {
+                    Host host(true, L"XYZ");
+                    host.Mode(two);
+                    host.ime->_InitTextEditSink(host.document);
+                    host.Type(two ? L"atlga" : L"at lg a");
+                    const Text shown = host.store.text;
+                    host.store.readOnly = true;
+                    host.store.sink->OnStatusChange(TS_SD_READONLY);
+                    host.store.writes = 0;
+                    if (click) host.Click(0);
+                    else host.ApplicationEnds();
+                    Same(shown.c_str(), host.store.text);
+                    Assert::AreEqual(0u, host.store.writes);
+                    if (click) Assert::AreEqual(LONG(0), host.store.first);
+                    else Assert::AreEqual(L'\0', host.Open());
+                    host.store.readOnly = false;
+                    host.store.sink->OnStatusChange(0);
+                }
+        }
+
+        // The output in simplified Chinese also applies to text that DIME keeps.
+        TEST_METHOD(KeptTextIsConverted)
+        {
+            for (const bool two : modes)
+            {
+                Host host(true, L"XYZ");
+                host.Mode(two);
+                host.ime->_InitTextEditSink(host.document);
+                host.Type(two ? L"atlg" : L"at lg ");
+                // The converter changes 個.
+                auto& unit = host.ime->_smart.units[0];
+                unit.words[unit.selected] = L"個";
+                host.ime->_smartDisplay = L"個好";
+                host.store.text = L"XYZ個好";
+                const TS_TEXTCHANGE change = {3, 4, 4};
+                host.store.sink->OnTextChange(0, &change);
+                Assert::IsTrue(host.Composing());
+                CConfig::SetDoHanConvert(TRUE);
+                CStringRange from, to;
+                Assert::IsTrue(!!host.engine->GetSCFromTC(&from.Set(L"個", 1), &to), L"The table TCSC.cin is missing");
+                Same(L"个", Text(to.Get(), to.GetLength()));
+                host.Click(0);
+                CConfig::SetDoHanConvert(FALSE);
+                Same(L"XYZ个好", host.store.text);
+                Assert::AreEqual(LONG(0), host.store.first);
+            }
+        }
+
+        // The full-code mode without 智慧選字 also starts the next code with its first key.
+        TEST_METHOD(ClickClearsTheOpenFullCode)
+        {
+            Host host(true, L"XYZ");
+            CConfig::SetDayiTwoCode(FALSE);
+            CConfig::SetPreselectCandidate(0);
+            host.ime->_InitTextEditSink(host.document);
+            host.Type(L"a");
+            host.Click(0);
+            Same(L"XYZ", host.store.text);
+            Assert::AreEqual(L'\0', host.Open());
+            host.Type(L"at");
+            Assert::AreEqual(DWORD_PTR(2), host.engine->GetVirtualKeyLength());
+        }
+
+#ifdef DIME_TWO_CODE
+        // Windows sends Shift+Space as a preserved key.
+        TEST_METHOD(ShiftSpaceAddsABlank)
+        {
+            struct Case { const wchar_t* keys; bool home; bool full; const wchar_t* text; WCHAR open; };
+            for (const Case& c : {Case{L"atlg", false, false, L"你好 ", 0}, {L"atlg", true, false, L" 你好", 0}, {L"atAB", false, false, L"你AB ", 0},
+                                  {L"atlg", false, true, L"你好\x3000", 0}, {L"atlga", false, false, L"你好", L'a'}, {L"a", false, false, L"", L'a'}})
+            {
+                Host host;
+                host.engine->SetupPreserved(host.manager, host.client);
+                host.Type(c.keys);
+                if (c.home) host.Press(VK_HOME);
+                host.ime->_isFullShape = c.full;
+                const Text before = host.store.text;
+                BYTE state[256] = {};
+                state[VK_SHIFT] = state[VK_LSHIFT] = 0x80;
+                SetKeyboardState(state);
+                BOOL eaten = FALSE;
+                host.engine->OnPreservedKey(Global::DIMEGuidDoubleSingleBytePreserveKey, &eaten, host.manager, host.client);
+                Assert::IsTrue(!!eaten);
+                Same(c.text, host.Value(), c.keys);
+                Same(c.open ? before.c_str() : c.text, host.store.text, c.keys);
+                Assert::AreEqual(c.open, host.Open(), c.keys);
+                Assert::IsTrue(host.Composing(), c.keys);
+                SameRows({}); // The key selects no candidate.
+                host.ime->_isFullShape = FALSE;
+                if (c.open) continue;
+                host.Press(VK_RETURN);
+                Same(c.text, host.store.text, c.keys);
+            }
+            // Without text, the application gets the blank.
+            Host host;
+            host.engine->SetupPreserved(host.manager, host.client);
+            BOOL eaten = FALSE;
+            host.engine->OnPreservedKey(Global::DIMEGuidDoubleSingleBytePreserveKey, &eaten, host.manager, host.client);
+            Same(L" ", host.store.text);
+            Assert::IsFalse(host.Composing());
+        }
+
+        // The modes are separate. Each learned row of 二碼模式 has its own keys.
+        TEST_METHOD(OtherModesDoNotChange)
+        {
+            Host host;
+            const auto full = [&](int select) {
+                Text result;
+                host.Clear();
+                CConfig::SetDayiTwoCode(FALSE);
+                CConfig::SetPreselectCandidate(select);
+                for (const wchar_t* code : {L"at lg ", L"at ", L"lg "})
+                {
+                    host.Type(code);
+                    result += host.store.text + L"/";
+                    host.Clear();
+                    host.ime->_DeleteCandidateList(TRUE, host.context);
+                }
+                host.Mode(true);
+                return result;
+            };
+            const Text smart = full(2), plain = full(0);
+            SameRows({});
+            for (size_t slot = 0; slot < 10; ++slot)
+            {
+                host.Clear();
+                host.Type(L"atlg");
+                host.Press(VK_HOME);
+                if (slot >= host.Page().size()) break;
+                const wchar_t key[] = {keys[slot], 0};
+                host.Type(key);
+                host.Press(VK_RETURN);
+                const auto rows = Rows();
+                Assert::IsFalse(rows.empty());
+                for (const auto& row : rows) Assert::AreNotEqual(Text::npos, row.find(L"#e/"), row.c_str());
+                Same(smart.c_str(), full(2), key);
+                Same(plain.c_str(), full(0), key);
+                Rows(true);
+            }
+        }
+#endif
+
+#ifdef DIME_TWO_CODE
 
         // Section 2.1 and test 1 of section 6.
         TEST_METHOD(TwoKeysMakeOneCharacter)
@@ -1232,10 +1545,7 @@ namespace DIMEIntegratedTests
             const auto full = measure(L"at lg at lg at lg at lg at lg at lg at lg at lg ");
             Logger::WriteMessage((L"two-key us: " + two + L"\nfull-code us: " + full + L"\n").c_str());
         }
-    };
 #else
-    TEST_CLASS(DayiTwoCodeTest)
-    {
         TEST_METHOD(CppCoreHasNoTwoCodeMode)
         {
             const BOOL saved = CConfig::GetDayiTwoCode();
@@ -1244,6 +1554,6 @@ namespace DIMEIntegratedTests
             CConfig::SetDayiTwoCode(saved);
             Assert::IsFalse(active);
         }
-    };
 #endif
+    };
 }

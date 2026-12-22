@@ -171,6 +171,8 @@ Restore a backup. The command asks no question. It checks the file first. It the
 
 Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
 
+If Windows stops during a restore, a table can stay next to its old place with the name `<table>.dime-old`. The next backup or restore brings it back. If a new table with different content exists, DIME keeps the old one as `<table>.dime-old-1`.
+
 Close the DIME settings window before this command. An open window can write its old values over the restored settings, so the command stops with the result `settings-open`.
 
 ```

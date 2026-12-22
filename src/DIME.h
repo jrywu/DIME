@@ -164,6 +164,8 @@ public:
 
     // functions for the composition object.
     void _SetComposition(_In_ ITfComposition *pComposition);
+    void _KeepSmartText(TfEditCookie ec, ITfContext* context, ITfComposition* composition,
+        const Smart::Buffer& buffer, const std::wstring& display);
     bool _TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isCalledFromDeactivate = FALSE,
                                ITfComposition* expected = nullptr);
     void _SaveCompositionContext(_In_ ITfContext *pContext);

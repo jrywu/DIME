@@ -29,8 +29,8 @@ INSTANCE = "{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
 TEST_INSTANCE = INSTANCE.replace("{B", "{1")
 MODES = ("dayi", "array", "phonetic", "generic")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
-# Learned rows of the two-key mode of Dayi: a selection, a phrase in sent text, and a word after a context.
-TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"))
+# Learned rows of the two-key mode of Dayi: a selection, a corrected phrase, a phrase in sent text, and a word after a context.
+TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("*#e/at #e/lg", "\ue010\ue013"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"))
 TWO_KEY_SETTINGS = ("DayiTwoCode", "DayiTwoCodeLiveList")
 failures = 0
 
@@ -113,6 +113,9 @@ def main():
         code = options.exe.read_bytes()
         name = INSTANCE.encode("utf-16-le")
         check("the program has the single-instance name", name in code)
+        # The window tells the user about the limit of the safety backups, and about the learning of Enter.
+        for text, count in (("只保留最近 5 份", 2), ("Enter 會學習送出的文字。", 1)):
+            check(f"the program shows: {text}", code.count(text.encode("utf-16-le")) == count, code.count(text.encode("utf-16-le")))
         exe = root / "DIMESettings.exe"
         exe.write_bytes(code.replace(name, TEST_INSTANCE.encode("utf-16-le")))
         test(root, exe, options.seed)

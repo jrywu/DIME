@@ -264,7 +264,7 @@ std::wstring safetyText(const Entries& entries, bool restored)
             return L"\n\n這次還原前建立的備份：\n" + entry.name;
         else if (entry.part == Part::Safety && entry.status == Status::Done)
             return L"\n\n還原前的資料已備份到：\n" + entry.name + (entry.detail.empty()
-                ? L"\n若要回復還原前的資料，請還原這個檔案。"
+                ? L"\n若要回復還原前的資料，請還原這個檔案。DIME 只保留最近 5 份自動備份。"
                 : L"\n還原前的個人詞庫已損壞或格式不正確，因此 DIME 不能還原這份備份。它只供救援資料使用。");
     return {};
 }

@@ -36,6 +36,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Globals.h"
 #include "EditSession.h"
 #include "DIME.h"
+#include "CompositionProcessorEngine.h"
+#include "SmartSelection.h"
 #include <wrl/client.h>
 
 //////////////////////////////////////////////////////////////////////
@@ -63,9 +65,11 @@ public:
     {
         // 非同步要求可能在下一次組字開始後才執行。
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
-        if (_commitSmart)
+        if (_commitSmart && !_pTextService->_smart.empty())
             return _pTextService->_CommitSmart(ec, _pContext);
-        _pTextService->_TerminateComposition(ec, _pContext, TRUE, _expected.Get());
+        _pTextService->_KeepSmartText(ec, _pContext, _expected.Get(), _pTextService->_smart, _pTextService->_smartDisplay);
+        _pTextService->_TerminateComposition(ec, _pContext, FALSE, _expected.Get());
+        if (!_pTextService->_pComposition) _pTextService->_DeleteCandidateList(TRUE, _pContext);
         return S_OK;
     }
 
@@ -98,6 +102,7 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     _smart = {};
     lastReadingString.Set(nullptr,0);
     _smartDisplay.clear();
+    if (_pCompositionProcessorEngine) _pCompositionProcessorEngine->PurgeVirtualKey();
     _pContext = nullptr;
 
     if (isCalledFromDeactivate)
@@ -112,6 +117,74 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     if (context)
         context->Release();
     return ended == S_OK && !_pComposition;
+}
+
+//+---------------------------------------------------------------------------
+//
+// _KeepSmartText
+//
+// 組字不是由使用者送出時，保留已轉換的文字，並移除還沒完成的字碼。只修改組字範圍，不移動使用者的游標。
+// display 是 DIME 最後顯示的文字。應用程式已經修改或移除這段文字時，不寫入任何內容。
+// 沒有已轉換的文字時，組字範圍只有字碼，因此全部移除。
+//----------------------------------------------------------------------------
+
+void CDIME::_KeepSmartText(TfEditCookie ec, ITfContext* context, ITfComposition* composition,
+    const Smart::Buffer& buffer, const std::wstring& display)
+{
+    using Microsoft::WRL::ComPtr;
+    // 寫入文字時，應用程式可能結束組字並清除原本的內容，因此先複製。
+    const std::wstring shown = display, text = buffer.text();
+    const size_t caret = buffer.empty() ? 0 : buffer.caretOffset();
+    CStringRange original, converted;
+    original.Set(text.c_str(), text.size());
+    converted = original;
+    if (CConfig::GetDoHanConvert() && _pCompositionProcessorEngine)
+        _pCompositionProcessorEngine->GetSCFromTC(&original, &converted);
+    if (!converted.Get()) return;
+    const std::wstring result(converted.Get(), converted.GetLength());
+    TF_STATUS status = {};
+    ComPtr<ITfRange> range;
+    if ((result == shown && !buffer.empty()) || !context || !composition || FAILED(context->GetStatus(&status)) ||
+        (status.dwDynamicFlags & TF_SD_READONLY) || FAILED(composition->GetRange(&range)) || !range) return;
+
+    std::wstring current(shown.size() + 1, L'\0');
+    ULONG read = 0;
+    if (!buffer.empty() && (FAILED(range->GetText(ec, 0, &current[0], ULONG(current.size()), &read)) || read != shown.size() ||
+        current.compare(0, read, shown))) return;
+
+    TF_SELECTION selection = {};
+    ULONG count = 0;
+    if (context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1) selection.range = nullptr;
+    ComPtr<ITfRange> place;
+    place.Attach(selection.range);
+    const bool inside = place && _IsRangeCovered(ec, place.Get(), range.Get());
+
+    if (buffer.empty())
+    {
+        if (FAILED(range->SetText(ec, 0, nullptr, 0))) return;
+    }
+    else if (result == text && shown.size() > text.size())
+    {
+        // 只刪除字碼。
+        LONG moved = 0;
+        const LONG left = LONG(caret), right = LONG(caret) - LONG(text.size());
+        ComPtr<ITfRange> code;
+        if (shown.compare(0, caret, text, 0, caret) || shown.compare(shown.size() + right, std::wstring::npos, text, caret, std::wstring::npos) ||
+            FAILED(range->Clone(&code)) || FAILED(code->ShiftStart(ec, left, &moved, nullptr)) || moved != left ||
+            FAILED(code->ShiftEnd(ec, right, &moved, nullptr)) || moved != right ||
+            FAILED(code->SetText(ec, 0, nullptr, 0))) return;
+    }
+    else
+    {
+        if (FAILED(range->SetText(ec, 0, result.c_str(), LONG(result.size())))) return;
+        if (inside)
+        {
+            _PlaceCompositionCaret(ec, context, range.Get(), 0);
+            return;
+        }
+    }
+    // 有些應用程式在修改文字後移動游標。
+    if (place) context->SetSelection(ec, 1, &selection);
 }
 
 //+---------------------------------------------------------------------------

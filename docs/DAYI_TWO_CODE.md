@@ -46,36 +46,40 @@ The mode reads the settings before the first key of a text. A change of the sett
 - A selection does not move the insertion point. A selected phrase of two or more characters gets a phrase boundary on each side. A phrase that starts the text gets no boundary.
 - The list starts on its first page after each change of the text or the cursor.
 - A mark has no list. So the ten single keys give their marks when the character at the cursor is a mark.
+- Shift+Space adds a blank. Windows sends it as a preserved key, so it does not go through the rules of `KeyEventSink.cpp`. With an open code, it gives only a sound. A list that Down opened ignores it.
 - The operators of the keypad are text. They are not codes and not selection keys.
 - Page Up and Page Down change the page. They do not open a hidden list.
 - The game mode uses full codes, because it has no text that the user can edit.
 - The Big5 setting of Dayi also applies to this mode.
 - Password fields give no scoring and no learning.
+- An event outside DIME can end the text: a click outside the text, a change of the width, the settings window, or the application. The converted text stays, and DIME removes only the open code. See `_KeepSmartText` in `EndComposition.cpp`. 智慧選字 has the same rule. DIME writes nothing if the document is read-only, or if the application changed the text. In these two cases, an open code can stay in the text.
 - The old settings dialog (`ConfigDialog`) has no switch for this mode.
 
 ## 6. Learning
+
+The modes are separate. All learned rows of 二碼模式 have the keys `#e/`. The other modes do not read them. So 二碼模式 cannot change a result of 智慧選字 or of the full-code mode. 二碼模式 reads the rows of 智慧選字.
 
 智慧選字 learns when it sends the text, and only from selected candidates. 二碼模式 adds two rules:
 
 - A selection teaches at once. Enter teaches the other parts that 智慧選字 also learns, for example the selected character with its neighbor.
 - Enter also teaches each phrase of the text that has no selected character.
 
-The table `ngram` holds these rows. The other modes do not read the rows with the keys `#e/`.
+The table `ngram` holds these rows:
 
 | Context | Word | Written by |
 |---|---|---|
 | `@#e/at` | The selected character or phrase | A selection |
 | The previous word | `@#e/at:` and the selection | Enter |
-| Empty | The selected phrase, or the selected character with its neighbor | Enter, in the same way as 智慧選字. All modes read this row. |
+| `*#e/at #e/lg` | The selected phrase, or the selected character with its neighbor | Enter. 智慧選字 writes such a phrase in the empty context. |
 | `+#e/at` | A phrase without a selected character | Enter |
 
 A row with `+` has a smaller effect than a selection:
 
-- One use adds 0.30 to the logarithmic score of the phrase. Four or more uses add 0.70. One selection adds 1.49 to a phrase in the empty context.
+- One use adds 0.30 to the logarithmic score of the phrase. Four or more uses add 0.70. One row with `*` adds 1.49, the same as a corrected phrase in 智慧選字.
 - The core ignores the `+` rows of a code if the user made a selection for the same code.
 - A selection removes the learned rows of the same codes that have a different character at the selected position. So sent text with a wrong guess does not prevent a later correction.
 
-DIME writes the learned rows in the order of the actions. It writes nothing in a password field or in an AppContainer process. If Windows ends the text without Enter, or if DIME sends the first part of a long text, the text without a selection is not learned.
+DIME writes the learned rows in the order of the actions. It writes nothing in a password field or in an AppContainer process. If the text ends without Enter, or if DIME sends the first part of a long text, the text without a selection is not learned.
 
 A backup contains both settings of this mode and all learned rows. `scripts/test_backup_commands.py` checks them after a restore. If a restore occurs while a text is open, DIME does not write the learned rows of that text.
 
@@ -89,7 +93,7 @@ A backup contains both settings of this mode and all learned rows. `scripts/test
 | 2.1 One key and Space | `OneKeyAndSpaceMakeOneCharacter` |
 | 2.1 Capital letters and other printed keys | `CapitalsAndPrintedKeys` |
 | 2.1 No character | `CodeWithoutCharacterIsCleared` |
-| 2.2 Space and Enter | `SpaceAddsABlank` |
+| 2.2 Space and Enter | `SpaceAddsABlank`, `ShiftSpaceAddsABlank` |
 | 2.2 Keys with an open code | `OpenCodeOnlyGivesASound` |
 | 2.2 Esc and Backspace | `EscapeAndBackspaceRemoveTheOpenCode`, `BackspaceAndDeleteAtTheCursor` |
 | 2.2 Delete and the cursor keys | `BackspaceAndDeleteAtTheCursor`, `ListBelongsToTheCharacterAtTheCursor` |
@@ -97,12 +101,16 @@ A backup contains both settings of this mode and all learned rows. `scripts/test
 | 2.2 Long text | `LongTextSendsTheFirstPart` |
 | 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
 | 2.3 Insertion point and boundaries of a selection | `SelectionKeepsTheInsertionPoint` |
-| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `NoLearningInAPasswordField`, `SentTextIsOnlyForThisMode` |
+| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `OtherModesDoNotChange`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `NoLearningInAPasswordField`, `SentTextIsOnlyForThisMode` |
 | 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
 | 2.3 即時選字 off | `HiddenListOpensWithDown` |
 | 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |
 | 3.1 One time for each character | `EachCharacterAppearsOneTime` |
 | 3.5 Table and memory | `DatabaseAndMemoryGiveTheSameCandidates`, `CustomTableHasNoEffect` |
 | 4 Hidden options | `HiddenOption_DayiTwoCode`, `HiddenRows_DayiTwoCode` |
+
+The open text has these tests, for 二碼模式 and for 智慧選字: `ClickKeepsTheOpenText`, `WidthKeepsTheOpenText`, `ApplicationEndKeepsTheOpenText`, `SettingsWindowKeepsTheOpenText`, `EnglishKeepsTheOpenText`, `ApplicationTextIsNotRestored`, `ReadOnlyTextGetsNoChange`, and `KeptTextIsConverted`. The build with the C++ core runs them for 智慧選字. `ClickClearsTheOpenFullCode` checks the full-code mode.
+
+The tests stop if the profile is not temporary. Use `scripts/test_isolated_profile.ps1`.
 
 `KeyTime` writes the time of a key in this mode and in the full-code mode with 智慧選字.

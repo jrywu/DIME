@@ -188,7 +188,7 @@ LimeStore::TwoKeyAction CDIME::_DecideTwoKey(UINT code, WCHAR wch)
     if (!_pCompositionProcessorEngine) return pass;
     const auto down = [](int key) { return (GetKeyState(key) & 0x8000) != 0; };
     LimeStore::TwoKeyState state = {};
-    state.open = _pCompositionProcessorEngine->GetVirtualKey(0);
+    state.open = _pComposition ? _pCompositionProcessorEngine->GetVirtualKey(0) : 0;
     state.text = !_smart.empty();
     state.page = _TwoKeyPage();
     state.opened = _smart.opened;
@@ -235,6 +235,7 @@ LimeStore::TwoKeyAction CDIME::_DecideTwoKey(UINT code, WCHAR wch)
 bool CDIME::_StartTwoKey(TfEditCookie ec, ITfContext* context)
 {
     if (_pComposition) return true;
+    _pCompositionProcessorEngine->PurgeVirtualKey();
     if (_candidateMode != CANDIDATE_MODE::CANDIDATE_NONE) _DeleteCandidateList(TRUE, context);
     _StartComposition(context, false);
     if (!_pComposition) return false;

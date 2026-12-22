@@ -1012,6 +1012,15 @@ HRESULT CDIME::_HandleCompositionDoubleSingleByte(TfEditCookie ec, _In_ ITfConte
 
 HRESULT CDIME::_HandleCompositionShiftEnglishInput(TfEditCookie ec, _In_ ITfContext *pContext, UINT code, WCHAR wch)
 {
+#ifdef DIME_TWO_CODE
+    // Shift 加空白由保留鍵送來，不經過一般按鍵的檢查。這個鍵不能完成字碼。
+    if (_pComposition && _UsesTwoKeys())
+    {
+        if (!_pCompositionProcessorEngine->GetVirtualKeyLength()) return _HandleTwoKey(ec, pContext, code, wch);
+        DoBeep(BEEP_TYPE::BEEP_WARNING);
+        return S_OK;
+    }
+#endif
     HRESULT hr = S_OK;
 
     const BOOL isCapsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0;

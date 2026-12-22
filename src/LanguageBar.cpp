@@ -1144,7 +1144,8 @@ void CDIME::OnSwitchedToFullShape()
 	_isFullShape = TRUE;
 	if(_IsComposing()) 
 	{
-		_EndComposition(_pContext);
+		// 和切換到英文相同，先送出智慧選字緩衝區內的文字。
+		_EndComposition(_pContext, !_smart.empty());
 	}
 	_DeleteCandidateList(FALSE,_pContext);
 	if (CConfig::GetDoubleSingleByteMode() != DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE)
@@ -1158,7 +1159,7 @@ void CDIME::OnSwitchedToHalfShape()
 	_isFullShape = FALSE;
 	if(_IsComposing()) 
 	{
-		_EndComposition(_pContext);
+		_EndComposition(_pContext, !_smart.empty());
 	}
 	_DeleteCandidateList(TRUE,_pContext);
 	if (CConfig::GetDoubleSingleByteMode() != DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE)

@@ -58,10 +58,14 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
     _pContext = nullptr;
     _pComposition = nullptr;
     _ResetCommitState();
+    const Smart::Buffer buffer = std::move(_smart);
+    const std::wstring display = std::move(_smartDisplay);
     _smart = {};
     lastReadingString.Set(nullptr,0);
     _smartDisplay.clear();
-    _RemoveDummyCompositionForComposing(ecWrite, pComposition);
+    if (_pCompositionProcessorEngine) _pCompositionProcessorEngine->PurgeVirtualKey();
+    _KeepSmartText(ecWrite, context, pComposition, buffer, display);
+    _ClearCompositionDisplayAttributes(ecWrite, context, pComposition);
     if (!_pComposition)
         _DeleteCandidateList(TRUE, context);
     pComposition->Release();
