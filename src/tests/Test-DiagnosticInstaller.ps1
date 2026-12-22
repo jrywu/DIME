@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $projectPath = Join-Path $repoRoot "src\DIME.vcxproj"
@@ -9,6 +9,8 @@ $project = Get-Content $projectPath -Raw
 $globals = Get-Content $globalsPath -Raw
 if (-not (Test-Path $builderPath)) { throw "Missing diagnostic builder: $builderPath" }
 $builder = Get-Content $builderPath -Raw
+
+$deploy = Get-Content (Join-Path $repoRoot "installer\deploy-wix-installer.ps1") -Raw
 
 $expected = @(
     "DIME.cpp", "ActiveLanguageProfileNotifySink.cpp", "ThreadMgrEventSink.cpp",
@@ -28,8 +30,12 @@ foreach ($token in @('GetCurrentProcessId()', 'GetCurrentThreadId()', 'GetModule
 }
 if ($globals -notmatch 'if \(!PathFileExists\(logDirectory\) &&') { throw "Logger directory creation is not guarded correctly" }
 
-foreach ($token in @('vswhere.exe', 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre', 'Microsoft.VisualStudio.Component.VC.Runtimes.ARM64EC.Spectre', '/p:Configuration=Release', '/p:RunCodeAnalysis=false', '/p:DiagnosticLogging=true', 'Push-Location $PSScriptRoot', '-SkipChecksumUpdate', 'DIME-Universal-logging.exe', 'DIME-Universal-logging.zip')) {
+foreach ($token in @('Push-Location $PSScriptRoot', '-SkipChecksumUpdate', '-DiagnosticLogging', 'DIME-Universal-logging.exe', 'DIME-Universal-logging.zip')) {
     if (-not $builder.Contains($token)) { throw "Builder missing $token" }
+}
+
+foreach ($token in @('/p:DimeRustSession=true', '/p:Configuration=Release', '/p:RunCodeAnalysis=false', '/p:DiagnosticLogging=true')) {
+    if (-not $deploy.Contains($token)) { throw "Deployment script missing $token" }
 }
 
 Write-Host "Diagnostic installer contract: PASS" -ForegroundColor Green

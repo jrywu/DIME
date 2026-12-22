@@ -24,7 +24,7 @@ DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) lookup, setting
 
 ### DIME 2.0 release
 
-The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. DIME 2.0 installers always include the Rust session. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
+The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
 
 The [file rename](#step-1-file-rename) is complete. The common LIME schema, the [Dayi shortcut table](#dayi-shortcut-table), and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
 
