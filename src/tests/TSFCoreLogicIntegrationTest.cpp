@@ -3020,7 +3020,11 @@ namespace DIMEIntegratedTests
                 L"%gen_inp\n%ename Test\n%selkey 1234567890\n%keyname begin\na\t\u65e5\nb\t\u6708\n%keyname end\n"
                 L"%chardef begin\nab\t\u4eba\nab\t\u5165\n%chardef end\n" };
             Table special{ L"dime-hidden-special.cin", L"%chardef begin\nba\t\u4eba\n%chardef end\n" };
-            RangeInput composition;
+            // An application accepts the text. The Rust session restores the buffer when the text fails.
+            struct Composition : RangeInput
+            {
+                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return S_OK; }
+            } composition;
             CComPtr<CDIME> ime;
             std::unique_ptr<CCompositionProcessorEngine> engine;
             Presenter* presenter = nullptr;
