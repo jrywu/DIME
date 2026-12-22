@@ -1004,6 +1004,28 @@ namespace DIMEIntegratedTests
             SameRows({L"@#e/at=" + last + L":1"});
         }
 
+        // A restore changes the generation of the data. A text that started before it teaches nothing.
+        TEST_METHOD(RestoreStopsLearningOfTheOpenText)
+        {
+            Host host;
+            host.Type(L"atat");
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+            Assert::AreEqual(SQLITE_OK, api.exec(db, "INSERT INTO metadata(key,value) VALUES('generation',1) ON CONFLICT(key) DO UPDATE SET value=value+1", nullptr, nullptr, nullptr));
+            api.close(db);
+            host.Type(L"[");
+            host.Press(VK_RETURN);
+            Assert::IsFalse(host.Composing());
+            SameRows({});
+            // The next text reads the new data and teaches again.
+            host.Clear();
+            host.Type(L"atat");
+            const Text chosen = host.Page()[1];
+            host.Type(L"[");
+            SameRows({L"@#e/at=" + chosen + L":1"});
+        }
+
         TEST_METHOD(EnterLearnsTheTextWithoutASelection)
         {
             Host host;

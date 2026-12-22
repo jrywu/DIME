@@ -97,7 +97,7 @@ A backup contains both settings of this mode and all learned rows. `scripts/test
 | 2.2 Long text | `LongTextSendsTheFirstPart` |
 | 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
 | 2.3 Insertion point and boundaries of a selection | `SelectionKeepsTheInsertionPoint` |
-| 2.3 Learning | `SelectionIsLearnedAtOnce`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `NoLearningInAPasswordField`, `SentTextIsOnlyForThisMode` |
+| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `NoLearningInAPasswordField`, `SentTextIsOnlyForThisMode` |
 | 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
 | 2.3 即時選字 off | `HiddenListOpensWithDown` |
 | 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |
