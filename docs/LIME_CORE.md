@@ -20,13 +20,13 @@ The core is in the public [lime-core repository](https://github.com/jrywu/lime-c
 | `DimeRustSelection=true` | Store, ranking, segmentation, and correction menus |
 | `DimeRustSession=true` | Store, selection engine, and desktop composition edits |
 
-DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) lookup, the Dayi shortcut rule, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
+DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) parsing, CIN lookup, the Dayi shortcut rule, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
 
 ### DIME 2.0 release
 
 The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
 
-The [file rename](#step-1-file-rename) is complete. The [Dayi shortcut table](#dayi-shortcut-table) is complete on its development branch. The rest of the common LIME schema and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
+The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The rest of the common LIME schema and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
 
 ### Open checks
 
@@ -230,11 +230,11 @@ Step 1 always leaves an unused `Phrase.db` in place. If step 2 adds cleanup, wai
 
 Upgrade LIME v105 in place under its existing `lime.db` name. Retain IM tables, `related` pairs, scores, and per-IM LD and QP preferences. Add `ngram`, model metadata, and missing maintenance tables. Do not count shortcut scores as independent word commits. Both products then use the same schema and upgrade procedure.
 
-### Dayi shortcut table
+### Dayi table
 
-DIME stores the generated Dayi three-code shortcuts in the `dayi` table in `lime.db`. It generates the table one time and uses it again in each process. The table replaces the former in-memory list and the planned trial database. Windows TTS lookup still supplies the native mappings, including the original four-code entries.
+The `dayi` table in `lime.db` holds the full Windows Dayi table and the generated three-code shortcuts. DIME imports the Windows TTS file one time. Each process then uses the table for all Dayi mapping lookups. It no longer scans the TTS text for each key press.
 
-For example, TTS supplies `1fg. → 詩`. The generator adds `1f. → 詩`. Only the second mapping goes into the `dayi` table.
+For example, TTS supplies `1fg. → 詩`. The generator adds `1f. → 詩`. Both mappings go into the `dayi` table.
 
 #### Schema
 
@@ -242,39 +242,74 @@ The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table 
 
 | Item | Content |
 |---|---|
-| `_id` | The TTS source order, from 1. A lookup sorts by `_id` in each code. |
-| `code` | The generated three-code key in lowercase, as in LIME |
-| `word` | One Big5 level 1 Han character |
-| `score`, `basescore` | 0. A new generation keeps a nonzero `score` if the same mapping remains. |
+| `_id` | The order of the rows, from 1. The TTS mappings are first, in source order. The generated shortcuts follow, in the source order of their four-code mappings. |
+| `code` | The key in lowercase, as in LIME |
+| `word` | The character |
+| `score`, `basescore` | 0. A new import keeps a nonzero `score` if the same mapping remains. |
 | `code3r`, `related` | NULL. `code3r` is for toneless phonetic lookup. |
-| `im` rows for `dayi` | `source`, `name`, `amount`, `version`, and `import` |
+| `im` rows for `dayi` | `source`, `name`, `imkeys`, `imkeynames`, `native`, `amount`, `version`, and `import` |
 
-`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-shortcut-1-490111-0ddbbf174435692e`. Increase the rule number in [PrepareDayiShortcuts](../src/TableDictionaryEngine.cpp) if the generation rule changes.
+`native` is the number of TTS mappings. `amount` is the number of TTS mappings and shortcuts together. A row is a TTS mapping if its `_id` is not more than `native`. A row is a generated shortcut if its `_id` is more than `native` and not more than `amount`. Later rows belong to the user. A new import keeps them. DIME does not show them.
 
-#### Generation and lookup
+`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-dayi-1-490111-0ddbbf174435692e`. Increase the rule number in [PrepareDayiTable](../src/TableDictionaryEngine.cpp) if the import rule changes.
 
-The rule is `ABCD → ABD`. It applies to single Big5 level 1 Han characters in the TTS `[Text]` section. Custom CIN tables do not change. DIME applies the rule. The core functions in `src/rust/src/dayi.rs` write and read the table.
+The current Windows file gives 23,254 mappings. It gives 3,791 shortcuts. The table does not store 105 shortcuts that repeat a mapping with the same code and character. The table has 26,940 rows.
+
+#### How LIME reads the rows
+
+This description comes from the LIME v105 source code. LIME did not run with this database.
+
+- LIME ignores the `im` title `native`, so it reads each shortcut as a usual mapping.
+- An exact search in LIME sorts by score and then by `_id`. With equal scores, the shortcuts follow the TTS mappings of the same code. This order is the same as in DIME.
+- A prefix search and a reverse lookup in LIME also show the shortcut rows. DIME excludes them.
+- A LIME export writes the shortcuts as usual rows. A later import of that file has no `dime-dayi-` version. DIME then treats the table as a user table and does not change it.
+
+#### Data that stays in the TTS file
+
+| Data | Reason |
+|---|---|
+| `[Phrase]` | DIME uses these phrases for the words after a commit. The applicable LIME table is `related`. All input methods share it, and it holds learned pairs. An import would change predictions in other input methods. |
+| `[Symbol]` | These rows have codes that start with `=`. In the `dayi` table, they would change the results for the key `=`. |
+| `[Radical]` | DIME reads the key names when it loads the settings. The table has a copy in `imkeys` and `imkeynames` for LIME. |
+| Settings sections | DIME reads the settings when it loads the file. |
+
+DIME releases the text of the file when the table is ready. If the user opens the phrase or symbol list, DIME loads the file again without the `[Text]` section. If a lookup falls back to the file, DIME loads the complete file.
+
+DIME reads the file one time in each process to calculate the version. Then each lookup compares only the file time. A changed file time makes DIME use the file until the next activation checks the content.
+
+#### User `Dayi.cin`
+
+A user can load `%APPDATA%/DIME/Dayi.cin`. The project owner decided on 2026-12-22 that this file does not go into `lime.db`. DIME reads the file directly and does not generate shortcuts for it. DIME does not read or change the `dayi` table during that time. If the user removes the file, DIME uses the `dayi` table again.
+
+#### Import and lookup
+
+The shortcut rule is `ABCD → ABD`. It applies to single Big5 level 1 Han characters in the TTS `[Text]` section. DIME parses the file with the same parser as the file scan and applies the rule. The core functions in `src/rust/src/dayi.rs` write and read the table.
 
 | Case | Result |
 |---|---|
-| New profile | DIME copies the seed and generates the table when the user activates Dayi. |
+| New profile | DIME copies the seed and imports the table when the user activates Dayi. |
 | Existing profile | DIME adds the tables and the rows. All other data stays. |
+| A table with a `dime-shortcut-` version | This former table holds only the shortcuts. DIME replaces it with the full table in one transaction. |
 | Same source | DIME compares the version and does not write. |
-| Changed source | The next process that loads the source replaces the rows. A process with the old source uses its own source text. |
-| Interrupted generation | The rows and the version are in one transaction. SQLite restores the previous state. The next activation generates the table. |
-| Two processes | One process writes. The other process finds the same version or uses its source text until its next activation. |
-| A `dayi` table without a generated version | The table belongs to the user. DIME does not change it. |
+| Changed source | The next activation replaces the rows. A process with the old source stops using the table when its version does not match. |
+| Interrupted import | The rows and the version are in one transaction. SQLite restores the previous state. The next activation imports the table. |
+| Two processes | One process writes. The other process finds the same version, or uses the file until its next activation. |
+| A `dayi` table without a host version | The table belongs to the user. DIME does not change it. |
+| A reverse lookup from another input method | DIME opens an existing table read-only. It does not create or import a table. |
 
-DIME scans the loaded TTS text for the typed code if it cannot use the table. It does not build a list. The candidates are the same. This applies to these cases:
+Exact, prefix, incremental, wildcard, and reverse lookup use the table. Only the exact lookup of a three-key code reads the shortcut rows. Prefix, wildcard, and four-key lookups do not return them.
+
+DIME scans the loaded TTS text if it cannot use the table. The candidates are the same. This applies to these cases:
 
 - An AppContainer process. It cannot read the personal database.
 - A profile that still uses `Phrase.db`. DIME does not open the file for this purpose, so that the rename can continue.
 - A locked, missing, or unreadable database.
+- A TTS file with lowercase letters, wildcard characters, or characters outside ASCII in its codes. The LIME table does not keep this information.
 - A build with the C++ core, and DIME Settings.
 
-The candidate order did not change. Custom candidates are first. Native exact matches, generated shortcuts, and longer hints follow. DIME removes duplicate candidates. Four-code input and wildcard input do not use the table.
+The candidate order did not change. Custom candidates are first or last, as the user selected. TTS exact matches, generated shortcuts, and longer hints follow each other in this order. DIME removes duplicate candidates.
 
-See the [comparison and measurements](#dayi-shortcut-table-results).
+See the [comparison and measurements](#dayi-table-results).
 
 ### When a release supplies a newer database
 

@@ -153,7 +153,7 @@ if ($LASTEXITCODE) { throw 'Check test_binding.ps1' }
 
 `test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_binding.ps1` is in the Rust core submodule. It checks the C interface and repeated library loading.
 
-[compare_dayi_shortcuts.ps1](../scripts/compare_dayi_shortcuts.ps1) compares every Dayi candidate list with a baseline commit. It uses temporary profiles. See the [Dayi results](LIME_CORE.md#dayi-shortcut-table-results).
+[compare_dayi_table.ps1](../scripts/compare_dayi_table.ps1) compares every Dayi candidate list with a baseline commit. It uses temporary profiles. With `-Package`, it builds three versions for [measure_dayi_table.ps1](../scripts/measure_dayi_table.ps1). See the [Dayi results](LIME_CORE.md#dayi-table-results).
 
 To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](LIME_CORE.md#2-test-contract) for the required evidence.
 
