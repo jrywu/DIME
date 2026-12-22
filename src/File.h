@@ -53,6 +53,8 @@ public:
 	_Ret_maybenull_
 	virtual const WCHAR *GetReadBufferPointer(_Inout_opt_ BOOL *fileReloaded = nullptr);
 	DWORD_PTR GetFileSize() { return _fileSize;}
+    // 回傳已載入的內容，不檢查檔案是否更新。候選字指向這個緩衝區時使用。
+    const WCHAR* LoadedText() const { return _pReadBuffer; }
 
 	LPCWSTR GetFileName() { return _pFileName;}
 	BOOL IsFileUpdated();

@@ -37,7 +37,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "File.h"
 #include "Define.h"
 #include "BaseStructure.h"
+#include <memory>
+#include <set>
+#include <string>
 
+namespace Smart { class Model; }
 class CDIME;
 class CTableDictionaryEngine
 {
@@ -70,6 +74,10 @@ public:
 	VOID CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     VOID CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     void AppendDayiShortcuts(const CStringRange& code, CDIMEArray<CCandidateListItem>* items, UINT firstMain);
+    // 在 lime.db 產生或沿用大易三碼簡碼。資料庫無法使用時回傳 false，查詢改為掃描碼表。
+    bool PrepareDayiShortcuts();
+    // Big5 碼表包含相同的常用字，沿用主碼表的資料庫連線。
+    void ShareDayiShortcuts(const CTableDictionaryEngine& main);
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
@@ -87,9 +95,13 @@ public:
     static UINT MaxCodeLength(_In_reads_opt_(count) const WCHAR* text, size_t count);
 
 private:
-    struct DayiShortcut { WCHAR key[3]; WCHAR value; };
-    std::vector<DayiShortcut> _dayiShortcuts;
-    void BuildDayiShortcuts();
+    bool _hasDayiShortcuts = false;
+    std::shared_ptr<Smart::Model> _dayiModel;
+    std::wstring _dayiVersion;
+    // 候選字只保存指標。這裡保存查過的簡碼文字，讓指標在重新載入碼表前有效。
+    std::set<std::wstring> _dayiText;
+    template<class Visit> void ScanDayiShortcuts(Visit visit) const;
+    std::wstring DayiShortcutWords(const WCHAR* key);
     UINT _maxCodeLength = 0;
 
 	CFile* _pDictionaryFile;

@@ -37,6 +37,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "DictionarySearch.h"
 #include <algorithm>
 #include "DIME.h"
+#ifdef DIME_RUST_STORE
+#include "SmartSelection.h"
+#endif
 
 
 CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDictionaryFile, _In_ DICTIONARY_TYPE dictionaryType )
@@ -70,7 +73,7 @@ CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDiction
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings)
 {
-    if (!_dayiShortcuts.empty() && pKeyCode->GetLength() == 3 && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    if (_hasDayiShortcuts && pKeyCode->GetLength() == 3 && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
     {
         CDIMEArray<CCandidateListItem> candidates;
         CollectWord(pKeyCode, &candidates);
@@ -269,9 +272,11 @@ VOID CTableDictionaryEngine::CollectWordFromConvertedString(_In_ CStringRange *p
 	
 }
 
-void CTableDictionaryEngine::BuildDayiShortcuts()
+// 依碼表順序列出每個三碼簡碼。
+template<class Visit>
+void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
 {
-    const WCHAR* cursor = _pDictionaryFile->GetReadBufferPointer();
+    const WCHAR* cursor = _pDictionaryFile->LoadedText();
     if (!cursor) return;
     const WCHAR* end = cursor + _pDictionaryFile->GetFileSize() / sizeof(WCHAR);
     bool inText = false;
@@ -290,12 +295,87 @@ void CTableDictionaryEngine::BuildDayiShortcuts()
         }
         // Windows TTS 的四碼單字格式為 "ABCD"="字"。只取常用字的第一、二、四碼。
         if (!inText || length != 10 || line[0] != L'"' || wmemcmp(line + 5, L"\"=\"", 3) != 0 ||
-            line[9] != L'"' || !CMemoryFile::IsOriginalBig5Han(line[8], true))
+            line[9] != L'"')
             continue;
-        _dayiShortcuts.push_back({{line[1], line[2], line[4]}, line[8]});
+        const WCHAR key[] = { line[1], line[2], line[4] };
+        visit(key, line[8]);
     }
-    std::stable_sort(_dayiShortcuts.begin(), _dayiShortcuts.end(),
-        [](const DayiShortcut& a, const DayiShortcut& b) { return wmemcmp(a.key, b.key, 3) < 0; });
+}
+
+#ifdef DIME_RUST_STORE
+// LIME 的字碼使用小寫。
+static std::wstring DayiCode(const WCHAR* key)
+{
+    std::wstring code(key, 3);
+    for (auto& ch : code) if (ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
+    return code;
+}
+#endif
+
+bool CTableDictionaryEngine::PrepareDayiShortcuts()
+{
+#ifdef DIME_RUST_STORE
+    if (!_hasDayiShortcuts) return false;
+    if (_dayiModel) return true;
+    try
+    {
+        // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案，也不加入碼表。
+        if (Smart::inAppContainer()) return false;
+        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+        bool legacy = false;
+        if (directory.empty()) return false;
+        Smart::profileDatabase(directory, legacy);
+        if (legacy) return false;
+
+        const WCHAR* text = _pDictionaryFile->LoadedText();
+        if (!text) return false;
+        // 版本包含產生規則和來源內容。任一項改變時重新產生。
+        const size_t size = _pDictionaryFile->GetFileSize() / sizeof(WCHAR);
+        unsigned long long hash = 14695981039346656037ull;
+        for (size_t i = 0; i < size; ++i) hash = (hash ^ text[i]) * 1099511628211ull;
+        WCHAR version[64];
+        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-shortcut-1-%zu-%016llx", size, hash))) return false;
+
+        auto model = std::make_shared<Smart::Model>();
+        if (!*model) return false;
+        if (!model->dayiReady(version))
+        {
+            Smart::Pairs rows;
+            ScanDayiShortcuts([&](const WCHAR* key, WCHAR value) {
+                // 查詢先把字碼轉成大寫。含小寫字母的字碼無法查到。
+                for (int i = 0; i < 3; ++i) if (key[i] != static_cast<WCHAR>(towupper(key[i]))) return;
+                if (CMemoryFile::IsOriginalBig5Han(value, true)) rows.emplace_back(DayiCode(key), std::wstring(1, value));
+            });
+            const WCHAR* path = _pDictionaryFile->GetFileName();
+            const WCHAR* name = path ? wcsrchr(path, L'\\') : nullptr;
+            // 其他程序正在寫入時，下次啟用輸入法再試。
+            if (!model->storeDayi(version, name ? name + 1 : L"", rows)) return false;
+        }
+        _dayiVersion = version;
+        _dayiModel = std::move(model);
+        return true;
+    }
+    catch (...) {}
+#endif
+    return false;
+}
+
+void CTableDictionaryEngine::ShareDayiShortcuts(const CTableDictionaryEngine& main)
+{
+    _dayiModel = main._dayiModel;
+    _dayiVersion = main._dayiVersion;
+}
+
+std::wstring CTableDictionaryEngine::DayiShortcutWords(const WCHAR* key)
+{
+    std::wstring words;
+#ifdef DIME_RUST_STORE
+    if (_dayiModel && _dayiModel->dayiWords(_dayiVersion, DayiCode(key), words)) return words;
+#endif
+    ScanDayiShortcuts([&](const WCHAR* found, WCHAR value) {
+        if (wmemcmp(found, key, 3) == 0 && CMemoryFile::IsOriginalBig5Han(value, true)) words += value;
+    });
+    return words;
 }
 
 // 掃描 CIN 文字的 %chardef 區段，回傳最長的字碼長度。滿碼自動上字用這個長度判斷滿碼。
@@ -341,21 +421,20 @@ UINT CTableDictionaryEngine::MaxCodeLength(_In_reads_opt_(count) const WCHAR* te
 void CTableDictionaryEngine::AppendDayiShortcuts(const CStringRange& code,
     CDIMEArray<CCandidateListItem>* items, UINT firstMain)
 {
-    if (_dayiShortcuts.empty() || code.GetLength() != 3 || _searchSection != SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    if (!_hasDayiShortcuts || code.GetLength() != 3 || _searchSection != SEARCH_SECTION::SEARCH_SECTION_TEXT)
         return;
     WCHAR key[3];
     for (int i = 0; i < 3; ++i) key[i] = towupper(code.Get()[i]);
-    auto it = std::lower_bound(_dayiShortcuts.begin(), _dayiShortcuts.end(), key,
-        [](const DayiShortcut& entry, const WCHAR* k) { return wmemcmp(entry.key, k, 3) < 0; });
-    if (it == _dayiShortcuts.end() || wmemcmp(it->key, key, 3) != 0) return;
+    const std::wstring words = DayiShortcutWords(key);
+    if (words.empty()) return;
 
-    for (; it != _dayiShortcuts.end() && wmemcmp(it->key, key, 3) == 0; ++it)
+    for (const WCHAR value : words)
     {
         UINT i = 0;
         for (; i < items->Count(); ++i)
         {
             const auto& text = items->GetAt(i)->_ItemString;
-            if (text.GetLength() == 1 && *text.Get() == it->value) break;
+            if (text.GetLength() == 1 && *text.Get() == value) break;
         }
         if (i < items->Count())
         {
@@ -364,8 +443,9 @@ void CTableDictionaryEngine::AppendDayiShortcuts(const CStringRange& code,
         }
         auto* item = items->Append();
         if (!item) return;
-        item->_ItemString.Set(&it->value, 1);
-        item->_FindKeyCode.Set(it->key, 3);
+        const std::wstring& stored = *_dayiText.insert(std::wstring(key, 3) + value).first;
+        item->_ItemString.Set(stored.c_str() + 3, 1);
+        item->_FindKeyCode.Set(stored.c_str(), 3);
     }
 
     // 同步組字時，原有三碼字和簡碼排在四碼提示之前。保留自建詞庫的優先順序。
@@ -393,9 +473,9 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
 	{
 		_sortedCIN = TRUE;
 	}
-    _dayiShortcuts.clear();
-    if (imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY)
-        BuildDayiShortcuts();
+    _dayiText.clear();
+    _dayiModel.reset();
+    _hasDayiShortcuts = imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY;
     _maxCodeLength = 0;
     if (imeMode == IME_MODE::IME_MODE_GENERIC && _dictionaryType == DICTIONARY_TYPE::CIN_DICTIONARY)
     {

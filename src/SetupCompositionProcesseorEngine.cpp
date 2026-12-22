@@ -120,7 +120,10 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 	_pBig5TableDictionaryEngine[slot] = new (std::nothrow) CTableDictionaryEngine(
 		locale, _pBig5TableDictionaryFile[slot], _pTableDictionaryEngine[slot]->GetDictionaryType());
 	if (_pBig5TableDictionaryEngine[slot])
+	{
 		_pBig5TableDictionaryEngine[slot]->ParseConfig(imeMode);
+		_pBig5TableDictionaryEngine[slot]->ShareDayiShortcuts(*_pTableDictionaryEngine[slot]);
+	}
 }
 
 //+---------------------------------------------------------------------------
@@ -353,6 +356,11 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 			}
 		}
 	}
+
+	// 只有使用中的大易輸入法需要三碼簡碼。反查和其他輸入法不開啟資料庫。
+	if (imeMode == IME_MODE::IME_MODE_DAYI && imeMode == Global::imeMode && _pTableDictionaryEngine[(UINT)imeMode] &&
+		_pTableDictionaryEngine[(UINT)imeMode]->PrepareDayiShortcuts() && _pBig5TableDictionaryEngine[(UINT)imeMode])
+		_pBig5TableDictionaryEngine[(UINT)imeMode]->ShareDayiShortcuts(*_pTableDictionaryEngine[(UINT)imeMode]);
 
 	// Config-change path: if neither of the loading branches above called
 	// SetupBig5Engine (dictionary file was already loaded and unchanged on disk,
