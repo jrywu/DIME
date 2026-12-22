@@ -62,9 +62,10 @@ try {
         $out = "$work\$variant"
         New-Item -ItemType Directory $out | Out-Null
         $response = @('/nologo /O2 /MT /MP8 /std:c++17 /EHsc /utf-8 /W3 /DUNICODE /D_UNICODE /DNDEBUG /DDIME_UNIT_TESTING',
-            '/DLIME_UNIT_TESTING /DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION',
+            '/DLIME_UNIT_TESTING /DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION /DDIME_TWO_CODE',
             "/I`"$tree\src`"")
-        $response += $sources | ForEach-Object { "`"$tree\src\$_`"" }
+        # An older version does not have every source file of the current project.
+        $response += $sources | Where-Object { Test-Path "$tree\src\$_" } | ForEach-Object { "`"$tree\src\$_`"" }
         $response += "`"$repo\src\tests\RustParity\dayi_parity.cpp`""
         $response += "/Fo`"$out\\`"", "/Fe`"$out\dayi_parity.exe`"", '/link /SUBSYSTEM:CONSOLE', "`"$out\lime_core.lib`"",
             'user32.lib gdi32.lib advapi32.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib comctl32.lib shlwapi.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib'
