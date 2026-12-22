@@ -253,7 +253,7 @@ private:
 
 	//for probing the composition range to get correct caret position
 	
-    void _StartComposition(_In_ ITfContext *pContext);
+    void _StartComposition(_In_ ITfContext *pContext, bool reloadConfig = true);
     void _EndComposition(_In_opt_ ITfContext *pContext, bool commitSmart = false);
     friend class CEndCompositionEditSession;
     friend class CKeyHandlerEditSession;

@@ -326,6 +326,9 @@ BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen)
             target = window;
         }
     }
+    // Record why a key goes to the application. A diagnostic log needs these values.
+    debugPrint(L"CDIME::_ReadKeyboardState() valid = %d, disabled = %d, empty = %d, isOpen = %d, target = %p",
+        valid, disabled, empty, isOpen, target);
     if (context) context->Release();
     if (focus) focus->Release();
     if (!valid)
