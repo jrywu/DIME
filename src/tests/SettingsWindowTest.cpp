@@ -1,0 +1,453 @@
+﻿// SettingsWindowTest.cpp - Hidden options in the real settings window.
+//
+// The tests give the DPI to the layout code through CConfig::SetGetDpiForMonitor and select the theme by
+// replacing imports of this test DLL only. They do not change the display settings or the system theme.
+//
+// The window writes tables to %APPDATA%\DIME, so the tests run only with an isolated profile.
+// scripts/test_isolated_profile.ps1 sets that up. Set DIME_TEST_PICTURE_DIR to also save pictures.
+
+#include "pch.h"
+#include "CppUnitTest.h"
+#include <commctrl.h>
+#include <gdiplus.h>
+#include <userenv.h>
+#include "..\DIMESettings\SettingsWindow.h"
+
+#pragma comment(lib, "userenv.lib")
+
+using namespace Microsoft::VisualStudio::CppUnitTestFramework;
+
+namespace
+{
+    UINT g_dpi = 96;
+    bool g_dark = false;
+    // The earlier import addresses. A replacement must call these, because a direct call goes through
+    // the replaced import and calls the replacement again.
+    void* g_imports[3] = {};
+
+    HRESULT WINAPI TestDpiForMonitor(HMONITOR, MONITOR_DPI_TYPE, UINT* x, UINT* y)
+    {
+        *x = *y = g_dpi;
+        return S_OK;
+    }
+    bool WINAPI TestShouldAppsUseDarkMode() { return g_dark; }
+
+    FARPROC WINAPI TestGetProcAddress(HMODULE module, LPCSTR name)
+    {
+        // uxtheme ordinal 132 is ShouldAppsUseDarkMode.
+        if (name == MAKEINTRESOURCEA(132) && module == GetModuleHandleW(L"uxtheme.dll"))
+            return reinterpret_cast<FARPROC>(TestShouldAppsUseDarkMode);
+        return reinterpret_cast<decltype(&GetProcAddress)>(g_imports[0])(module, name);
+    }
+    // The window position is stored in HKCU, which a temporary profile does not redirect.
+    LSTATUS APIENTRY TestRegCreateKeyExW(HKEY root, LPCWSTR key, DWORD reserved, LPWSTR type, DWORD options,
+        REGSAM access, const LPSECURITY_ATTRIBUTES security, PHKEY result, LPDWORD disposition)
+    {
+        if (key && !_wcsicmp(key, L"SOFTWARE\\DIME\\SettingsUI")) return ERROR_ACCESS_DENIED;
+        return reinterpret_cast<decltype(&RegCreateKeyExW)>(g_imports[1])(root, key, reserved, type, options, access,
+            security, result, disposition);
+    }
+    LSTATUS APIENTRY TestRegGetValueW(HKEY root, LPCWSTR key, LPCWSTR value, DWORD flags, LPDWORD type,
+        PVOID data, LPDWORD size)
+    {
+        if (key && !_wcsicmp(key, L"SOFTWARE\\DIME\\SettingsUI")) return ERROR_FILE_NOT_FOUND;
+        return reinterpret_cast<decltype(&RegGetValueW)>(g_imports[2])(root, key, value, flags, type, data, size);
+    }
+
+    // Windows limits a window to the screen size. The high DPI cases can need a larger window.
+    WNDPROC g_windowProc = nullptr;
+    LRESULT CALLBACK LargeWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+    {
+        const LRESULT result = CallWindowProcW(g_windowProc, window, message, wParam, lParam);
+        if (message == WM_GETMINMAXINFO)
+            reinterpret_cast<MINMAXINFO*>(lParam)->ptMaxTrackSize = { 8000, 8000 };
+        return result;
+    }
+
+    HMODULE ThisModule()
+    {
+        HMODULE module = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&g_dpi), &module);
+        return module;
+    }
+
+    // Replace one import of this DLL. Returns the earlier address.
+    void* ReplaceImport(const char* function, void* replacement)
+    {
+        auto base = reinterpret_cast<BYTE*>(ThisModule());
+        auto nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        const auto& directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+        for (auto library = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + directory.VirtualAddress);
+            library->Name; ++library)
+        {
+            auto names = reinterpret_cast<IMAGE_THUNK_DATA*>(base + library->OriginalFirstThunk);
+            auto slots = reinterpret_cast<IMAGE_THUNK_DATA*>(base + library->FirstThunk);
+            for (; names->u1.AddressOfData; ++names, ++slots)
+            {
+                if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
+                auto import = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + names->u1.AddressOfData);
+                if (strcmp(import->Name, function)) continue;
+                void* previous = reinterpret_cast<void*>(slots->u1.Function);
+                DWORD protection = 0;
+                VirtualProtect(&slots->u1.Function, sizeof(void*), PAGE_READWRITE, &protection);
+                slots->u1.Function = reinterpret_cast<ULONG_PTR>(replacement);
+                VirtualProtect(&slots->u1.Function, sizeof(void*), protection, &protection);
+                return previous;
+            }
+        }
+        return nullptr;
+    }
+
+    // True when %APPDATA% is not the folder of the signed-in user. The environment does not change
+    // the folder that GetUserProfileDirectoryW returns.
+    bool ProfileIsIsolated()
+    {
+        WCHAR appData[MAX_PATH] = {}, profile[MAX_PATH] = {};
+        DWORD length = MAX_PATH;
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+        const BOOL found = GetUserProfileDirectoryW(token, profile, &length);
+        CloseHandle(token);
+        if (!found || FAILED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) return false;
+        return _wcsicmp(appData, (std::wstring(profile) + L"\\AppData\\Roaming").c_str()) != 0;
+    }
+}
+
+namespace DIMEIntegratedTests
+{
+    TEST_CLASS(SettingsWindowTest)
+    {
+        // Runs the settings window on its own thread, with its own settings file.
+        class Window
+        {
+            std::thread thread;
+            HANDLE done = nullptr;
+            WCHAR previousPath[MAX_PATH] = {};
+            WCHAR settings[MAX_PATH] = {};
+            IME_MODE previousMode = CConfig::_imeMode;
+            _T_GetDpiForMonitor previousDpi = CConfig::_GetDpiForMonitor;
+
+        public:
+            HWND main = nullptr;
+            HWND content = nullptr;
+            SettingsWindow::WindowData* data = nullptr;
+            const UINT dpi;
+
+            Window(UINT testDpi, bool dark, int width, int height) : dpi(testDpi)
+            {
+                g_dpi = testDpi;
+                g_dark = dark;
+                WCHAR folder[MAX_PATH] = {};
+                GetTempPathW(MAX_PATH, folder);
+                GetTempFileNameW(folder, L"dim", 0, settings);
+                DeleteFileW(settings);
+                wcscpy_s(previousPath, CConfig::_pwszINIFileName);
+                wcscpy_s(CConfig::_pwszINIFileName, settings);
+                CConfig::_imeMode = IME_MODE::IME_MODE_ARRAY;
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
+                CConfig::SetGetDpiForMonitor(TestDpiForMonitor);
+                g_imports[0] = ReplaceImport("GetProcAddress", TestGetProcAddress);
+                g_imports[1] = ReplaceImport("RegCreateKeyExW", TestRegCreateKeyExW);
+                g_imports[2] = ReplaceImport("RegGetValueW", TestRegGetValueW);
+                Assert::IsNotNull(g_imports[0]);
+                Assert::IsNotNull(g_imports[1]);
+                Assert::IsNotNull(g_imports[2]);
+
+                thread = std::thread([] {
+                    CoInitialize(nullptr);
+                    SettingsWindow::Run(ThisModule(), SW_SHOWNOACTIVATE, IME_MODE::IME_MODE_ARRAY);
+                    CoUninitialize();
+                });
+                done = thread.native_handle();
+                // The window thread makes COM calls before it shows the window. This thread may own a
+                // single-threaded apartment, so it must pump messages while it waits.
+                for (int i = 0; i < 400 && !(main && IsWindowVisible(main)); ++i)
+                {
+                    Pump(50);
+                    main = FindOwnWindow();
+                }
+                if (!main || !IsWindowVisible(main))
+                {
+                    thread.detach();
+                    RestoreImports();
+                    Assert::Fail(L"The settings window did not open");
+                }
+                content = GetDlgItem(main, 2000);
+                data = reinterpret_cast<SettingsWindow::WindowData*>(GetWindowLongPtrW(main, GWLP_USERDATA));
+                g_windowProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(main, GWLP_WNDPROC,
+                    reinterpret_cast<LONG_PTR>(LargeWindowProc)));
+                Resize(width, height);
+            }
+
+            ~Window()
+            {
+                PostMessageW(main, WM_CLOSE, 0, 0);
+                while (MsgWaitForMultipleObjects(1, &done, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1)
+                    Pump(0);
+                thread.join();
+                RestoreImports();
+                CConfig::_GetDpiForMonitor = previousDpi;
+                CConfig::_imeMode = previousMode;
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                wcscpy_s(CConfig::_pwszINIFileName, previousPath);
+                DeleteFileW(settings);
+            }
+
+            static void RestoreImports()
+            {
+                const char* names[3] = { "GetProcAddress", "RegCreateKeyExW", "RegGetValueW" };
+                for (int i = 0; i < 3; ++i) ReplaceImport(names[i], g_imports[i]);
+            }
+
+            static void Pump(DWORD milliseconds)
+            {
+                Sleep(milliseconds);
+                MSG message = {};
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+
+            static HWND FindOwnWindow()
+            {
+                for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, SETTINGS_WND_CLASS, nullptr)) != nullptr;)
+                {
+                    DWORD process = 0;
+                    GetWindowThreadProcessId(h, &process);
+                    if (process == GetCurrentProcessId()) return h;
+                }
+                return nullptr;
+            }
+
+            int S(int value) const { return MulDiv(value, dpi, 96); }
+            int Pitch() const { return S(g_geo.childRowH) + 1; }
+
+            // Width and height are in 96 DPI units.
+            void Resize(int width, int height)
+            {
+                SetWindowPos(main, nullptr, 0, 0, S(width), S(height), SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            HWND Control(SettingsControlId id) const { return SettingsWindow::FindControl(data, id); }
+
+            void Select(SettingsControlId id, int index)
+            {
+                HWND combo = Control(id);
+                Assert::IsNotNull(combo);
+                SendMessageW(combo, CB_SETCURSEL, index, 0);
+                SendMessageW(content, WM_COMMAND, MAKEWPARAM(3000 + id, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
+            }
+            void Click(int x, int y) { SendMessageW(content, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y)); }
+            void Scroll(bool toEnd)
+            {
+                for (int i = 0; i < 80; ++i) SendMessageW(content, WM_VSCROLL, toEnd ? SB_LINEDOWN : SB_LINEUP, 0);
+            }
+
+            std::vector<const LayoutRow*> ShownRows() const
+            {
+                std::vector<const LayoutRow*> rows;
+                int count = 0;
+                const LayoutCard* cards = GetIMEPageLayout(&count);
+                for (int c = 0; c < count; ++c)
+                {
+                    if (cards[c].action != RowAction::ExpandSection || !data->cardExpanded[c]) continue;
+                    for (int r = 0; r < cards[c].rowCount; ++r)
+                        if (IsRowShown(cards[c].rows[r], SM_MODE_ARRAY, data->snapshot))
+                            rows.push_back(&cards[c].rows[r]);
+                }
+                return rows;
+            }
+            // Index of a shown row, or -1.
+            int RowIndex(SettingsControlId id) const
+            {
+                const auto rows = ShownRows();
+                for (size_t i = 0; i < rows.size(); ++i)
+                    if (rows[i]->id == id) return static_cast<int>(i);
+                return -1;
+            }
+            // Top of a control in page coordinates, which do not depend on the scroll position.
+            int PageTop(SettingsControlId id) const
+            {
+                RECT rc = {};
+                GetWindowRect(Control(id), &rc);
+                MapWindowPoints(nullptr, content, reinterpret_cast<POINT*>(&rc), 2);
+                return rc.top + data->scrollPos;
+            }
+            void ClickRow(SettingsControlId id)
+            {
+                const int index = RowIndex(id);
+                Assert::IsTrue(index >= 0, L"The row to click is hidden");
+                const int y = PageTop(CTRL_PRESELECT_CANDIDATE) - data->scrollPos + S(g_geo.ctrlHeight) / 2
+                    + index * Pitch();
+                Click(S(200), y);
+            }
+
+            // Every shown control is on its own row, rows have one pitch, and hidden controls stay hidden.
+            void CheckRows(const wchar_t* state)
+            {
+                Scroll(false);
+                const auto rows = ShownRows();
+                const int first = PageTop(CTRL_PRESELECT_CANDIDATE);
+                for (size_t i = 0; i < rows.size(); ++i)
+                {
+                    if (rows[i]->type != RowType::ComboBox && rows[i]->type != RowType::Edit) continue;
+                    Assert::IsTrue(IsWindowVisible(Control(rows[i]->id)) != FALSE, state);
+                    Assert::AreEqual(first + static_cast<int>(i) * Pitch(), PageTop(rows[i]->id), state);
+                }
+                for (const auto& control : data->controlHandles)
+                {
+                    const bool applies = SettingsModel::OptionApplies(control.id, data->snapshot);
+                    Assert::AreEqual(!applies, control.hidden, state);
+                    if (!applies) Assert::IsFalse(IsWindowVisible(control.hWnd) != FALSE, state);
+                }
+                RECT client = {};
+                GetClientRect(content, &client);
+                Assert::AreEqual(max(0, data->totalContentHeight - static_cast<int>(client.bottom)), data->scrollMax, state);
+            }
+
+            // The page height without the rows. It must be the same in every state.
+            int FrameHeight() const
+            {
+                return data->totalContentHeight - static_cast<int>(ShownRows().size()) * Pitch();
+            }
+
+            void Picture(const wchar_t* name)
+            {
+                WCHAR folder[MAX_PATH] = {};
+                if (!GetEnvironmentVariableW(L"DIME_TEST_PICTURE_DIR", folder, MAX_PATH)) return;
+                RedrawWindow(main, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+                Sleep(200);
+                RECT rc = {};
+                GetWindowRect(main, &rc);
+                HDC screen = GetDC(nullptr);
+                HDC memory = CreateCompatibleDC(screen);
+                HBITMAP bitmap = CreateCompatibleBitmap(screen, rc.right - rc.left, rc.bottom - rc.top);
+                HGDIOBJ previous = SelectObject(memory, bitmap);
+                PrintWindow(main, memory, 2);   // PW_RENDERFULLCONTENT
+                SelectObject(memory, previous);
+                {
+                    const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
+                    Gdiplus::Bitmap image(bitmap, nullptr);
+                    WCHAR path[MAX_PATH] = {};
+                    StringCchPrintfW(path, MAX_PATH, L"%s\\%s.png", folder, name);
+                    Assert::IsTrue(image.Save(path, &png) == Gdiplus::Ok, path);
+                }
+                DeleteObject(bitmap);
+                DeleteDC(memory);
+                ReleaseDC(nullptr, screen);
+            }
+        };
+
+        // Set the four states of the hidden rows. The indexes are the combo box indexes.
+        static constexpr int kManual = 0, kSmart = 2, kBig5 = 0, kExtA = 1;
+
+        // Go through the four states and check the rows in each one.
+        static void CheckStates(Window& window, const std::wstring& pictures)
+        {
+            const auto picture = [&](const wchar_t* state) {
+                if (pictures.empty()) return;
+                window.Scroll(false);
+                window.Picture((pictures + state + L"-top").c_str());
+                window.Scroll(true);
+                window.Picture((pictures + state + L"-bottom").c_str());
+            };
+            window.Select(CTRL_PRESELECT_CANDIDATE, kManual);
+            window.Select(CTRL_ARRAY_SCOPE, kExtA);
+            window.CheckRows(L"manual, Unicode");
+            const int frame = window.FrameHeight();
+
+            window.Select(CTRL_PRESELECT_CANDIDATE, kSmart);
+            window.CheckRows(L"smart, Unicode");
+            Assert::AreEqual(frame, window.FrameHeight(), L"gap after smart selection");
+            picture(L"smart-array");
+
+            window.Select(CTRL_PRESELECT_CANDIDATE, kManual);
+            window.Select(CTRL_ARRAY_SCOPE, kBig5);
+            window.CheckRows(L"manual, Big5");
+            Assert::AreEqual(frame, window.FrameHeight(), L"gap with Big5");
+
+            window.Scroll(true);
+            window.ClickRow(CTRL_ARRAY_AUTO_COMMIT);
+            Assert::IsTrue(window.data->snapshot.arrayAutoCommit != FALSE, L"the click must hit the toggle row");
+            Assert::IsTrue(window.RowIndex(CTRL_ARRAY_SINGLE_QUOTE) < 0, L"single quote row is hidden");
+            window.CheckRows(L"manual, Big5, auto commit");
+            Assert::AreEqual(frame, window.FrameHeight(), L"gap with auto commit");
+            picture(L"big5-autocommit");
+        }
+
+        static bool Skip()
+        {
+            if (ProfileIsIsolated()) return false;
+            Logger::WriteMessage("SKIPPED: run with scripts/test_isolated_profile.ps1\n");
+            return true;
+        }
+
+    public:
+        TEST_METHOD(HiddenRows_Dpi100) { CheckDpi(96); }
+        TEST_METHOD(HiddenRows_Dpi125) { CheckDpi(120); }
+        TEST_METHOD(HiddenRows_Dpi150) { CheckDpi(144); }
+        TEST_METHOD(HiddenRows_Dpi200) { CheckDpi(192); }
+
+        TEST_METHOD(HiddenRows_DarkMode)
+        {
+            if (Skip()) return;
+            Window window(96, true, 900, 900);
+            Assert::IsTrue(window.data->isDarkTheme, L"dark theme override");
+            CheckStates(window, L"dark-");
+        }
+
+        TEST_METHOD(HiddenRows_NarrowWindowWithOverlaySidebar)
+        {
+            if (Skip()) return;
+            Window window(96, false, 640, 900);
+            Assert::IsTrue(window.data->sidebarNarrowMode && window.data->sidebarCollapsed, L"starts narrow");
+            CheckStates(window, L"narrow-");
+
+            const auto openOverlay = [&] {
+                window.Scroll(false);
+                window.Click(5, 5);     // hamburger button
+                Assert::IsFalse(window.data->sidebarCollapsed, L"the button opens the overlay");
+                RedrawWindow(window.content, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+                for (const auto& control : window.data->controlHandles)
+                    Assert::IsFalse(IsWindowVisible(control.hWnd) != FALSE, L"the overlay covers every control");
+            };
+            openOverlay();
+            window.Picture(L"narrow-overlay");
+            window.Click(5, 5);
+            Assert::IsTrue(window.data->sidebarCollapsed, L"the button closes the overlay");
+            window.CheckRows(L"overlay closed by the button");
+
+            openOverlay();
+            window.Click(450, 20);      // outside the sidebar, above the first card
+            Assert::IsTrue(window.data->sidebarCollapsed, L"a click outside closes the overlay");
+            window.CheckRows(L"overlay closed by a click outside");
+
+            // Select another mode and come back through the overlay.
+            const int item = window.S(g_geo.sidebarItemH);
+            for (int mode = 0; mode <= 1; ++mode)
+            {
+                openOverlay();
+                window.Click(50, window.S(g_geo.sidebarStartY) + mode * item + item / 2);
+                Assert::IsTrue(window.data->sidebarCollapsed, L"a mode click closes the overlay");
+            }
+            window.CheckRows(L"after a mode change in the overlay");
+
+            window.Resize(900, 900);
+            Assert::IsFalse(window.data->sidebarNarrowMode, L"wide after resize");
+            window.CheckRows(L"wide again");
+        }
+
+    private:
+        static void CheckDpi(UINT dpi)
+        {
+            if (Skip()) return;
+            // 820 units is just wider than the width that collapses the sidebar.
+            Window window(dpi, false, 820, 620);
+            Assert::IsFalse(window.data->sidebarNarrowMode, L"the screen is too small for this DPI");
+            CheckStates(window, L"dpi" + std::to_wstring(MulDiv(dpi, 100, 96)) + L"-");
+        }
+    };
+}
