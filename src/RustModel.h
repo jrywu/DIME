@@ -94,6 +94,28 @@ public:
         return lime_model_sync(store, view(head), values.data(), values.size()) != 0;
     }
 
+    // lime.db 的大易三碼簡碼。字碼使用小寫，版本代表來源碼表的內容。
+    bool dayiReady(const Text& version) { return lime_model_dayi_ready(store, view(version)) != 0; }
+    bool storeDayi(const Text& version, const Text& source, const Pairs& rows)
+    {
+        std::vector<LimeStore::Pair> values;
+        values.reserve(rows.size());
+        for (const auto& row : rows) values.push_back({view(row.first), view(row.second)});
+        return lime_model_dayi_store(store, view(version), view(source), values.data(), values.size()) != 0;
+    }
+    // 版本不符或無法讀取時回傳 false。沒有簡碼時回傳 true，words 為空字串。
+    bool dayiWords(const Text& version, const Text& code, Text& words)
+    {
+        const LimeStore::Row* data = nullptr;
+        size_t size = 0;
+        int current = 0;
+        std::unique_ptr<LimeStore::Batch, decltype(&LimeStore::lime_model_free_rows)> rows(
+            lime_model_dayi_lookup(store, view(version), view(code), &current, &data, &size), LimeStore::lime_model_free_rows);
+        if (!current) return false;
+        for (size_t i = 0; i < size; ++i) words.append(data[i].word.data, data[i].word.size);
+        return true;
+    }
+
 #ifdef DIME_UNIT_TESTING
     int number(const char* sql) { return lime_model_number(store, sql); }
     bool clearLearning() { return lime_model_clear(store) != 0; }
