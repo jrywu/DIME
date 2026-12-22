@@ -2031,6 +2031,55 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(0UL, password);
         }
 
+        TEST_METHOD(Issue139_PreselectionUsesReloadedSelectionMode)
+        {
+            // 預選判斷只在重碼選字方式不是手動選字時查詢選取範圍。記錄查詢當時的設定值。
+            class Probe : public StubTfContext
+            {
+            public:
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    *result = TF_E_READONLY;
+                    return S_OK;
+                }
+                STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION*, ULONG*) override
+                {
+                    ++queries;
+                    mode = CConfig::GetPreselectCandidate();
+                    return E_NOTIMPL;
+                }
+                int queries = 0;
+                int mode = -1;
+            } context;
+
+            // 第一次呼叫會在設定檔不存在時建立設定檔。第二次呼叫才會讀取設定檔。
+            auto load = [](IME_MODE mode) { CConfig::LoadConfig(mode); CConfig::LoadConfig(mode); };
+            const auto previous = Global::imeMode;
+            load(IME_MODE::IME_MODE_ARRAY);
+            load(IME_MODE::IME_MODE_DAYI);
+            // 切換輸入法會強制讀取設定檔。測試不修改使用者的設定檔。
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            const int saved = CConfig::GetPreselectCandidate();
+            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            // 模擬設定程式已儲存新值，輸入法的記憶體仍保留舊值。
+            CConfig::SetPreselectCandidate(saved ? 0 : 1);
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CCompositionProcessorEngine engine(ime);
+            ime->_pCompositionProcessorEngine = &engine;
+            const HRESULT result = ime->_HandleCompositionInput(1, &context, L'a');
+            ime->_pCompositionProcessorEngine = nullptr;
+            const int loaded = CConfig::GetPreselectCandidate();
+            Global::imeMode = previous;
+
+            Assert::AreEqual(S_FALSE, result);
+            Assert::AreEqual(saved, loaded);
+            Assert::AreEqual(saved ? 1 : 0, context.queries);
+            if (saved) Assert::AreEqual(saved, context.mode);
+        }
+
         TEST_METHOD(Issue129_DismissPhraseWithoutCancellingCommit)
         {
             StubTfContext context;

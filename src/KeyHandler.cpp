@@ -237,8 +237,10 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
+        // 先套用設定檔的變更，預選才會使用新的重碼選字方式。
+        _LoadConfig();
         _PreparePreselection(ec, pContext, justCommitted);
-        _StartComposition(pContext);
+        _StartComposition(pContext, false);
         if (!_pComposition) return S_FALSE;
     }
 
@@ -1153,6 +1155,7 @@ HRESULT CDIME::_InvokeKeyHandler(_In_ ITfContext *pContext, UINT code, WCHAR wch
     HRESULT request = pContext->RequestEditSession(_tfClientId, session,
         TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
     session->Release();
+    debugPrint(L"CDIME::_InvokeKeyHandler() request = 0x%08X, session = 0x%08X", request, result);
     if (FAILED(request))
     {
         if (eaten) *eaten = FALSE;
