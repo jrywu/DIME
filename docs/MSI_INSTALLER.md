@@ -89,11 +89,12 @@ Windows loads DLLs with `FILE_SHARE_DELETE`, so a file can be **renamed** while 
 2. **Rename** `original → original.{ver}.{tick}` — old inode moves to the bak; running processes keep their inode reference; the original path is now vacant
 3. **Copy-back** `bak → original` — a fresh, unlocked inode is created at the original path; `RemoveFiles` / `InstallFiles` operate on it without a sharing violation
 4. **Rollback** (on failure) — `RollbackMoveLockedDimeDll` reads `InstallerState` and renames every bak back to its recorded original path
-5. **Commit** (on success) — `CleanupDimeDllBak` marks baks delete-pending via a 4-step cascade:
+5. **Commit** (on success) — `CleanupDimeDllBak` marks baks delete-pending with these steps:
    - `DeleteFileW` — immediate if no holder
    - `FileDispositionInfoEx` + `POSIX_SEMANTICS` (Win10 1709+) — removes directory entry instantly while inode stays alive until last handle closes
    - `FileDispositionInfo` delete-pending (older OS) — auto-deletes on last handle close; no reboot required
-   - `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` — last resort only
+   - A file that is still in use stays. The next install deletes it.
+   - After a removal, there is no next install. So `CleanupDimeDllBakUninstall` calls `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` for the remaining baks and the empty folders. Windows deletes them at the next restart. The removal does not ask for a restart.
    - **Scrub live CIN pending-rename entries** — after deleting CIN baks, glob-scans `%ProgramFiles%\DIME\*.cin` for live (non-bak) CIN files and calls `ScrubPendingFileRenameOperation` on each. This protects newly-installed CINs from being deleted on the next reboot in the G3 edge case (CIN locked without `FILE_SHARE_DELETE` causes MSI to schedule `MOVEFILE_DELAY_UNTIL_REBOOT` for the old CIN, which would clobber the freshly written new CIN).
 
 Bak names include `GetTickCount64()` as a 16-character hex suffix, guaranteeing uniqueness across rapid cycles. `InstallerState` stores `src|bak` pairs for all renamed files and is deleted by the commit or rollback CA.
@@ -288,6 +289,7 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `MoveLockedDimeDll` | deferred | no (SYSTEM) | Rename DLLs away; write bak paths to registry |
 | `RollbackMoveLockedDimeDll` | rollback | no (SYSTEM) | Restore baks to original paths on failure |
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
+| `CleanupDimeDllBakUninstall` | commit | no (SYSTEM) | Removal only: do `CleanupDimeDllBak`, then let Windows delete the baks in use at the next restart |
 | `RenameUserDatabases` | commit | no (SYSTEM) | Rename the personal `Phrase.db` of each signed-out user to `lime.db`. See [Database rename](#database-rename-phrasedb-to-limedb). Condition: `NOT REMOVE` |
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
@@ -340,7 +342,8 @@ to install any runtime prerequisites.
 > packages — no reboot prompts or automatic reboots are initiated. If the MSI engine
 > sets the reboot-pending flag (e.g. via `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`),
 > the installer exits `3010` (reboot required but not initiated) rather than `1641`
-> (reboot initiated). All CAs are designed to avoid scheduling deferred file operations;
+> (reboot initiated). The CAs of an install do not schedule deferred file operations. The removal does it only
+> for renamed DLLs that are in use, after MSI calculated its exit code;
 > `3010` is only expected in the G3 edge case (CIN locked without `FILE_SHARE_DELETE`).
 
 ---
@@ -394,7 +397,7 @@ Rows marked **(sub-pass)** belong to the old product's own execute sequence, tri
 ⁴ `ScrubPendingFileRenameOperation` — removes any `PendingFileRenameOperations` entry for this DLL path left by a prior failed install, preventing the OS from deleting the freshly installed DLL on the next reboot.  
 ⁵ `ConfirmAndRemoveNsisInstall` already cleared the sys32/syswow64 DLLs via NSIS; the `%ProgramFiles%\DIME\` paths do not yet exist on first WiX install.  
 ⁶ `InstallerState` is empty; glob-scan of known DLL directories finds no orphan baks.  
-⁷ 4-step cascade per bak: `DeleteFileW` (immediate if no process holds it) → `FileDispositionInfoEx + POSIX_SEMANTICS` (Win10 1709+: removes directory entry instantly while inode stays alive until last handle closes) → `FileDispositionInfo` delete-pending (older OS: auto-deletes on last handle close) → `MOVEFILE_DELAY_UNTIL_REBOOT` (last resort). Also glob-scans for orphan baks from prior interrupted cycles.  
+⁷ Steps for each bak: `DeleteFileW` (immediate if no process holds it) → `FileDispositionInfoEx + POSIX_SEMANTICS` (Win10 1709+: removes directory entry instantly while inode stays alive until last handle closes) → `FileDispositionInfo` delete-pending (older OS: auto-deletes on last handle close). After a removal, `CleanupDimeDllBakUninstall` uses `MOVEFILE_DELAY_UNTIL_REBOOT` for a bak that is still in use. Also glob-scans for orphan baks from prior interrupted cycles.  
 ⁸ `CleanupBurnARPEarly` (UISequence, step 1) deleted the registry entry; `CleanupBurnRegistration` (commit) reads the `BundleCachePath` registry value and deletes the cache folder **in the same scan** — so `CleanupBurnRegistration` must find the registry entry intact to clean the cache. For scenarios where the Early CA ran first on the same entry, the cache folder cleanup falls to `CleanupBurnRegistration`'s glob-scan of the Package Cache directory.  
 ⁹ `CleanupBurnRegistration` reads `ProductCode` from `CustomActionData` (supplied by `SetCleanupBurnRegistrationData`; commit CAs cannot read arbitrary session properties via `MsiGetPropertyW` — only `CustomActionData` is reliably available in that context). It opens `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` and removes every sub-key whose GUID is not the current bundle GUID (`CurrentBundleId` from `SOFTWARE\DIME\BurnCacheCleanup`, written by `CleanupBurnARPEarly`¹⁰). This prevents Burn error 2803 when a stale bundle GUID remains in the Dependents key after a reinstall or upgrade.  
 ¹⁰ `CleanupBurnARPEarly` also saves `BURN_BUNDLE_ID` (readable in UISequence immediate context) to `HKLM\SOFTWARE\DIME\BurnCacheCleanup\CurrentBundleId`. This GUID identifies the active (new) bundle and is used by `CleanupBurnRegistration`'s stale-Dependent scan (footnote ⁹) to determine which entry to preserve.

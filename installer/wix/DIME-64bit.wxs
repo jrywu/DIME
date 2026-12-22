@@ -230,7 +230,7 @@
                   Impersonate="no" />
     <CustomAction Id="CleanupDimeDllBakUninstall"
                   BinaryRef="BinDIMEInstallerCA"
-                  DllEntry="CleanupDimeDllBak"
+                  DllEntry="CleanupDimeDllBakUninstall"
                   Execute="commit"
                   Return="ignore"
                   Impersonate="no" />

@@ -11,6 +11,7 @@
 //       MoveLockedDimeDll             -- deferred, SYSTEM
 //       RollbackMoveLockedDimeDll     -- rollback, SYSTEM
 //       CleanupDimeDllBak             -- commit, SYSTEM
+//       CleanupDimeDllBakUninstall    -- commit, SYSTEM (removal only)
 //       RenameUserDatabases           -- commit, SYSTEM (Phrase.db -> lime.db)
 //       CleanupBurnARPEarly           -- immediate, UISequence (registry only)
 //       CleanupBurnRegistration       -- commit, SYSTEM (registry + folder)
@@ -236,7 +237,7 @@ static void BuildUniqueBakName(const wchar_t* dll, const wchar_t* ver,
 //   1. DeleteFileW                           -- immediate if no process holds it
 //   2. FileDispositionInfoEx + POSIX         -- Win10 1709+: dir entry gone instantly
 //   3. FileDispositionInfo delete-pending    -- older OS: auto-delete on last close
-//   4. MOVEFILE_DELAY_UNTIL_REBOOT          -- absolute last resort
+// A file that is still in use can stay. See CleanupDimeDllBakUninstall.
 static void MarkFileForDeletion(const wchar_t* path)
 {
     if (DeleteFileW(path)) return;
@@ -1088,43 +1089,6 @@ UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE /*hInstall*/)
 }
 
 // ============================================================================
-// HeartbeatThread — background thread spawned by EarlyRenameForValidate.
-//
-// Sends INSTALLMESSAGE_PROGRESS every 500 ms for up to `durationMs`
-// milliseconds.  This keeps the Burn bootstrapper's "not responding" timer
-// from firing while InstallValidate blocks on the Restart Manager's 60-second
-// WM_QUERYENDSESSION timeout (caused by sandboxed processes such as
-// msedgewebview2 that hold DIME.dll open).  After `durationMs`, the thread
-// exits on its own; no explicit cancellation is needed.
-//
-// NOTE: hInstall is the MSI session handle, which remains valid until
-// InstallFinalize ends — well past the 90 s window we use here.
-// ============================================================================
-struct HeartbeatCtx { MSIHANDLE hInstall; DWORD durationMs; };
-
-static DWORD WINAPI HeartbeatThread(LPVOID param)
-{
-    HeartbeatCtx* ctx = reinterpret_cast<HeartbeatCtx*>(param);
-    MSIHANDLE     h   = ctx->hInstall;
-    DWORD         end = GetTickCount() + ctx->durationMs;
-    delete ctx;
-
-    while (static_cast<long>(end - GetTickCount()) > 0)
-    {
-        Sleep(500);
-        MSIHANDLE hRec = MsiCreateRecord(2);
-        if (hRec)
-        {
-            MsiRecordSetInteger(hRec, 1, 2);  // field[1]=2: progress tick
-            MsiRecordSetInteger(hRec, 2, 0);  // field[2]=0: add 0 ticks
-            MsiProcessMessage(h, INSTALLMESSAGE_PROGRESS, hRec);
-            MsiCloseHandle(hRec);
-        }
-    }
-    return 0;
-}
-
-// ============================================================================
 // EarlyRenameForValidate  Execute="immediate" (server-side, elevated)
 //
 // Scheduled Before="InstallValidate" in InstallExecuteSequence.
@@ -1360,20 +1324,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
         }
     }
 
-    // Spawn a background heartbeat thread so Burn's "not responding" timer does
-    // not fire during InstallValidate's Restart Manager wait.  The RM API can
-    // block up to ~60 s per file set while waiting for WM_QUERYENDSESSION
-    // responses from sandboxed processes (msedgewebview2).  Our thread sends
-    // INSTALLMESSAGE_PROGRESS every 500 ms for 90 s, which is longer than the
-    // worst-case RM timeout and harmlessly overlaps with UnregisterDimeDll
-    // (which also heartbeats).  The thread exits automatically — no join needed.
-    {
-        HeartbeatCtx* ctx = new HeartbeatCtx{ hInstall, 90000u };
-        HANDLE hThread = CreateThread(nullptr, 0, HeartbeatThread, ctx, 0, nullptr);
-        if (hThread) { CloseHandle(hThread); }
-        else         { delete ctx; }  // CreateThread failed; proceed without heartbeat
-        CaBurnLog(L"[EarlyRenameForValidate] heartbeat thread spawned for 90 s");
-    }
+    // Do not start a thread here. Windows Installer unloads this DLL when the action returns.
 
     wsprintfW(logBuf, L"[EarlyRenameForValidate] done, early baks written: %d", earlyIdx);
     CaBurnLog(logBuf);
@@ -1383,11 +1334,11 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
 // ============================================================================
 // CleanupDimeDllBak  Execute="commit"  Impersonate="no" (SYSTEM)
 //
-// Marks each bak in InstallerState for deletion using the 4-step cascade:
+// Marks each bak in InstallerState for deletion with these steps:
 //   1. DeleteFileW                    -- immediate if no process holds it
 //   2. FileDispositionInfoEx+POSIX    -- Win10 1709+: dir entry gone instantly
 //   3. FileDispositionInfo pending    -- older OS: auto-delete on last close
-//   4. MOVEFILE_DELAY_UNTIL_REBOOT   -- last resort
+// A file that is still in use can stay. See CleanupDimeDllBakUninstall.
 //
 // Also glob-scans known DLL directories for orphan baks from prior
 // interrupted install cycles, then deletes InstallerState key.
@@ -2158,6 +2109,71 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
         RemoveDirectoryW(dimeDir);
     }
 
+    return ERROR_SUCCESS;
+}
+
+// ============================================================================
+// CleanupDimeDllBakUninstall  Execute="commit"  Impersonate="no" (SYSTEM)
+//
+// Runs CleanupDimeDllBak. An application can still use a bak, and then Windows
+// cannot delete it. After a removal, no later install deletes it. So Windows
+// deletes the remaining baks and the empty folders at the next restart.
+//
+// Only the removal does this. Each bak has a unique name, so a later install
+// does not use it. Windows does not delete a folder that has files.
+// MoveFileExW does not change the exit code of the removal: MSI calculates
+// the restart state before the commit actions. WiX Burn reads
+// PendingFileRenameOperations only when it starts.
+// ============================================================================
+static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part)
+{
+    wchar_t path[MAX_PATH + 280] = {};
+    lstrcpynW(path, dir, MAX_PATH);
+    lstrcatW(path, L"\\");
+    const int start = lstrlenW(path);
+    lstrcatW(path, pattern);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW(path, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do
+    {
+        // The pattern also finds the live file, which has no suffix.
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcsstr(fd.cFileName, part)) continue;
+        lstrcpynW(path + start, fd.cFileName, MAX_PATH);
+        if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
+        found = true;
+        CaBurnLog(L"[CleanupDimeDllBakUninstall] Windows deletes this file at the next restart:");
+        CaBurnLog(path);
+    }
+    while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+    return found;
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CleanupDimeDllBakUninstall(MSIHANDLE hInstall)
+{
+    CleanupDimeDllBak(hInstall);
+
+    wchar_t root[MAX_PATH + 8] = {};
+    if (!GetEnvironmentVariableW(L"ProgramFiles", root, MAX_PATH)) return ERROR_SUCCESS;
+    lstrcatW(root, L"\\DIME");
+    bool found = false;
+    const wchar_t* subDirs[] = { L"amd64", L"arm64", L"x86" };
+    for (int i = 0; i < 3; ++i)
+    {
+        wchar_t dir[MAX_PATH + 32] = {};
+        lstrcpynW(dir, root, MAX_PATH);
+        lstrcatW(dir, L"\\");
+        lstrcatW(dir, subDirs[i]);
+        if (!DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.")) continue;
+        MoveFileExW(dir, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        found = true;
+    }
+    if (DeleteFilesAtRestart(root, L"*.cin.*", L".cin.")) found = true;
+    // Windows does this in the order of the calls. The parent folder is the last one.
+    if (found) MoveFileExW(root, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
     return ERROR_SUCCESS;
 }
 

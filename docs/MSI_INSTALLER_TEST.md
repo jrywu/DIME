@@ -342,7 +342,7 @@ Every install/uninstall step asserts:
 1. **Exit code 0** — not `3010`, not `1618` (busy), not anything else
 2. **`Assert-NoPendingReboot`** — `PendingFileRenameOperations` must not contain any canonical `DIME.dll` path (non-bak); bak entries like `DIME.dll.1.3.477.0.ABCDEF` are transient during the commit window and not checked
 
-Design rationale: DIME uses a rename + copy-back + commit-delete mechanism specifically to avoid deferred file operations. The CA explicitly does NOT call `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` for the main DLL. Exit `1641` (reboot initiated) is always a regression — `/norestart` must suppress `InitiateSystemShutdown`. Exit `3010` is a regression everywhere except G3, where it is treated as WARN. `CleanupDimeDllBak` scrubs `PendingFileRenameOperations` for newly-installed `.cin` files after the G3 scenario to prevent post-reboot corruption.
+Design rationale: DIME uses a rename + copy-back + commit-delete mechanism specifically to avoid deferred file operations. The CA explicitly does NOT call `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` for the main DLL. Only `CleanupDimeDllBakUninstall` calls it, for a renamed DLL that is in use at a removal. `scripts/test_installer_actions.ps1` tests this action and `EarlyRenameForValidate` without an installation. Exit `1641` (reboot initiated) is always a regression — `/norestart` must suppress `InitiateSystemShutdown`. Exit `3010` is a regression everywhere except G3, where it is treated as WARN. `CleanupDimeDllBak` scrubs `PendingFileRenameOperations` for newly-installed `.cin` files after the G3 scenario to prevent post-reboot corruption.
 
 ---
 

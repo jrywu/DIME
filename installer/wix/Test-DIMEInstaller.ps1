@@ -13,7 +13,8 @@
 #
 # DIME uses a rename+copy-back+commit-delete mechanism specifically to avoid
 # reboot requirements. The CA explicitly does NOT call MoveFileExW with
-# MOVEFILE_DELAY_UNTIL_REBOOT for the main DLL. Exit code 3010 from any CA
+# MOVEFILE_DELAY_UNTIL_REBOOT for the main DLL. A removal calls it for a renamed
+# DLL that is in use. Exit code 3010 from any CA
 # or from Burn is a regression.
 # ==============================================================================
 param(
