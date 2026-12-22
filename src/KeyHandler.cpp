@@ -298,9 +298,25 @@ Exit:
     return S_OK;
 }
 
-bool CDIME::_ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape)
+// 行列在第四碼自動查字。自建輸入法在碼表的滿碼自動查字，fullCode 由 IsFullCode 判斷。
+bool CDIME::_ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape, bool fullCode)
 {
-    return added && length == 4 && !wildcard && !escape && CConfig::FourCodeMode(Global::imeMode);
+    if (!added || wildcard || escape) return false;
+    return (length == 4 && CConfig::FourCodeMode(Global::imeMode)) ||
+        (fullCode && CConfig::FullCodeMode(Global::imeMode));
+}
+
+// 加入一個字根後，判斷是否自動查字。只有開啟滿碼自動上字時才查詢碼表的滿碼。
+bool CDIME::_ShouldAutoConvert(_In_ CCompositionProcessorEngine* engine, bool added, bool wildcard)
+{
+    return _ShouldConvertFourthCode(added, engine->GetVirtualKeyLength(), wildcard, engine->IsEscapeInput() != FALSE,
+        added && CConfig::FullCodeMode(Global::imeMode) && engine->IsFullCode());
+}
+
+// 智慧選字下，自建輸入法的滿碼自動查字和空白鍵一樣把字加入組字。行列的四碼自動查字維持直接上字。
+bool CDIME::_KeepsAutomaticSmartUnit()
+{
+    return CConfig::FullCodeMode(Global::imeMode);
 }
 
 //+---------------------------------------------------------------------------
@@ -336,8 +352,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
     //
     if (refresh && hr == S_OK && _IsComposing() && _pCompositionProcessorEngine == pCompositionProcessorEngine)
         return _HandleCompositionConvert(ec,pContext,isWildcardIncluded,FALSE,false,true);
-    if (_ShouldConvertFourthCode(added, pCompositionProcessorEngine->GetVirtualKeyLength(),
-        isWildcardIncluded != FALSE, pCompositionProcessorEngine->IsEscapeInput() != FALSE))
+    if (_ShouldAutoConvert(pCompositionProcessorEngine, added, isWildcardIncluded != FALSE))
         return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
 
     if (pCompositionProcessorEngine->HasPhoneticPunctuation()) return hr;
@@ -751,7 +766,8 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
         }
         if (preview && !_isGameMode && _pComposition && !_IsSecureMode() &&
             (!_smart.empty() || (!isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput() &&
-            !(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayForceSP()) && !automatic)))
+            !(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayForceSP()) &&
+            (!automatic || _KeepsAutomaticSmartUnit()))))
         {
             if (unit.punctuation && _smart.empty())
             {

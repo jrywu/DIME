@@ -71,6 +71,7 @@ enum SettingsControlId {
     CTRL_ARRAY_NOTIFY_SP,
     CTRL_ARRAY_SINGLE_QUOTE,
     CTRL_ARRAY_AUTO_COMMIT,
+    CTRL_FULL_CODE_AUTO_COMMIT,
     CTRL_BIG5_FILTER,
 
     // Composite / special controls
@@ -139,6 +140,7 @@ struct SettingsSnapshot {
     BOOL arrayForceSP;
     BOOL arraySingleQuoteCustomPhrase;
     BOOL arrayAutoCommit;
+    BOOL fullCodeAutoCommit;
     BOOL dayiArticleMode;
     BOOL doHanConvert;
     BOOL activatedKeyboardMode;
@@ -227,4 +229,12 @@ public:
 
     // --- Load table control ID → CIN file suffix ---
     static const wchar_t* GetLoadTableSuffix(SettingsControlId id);
+
+    // --- 滿碼自動上字 (issue #161) ---
+    // 回傳碼表檔的最長字碼。找不到檔案或沒有 %chardef 區段時回傳 0。
+    static UINT TableMaxCodeLength(LPCWSTR path);
+    // 回傳自建輸入法主碼表的最長字碼。碼表檔沒有變更時沿用上次的結果。
+    static UINT GenericTableMaxCodeLength();
+    // 組字區最大長度小於碼表的最長字碼時，寫入提示文字並回傳 true。
+    static bool FullCodeHint(UINT maxCodes, UINT tableMaxCodeLength, _Out_writes_(count) wchar_t* text, size_t count);
 };

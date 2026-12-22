@@ -210,6 +210,40 @@ exit:
 
 }
 
+// 自建輸入法的滿碼判斷，供滿碼自動上字使用。
+bool CCompositionProcessorEngine::IsFullCode()
+{
+    const UINT mode = (UINT)IME_MODE::IME_MODE_GENERIC;
+    if (Global::imeMode != IME_MODE::IME_MODE_GENERIC || _keystrokeBuffer.Get() == nullptr) return false;
+
+    // 選用和 GetCandidateList 相同的碼表。
+    CTableDictionaryEngine* engine = (CConfig::GetBig5Filter() && _pBig5TableDictionaryEngine[mode])
+        ? _pBig5TableDictionaryEngine[mode] : _pTableDictionaryEngine[mode];
+    const UINT maxLength = engine ? engine->GetMaxCodeLength() : 0;
+    const DWORD_PTR length = _keystrokeBuffer.GetLength();
+    if (maxLength == 0 || length < maxLength) return false;
+
+    for (DWORD_PTR i = 0; i < length; ++i)
+    {
+        if (IsWildcardChar(*(_keystrokeBuffer.Get() + i))) return false;
+    }
+    // 結束鍵會在加入字根後立刻轉換一次。這裡不重複轉換。
+    if (isEndComposingKey(*(_keystrokeBuffer.Get() + length - 1))) return false;
+
+    // 自建詞庫有更長的字碼時，使用者可以繼續輸入。
+    if (_pCustomTableDictionaryEngine[mode])
+    {
+        std::wstring longer(_keystrokeBuffer.Get(), length);
+        longer += L"?*";
+        CStringRange search;
+        search.Set(longer.c_str(), longer.length());
+        CDIMEArray<CCandidateListItem> items;
+        _pCustomTableDictionaryEngine[mode]->CollectWordForWildcard(&search, &items);
+        if (items.Count()) return false;
+    }
+    return true;
+}
+
 UINT CCompositionProcessorEngine::addPhoneticKey(WCHAR* pwch)
 {
 	//debugPrint(L"CCompositionProcessorEngine::addPhoneticKey()");

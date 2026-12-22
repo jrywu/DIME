@@ -458,6 +458,88 @@ namespace DIMEUnitTests
             Assert::AreEqual(6, count);
         }
 
+        // ================================================================
+        // Issue #161: 滿碼自動上字只在自建輸入法顯示
+        // ================================================================
+        TEST_METHOD(Issue161_FullCodeRowOnlyInGeneric)
+        {
+            int layoutCount = 0;
+            const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
+            int found = 0;
+            for (int ci = 0; ci < layoutCount; ci++) {
+                for (int ri = 0; ri < cards[ci].rowCount; ri++) {
+                    const LayoutRow& row = cards[ci].rows[ri];
+                    if (row.id == CTRL_FULL_CODE_AUTO_COMMIT) {
+                        ++found;
+                        Assert::IsTrue(row.type == RowType::Toggle && row.action == RowAction::ToggleValue);
+                        Assert::IsNotNull(row.description);
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_DAYI));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_ARRAY));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_PHONETIC));
+                    }
+                    // 行列的四碼自動上字和重碼選字方式維持原有的顯示範圍。
+                    if (row.id == CTRL_ARRAY_AUTO_COMMIT)
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_ARRAY) && !IsRowVisible(row, SM_MODE_GENERIC));
+                    if (row.id == CTRL_PRESELECT_CANDIDATE)
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC) && IsRowVisible(row, SM_MODE_ARRAY));
+                }
+            }
+            Assert::AreEqual(1, found);
+        }
+
+        TEST_METHOD(Issue161_FullCodeSnapshotAndToggle)
+        {
+            const BOOL saved = CConfig::GetFullCodeAutoCommit();
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            auto snap = SettingsModel::LoadFromConfig();
+            Assert::AreEqual((BOOL)TRUE, snap.fullCodeAutoCommit);
+            SettingsModel::SyncToggleToSnapshot(snap, CTRL_FULL_CODE_AUTO_COMMIT, false);
+            Assert::AreEqual((BOOL)FALSE, snap.fullCodeAutoCommit);
+            SettingsModel::ApplyToConfig(snap);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            SettingsModel::SyncToggleToSnapshot(snap, CTRL_FULL_CODE_AUTO_COMMIT, true);
+            SettingsModel::ApplyToConfig(snap);
+            Assert::IsTrue(CConfig::GetFullCodeAutoCommit());
+            CConfig::SetFullCodeAutoCommit(saved);
+        }
+
+        TEST_METHOD(Issue161_FullCodeHintWhenMaxCodesIsTooSmall)
+        {
+            WCHAR hint[64] = L"x";
+            // 組字區最大長度足夠時不顯示提示。
+            Assert::IsFalse(SettingsModel::FullCodeHint(4, 3, hint, _countof(hint)));
+            Assert::AreEqual(L'\0', hint[0]);
+            Assert::IsFalse(SettingsModel::FullCodeHint(3, 3, hint, _countof(hint)));
+            // 找不到碼表或碼表沒有字碼時不顯示提示。
+            Assert::IsFalse(SettingsModel::FullCodeHint(1, 0, hint, _countof(hint)));
+            // 組字區最大長度小於碼表的最長字碼時顯示提示，並寫出碼表的最長字碼。
+            Assert::IsTrue(SettingsModel::FullCodeHint(2, 3, hint, _countof(hint)));
+            Assert::IsNotNull(wcsstr(hint, L"3 碼"));
+            Assert::IsNotNull(wcsstr(hint, L"組字區最大長度"));
+            Assert::IsFalse(SettingsModel::FullCodeHint(2, 3, nullptr, 0));
+        }
+
+        TEST_METHOD(Issue161_TableMaxCodeLengthFromFile)
+        {
+            WCHAR tmp[MAX_PATH];
+            GetTempPathW(MAX_PATH, tmp);
+            const std::wstring path = std::wstring(tmp) + L"dime_issue161_maxcode.cin";
+            // 轉換後的自建碼表是 UTF-16LE，字碼有引號。
+            const wchar_t content[] = L"\xFEFF%gen_inp\r\n%chardef begin\r\n\"ab\"\t\"短\"\r\n\"abc\"\t\"甲\"\r\n%chardef end\r\n";
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(h != INVALID_HANDLE_VALUE);
+            DWORD written = 0;
+            WriteFile(h, content, (DWORD)(wcslen(content) * sizeof(WCHAR)), &written, nullptr);
+            CloseHandle(h);
+            const UINT length = SettingsModel::TableMaxCodeLength(path.c_str());
+            DeleteFileW(path.c_str());
+            Assert::AreEqual(3u, length);
+            // 找不到碼表時回傳 0。
+            Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(path.c_str()));
+            Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(nullptr));
+        }
+
         TEST_METHOD(GetModeBitmask_ReturnsCorrectValues)
         {
             Assert::AreEqual(SM_MODE_DAYI, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_DAYI));

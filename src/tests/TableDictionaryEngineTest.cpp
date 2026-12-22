@@ -488,6 +488,142 @@ namespace DIMEUnitTests
             }
         }
 
+        // ====================================================================
+        // Issue #161: 自建輸入法的滿碼長度取自載入的碼表
+        // ====================================================================
+
+        TEST_METHOD(Issue161_MaxCodeLengthComesFromChardef)
+        {
+            auto scan = [](const wchar_t* text) { return CTableDictionaryEngine::MaxCodeLength(text, wcslen(text)); };
+            Assert::AreEqual(0u, CTableDictionaryEngine::MaxCodeLength(nullptr, 0));
+            // 沒有 %chardef 區段時回傳 0。%keyname 區段的內容不計入。
+            Assert::AreEqual(0u, scan(L"%gen_inp\r\n%keyname begin\r\nabcdef\t日\r\n%keyname end\r\n"));
+            // 只計算 %chardef begin 和 %chardef end 之間的字碼。字碼後面可以是空白或定位字元。
+            Assert::AreEqual(3u, scan(L"%keyname begin\r\nabcdef\t日\r\n%keyname end\r\n"
+                L"%chardef begin\r\na\t日\r\nabc\t甲\r\nab 月\r\n%chardef end\r\nabcdefg\t外\r\n"));
+            // 轉換後的自建碼表以引號包住字碼。跳脫字元不計入字碼長度。
+            Assert::AreEqual(3u, scan(L"%CHARDEF\tBEGIN\n\"ab\"\t\"月\"\n\"a\\\"\\\\\"\t\"符\"\n%chardef end\n"));
+            // 最後一行沒有換行字元時也要計算。
+            Assert::AreEqual(4u, scan(L"%chardef begin\nabcd\t長"));
+
+            struct RestoreMode
+            {
+                IME_MODE mode = Global::imeMode;
+                ~RestoreMode() { Global::imeMode = mode; }
+            } restore;
+            CreateTestCINFile(L"maxcode.cin",
+                L"%gen_inp\r\n%ename TestDict\r\n%selkey 1234567890\r\n"
+                L"%keyname begin\r\na\t日\r\nb\t月\r\nc\t金\r\n%keyname end\r\n"
+                L"%chardef begin\r\nab\t短\r\nabc\t甲\r\n%chardef end\r\n");
+            CFile file;
+            Assert::IsTrue(!!file.CreateFile((testDir + L"maxcode.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Global::imeMode = IME_MODE::IME_MODE_GENERIC;
+            CTableDictionaryEngine generic(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+            Assert::AreEqual(0u, generic.GetMaxCodeLength());
+            generic.ParseConfig(IME_MODE::IME_MODE_GENERIC);
+            Assert::AreEqual(3u, generic.GetMaxCodeLength());
+            // 其他輸入法不計算碼表的最長字碼。
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            CTableDictionaryEngine dayi(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+            dayi.ParseConfig(IME_MODE::IME_MODE_DAYI);
+            Assert::AreEqual(0u, dayi.GetMaxCodeLength());
+        }
+
+        TEST_METHOD(Issue161_FullCodeUsesTheLoadedTable)
+        {
+            struct Restore
+            {
+                IME_MODE mode = Global::imeMode;
+                int scope = CConfig::GetCharsetScope();
+                ~Restore() { Global::imeMode = mode; CConfig::SetCharsetScope(scope); }
+            } restore;
+            const auto mode = IME_MODE::IME_MODE_GENERIC;
+            const auto slot = static_cast<UINT>(mode);
+            Global::imeMode = mode;
+            CConfig::SetBig5Filter(FALSE);
+            const std::wstring header =
+                L"%gen_inp\r\n%ename TestDict\r\n%selkey 1234567890\r\n"
+                L"%keyname begin\r\na\t日\r\nb\t月\r\nc\t金\r\nd\t木\r\ne\t水\r\n%keyname end\r\n";
+            // 三碼碼表：abc 只有一個字，abd 有兩個字，abe 沒有字。
+            CreateTestCINFile(L"threecode.cin", header +
+                L"%chardef begin\r\nab\t短\r\nabc\t甲\r\nabd\t乙\r\nabd\t丙\r\n%chardef end\r\n");
+            CreateTestCINFile(L"twocode.cin", header + L"%chardef begin\r\nab\t短\r\n%chardef end\r\n");
+            CreateTestCINFile(L"customcode.cin", L"%chardef begin\r\n\"abcd\"\t\"自訂詞\"\r\n%chardef end\r\n");
+            CFile mainFile, shortFile, customFile;
+            Assert::IsTrue(!!mainFile.CreateFile((testDir + L"threecode.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Assert::IsTrue(!!shortFile.CreateFile((testDir + L"twocode.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Assert::IsTrue(!!customFile.CreateFile((testDir + L"customcode.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine table(0x0404, &mainFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            CTableDictionaryEngine shortTable(0x0404, &shortFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            CTableDictionaryEngine custom(0x0404, &customFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            table.ParseConfig(mode);
+            shortTable.ParseConfig(mode);
+            custom.ParseConfig(mode);
+
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetImeMode(mode);
+            auto full = [&](const wchar_t* keys) {
+                engine._keystrokeBuffer.Set(keys, wcslen(keys));
+                return engine.IsFullCode();
+            };
+            auto first = [&](const wchar_t* keys, UINT& count) {
+                engine._keystrokeBuffer.Set(keys, wcslen(keys));
+                CDIMEArray<CCandidateListItem> list;
+                engine.GetCandidateList(&list, FALSE, FALSE);
+                count = list.Count();
+                return count ? std::wstring(list.GetAt(0)->_ItemString.Get(), list.GetAt(0)->_ItemString.GetLength()) : std::wstring();
+            };
+
+            // 沒有載入碼表時不是滿碼。
+            const bool noTable = full(L"abc");
+            engine._pTableDictionaryEngine[slot] = &table;
+            const bool shortCode = full(L"ab"), unique = full(L"abc"), duplicate = full(L"abd"), noMatch = full(L"abe");
+            const bool longer = full(L"abcd");
+            const bool wildcard = full(L"a?c") || full(L"ab*");
+            UINT uniqueCount = 0, duplicateCount = 0, noMatchCount = 0;
+            const auto uniqueFirst = first(L"abc", uniqueCount);
+            const auto duplicateFirst = first(L"abd", duplicateCount);
+            first(L"abe", noMatchCount);
+
+            // 其他輸入法不使用碼表的滿碼。
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            const bool otherMode = full(L"abc");
+            Global::imeMode = mode;
+
+            // 自建詞庫有更長的字碼時，使用者可以繼續輸入。
+            engine._pCustomTableDictionaryEngine[slot] = &custom;
+            const bool customPrefix = full(L"abc"), customOther = full(L"abd"), customEnd = full(L"abcd");
+            engine._pCustomTableDictionaryEngine[slot] = nullptr;
+
+            // 結束鍵會自行轉換一次。滿碼判斷不重複觸發。
+            WCHAR endKeys[] = L"c";
+            WCHAR* savedEndKeys = engine._pEndkey;
+            engine._pEndkey = endKeys;
+            const bool endKey = full(L"abc"), otherKey = full(L"abd");
+            engine._pEndkey = savedEndKeys;
+
+            // 開啟 Big5 篩選時，使用篩選後碼表的最長字碼。
+            engine._pBig5TableDictionaryEngine[slot] = &shortTable;
+            const bool unfiltered = full(L"ab");
+            CConfig::SetBig5Filter(TRUE);
+            const bool filtered = full(L"ab");
+            CConfig::SetBig5Filter(FALSE);
+            engine._pBig5TableDictionaryEngine[slot] = nullptr;
+            engine._pTableDictionaryEngine[slot] = nullptr;
+
+            Assert::IsFalse(noTable);
+            Assert::IsTrue(!shortCode && unique && duplicate && noMatch && longer && !wildcard);
+            Assert::AreEqual(1u, uniqueCount);
+            Assert::AreEqual(std::wstring(L"甲"), uniqueFirst);
+            Assert::AreEqual(2u, duplicateCount);
+            Assert::AreEqual(std::wstring(L"乙"), duplicateFirst);
+            Assert::AreEqual(0u, noMatchCount);
+            Assert::IsFalse(otherMode);
+            Assert::IsTrue(!customPrefix && customOther && customEnd);
+            Assert::IsTrue(!endKey && otherKey);
+            Assert::IsTrue(!unfiltered && filtered);
+        }
+
         TEST_METHOD(IncrementalWildcardKeepsShorterCandidateKeysInBounds)
         {
             const auto mode = IME_MODE::IME_MODE_GENERIC;
