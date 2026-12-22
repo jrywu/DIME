@@ -1,24 +1,35 @@
-# Make the DIME logo files from the United States Mint picture of the dime obverse.
-# Run from the repository root: python scripts/make_dime_logo.py
-# The script needs Pillow. It reads src/image/Dime_Obverse_13.png and does not change it.
+# Make the DIME logo files: a blue keycap with DIME on a US dime.
+# Run from any folder: python scripts/make_dime_logo.py
+#   --blender PATH   Blender program. The default is the newest version in Program Files.
+#   --keep-renders   Use the renders in txt/dime_logo_work again, and do not start Blender.
+#
+# The script needs Pillow, NumPy, SciPy and Blender 5.2 or later. It also needs the fonts of Windows.
+# The source is src/image/Dime_Obverse_13.png, a United States Mint image. The script does not change this file.
 # Source page: https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png
+#
+# Steps:
+#   1. Make maps from the coin photo: tone (the photo), field (the flat area) and relief (for the light only).
+#   2. Render the logo, the coin and the key with scripts/render_dime_logo.py. A GPU with OptiX needs about a minute.
+#   3. Make the files below. Two runs can differ slightly in noise, because the renders are not exactly repeatable.
 #
 # Output files:
 #   src/image/DIMELogo.ico             16, 20, 24, 32, 40, 48, 64, 128 and 256 pixels, 32-bit.
 #   installer/wix/banner.bmp           WiX banner, 493 x 58 pixels, 24-bit.
 #   docs/DIME_Logo.png                 README picture, 256 x 256 pixels.
-#   txt/dime_logo_contact_sheet.png    Every size on light and dark backgrounds.
+#   txt/dime_logo_contact_sheet.png    Every size on light and dark backgrounds. Git does not track it.
 #
-# From 48 pixels up, the icon is the full coin photo.
-# At 40 pixels and below, the photo blurs. Those sizes use a simple version.
-# The simple version cuts the head out of the same photo and makes it larger.
-# It has no lettering, a wider rim and stronger contrast.
-# The script crops, scales, sharpens and changes contrast. It does not draw the face.
+# From 48 pixels up, the icon is the full render.
+# At 40 pixels and below, the letters would blur. Those sizes combine the coin and a larger key with letters set by hand.
+# At 16 pixels the key shows a single D. From 20 pixels up it shows DIME.
+import argparse
 import struct
+import subprocess
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src/image/Dime_Obverse_13.png"
@@ -26,129 +37,167 @@ ICON = ROOT / "src/image/DIMELogo.ico"
 BANNER = ROOT / "installer/wix/banner.bmp"
 README_LOGO = ROOT / "docs/DIME_Logo.png"
 SHEET = ROOT / "txt/dime_logo_contact_sheet.png"
+WORK = ROOT / "txt/dime_logo_work"
+RENDER_SCRIPT = ROOT / "scripts/render_dime_logo.py"
 
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
-# Rim width in pixels for each simple size. The photo rim is thinner than one pixel there.
-SIMPLE_RIM = {16: 1.2, 20: 1.4, 24: 1.6, 32: 2.0, 40: 2.4}
-# Sharpening for the photo sizes: (radius, percent).
-PHOTO_SHARPEN = {48: (0.6, 90), 64: (0.6, 70), 128: (0.7, 40)}
 # Windows stores small frames as bitmaps and large frames as PNG.
 PNG_FRAME_MIN = 64
+RENDER_PIXELS, RENDER_SAMPLES = 1300, 256
 
-# These values are fractions of the cropped coin width.
-HEAD_CENTER = (0.530, 0.455)   # Center of the circle around the head without the neck.
-HEAD_RADIUS = 0.339
-HEAD_FILL = 0.84               # Head circle radius as a fraction of the radius inside the rim.
-HEAD_GAMMA = 2.2               # A larger value makes the head darker.
-FIELD_SEED = (0.88, 0.25)      # A point on the flat field of the coin.
-HEAD_SEED = (0.50, 0.50)       # A point on the head.
-FIELD_LEVEL = 232              # Pixels at or above this brightness belong to the field.
+# Coin rim in the photo: center and radii of the ellipse, in photo pixels.
+RIM_X, RIM_Y, RIM_RADIUS_X, RIM_RADIUS_Y = 996, 986, 969, 949
+MAP_SIZE, MAP_RADIUS = 2048, 1000   # render_dime_logo.py uses the same values.
 
-FIELD_COLOR = (247, 246, 242)  # Field color of the photo.
-RIM_DARK = (58, 58, 56)
-RIM_BAND = (120, 120, 118)
-SUPERSAMPLE = 8
+# Sharpening for the sizes that come from the full render.
+SHARPEN = {48: 0.35, 64: 0.3, 128: 0.15}
+# Small sizes: position and size of the key (left, top, width, height) and its letters, in pixels.
+SMALL = {
+    16: ((2, 2, 12, 12), "D"),
+    20: ((1, 4, 18, 13), "DIME5"),
+    24: ((2, 5, 20, 15), "DIME5"),
+    32: ((3, 6, 26, 22), "DIME7"),
+    40: ((6, 8, 28, 26), "DIME7"),
+}
+# No font is clear at these sizes, so each character here is one pixel.
+LETTERS = {
+    "D": ("#####.", "##..##", "##..##", "##..##", "##..##", "##..##", "#####."),
+    "DIME5": ("##..#.#...#.###", "#.#.#.##.##.#..", "#.#.#.#.#.#.##.", "#.#.#.#...#.#..", "##..#.#...#.###"),
+    "DIME7": ("####..##.##...##.####", "##.##.##.###.###.##..", "##.##.##.#######.##..", "##.##.##.##.#.##.###.",
+              "##.##.##.##...##.##..", "##.##.##.##...##.##..", "####..##.##...##.####"),
+}
 
 BANNER_SIZE = (493, 58)
-BANNER_COIN = 50               # Coin diameter in the banner.
-BANNER_COIN_CENTER_X = 437
+BANNER_LOGO = 56               # Logo diameter in the banner.
+BANNER_LOGO_CENTER_X = 437
 README_SIZE = 256
 
 LIGHT = (243, 243, 243)
 DARK = (32, 32, 32)
 
 
+def make_maps():
+    photo = Image.open(SOURCE).convert("RGBA")
+    half = MAP_SIZE / 2
+    scale_x, scale_y = RIM_RADIUS_X / MAP_RADIUS, RIM_RADIUS_Y / MAP_RADIUS
+    # Turn the rim ellipse into a circle in the center of the map.
+    flat = photo.transform(
+        (MAP_SIZE, MAP_SIZE), Image.AFFINE,
+        (scale_x, 0, RIM_X - half * scale_x, 0, scale_y, RIM_Y - half * scale_y), Image.BICUBIC)
+    tone = np.asarray(flat.convert("L")).astype(float)
+    y, x = np.mgrid[:MAP_SIZE, :MAP_SIZE]
+    radius = np.hypot(x - half, y - half) / MAP_RADIUS
+
+    # The field is bright and has no texture. Ignore small bright spots.
+    mean = ndimage.uniform_filter(tone, 5)
+    variance = ndimage.uniform_filter(tone * tone, 5) - mean * mean
+    labels, _ = ndimage.label((mean > 236) & (variance < 25) & (radius < .95))
+    keep = np.bincount(labels.ravel()) > 140
+    keep[0] = False
+    field = ndimage.binary_dilation(keep[labels], iterations=2)
+    band = (radius > .905) & (radius < .95) & (mean < 80) & (variance < 60)
+    band = ndimage.binary_dilation(ndimage.binary_opening(band, iterations=2), iterations=3)
+    field = (field | band | (radius > .905)) & (radius < .945)
+    # The head is the largest raised part. Remove field spots inside it.
+    raised = ndimage.binary_opening(~field & (radius < .9), iterations=3)
+    labels, _ = ndimage.label(raised)
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
+    head = ndimage.binary_fill_holes(labels == sizes.argmax())
+    field &= ~ndimage.binary_closing(head, iterations=12)
+    field = ndimage.gaussian_filter(field.astype(float), 1.0)
+
+    # The render makes the coin edge and the slope at the rim. Remove the dark lines of the photo there.
+    clean = tone.copy()
+    clean[band] = 190
+    clean[ndimage.binary_dilation((radius > .93) & (mean < 110), iterations=4) & (radius > .93)] = 190
+    clean[radius > .985] = 175
+
+    # Raised parts get a rounded edge. This changes the light only.
+    distance = ndimage.distance_transform_edt(np.pad(field < .5, 2))[2:-2, 2:-2]
+    shape = lambda width: np.where(radius < .945, np.tanh(distance / width), 0)
+    relief = ndimage.gaussian_filter(shape(9), 2.5) * .45 + ndimage.gaussian_filter(shape(150), 28) * .55
+
+    WORK.mkdir(parents=True, exist_ok=True)
+    Image.fromarray((field * 255).astype("uint8")).save(WORK / "field.png")
+    Image.fromarray(clean.clip(0, 255).astype("uint8")).save(WORK / "tone.png")
+    Image.fromarray((relief * 60000).astype("uint16")).save(WORK / "relief.png")
+
+
+def find_blender():
+    folder = Path("C:/Program Files/Blender Foundation")
+    found = sorted(folder.glob("Blender */blender.exe"),
+                   key=lambda path: [int(part) for part in path.parent.name.split()[1].split(".")])
+    if not found:
+        raise SystemExit("Blender is missing. Install it, or use --blender PATH.")
+    return found[-1]
+
+
+def render(blender):
+    for scene in ("logo", "coin", "key"):
+        output = WORK / f"{scene}.png"
+        output.unlink(missing_ok=True)
+        result = subprocess.run(
+            [str(blender), "-b", "--python-exit-code", "1", "-P", str(RENDER_SCRIPT), "--",
+             str(WORK), scene, str(RENDER_PIXELS), str(RENDER_SAMPLES)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode or not output.exists():
+            raise SystemExit(result.stdout[-3000:] + result.stderr[-3000:])
+
+
+def load_render(scene):
+    image = Image.open(WORK / f"{scene}.png").convert("RGBA")
+    return image.crop(image.getchannel("A").point(lambda value: 255 if value > 8 else 0).getbbox())
+
+
 def scale(image, size):
     # Scale with premultiplied alpha so transparent pixels do not darken the edge.
-    return image.convert("RGBa").resize((size, size), Image.LANCZOS).convert("RGBA")
+    data = np.asarray(image).astype("float32") / 255
+    data[..., :3] *= data[..., 3:]
+    data = np.stack([np.asarray(Image.fromarray(data[..., i]).resize(size, Image.LANCZOS)) for i in range(4)], -1)
+    data[..., :3] /= data[..., 3:].clip(1e-4, 1)
+    return Image.fromarray((data.clip(0, 1) * 255).round().astype("uint8"))
 
 
-def load_coin():
-    source = Image.open(SOURCE).convert("RGBA")
-    left, top, right, bottom = source.getchannel("A").getbbox()
-    side = max(right - left, bottom - top)
-    x = (left + right - side) // 2
-    y = (top + bottom - side) // 2
-    return source.crop((x, y, x + side, y + side))
+def logo_icon(logo, size):
+    icon = scale(logo, (size, size))
+    amount = SHARPEN.get(size, 0)
+    if not amount:
+        return icon
+    # Sharpen the color only. The weights keep transparent pixels out of the result.
+    data = np.asarray(icon).astype(float)
+    weight = data[..., 3:] / 255
+    blurred = (ndimage.gaussian_filter(data[..., :3] * weight, (.8, .8, 0))
+               / (ndimage.gaussian_filter(weight, (.8, .8, 0)) + 1e-3))
+    data[..., :3] += amount * (data[..., :3] - blurred)
+    return Image.fromarray(data.clip(0, 255).round().astype("uint8"))
 
 
-def head_mask(coin):
-    # Find the head as the dark region that the bright field surrounds.
-    # The letters are separate regions, so the mask does not include them.
-    size = 1000
-    gray = scale(coin, size).convert("L")
-    seed = lambda point: (int(point[0] * size), int(point[1] * size))
-    field = gray.point(lambda value: 255 if value >= FIELD_LEVEL else 0)
-    if field.getpixel(seed(FIELD_SEED)) != 255 or field.getpixel(seed(HEAD_SEED)) != 0:
-        raise SystemExit("The seed points do not match the source picture.")
-    ImageDraw.floodfill(field, seed(FIELD_SEED), 128)
-    # Bright spots inside the head do not connect to the field. Keep them in the head.
-    relief = field.point(lambda value: 0 if value == 128 else 255)
-    ImageDraw.floodfill(relief, seed(HEAD_SEED), 128)
-    mask = relief.point(lambda value: 255 if value == 128 else 0)
-    # Close small gaps, then give the mask a soft edge.
-    mask = mask.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.5))
-    return mask.resize(coin.size, Image.LANCZOS)
+def small_icon(coin, key, size):
+    (left, top, width, height), name = SMALL[size]
+    data = np.asarray(scale(coin, (size, size))).astype(float)
+    y, x = np.mgrid[:size, :size]
+    radius = np.hypot((x + .5) / size * 2 - 1, (y + .5) / size * 2 - 1)
+    # Make the silver lighter and more even, with a clear edge for light and dark backgrounds.
+    data[..., :3] = (data[..., :3] - 128) * .9 + 152
+    ring = radius > 1 - 2.4 / size
+    data[ring, :3] = data[ring, :3] * .35 + np.array([112, 112, 108]) * .65
+    # Add the contact shadow of the key.
+    shadow = Image.new("L", (size, size))
+    shadow.paste(170, (left, top, left + width, top + height))
+    shadow = np.asarray(shadow.filter(ImageFilter.GaussianBlur(size * .035))) / 255
+    data[..., :3] = data[..., :3].clip(0, 255) * (1 - shadow * .75)[..., None]
+    icon = Image.fromarray(data.clip(0, 255).round().astype("uint8"))
+    icon.alpha_composite(scale(key, (width, height)), (left, top))
 
-
-def stronger_contrast(image):
-    # Darken the middle tones of the head. The outline stays dark.
-    table = [round(255 * min(1.0, max(0.0, (value - 30) / 225)) ** HEAD_GAMMA) for value in range(256)]
-    red, green, blue, alpha = image.split()
-    return Image.merge("RGBA", (red.point(table), green.point(table), blue.point(table), alpha))
-
-
-def photo_icon(coin, size):
-    icon = scale(coin, size)
-    if size in PHOTO_SHARPEN:
-        radius, percent = PHOTO_SHARPEN[size]
-        icon = sharpen(icon, radius, percent)
+    rows = LETTERS[name]
+    letters_x = left + (width - len(rows[0])) // 2
+    letters_y = top + max(1, round((height * .80 - len(rows)) / 2))
+    for row, line in enumerate(rows):
+        for column, character in enumerate(line):
+            if character == "#":
+                icon.putpixel((letters_x + column, letters_y + row), (255, 255, 255, 255))
     return icon
-
-
-def sharpen(icon, radius, percent):
-    # Sharpen the color only. Keep the smooth edge of the alpha channel.
-    alpha = icon.getchannel("A")
-    result = icon.convert("RGB").filter(ImageFilter.UnsharpMask(radius, percent, 0))
-    result.putalpha(alpha)
-    return result
-
-
-def disc(size, radius, fill):
-    image = Image.new("L", (size, size), 0)
-    center = size / 2
-    box = (center - radius, center - radius, center + radius - 1, center + radius - 1)
-    ImageDraw.Draw(image).ellipse(box, fill=fill)
-    return image
-
-
-def simple_icon(coin, mask, size):
-    # Draw at a larger size, then scale down for smooth edges.
-    big = size * SUPERSAMPLE
-    outer = big / 2
-    rim = SIMPLE_RIM[size] * SUPERSAMPLE
-    inner = outer - rim
-
-    # Cut the circle around the head and make it fill the area inside the rim.
-    side = coin.size[0]
-    reach = HEAD_RADIUS * side / HEAD_FILL
-    box = tuple(round(value) for value in (
-        HEAD_CENTER[0] * side - reach, HEAD_CENTER[1] * side - reach,
-        HEAD_CENTER[0] * side + reach, HEAD_CENTER[1] * side + reach))
-    head_size = round(inner * 2)
-    head = stronger_contrast(scale(coin.crop(box), head_size))
-    head_alpha = mask.crop(box).resize((head_size, head_size), Image.LANCZOS)
-
-    canvas = Image.new("RGB", (big, big), RIM_DARK)
-    canvas.paste(RIM_BAND, mask=disc(big, outer - rim * 0.22, 255))
-    canvas.paste(RIM_DARK, mask=disc(big, inner + rim * 0.28, 255))
-    canvas.paste(FIELD_COLOR, mask=disc(big, inner, 255))
-    offset = round(outer - head_size / 2)
-    inside = disc(big, inner, 255).crop((offset, offset, offset + head_size, offset + head_size))
-    canvas.paste(head.convert("RGB"), (offset, offset), ImageChops.multiply(head_alpha, inside))
-
-    canvas.putalpha(disc(big, outer, 255))
-    return sharpen(scale(canvas, size), 0.5, 60)
 
 
 def bitmap_frame(image):
@@ -201,11 +250,10 @@ def read_icon(path):
     return frames
 
 
-def make_banner(coin):
+def make_banner(logo):
     banner = Image.new("RGB", BANNER_SIZE, (255, 255, 255))
-    icon = photo_icon(coin, BANNER_COIN)
-    icon = sharpen(icon, 0.6, 90)
-    position = (BANNER_COIN_CENTER_X - BANNER_COIN // 2, (BANNER_SIZE[1] - BANNER_COIN) // 2)
+    icon = scale(logo, (BANNER_LOGO, BANNER_LOGO))
+    position = (BANNER_LOGO_CENTER_X - BANNER_LOGO // 2, (BANNER_SIZE[1] - BANNER_LOGO) // 2)
     banner.paste(icon, position, icon)
     banner.save(BANNER, "BMP")
 
@@ -266,14 +314,19 @@ def make_sheet():
 
 
 def main():
-    coin = load_coin()
-    mask = head_mask(coin)
-    images = [simple_icon(coin, mask, size) if size in SIMPLE_RIM else photo_icon(coin, size)
-              for size in ICON_SIZES]
-    write_icon(ICON, images)
-    make_banner(coin)
-    photo_icon(coin, README_SIZE).save(README_LOGO, "PNG", optimize=True)
-    SHEET.parent.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description="Make the DIME logo files.")
+    parser.add_argument("--blender", type=Path)
+    parser.add_argument("--keep-renders", action="store_true")
+    options = parser.parse_args()
+    if not options.keep_renders:
+        make_maps()
+        render(options.blender or find_blender())
+
+    logo, coin, key = (load_render(scene) for scene in ("logo", "coin", "key"))
+    write_icon(ICON, [small_icon(coin, key, size) if size in SMALL else logo_icon(logo, size)
+                      for size in ICON_SIZES])
+    make_banner(logo)
+    scale(logo, (README_SIZE, README_SIZE)).save(README_LOGO, "PNG", optimize=True)
     make_sheet()
     for path in (ICON, BANNER, README_LOGO, SHEET):
         print(path.relative_to(ROOT), path.stat().st_size)

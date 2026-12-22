@@ -1,8 +1,8 @@
 ﻿# DIME 輸入法
 
 <p>
-  <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣正面" width="128" height="128" /><br />
-  <sub>United States Mint image。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。</sub>
+  <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣上放著一個印有 DIME 的藍色鍵帽" width="128" height="128" /><br />
+  <sub>硬幣照片：United States Mint image，經修改後用於本標誌。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。</sub>
 </p>
 
 [![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
@@ -808,7 +808,7 @@ c	3v
 
 智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表、MozTW 繁體中文例句及 UD Chinese-GSD 訓練集。注音讀音和標點符號取自 McBopomofo 的 BPMFMappings.txt 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY-SA 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
 
-DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
+DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。本專案修改了這張照片：調整硬幣的色調與光影、重製硬幣邊緣，並加上印有 DIME 的藍色鍵帽。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
 
 ## 檔案說明
 
