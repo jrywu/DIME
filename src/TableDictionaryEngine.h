@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace Smart { class Model; }
 class CDIME;
@@ -74,10 +75,12 @@ public:
 	VOID CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     VOID CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     void AppendDayiShortcuts(const CStringRange& code, CDIMEArray<CCandidateListItem>* items, UINT firstMain);
-    // 在 lime.db 產生或沿用大易三碼簡碼。資料庫無法使用時回傳 false，查詢改為掃描碼表。
-    bool PrepareDayiShortcuts();
-    // Big5 碼表包含相同的常用字，沿用主碼表的資料庫連線。
-    void ShareDayiShortcuts(const CTableDictionaryEngine& main);
+    // 沿用 lime.db 的大易碼表。build 為 true 時，缺少碼表或來源已更新就重新匯入。
+    // 資料庫無法使用時回傳 false，查詢改為掃描檔案。
+    bool PrepareDayiTable(bool build);
+    // Big5 引擎使用主引擎的碼表，並篩選查詢結果。
+    void ShareDayiTable(CTableDictionaryEngine& main);
+    bool HasDayiTable() const { return (_dayiMain ? _dayiMain : this)->_dayiModel != nullptr; }
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
@@ -98,8 +101,21 @@ private:
     bool _hasDayiShortcuts = false;
     std::shared_ptr<Smart::Model> _dayiModel;
     std::wstring _dayiVersion;
-    // 候選字只保存指標。這裡保存查過的簡碼文字，讓指標在重新載入碼表前有效。
+    __time64_t _dayiModified = 0;
+    bool _dayiFailed = false;       // 查詢失敗。下次啟用輸入法時重新檢查資料庫。
+    std::wstring _dayiRejected;     // 不能匯入的來源版本。
+    CTableDictionaryEngine* _dayiMain = nullptr;
+    // 候選字只保存指標。每筆對應有固定位置，讓指標在重新匯入碼表前有效。
+    // 一頁有 256 筆，查詢時才配置。放不進固定位置的文字存入 _dayiText。
+    std::vector<std::unique_ptr<WCHAR[]>> _dayiPages;
     std::set<std::wstring> _dayiText;
+    struct DayiRow { CStringRange code, word; };
+    enum class DayiSearch { Exact, Shortcut, Pattern, Word };
+    bool FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows);
+    DayiRow KeepDayiRow(int id, const WCHAR* code, size_t codeLength, const WCHAR* word, size_t wordLength);
+    bool DayiCurrent() const;
+    // 掃描檔案前呼叫。[Text] 可能已經從記憶體移除。
+    void PrepareScan() { if (_hasDayiShortcuts && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT) _pDictionaryFile->FullText(); }
     template<class Visit> void ScanDayiShortcuts(Visit visit) const;
     std::wstring DayiShortcutWords(const WCHAR* key);
     UINT _maxCodeLength = 0;

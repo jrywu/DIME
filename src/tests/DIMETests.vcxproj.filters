@@ -221,7 +221,7 @@
     <ClCompile Include="TSFCoreLogicIntegrationTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
-    <ClCompile Include="DayiShortcutTableTest.cpp">
+    <ClCompile Include="DayiTableTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
     <ClCompile Include="LimeDbRenameTest.cpp">

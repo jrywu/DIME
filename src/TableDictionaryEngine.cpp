@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "TableDictionaryEngine.h"
 #include "DictionarySearch.h"
 #include <algorithm>
+#include <unordered_set>
 #include "DIME.h"
 #ifdef DIME_RUST_STORE
 #include "SmartSelection.h"
@@ -73,7 +74,7 @@ CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDiction
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings)
 {
-    if (_hasDayiShortcuts && pKeyCode->GetLength() == 3 && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    if (_hasDayiShortcuts && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
     {
         CDIMEArray<CCandidateListItem> candidates;
         CollectWord(pKeyCode, &candidates);
@@ -107,6 +108,15 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
     const UINT firstMain = pItemList->Count();
+    std::vector<DayiRow> rows;
+    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Exact, *pKeyCode, rows))
+    {
+        for (const auto& row : rows)
+            if (auto* item = pItemList->Append()) { item->_ItemString = row.word; item->_FindKeyCode = row.code; }
+        AppendDayiShortcuts(*pKeyCode, pItemList, firstMain);
+        return;
+    }
+    PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
 
@@ -150,8 +160,48 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 //
 //----------------------------------------------------------------------------
 
+static void SetWordFrequency(CCandidateListItem* item, CTableDictionaryEngine* frequencies)
+{
+	if (!frequencies) return;
+	if (item->_ItemString.GetLength() > 1)
+		item->_WordFrequency = (int)item->_ItemString.GetLength();
+	else
+	{
+		CDIMEArray<CCandidateListItem> candidateList;
+		frequencies->CollectWord(&item->_ItemString, &candidateList);
+		item->_WordFrequency = (candidateList.Count() == 1)
+			? _wtoi(candidateList.GetAt(0)->_ItemString.Get()) : 0;
+	}
+}
+
 VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine)
 {
+    std::vector<DayiRow> rows;
+    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows))
+    {
+        // 排序鍵相同等於 CStringRange::Compare 相等。這樣不必逐一比較清單裡的字。
+        std::unordered_set<std::string> seen;
+        auto add = [&](const CStringRange& word) {
+            char key[256];
+            const int size = word.GetLength() ? LCMapStringW(_locale, LCMAP_SORTKEY | NORM_IGNORECASE, word.Get(),
+                static_cast<int>(word.GetLength()), reinterpret_cast<WCHAR*>(key), sizeof(key)) : 0;
+            // 過長的文字直接比較原文。
+            return seen.insert(size ? std::string(key, size) : std::string(1, '\0') +
+                std::string(reinterpret_cast<const char*>(word.Get()), word.GetLength() * sizeof(WCHAR))).second;
+        };
+        for (UINT i = 0; i < pItemList->Count(); ++i) add(pItemList->GetAt(i)->_ItemString);
+        for (const auto& row : rows)
+        {
+            if (!add(row.word)) continue;
+            auto* item = pItemList->Append();
+            if (!item) return;
+            item->_ItemString = row.word;
+            item->_FindKeyCode = row.code;
+            SetWordFrequency(item, wordFreqTableDictionaryEngine);
+        }
+        return;
+    }
+    PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
 	
@@ -185,18 +235,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 				{
 					pLI->_ItemString.Set(*pdret->_FindPhraseList.GetAt(iIndex));
 					pLI->_FindKeyCode.Set(pdret->_FindKeyCode.Get(), pdret->_FindKeyCode.GetLength());
-					if (wordFreqTableDictionaryEngine)
-					{
-						if (pLI->_ItemString.GetLength() > 1)
-							pLI->_WordFrequency = (int)pLI->_ItemString.GetLength();
-						else
-						{
-							CDIMEArray<CCandidateListItem> candidateList;
-							wordFreqTableDictionaryEngine->CollectWord(&pLI->_ItemString, &candidateList);
-							pLI->_WordFrequency = (candidateList.Count() == 1)
-								? _wtoi(candidateList.GetAt(0)->_ItemString.Get()) : 0;
-						}
-					}
+					SetWordFrequency(pLI, wordFreqTableDictionaryEngine);
 
 				}
 			}
@@ -215,6 +254,8 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 
 VOID CTableDictionaryEngine::CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
+    // 目前沒有呼叫端。這個查詢仍然掃描檔案。
+    PrepareScan();
     CDictionaryResult* pdret = nullptr;
 	CDictionarySearch dshSearch(_locale, _pDictionaryFile, pString, _keywordDelimiter);
 
@@ -247,6 +288,14 @@ VOID CTableDictionaryEngine::CollectWordFromConvertedStringForWildcard(_In_ CStr
 
 VOID CTableDictionaryEngine::CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
+    std::vector<DayiRow> rows;
+    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Word, *pString, rows))
+    {
+        for (const auto& row : rows)
+            if (auto* item = pItemList->Append()) { item->_ItemString = row.word; item->_FindKeyCode = row.code; }
+        return;
+    }
+    PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pString, _keywordDelimiter);
 	
@@ -302,21 +351,53 @@ void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
     }
 }
 
-#ifdef DIME_RUST_STORE
-// LIME 的字碼使用小寫。
-static std::wstring DayiCode(const WCHAR* key)
+// 碼表使用 ASCII 字碼。LIME 的字碼使用小寫，Windows TTS 碼表使用大寫。
+static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
 {
-    std::wstring code(key, 3);
-    for (auto& ch : code) if (ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
-    return code;
+    code.assign(text ? text : L"", text ? length : 0);
+    for (auto& ch : code)
+    {
+        if (ch == 0 || ch > 0x7E) return false;
+        if (ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
+    }
+    return true;
 }
-#endif
 
-bool CTableDictionaryEngine::PrepareDayiShortcuts()
+namespace
+{
+    // 匯入時逐行解析已載入的內容，不在每一行檢查檔案是否更新。
+    class LoadedFile final : public CFile
+    {
+    public:
+        LoadedFile(const WCHAR* text, DWORD_PTR size) { _pReadBuffer = text; _fileSize = size; }
+        ~LoadedFile() { _pReadBuffer = nullptr; }
+        const WCHAR* GetReadBufferPointer(_Inout_opt_ BOOL* fileReloaded = nullptr) override
+        {
+            if (fileReloaded) *fileReloaded = FALSE;
+            return _pReadBuffer;
+        }
+    };
+}
+
+bool CTableDictionaryEngine::DayiCurrent() const
+{
+    // 刪除檔案後繼續使用資料庫。檔案內容改變後，lime.db 的碼表就不是目前的版本。
+    if (!_dayiModel || _pDictionaryFile->Modified() != _dayiModified) return false;
+    struct _stat64 status;
+    return _wstat64(_pDictionaryFile->GetFileName(), &status) != 0 || status.st_mtime == _dayiModified;
+}
+
+bool CTableDictionaryEngine::PrepareDayiTable(bool build)
 {
 #ifdef DIME_RUST_STORE
-    if (!_hasDayiShortcuts) return false;
-    if (_dayiModel) return true;
+    if (!_hasDayiShortcuts || _dayiMain) return false;
+    if (!_dayiFailed && DayiCurrent())
+    {
+        _pDictionaryFile->ReleaseMappings();
+        return true;
+    }
+    _dayiModel.reset();
+    _dayiFailed = false;
     try
     {
         // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案，也不加入碼表。
@@ -324,54 +405,192 @@ bool CTableDictionaryEngine::PrepareDayiShortcuts()
         const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
         bool legacy = false;
         if (directory.empty()) return false;
-        Smart::profileDatabase(directory, legacy);
-        if (legacy) return false;
+        const std::wstring path = Smart::profileDatabase(directory, legacy);
+        if (legacy || (!build && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) return false;
 
-        const WCHAR* text = _pDictionaryFile->LoadedText();
+        const WCHAR* text = _pDictionaryFile->FullText();
         if (!text) return false;
-        // 版本包含產生規則和來源內容。任一項改變時重新產生。
+        // 版本包含匯入規則和來源內容。任一項改變時重新匯入。
         const size_t size = _pDictionaryFile->GetFileSize() / sizeof(WCHAR);
         unsigned long long hash = 14695981039346656037ull;
         for (size_t i = 0; i < size; ++i) hash = (hash ^ text[i]) * 1099511628211ull;
         WCHAR version[64];
-        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-shortcut-1-%zu-%016llx", size, hash))) return false;
+        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-dayi-1-%zu-%016llx", size, hash))) return false;
+        if (_dayiRejected == version) return false;
 
-        auto model = std::make_shared<Smart::Model>();
+        // 反查只讀取現有的碼表。
+        auto model = build ? std::make_shared<Smart::Model>() : std::make_shared<Smart::Model>(path, std::wstring(), true);
         if (!*model) return false;
-        if (!model->dayiReady(version))
+        const int state = model->dayiState(version);
+        if (state < 0 || (state == 0 && !build)) return false;
+        if (state == 0)
         {
+            // 使用原有的解析器列出每一筆對應，匯入結果和掃描檔案相同。
             Smart::Pairs rows;
+            std::unordered_set<std::wstring> known;
+            LoadedFile loaded(text, _pDictionaryFile->GetFileSize());
+            CStringRange all;
+            CDictionarySearch search(_locale, &loaded, &all.Set(L"*", 1), _keywordDelimiter);
+            std::wstring code;
+            bool valid = true;
+            for (CDictionaryResult* found = nullptr; valid && search.FindPhraseForWildcard(&found);)
+            {
+                std::unique_ptr<CDictionaryResult> result(found);
+                const auto& key = result->_FindKeyCode;
+                valid = result->_FindPhraseList.Count() == 1 && key.GetLength() &&
+                    DayiCode(key.Get(), key.GetLength(), code);
+                // 資料庫不保存大小寫。含小寫字母或萬用字元的字碼繼續使用檔案。
+                for (DWORD_PTR i = 0; valid && i < key.GetLength(); ++i)
+                    valid = key.Get()[i] == static_cast<WCHAR>(towupper(key.Get()[i])) && !wcschr(L"*?", key.Get()[i]);
+                if (!valid) break;
+                const auto& word = *result->_FindPhraseList.GetAt(0);
+                valid = word.GetLength() && !wmemchr(word.Get(), 0, word.GetLength());
+                if (!valid) break;
+                rows.emplace_back(code, std::wstring(word.Get(), word.GetLength()));
+                known.insert(code + L'\t' + rows.back().second);
+            }
+            if (!valid)
+            {
+                _dayiRejected = version;
+                return false;
+            }
+            const size_t native = rows.size();
             ScanDayiShortcuts([&](const WCHAR* key, WCHAR value) {
-                // 查詢先把字碼轉成大寫。含小寫字母的字碼無法查到。
-                for (int i = 0; i < 3; ++i) if (key[i] != static_cast<WCHAR>(towupper(key[i]))) return;
-                if (CMemoryFile::IsOriginalBig5Han(value, true)) rows.emplace_back(DayiCode(key), std::wstring(1, value));
+                // 和原有對應相同的簡碼不影響候選清單。
+                if (CMemoryFile::IsOriginalBig5Han(value, true) && DayiCode(key, 3, code) &&
+                    known.insert(code + L'\t' + value).second)
+                    rows.emplace_back(code, std::wstring(1, value));
             });
-            const WCHAR* path = _pDictionaryFile->GetFileName();
-            const WCHAR* name = path ? wcsrchr(path, L'\\') : nullptr;
+
+            // LIME 使用 im 的 imkeys 和 imkeynames 顯示字根。
+            Smart::Pairs fields;
+            const WCHAR* name = _pDictionaryFile->GetFileName();
+            const WCHAR* leaf = name ? wcsrchr(name, L'\\') : nullptr;
+            fields.emplace_back(L"source", leaf ? leaf + 1 : L"");
+            fields.emplace_back(L"name", L"大易");
+            std::wstring keys, names;
+            for (const auto& radical : *_pRadicalMap)
+            {
+                if (radical.first == L'=' || !radical.second) continue;
+                keys += static_cast<WCHAR>(towlower(radical.first));
+                names += (names.empty() ? L"" : L"|") + std::wstring(radical.second);
+            }
+            if (!keys.empty())
+            {
+                fields.emplace_back(L"imkeys", keys);
+                fields.emplace_back(L"imkeynames", names);
+            }
             // 其他程序正在寫入時，下次啟用輸入法再試。
-            if (!model->storeDayi(version, name ? name + 1 : L"", rows)) return false;
+            if (!rows.size() || !model->storeDayi(version, fields, rows, native)) return false;
+        }
+        if (_dayiVersion != version)
+        {
+            _dayiPages.clear();
+            _dayiText.clear();
         }
         _dayiVersion = version;
+        _dayiModified = _pDictionaryFile->Modified();
         _dayiModel = std::move(model);
+        _pDictionaryFile->ReleaseMappings();
         return true;
     }
     catch (...) {}
+#else
+    UNREFERENCED_PARAMETER(build);
 #endif
     return false;
 }
 
-void CTableDictionaryEngine::ShareDayiShortcuts(const CTableDictionaryEngine& main)
+void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)
 {
-    _dayiModel = main._dayiModel;
-    _dayiVersion = main._dayiVersion;
+    _dayiMain = &main;
+    _hasDayiShortcuts = main._hasDayiShortcuts;
+}
+
+CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, const WCHAR* code, size_t codeLength,
+    const WCHAR* word, size_t wordLength)
+{
+    constexpr size_t pageRows = 256, codeSize = 4, rowSize = 6;
+    DayiRow row;
+    if (codeLength <= codeSize && wordLength <= rowSize - codeSize)
+    {
+        const size_t page = size_t(id) / pageRows;
+        if (page >= _dayiPages.size()) _dayiPages.resize(page + 1);
+        if (!_dayiPages[page]) _dayiPages[page] = std::make_unique<WCHAR[]>(pageRows * rowSize);
+        WCHAR* slot = _dayiPages[page].get() + size_t(id) % pageRows * rowSize;
+        for (size_t i = 0; i < codeLength; ++i) slot[i] = towupper(code[i]);
+        wmemcpy(slot + codeSize, word, wordLength);
+        row.code.Set(slot, codeLength);
+        row.word.Set(slot + codeSize, wordLength);
+        return row;
+    }
+    std::wstring text(code, codeLength);
+    for (auto& ch : text) ch = towupper(ch);
+    text.append(word, wordLength);
+    const std::wstring& kept = *_dayiText.insert(std::move(text)).first;
+    row.code.Set(kept.c_str(), codeLength);
+    row.word.Set(kept.c_str() + codeLength, wordLength);
+    return row;
+}
+
+// 查詢 lime.db。無法使用資料庫時回傳 false，呼叫端改為掃描檔案。
+bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows)
+{
+#ifdef DIME_RUST_STORE
+    if (_dayiMain)
+    {
+        if (!_dayiMain->FindDayiRows(search, text, rows)) return false;
+        rows.erase(std::remove_if(rows.begin(), rows.end(), [](const DayiRow& row) {
+            return !CMemoryFile::KeepsValue(row.word.Get(), row.word.GetLength()); }), rows.end());
+        return true;
+    }
+    if (!_dayiModel) return false;
+    try
+    {
+        std::wstring key;
+        if (search == DayiSearch::Word) key.assign(text.Get() ? text.Get() : L"", text.Get() ? text.GetLength() : 0);
+        else if (!DayiCode(text.Get(), text.GetLength(), key)) return false;
+        if (!DayiCurrent()) return false;
+        auto find = [&](Smart::Model::Dayi kind, const std::wstring& value, auto keep) {
+            rows.clear();
+            const bool found = _dayiModel->dayiRows(_dayiVersion, kind, value, [&](int id, LimeStore::Text code, LimeStore::Text word) {
+                if (keep(word)) rows.push_back(KeepDayiRow(id, code.data, code.size, word.data, word.size));
+            });
+            if (!found) { rows.clear(); _dayiFailed = true; }
+            return found;
+        };
+        if (!find(static_cast<Smart::Model::Dayi>(search), key, [](LimeStore::Text) { return true; })) return false;
+        // Windows 將少數相容漢字視為相同的字，例如 U+F9BA 和「了」。找不到字時使用相同的比較方式。
+        if (search == DayiSearch::Word && rows.empty() && !key.empty())
+        {
+            CStringRange wanted, value;
+            wanted.Set(key.c_str(), key.size());
+            return find(Smart::Model::Dayi::Pattern, L"*", [&](LimeStore::Text word) {
+                value.Set(word.data, word.size);
+                return CStringRange::Compare(_locale, &value, &wanted) == CSTR_EQUAL &&
+                    CStringRange::WildcardCompare(_locale, &wanted, &value);
+            });
+        }
+        return true;
+    }
+    catch (...) { rows.clear(); }
+#else
+    UNREFERENCED_PARAMETER(search); UNREFERENCED_PARAMETER(text); UNREFERENCED_PARAMETER(rows);
+#endif
+    return false;
 }
 
 std::wstring CTableDictionaryEngine::DayiShortcutWords(const WCHAR* key)
 {
     std::wstring words;
-#ifdef DIME_RUST_STORE
-    if (_dayiModel && _dayiModel->dayiWords(_dayiVersion, DayiCode(key), words)) return words;
-#endif
+    CStringRange code;
+    std::vector<DayiRow> rows;
+    if (FindDayiRows(DayiSearch::Shortcut, code.Set(key, 3), rows))
+    {
+        for (const auto& row : rows) words.append(row.word.Get(), row.word.GetLength());
+        return words;
+    }
+    PrepareScan();
     ScanDayiShortcuts([&](const WCHAR* found, WCHAR value) {
         if (wmemcmp(found, key, 3) == 0 && CMemoryFile::IsOriginalBig5Han(value, true)) words += value;
     });
@@ -474,7 +693,10 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
 		_sortedCIN = TRUE;
 	}
     _dayiText.clear();
+    _dayiPages.clear();
+    _dayiVersion.clear();
     _dayiModel.reset();
+    _dayiMain = nullptr;
     _hasDayiShortcuts = imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY;
     _maxCodeLength = 0;
     if (imeMode == IME_MODE::IME_MODE_GENERIC && _dictionaryType == DICTIONARY_TYPE::CIN_DICTIONARY)
