@@ -119,10 +119,13 @@ Use a full Git clone. If you already have a clone, set `$repo` to its location. 
 ```powershell
 $repo = Join-Path $HOME 'Documents\GitHub\DIME'
 if (!(Test-Path -LiteralPath $repo)) {
-    git clone https://github.com/jrywu/DIME.git $repo
+    git clone --recurse-submodules https://github.com/jrywu/DIME.git $repo
     if ($LASTEXITCODE) { throw 'Clone failed' }
 }
 Set-Location -LiteralPath $repo
+git submodule update --init
+if ($LASTEXITCODE) { throw 'Submodule update failed' }
+git submodule status
 git rev-parse --show-toplevel
 git status --short --branch
 git rev-parse HEAD
@@ -133,6 +136,10 @@ git rev-list HEAD --count
 若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`。切換版本後請重新建置所有安裝程式所需的目標。
 
 If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
+
+Rust 核心位於 Git 子模組 `src\rust`，來源是 [lime-core](https://github.com/jrywu/lime-core)。上述指令會取得子模組。`git submodule status` 應列出 `src/rust` 及其提交編號。只建置 C++ 核心時不需要子模組。若以 Rust 核心建置但缺少子模組，MSBuild 會回報找不到 Rust 核心。
+
+The Rust core is the Git submodule `src\rust`. Its source is [lime-core](https://github.com/jrywu/lime-core). The commands above get the submodule. `git submodule status` must show `src/rust` and its commit. A build of the C++ core does not need the submodule. If you build the Rust core without the submodule, MSBuild reports that the Rust core is missing.
 
 ### 2. 開啟專案 / Open Project
 

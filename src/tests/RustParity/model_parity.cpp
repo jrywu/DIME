@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <string_view>
 #include "../../SmartSelection.h"
-#include "../include/model.h"
+#include "../../rust/include/model.h"
 
 namespace Store = DimeStore;
 

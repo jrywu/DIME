@@ -58,6 +58,9 @@ jobs:
         core: [cpp, rust]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The Rust core is the lime-core submodule at src/rust. The C++ run builds without it.
+          submodules: ${{ matrix.core == 'rust' }}
       - name: Install required MSVC components
         shell: pwsh
         run: |
@@ -130,6 +133,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Install Rust
         shell: pwsh
         run: |
@@ -146,4 +151,4 @@ jobs:
           }
       - name: Test Rust binding
         shell: pwsh
-        run: ./scripts/test_rust_binding.ps1
+        run: ./src/rust/scripts/test_binding.ps1

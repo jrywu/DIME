@@ -8,7 +8,7 @@ Start on Windows. Replace DIME’s current Smart IM implementation and all produ
 
 **Keep every existing test. The complete suite must pass against the Rust implementation. All existing behavior must remain the same.** A passing suite is necessary. It cannot establish equivalence for behavior that the suite does not cover. Compare the two implementations with identical inputs and application events as well.
 
-The default build uses the C++ model. The optional [Rust store](../src/rust/include/model.h) replaces SQLite access in the Windows input method and its tests. The optional [Rust selection engine](../src/rust/src/selection.rs) uses this store to rank candidates and build correction menus. The optional [Rust session](../src/rust/src/session.rs) uses both and calculates composition edits. The standalone [Rust binding](../src/rust/include/dime_core.h) exercises the test interface only. The first Windows baseline uses revision `3a40d54`. Record any later Smart Array fix as a separate baseline.
+The Rust core is in the [lime-core](https://github.com/jrywu/lime-core) repository. DIME includes it as a Git submodule at `src/rust`. The default build uses the C++ model and does not need the submodule. The optional [Rust store](https://github.com/jrywu/lime-core/blob/main/include/model.h) replaces SQLite access in the Windows input method and its tests. The optional [Rust selection engine](https://github.com/jrywu/lime-core/blob/main/src/selection.rs) uses this store to rank candidates and build correction menus. The optional [Rust session](https://github.com/jrywu/lime-core/blob/main/src/session.rs) uses both and calculates composition edits. The standalone [Rust binding](https://github.com/jrywu/lime-core/blob/8c071e0a8e65c58e2a8f8cde7af6e5e44a13feb0/include/dime_core.h) exercises the test interface only. The first Windows baseline uses revision `3a40d54`. Record any later Smart Array fix as a separate baseline.
 
 This plan revises the sequence in [DIME and LIME on macOS](DIME_LIME_MACOS_PORT.md). Windows becomes the first client of the Rust core. The macOS port and LIME integration follow Windows acceptance. Keep new predictions, scoring changes, and database redesign out of the replacement.
 
@@ -146,9 +146,9 @@ Keep the first interface narrow. A keystroke should not require a separate nativ
 
 ### Standalone Windows binding
 
-Run [test_rust_binding.ps1](../scripts/test_rust_binding.ps1) from PowerShell with Rust and MSVC installed. The default run tests x64 and x86 in Debug and Release. Use `-Architecture arm64,arm64ec` for cross-compilation. Install the corresponding Rust targets first.
+Run [test_binding.ps1](https://github.com/jrywu/lime-core/blob/main/scripts/test_binding.ps1) in `src\rust\scripts` from PowerShell with Rust and MSVC installed. The default run tests x64 and x86 in Debug and Release. Use `-Architecture arm64,arm64ec` for cross-compilation. Install the corresponding Rust targets first.
 
-The [C++ test client](../src/rust/tests/binding.cpp) loads the library, checks UTF-16 boundaries and error handling, releases the handles, and unloads the library. It repeats this sequence 32 times per configuration. The test interface does not change the DIME loader or implement composition decisions.
+The [C++ test client](https://github.com/jrywu/lime-core/blob/main/tests/binding.cpp) loads the library, checks UTF-16 boundaries and error handling, releases the handles, and unloads the library. It repeats this sequence 32 times per configuration. The test interface does not change the DIME loader or implement composition decisions.
 
 ### Session and edit sequence
 
@@ -390,9 +390,9 @@ scripts\test_rust_model.ps1 -Architecture x86
 msbuild src\DIME.sln /p:DimeRustStore=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [build settings](../src/rust/Store.props) link Rust into each binary. The store loads `winsqlite3.dll` from the Windows system directory. The [C++ adapter](../src/RustModel.h) selects the profile path and access mode. Rust handles the seed copy, schema upgrades, queries, cache, learning, and custom phrase order. C++ still controls composition and ranking. This stage retains `Phrase.db` and the current schema.
+The [build settings](../src/RustStore.props) link Rust into each binary. The store loads `winsqlite3.dll` from the Windows system directory. The [C++ adapter](../src/RustModel.h) selects the profile path and access mode. Rust handles the seed copy, schema upgrades, queries, cache, learning, and custom phrase order. C++ still controls composition and ranking. This stage retains `Phrase.db` and the current schema.
 
-The [comparison client](../src/rust/tests/model_parity.cpp) checks a disposable copy of the seed against the C++ model. On x86 and x64, all 509,252 exact lookups and 1,001 ordered scan results matched. The seed copy retained its original hash. Separate [store tests](../src/rust/src/model/tests.rs) cover concurrent initialization, read-only access, failed upgrades, rollback, cache invalidation, and corrections.
+The [comparison client](../src/tests/RustParity/model_parity.cpp) checks a disposable copy of the seed against the C++ model. On x86 and x64, all 509,252 exact lookups and 1,001 ordered scan results matched. The seed copy retained its original hash. Separate [store tests](https://github.com/jrywu/lime-core/blob/main/src/model/tests.rs) cover concurrent initialization, read-only access, failed upgrades, rollback, cache invalidation, and corrections.
 
 The Rust build passed all 714 existing tests in each Win32 and x64 Debug and Release run. Test identities matched the corrected reference. The reports showed no skips. Both architectures also passed all six Rust tests. The ARM64 tests and the combined ARM64X input method built in Debug and Release. Native ARM execution remains open.
 
@@ -414,9 +414,9 @@ Use the Stage 2 toolchain. The selection option enables the Rust store automatic
 msbuild src\DIME.sln /p:DimeRustSelection=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [Rust graph](../src/rust/src/selection.rs) extends the existing paths as input arrives. It preserves dictionary order for ties, finds segment boundaries, and ranks corrections. It also selects the words and context pairs to learn. The [adapter](../src/RustSelection.h) keeps the Windows buffer, graph lifetime, and original candidate indices. Existing graph tests supply their own dictionary through the test adapter.
+The [Rust graph](https://github.com/jrywu/lime-core/blob/main/src/selection.rs) extends the existing paths as input arrives. It preserves dictionary order for ties, finds segment boundaries, and ranks corrections. It also selects the words and context pairs to learn. The [adapter](../src/RustSelection.h) keeps the Windows buffer, graph lifetime, and original candidate indices. Existing graph tests supply their own dictionary through the test adapter.
 
-Run both architecture commands from Stage 2. The script compiles the [replay client](../src/rust/tests/selection_parity.cpp) separately for C++ and Rust. Each client uses the same read-only seed copy. The traces include selected indices, segment boundaries, menu order, highlights, scores to ten decimal places, and proposed learning records. Both architectures matched across 96 cases and 816 states. The replay checks learning decisions before storage. The database tests check writes separately.
+Run both architecture commands from Stage 2. The script compiles the [replay client](../src/tests/RustParity/selection_parity.cpp) separately for C++ and Rust. Each client uses the same read-only seed copy. The traces include selected indices, segment boundaries, menu order, highlights, scores to ten decimal places, and proposed learning records. Both architectures matched across 96 cases and 816 states. The replay checks learning decisions before storage. The database tests check writes separately.
 
 Each Win32 and x64 Debug and Release run passed the same 714 tests as the corrected reference. No test reported a skip. The ARM64 tests and ARM64X input method built in both configurations. Native ARM execution remains open. All 88 WPF screenshots matched byte for byte. Text, caret positions, settings, and table hashes also matched across all four runs.
 
@@ -430,13 +430,13 @@ The session option enables the Rust store and selection engine. Use the Stage 2 
 msbuild src\DIME.sln /p:DimeRustSession=true /p:Configuration=Release /p:Platform=x64
 ```
 
-The [Rust session](../src/rust/src/session.rs) calculates edits from the current unit metadata. It handles insertion, deletion, cursor movement, marking, correction locks, Array slots, menu highlights, UTF-16 offsets, and prefix removal. Rust rebuilds the graph inside a read transaction and closes the transaction before Windows receives the result.
+The [Rust session](https://github.com/jrywu/lime-core/blob/main/src/session.rs) calculates edits from the current unit metadata. It handles insertion, deletion, cursor movement, marking, correction locks, Array slots, menu highlights, UTF-16 offsets, and prefix removal. Rust rebuilds the graph inside a read transaction and closes the transaction before Windows receives the result.
 
 The [Windows adapter](../src/RustSession.h) owns the candidate strings and applies the changes to the existing buffer. The [preview handler](../src/SmartBuffer.h) keeps a copy of the previous buffer during an edit. A rejected preview restores the previous units and preserves any new restriction on learning. After the host accepts the text, a later formatting error does not restore the previous units. A new action, a focus change, or composition cleanup invalidates the previous action ID.
 
 The [prefix handler](../src/CandidateHandler.cpp) waits for the host to accept the range change. It removes the accepted text before it releases the range, even if focus changes during the call. If a callback replaces the composition, the handler stops without requesting a second commit. Windows still controls TSF ranges, display attributes, and the final application commit.
 
-The [session replay](../src/rust/tests/selection_parity.cpp) adds insertion, deletion, marking limits, invalid corrections, UTF-16 offsets, and prefix decisions to the Stage 3 traces. The [Windows integration test](../src/tests/TSFCoreLogicIntegrationTest.cpp) exercises range rejection, acceptance, and focus loss during the range change and cleanup. It also checks text rejection and formatting errors after text acceptance.
+The [session replay](../src/tests/RustParity/selection_parity.cpp) adds insertion, deletion, marking limits, invalid corrections, UTF-16 offsets, and prefix decisions to the Stage 3 traces. The [Windows integration test](../src/tests/TSFCoreLogicIntegrationTest.cpp) exercises range rejection, acceptance, and focus loss during the range change and cleanup. It also checks text rejection and formatting errors after text acceptance.
 
 The results in the rest of this section precede the [latest fixes](#latest-fixes). Win32 and x64 passed all 715 tests in Debug and Release. Each run included the original 714 test identities and `SmartSessionPrefixRelease`. The reports showed no skips. The default C++ x64 Release build also passed the prefix and shared selection fixture tests. ARM64 tests and the ARM64X input method built in Debug and Release. Native ARM execution remains open. See [Open checks](#open-checks) for the application checks.
 
