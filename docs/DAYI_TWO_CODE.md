@@ -1,0 +1,80 @@
+﻿# Dayi 二碼模式 in DIME
+
+`LIME_CORE_DAYI2.md` in lime-core defines the behavior. This document describes how DIME and lime-core supply it.
+
+## 1. Scope of the first version
+
+- 二碼模式 is a setting of Dayi. The default is off.
+- Not in this version: the repair of a missed key, the list of similar codes, and LIME.
+- The mode needs the Rust core. The C++ core build does not show the setting and keeps the mode off. So there is no second implementation.
+
+## 2. Core
+
+| File | Work |
+|---|---|
+| `src/dayi.rs` | Lookup by `code3r`. Each character appears one time, at the position of its first row. |
+| `src/dayi2.rs` | The fixed marks, the two-key code of a row, and the key rules. One function receives the state and the key, and returns the action. |
+| `src/session.rs` | Deletion at the cursor, a cursor before the first character, and the phrase boundary. |
+| `src/selection.rs` | A phrase does not cross a boundary. Characters of a two-key unit are in score order. |
+
+New flags select these changes. Without the flags, 智慧選字 gives the same results as before.
+
+## 3. States
+
+| State | Values |
+|---|---|
+| Text | Empty, or one or more characters |
+| Open code | None, or the first key |
+| List | Visible or hidden |
+| 即時選字 | On (default) or off |
+
+## 4. Host
+
+| Part | Work |
+|---|---|
+| `Config`, settings page, CLI | `DayiTwoCode` (default 0) and `DayiTwoCodeLiveList` (default 1). `OptionApplies()` hides the options that have no effect. |
+| `CDayiTwoCode` in `DayiTwoCode.cpp` | Finds the candidates of a code. It reads the table `dayi` in `lime.db`. If the process cannot use this table, it keeps the rows of the Windows file in memory. It reads the symbols of `=` from the Windows file. |
+| `CDIME` methods in `DayiTwoCode.cpp` | Get the action of a key from the core and do it. The text uses the buffer, the scoring, the learning, and the send path of 智慧選字. |
+| `KeyEventSink.cpp` | One branch before the rules of the full-code mode. |
+
+The mode reads the settings before the first key of a text. A change of the setting has no effect on a text that is not sent.
+
+## 5. Decisions of the host
+
+- The mode never reads a `Dayi.cin`. Characters that exist only in that file are not available.
+- The candidates have the learning keys `#e/` and the two-key code. The learned choices of the full-code mode stay separate.
+- After a selection, the insertion point goes to the end of the selected phrase.
+- The list starts on its first page after each change of the text or the cursor.
+- A mark has no list. So the ten single keys give their marks when the character at the cursor is a mark.
+- The operators of the keypad are text. They are not codes and not selection keys.
+- Page Up and Page Down change the page. They do not open a hidden list.
+- The game mode uses full codes, because it has no text that the user can edit.
+- The Big5 setting of Dayi also applies to this mode.
+- Password fields give no scoring and no learning.
+- The old settings dialog (`ConfigDialog`) has no switch for this mode.
+
+## 6. Tests
+
+`src/tests/DayiTwoCodeTest.cpp` sends key events through the TSF thread manager to a text store. It uses the installed Windows Dayi table and a temporary profile. If the Windows table is missing, these tests fail.
+
+| Rule in `LIME_CORE_DAYI2.md` | Test |
+|---|---|
+| 2.1 Two keys | `TwoKeysMakeOneCharacter` |
+| 2.1 One key and Space | `OneKeyAndSpaceMakeOneCharacter` |
+| 2.1 Capital letters and other printed keys | `CapitalsAndPrintedKeys` |
+| 2.1 No character | `CodeWithoutCharacterIsCleared` |
+| 2.2 Space and Enter | `SpaceAddsABlank` |
+| 2.2 Keys with an open code | `OpenCodeOnlyGivesASound` |
+| 2.2 Esc and Backspace | `EscapeAndBackspaceRemoveTheOpenCode`, `BackspaceAndDeleteAtTheCursor` |
+| 2.2 Delete and the cursor keys | `BackspaceAndDeleteAtTheCursor`, `ListBelongsToTheCharacterAtTheCursor` |
+| 2.2 Tab | `TabSetsAPhraseBoundary` |
+| 2.2 Long text | `LongTextSendsTheFirstPart` |
+| 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
+| 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
+| 2.3 即時選字 off | `HiddenListOpensWithDown` |
+| 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |
+| 3.1 One time for each character | `EachCharacterAppearsOneTime` |
+| 3.5 Table and memory | `DatabaseAndMemoryGiveTheSameCandidates`, `CustomTableHasNoEffect` |
+| 4 Hidden options | `HiddenOption_DayiTwoCode`, `HiddenRows_DayiTwoCode` |
+
+`KeyTime` writes the time of a key in this mode and in the full-code mode with 智慧選字.

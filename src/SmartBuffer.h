@@ -23,6 +23,8 @@ struct Unit
     bool segmentEnd = true;
     bool punctuation = false;
     ArrayInput arrayInput = ArrayInput::None;
+    bool twoKey = false;   // 大易二碼模式的字。
+    bool boundary = false; // 使用者在這個字後面設定的詞界。
 
     // 簡碼的空格保留原來的選字鍵，選定後才從可修改的候選清單移除。
 #ifdef DIME_RUST_SESSION
@@ -67,6 +69,10 @@ struct Buffer
     std::vector<Option> menu;
     bool learningBlocked = false;
     bool phonetic = false;
+    // 大易二碼模式。游標是插入點左邊的字，npos 表示插入點在最前面。
+    bool twoKey = false;
+    bool opened = false; // 使用者用向下鍵打開清單。
+    bool listed = false; // 清單顯示在畫面上，可以使用選字鍵。
     size_t cursor = 0;
     size_t anchor = std::wstring::npos;
     bool marked() const { return anchor < units.size() && anchor != cursor; }
@@ -78,6 +84,9 @@ struct Buffer
     uint64_t generation = 0;
     bool moveCursor(unsigned direction);
     bool mark(bool right);
+    size_t target() const;  // 候選清單所屬的字。
+    bool eraseNext();       // 刪除插入點右邊的字。
+    bool toggleBoundary();  // 設定或取消插入點前面的詞界。
 #else
     bool mark(bool right)
     {

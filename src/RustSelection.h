@@ -27,7 +27,7 @@ struct Input
             if (unit.selected < unit.words.size()) item.value = view(unit.value());
             item.span = unit.span;
             item.punctuation = unit.punctuation;
-            item.kind = static_cast<int>(unit.arrayInput);
+            item.kind = static_cast<int>(unit.arrayInput) | (unit.boundary ? 4 : 0) | (unit.twoKey ? 8 : 0);
             units.push_back(item);
         }
     }
@@ -43,7 +43,7 @@ struct Input
     }
     LimeStore::Buffer borrow(const Buffer& buffer) const
     {
-        return {units.data(),units.size(),view(buffer.before),buffer.cursor,buffer.phonetic};
+        return {units.data(),units.size(),view(buffer.before),buffer.twoKey ? buffer.target() : buffer.cursor,buffer.phonetic};
     }
 };
 
@@ -159,14 +159,17 @@ inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
     Bridge::Input input(buffer);
-    if (!lime_graph_menu(Bridge::source(model),input.borrow(buffer),&buffer,
-        [](void* data,LimeStore::Text word,size_t start,const unsigned* indices,size_t count,double score) -> int {
-            try {
-                static_cast<Buffer*>(data)->menu.push_back({Bridge::copy(word),start,
-                    std::vector<unsigned>(indices,indices+count),score});
-                return 1;
-            } catch (...) { return 0; }
-        })) buffer.menu.clear();
+    const auto add = [](void* data,LimeStore::Text word,size_t start,const unsigned* indices,size_t count,double score) -> int {
+        try {
+            static_cast<Buffer*>(data)->menu.push_back({Bridge::copy(word),start,
+                std::vector<unsigned>(indices,indices+count),score});
+            return 1;
+        } catch (...) { return 0; }
+    };
+    // The visible list of the two-key mode uses the graph that made the text.
+    if (buffer.twoKey && buffer.graph && lime_graph_current_menu(buffer.graph->handle,input.borrow(buffer),&buffer,add)) return;
+    buffer.menu.clear();
+    if (!lime_graph_menu(Bridge::source(model),input.borrow(buffer),&buffer,add)) buffer.menu.clear();
 }
 
 inline size_t firstSegment(const Buffer& buffer)

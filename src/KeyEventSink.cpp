@@ -159,6 +159,18 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
             _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE && wch < 128 && iswpunct(wch) &&
             CConfig::LoadConfig(Global::imeMode))
             _LoadConfig(FALSE, Global::imeMode);
+#ifdef DIME_TWO_CODE
+        // 二碼模式的第一個按鍵就使用不同的規則，所以判斷按鍵前先讀取設定。
+        if (Global::imeMode == IME_MODE::IME_MODE_DAYI && !_IsComposing() &&
+            _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE && wch >= L' ' && wch < 127 &&
+            CConfig::LoadConfig(Global::imeMode))
+        {
+            _LoadConfig(FALSE, Global::imeMode);
+            pCompositionProcessorEngine->SetupConfiguration(Global::imeMode);
+            pCompositionProcessorEngine->SetupKeystroke(Global::imeMode);
+            pCompositionProcessorEngine->SetupCandidateListRange(Global::imeMode);
+        }
+#endif
 
 		//
 		// The candidate or phrase list handles the keys through ITfKeyEventSink.
@@ -193,8 +205,23 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 			_isCandidateWithWildcard = FALSE;
 		}
 	
+		// 二碼模式的按鍵不經過全碼模式的規則。不處理的按鍵只套用全形設定。
+		bool twoKey = false;
+#ifdef DIME_TWO_CODE
+		twoKey = _UsesTwoKeys();
+		if (twoKey && _TakesTwoKey(*pCodeOut, wch))
+		{
+			if (pKeyState)
+			{
+				pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
+				pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_DAYI_TWO_KEY;
+			}
+			return TRUE;
+		}
+#endif
+
 		// If already in shifted english mode and wildcard char is typed, continue as shifted english
-		if (_isShiftedEnglish && !_IsComposing() && pwch && (*pwch == L'*' || *pwch == L'?') &&
+		if (!twoKey && _isShiftedEnglish && !_IsComposing() && pwch && (*pwch == L'*' || *pwch == L'?') &&
 			(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) != 0)
 		{
 			debugPrint(L"_IsKeyEaten: wildcard 0x%04X blocked by _isShiftedEnglish=TRUE -> ShiftEnglish output", (UINT)*pwch);
@@ -210,7 +237,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		// Only allow wildcard chars through to composition; block everything else.
 		// Shifted keys are not radicals — user must release Shift to type radicals.
 		// Flag is cleared only when Shift is released (in OnKeyDown).
-		if (_pendingWildcardInput &&
+		if (!twoKey && _pendingWildcardInput &&
 			(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) != 0)
 		{
 			BOOL isValidWildcard = pwch && pCompositionProcessorEngine->IsWildcardChar(*pwch) &&
@@ -219,7 +246,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 				return TRUE;  // eat and ignore non-wildcard keys
 		}
 
-		if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
+		if (!twoKey && pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
             _pUIPresenter && _pUIPresenter->InlinePreview(),
             _pUIPresenter && _pUIPresenter->IsCandidateGridExpanded()))
         {

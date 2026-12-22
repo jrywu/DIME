@@ -80,8 +80,12 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
         {
             ITfRange* target = nullptr;
             ITfProperty* property = nullptr;
-            LONG left = LONG(_smart.text(_smart.first()).size());
-            LONG right = LONG(_smart.text(_smart.last()+1).size()) - LONG(_smartDisplay.size());
+            size_t first = _smart.first(), last = _smart.last();
+#ifdef DIME_TWO_CODE
+            if (_smart.twoKey) first = last = _smart.target();
+#endif
+            LONG left = LONG(_smart.text(first).size());
+            LONG right = LONG(_smart.text(last+1).size()) - LONG(_smartDisplay.size());
             LONG moved = 0;
             if (SUCCEEDED(_pComposition->GetRange(&target)) && target &&
                 SUCCEEDED(target->ShiftStart(ec,left,&moved,nullptr)) && moved==left &&
@@ -103,6 +107,9 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
 HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
 {
     if (!_pUIPresenter || _smart.empty()) return S_FALSE;
+#ifdef DIME_TWO_CODE
+    if (_smart.twoKey) return _ShowTwoKey(ec,context);
+#endif
     _arrayInput = {};
     auto composition = _pComposition;
     _pCompositionProcessorEngine->PurgeVirtualKey();
@@ -336,6 +343,10 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
 {
     if (_arrayInput.arrayInput != Smart::ArrayInput::None)
         return _SelectSmartArrayInput(ec,pContext);
+#ifdef DIME_TWO_CODE
+    // 二碼模式的選字鍵由核心處理。這裡處理滑鼠點選。
+    if (_smart.twoKey) return _SelectTwoKey(ec,pContext);
+#endif
     if (!_smart.empty())
     {
         _smart.unmark();

@@ -162,6 +162,11 @@ HRESULT CKeyStateCategory::KeyStateHandler(KEYSTROKE_FUNCTION function, KeyHandl
     case KEYSTROKE_FUNCTION::FUNCTION_SELECT_BY_NUMBER:
         return HandleKeySelectByNumber(dto);
 
+#ifdef DIME_TWO_CODE
+    case KEYSTROKE_FUNCTION::FUNCTION_DAYI_TWO_KEY:
+        return _pTextService ? _pTextService->_HandleTwoKey(dto.ec, dto.pContext, dto.code, dto.wch) : E_FAIL;
+#endif
+
     }
     return E_INVALIDARG;
 }

@@ -127,6 +127,14 @@ public:
         return lime_model_dayi_rows(store, view(version), int(search), view(text), call, &state) != 0 && !state.failed;
     }
 
+    // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。
+    template<class Visit>
+    bool dayiTwoKeys(unsigned rule, const Text& code, Visit visit)
+    {
+        return lime_model_dayi2_rows(store, rule, view(code),
+            [](void* context, LimeStore::Text word) { (*static_cast<Visit*>(context))(word); }, &visit) != 0;
+    }
+
 #ifdef DIME_UNIT_TESTING
     int number(const char* sql) { return lime_model_number(store, sql); }
     bool clearLearning() { return lime_model_clear(store) != 0; }

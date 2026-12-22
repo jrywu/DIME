@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "TableDictionaryEngine.h"
 #include "DictionarySearch.h"
 #include <algorithm>
+#include <deque>
 #include <unordered_set>
 #include "DIME.h"
 #ifdef DIME_RUST_STORE
@@ -351,9 +352,6 @@ void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
 }
 
 #ifdef DIME_RUST_STORE
-// 匯入規則改變時增加這個編號，現有的碼表會重新匯入。
-static const unsigned DayiRule = 2;
-
 // 碼表使用 ASCII 字碼。LIME 的字碼使用小寫，Windows TTS 碼表使用大寫。
 static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
 {
@@ -380,6 +378,46 @@ namespace
             return _pReadBuffer;
         }
     };
+}
+
+// 依來源順序列出 [Text] 的每一筆對應。遇到 lime.db 不能保存的字碼時回傳 false。
+template<class Visit>
+bool CTableDictionaryEngine::ScanDayiRows(const WCHAR* text, Visit visit) const
+{
+    LoadedFile loaded(text, _pDictionaryFile->GetFileSize());
+    CStringRange all;
+    CDictionarySearch search(_locale, &loaded, &all.Set(L"*", 1), _keywordDelimiter);
+    std::wstring code;
+    for (CDictionaryResult* found = nullptr; search.FindPhraseForWildcard(&found);)
+    {
+        std::unique_ptr<CDictionaryResult> result(found);
+        const auto& key = result->_FindKeyCode;
+        if (result->_FindPhraseList.Count() != 1 || !key.GetLength() ||
+            !DayiCode(key.Get(), key.GetLength(), code)) return false;
+        // 資料庫不保存大小寫。含小寫字母或萬用字元的字碼繼續使用檔案。
+        for (DWORD_PTR i = 0; i < key.GetLength(); ++i)
+            if (key.Get()[i] != static_cast<WCHAR>(towupper(key.Get()[i])) || wcschr(L"*?", key.Get()[i])) return false;
+        const auto& word = *result->_FindPhraseList.GetAt(0);
+        if (!word.GetLength() || wmemchr(word.Get(), 0, word.GetLength())) return false;
+        visit(code, word);
+    }
+    return true;
+}
+
+LimeStore::DayiTwoKeyTable* CTableDictionaryEngine::BuildDayiTwoKeys()
+{
+    const WCHAR* text = _pDictionaryFile->FullText();
+    if (!text) return nullptr;
+    // FullText 的內容在 ReleaseMappings 之前有效。字碼另外保存成小寫。
+    std::deque<std::wstring> codes;
+    std::vector<LimeStore::Pair> rows;
+    LimeStore::DayiTwoKeyTable* table = nullptr;
+    if (ScanDayiRows(text, [&](const std::wstring& code, const CStringRange& word) {
+        codes.push_back(code);
+        rows.push_back({{codes.back().data(), codes.back().size()}, {word.Get(), word.GetLength()}});
+    }) && !rows.empty()) table = LimeStore::lime_dayi2_table(rows.data(), rows.size());
+    _pDictionaryFile->ReleaseMappings();
+    return table;
 }
 #endif
 
@@ -432,28 +470,11 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
             // 使用原有的解析器列出每一筆對應，匯入結果和掃描檔案相同。
             Smart::Pairs rows;
             std::unordered_set<std::wstring> known;
-            LoadedFile loaded(text, _pDictionaryFile->GetFileSize());
-            CStringRange all;
-            CDictionarySearch search(_locale, &loaded, &all.Set(L"*", 1), _keywordDelimiter);
             std::wstring code;
-            bool valid = true;
-            for (CDictionaryResult* found = nullptr; valid && search.FindPhraseForWildcard(&found);)
-            {
-                std::unique_ptr<CDictionaryResult> result(found);
-                const auto& key = result->_FindKeyCode;
-                valid = result->_FindPhraseList.Count() == 1 && key.GetLength() &&
-                    DayiCode(key.Get(), key.GetLength(), code);
-                // 資料庫不保存大小寫。含小寫字母或萬用字元的字碼繼續使用檔案。
-                for (DWORD_PTR i = 0; valid && i < key.GetLength(); ++i)
-                    valid = key.Get()[i] == static_cast<WCHAR>(towupper(key.Get()[i])) && !wcschr(L"*?", key.Get()[i]);
-                if (!valid) break;
-                const auto& word = *result->_FindPhraseList.GetAt(0);
-                valid = word.GetLength() && !wmemchr(word.Get(), 0, word.GetLength());
-                if (!valid) break;
-                rows.emplace_back(code, std::wstring(word.Get(), word.GetLength()));
-                known.insert(code + L'\t' + rows.back().second);
-            }
-            if (!valid)
+            if (!ScanDayiRows(text, [&](const std::wstring& key, const CStringRange& word) {
+                rows.emplace_back(key, std::wstring(word.Get(), word.GetLength()));
+                known.insert(key + L'\t' + rows.back().second);
+            }))
             {
                 _dayiRejected = version;
                 return false;

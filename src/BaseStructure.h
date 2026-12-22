@@ -175,7 +175,10 @@ enum class KEYSTROKE_FUNCTION
     FUNCTION_ADDRESS_DIRECT_INPUT,
 
     // Function Shift+letter for English input (inverted case)
-    FUNCTION_SHIFT_ENGLISH_INPUT
+    FUNCTION_SHIFT_ENGLISH_INPUT,
+
+    // 大易二碼模式的按鍵。核心決定每個按鍵的動作。
+    FUNCTION_DAYI_TWO_KEY
 };
 
 //---------------------------------------------------------------------

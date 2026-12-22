@@ -359,6 +359,13 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		}
 	}
 
+#ifdef DIME_RUST_SESSION
+	if (imeMode == IME_MODE::IME_MODE_DAYI)
+	{
+		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt");
+		_twoCode.SetSource(pwszCINFileNameProgramFiles, pwszTTSFileName, locale);
+	}
+#endif
 	// 只有使用中的大易輸入法匯入碼表。反查只使用現有的碼表。
 	if (imeMode == IME_MODE::IME_MODE_DAYI && _pTableDictionaryEngine[(UINT)imeMode])
 		_pTableDictionaryEngine[(UINT)imeMode]->PrepareDayiTable(imeMode == Global::imeMode);
@@ -747,6 +754,9 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
 {
     delete _punctuation;
     _punctuation = nullptr;
+#ifdef DIME_RUST_SESSION
+    _twoCode.Release();
+#endif
     for (UINT i = 0; i < IM_SLOTS; i++)  
     {  
         if (_pTableDictionaryFile[i])  

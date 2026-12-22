@@ -851,6 +851,26 @@ inline void reconsider(Buffer& buffer)
     catch (...) { buffer.graph.reset(); }
 }
 
+#ifdef DIME_TWO_CODE
+// 字接在最後面時，沿用已有的圖，只計算新的字。
+inline void rescore(Buffer& buffer)
+{
+    if (buffer.empty()) return;
+    try
+    {
+        if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
+        auto graph = std::move(buffer.graph);
+        if (!graph || graph.use_count() != 1 ||
+            graph->skipped + graph->count - graph->fixed + 1 != buffer.units.size()) graph = std::make_shared<Graph>();
+        Bridge::Input input(buffer);
+        if (!lime_session_recalculate(graph->handle,Bridge::source(*buffer.model),input.borrow(buffer),graph.get())) return;
+        graph->apply(buffer);
+        buffer.graph = std::move(graph);
+    }
+    catch (...) { buffer.graph.reset(); }
+}
+#endif
+
 template<class List>
 bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
 {

@@ -15,12 +15,12 @@ struct Edit
     std::vector<LimeStore::MenuEntry> menu;
     LimeStore::EditState state;
     explicit Edit(const Buffer& b, bool withMenu = false)
-        : state{b.cursor,b.anchor,b.phonetic,0,0}
+        : state{b.cursor,b.anchor,b.phonetic,0,0,b.twoKey}
     {
         cells.reserve(b.units.size());
         for (const auto& u : b.units)
             cells.push_back({view(u.key),u.selected < u.words.size() ? view(u.value()) : LimeStore::Text{},
-                             u.words.size(),u.span,u.selected,u.initial,u.locked,u.segmentEnd});
+                             u.words.size(),u.span,u.selected,u.initial,u.locked,u.segmentEnd,u.boundary});
         if (withMenu)
         {
             menu.reserve(b.menu.size());
@@ -44,6 +44,7 @@ struct Edit
             unit.span = cells[i].span;
             unit.locked = cells[i].locked != 0;
             unit.segmentEnd = cells[i].end != 0;
+            unit.boundary = cells[i].boundary != 0;
         }
         b.cursor = state.cursor;
         b.anchor = state.anchor;
@@ -82,6 +83,8 @@ inline bool Unit::selectArraySlot(unsigned slot)
 
 inline bool Buffer::mark(bool right) { return Session::change(*this,Session::Operation::Mark,right); }
 inline bool Buffer::moveCursor(unsigned direction) { return Session::change(*this,Session::Operation::Move,direction); }
+inline size_t Buffer::target() const { return Session::Edit(*this).run(Session::Operation::Target); }
+inline bool Buffer::toggleBoundary() { return Session::change(*this,Session::Operation::Boundary,0); }
 inline size_t Buffer::caretOffset() const { return Session::Edit(*this).run(Session::Operation::Caret); }
 inline size_t Buffer::trailingLength() const { return Session::Edit(*this).run(Session::Operation::Trailing); }
 inline void Buffer::splitAt(size_t pos) { Session::change(*this,Session::Operation::Split,pos); }
@@ -104,6 +107,16 @@ inline void Buffer::erase()
     const size_t pos = edit.run(Session::Operation::Erase);
     edit.apply(*this);
     if (pos<units.size()) units.erase(units.begin()+pos);
+}
+
+inline bool Buffer::eraseNext()
+{
+    Session::Edit edit(*this);
+    const size_t pos = edit.run(Session::Operation::EraseNext);
+    if (pos>=units.size()) return false;
+    edit.apply(*this);
+    units.erase(units.begin()+pos);
+    return true;
 }
 
 // Prepare the remaining context before calling TSF. A stale acknowledgement cannot

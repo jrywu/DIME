@@ -42,11 +42,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "File.h"
 #include "PhoneticPunctuation.h"
+#ifdef DIME_RUST_SESSION
+#include "DayiTwoCode.h"
+#endif
 #include "define.h"
 
 #ifdef DIME_UNIT_TESTING
 namespace DIMEUnitTests { class TableDictionaryEngineTest; }
-namespace DIMEIntegratedTests { class TSFCoreLogicIntegrationTest; }
+namespace DIMEIntegratedTests { class TSFCoreLogicIntegrationTest; class DayiTwoCodeTest; }
 #endif
 
 class CCompositionProcessorEngine
@@ -54,6 +57,7 @@ class CCompositionProcessorEngine
 #ifdef DIME_UNIT_TESTING
     friend class DIMEUnitTests::TableDictionaryEngineTest;
     friend class DIMEIntegratedTests::TSFCoreLogicIntegrationTest;
+    friend class DIMEIntegratedTests::DayiTwoCodeTest;
 #endif
 public:
     CCompositionProcessorEngine(_In_opt_ CDIME *pTextService);
@@ -168,6 +172,10 @@ public:
 
   
 
+#ifdef DIME_RUST_SESSION
+    // 大易二碼模式的碼表和選字鍵。全碼模式不使用。
+    CDayiTwoCode& TwoCode() { return _twoCode; }
+#endif
     inline CCandidateRange *GetCandidateListIndexRange() { return _pActiveCandidateListIndexRange; }
     inline UINT GetCandidateListPhraseModifier() { return _candidateListPhraseModifier; }
     bool HasCustomPhrases() const
@@ -289,6 +297,9 @@ private:
 
 	CCandidateRange* _pActiveCandidateListIndexRange;
 	CCandidateRange _candidateListIndexRange;
+#ifdef DIME_RUST_SESSION
+    CDayiTwoCode _twoCode;
+#endif
 	CCandidateRange _phraseCandidateListIndexRange;
     UINT _candidateListPhraseModifier;
     UINT _candidateWndWidth; 

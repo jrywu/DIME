@@ -43,6 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 
 namespace Smart { class Model; }
+namespace LimeStore { struct DayiTwoKeyTable; }
 class CDIME;
 class CTableDictionaryEngine
 {
@@ -85,6 +86,12 @@ public:
     void ReleaseDayiTable() { _dayiModel.reset(); _dayiPages.clear(); _dayiText.clear(); }
     // Big5 引擎使用主引擎的碼表，並篩選查詢結果。
     void ShareDayiTable(CTableDictionaryEngine& main);
+#ifdef DIME_RUST_STORE
+    // 匯入規則改變時增加這個編號，現有的碼表會重新匯入。
+    static constexpr unsigned DayiRule = 2;
+    // 從碼表檔案建立二碼對應，供無法使用 lime.db 的程序查詢。呼叫端負責釋放。
+    LimeStore::DayiTwoKeyTable* BuildDayiTwoKeys();
+#endif
     bool HasDayiTable() const { return (_dayiMain ? _dayiMain : this)->_dayiModel != nullptr; }
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
@@ -127,6 +134,7 @@ private:
     // 掃描檔案前呼叫。[Text] 可能已經從記憶體移除。
     void PrepareScan() { if (_hasDayiShortcuts && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT) _pDictionaryFile->FullText(); }
     template<class Visit> void ScanDayiShortcuts(Visit visit) const;
+    template<class Visit> bool ScanDayiRows(const WCHAR* text, Visit visit) const;
     std::wstring DayiShortcutWords(const WCHAR* key);
     UINT _maxCodeLength = 0;
 

@@ -46,10 +46,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 // Forward declaration for integration tests
 namespace DIMEIntegratedTests {
     class TSFIntegrationTest;
+    class DayiTwoCodeTest;
     class TSFCoreLogicIntegrationTest;
 }
 #endif
 
+
+#ifdef DIME_TWO_CODE
+namespace LimeStore { struct TwoKeyAction; }
+#endif
 
 class CLangBarItemButton;
 class CUIPresenter;
@@ -185,6 +190,12 @@ public:
     HRESULT _ShiftSmart(TfEditCookie ec, ITfContext* context);
     HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);
     HRESULT _CancelSmartKey(TfEditCookie ec, ITfContext* context);
+#ifdef DIME_TWO_CODE
+    // 大易二碼模式。docs/DAYI_TWO_CODE.md 說明狀態和按鍵。
+    HRESULT _HandleTwoKey(TfEditCookie ec, ITfContext* context, UINT code, WCHAR wch);
+    HRESULT _SelectTwoKey(TfEditCookie ec, ITfContext* context);
+    HRESULT _ShowTwoKey(TfEditCookie ec, ITfContext* context);
+#endif
     void _SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind);
     HRESULT _SelectSmartArrayInput(TfEditCookie ec, ITfContext* context);
     HRESULT _HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext);
@@ -332,6 +343,7 @@ private:
 #ifdef DIME_UNIT_TESTING
 	// Friend declaration for integration tests - allows access to private members for testing
 	friend class DIMEIntegratedTests::TSFIntegrationTest;
+    friend class DIMEIntegratedTests::DayiTwoCodeTest;
     friend class DIMEIntegratedTests::TSFCoreLogicIntegrationTest;
 #endif
 
@@ -470,6 +482,17 @@ private:
     bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
+#ifdef DIME_TWO_CODE
+    bool _UsesTwoKeys() const;
+    bool _TakesTwoKey(UINT code, WCHAR wch);
+    LimeStore::TwoKeyAction _DecideTwoKey(UINT code, WCHAR wch);
+    UINT _TwoKeyPage(bool* first = nullptr);
+    bool _StartTwoKey(TfEditCookie ec, ITfContext* context);
+    HRESULT _MakeTwoKeyRoom(TfEditCookie ec, ITfContext* context);
+    void _RescoreTwoKey(bool appended);
+    HRESULT _ConvertTwoKey(TfEditCookie ec, ITfContext* context, const std::wstring& code);
+    HRESULT _AppendTwoKey(TfEditCookie ec, ITfContext* context, Smart::Unit unit);
+#endif
     Smart::Buffer _smart;
     Smart::Unit _arrayInput;
     std::wstring _smartDisplay;

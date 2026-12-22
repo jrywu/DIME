@@ -1,0 +1,1057 @@
+﻿// Tests of 大易二碼模式. docs/DAYI_TWO_CODE.md describes the design.
+// The key sequences use the TSF thread manager of Windows, a small text store, and the Dayi table of Windows.
+// The C++ core has no 二碼模式. Its build tests only that the mode is off.
+#include "pch.h"
+#include "CppUnitTest.h"
+#include <atlbase.h>
+#include <textstor.h>
+#include <psapi.h>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include "../Globals.h"
+#include "../Config.h"
+#include "../DIME.h"
+#include "../UIPresenter.h"
+#include "../CompositionProcessorEngine.h"
+#include "../SmartSelection.h"
+
+using namespace Microsoft::VisualStudio::CppUnitTestFramework;
+namespace fs = std::filesystem;
+
+namespace DIMEIntegratedTests
+{
+#ifdef DIME_TWO_CODE
+    using Text = std::wstring;
+    using Kind = LimeStore::TwoKeyActionKind;
+    using Words = std::vector<Text>;
+
+    // The text of an application. It accepts one lock at a time, as a normal edit control does.
+    class Store : public ITextStoreACP
+    {
+        LONG refs = 1;
+        DWORD lock = 0, pending = 0;
+    public:
+        Text text;
+        LONG first = 0, last = 0;
+        HWND window = nullptr;
+        CComPtr<ITextStoreACPSink> sink;
+
+        STDMETHODIMP QueryInterface(REFIID id, void** out) override
+        {
+            *out = nullptr;
+            if (id != IID_IUnknown && id != IID_ITextStoreACP) return E_NOINTERFACE;
+            *out = static_cast<ITextStoreACP*>(this);
+            AddRef();
+            return S_OK;
+        }
+        STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+        STDMETHODIMP_(ULONG) Release() override { return --refs; } // The fixture owns the object.
+        STDMETHODIMP AdviseSink(REFIID, IUnknown* unknown, DWORD) override { sink = nullptr; return unknown->QueryInterface(&sink); }
+        STDMETHODIMP UnadviseSink(IUnknown*) override { sink = nullptr; return S_OK; }
+        STDMETHODIMP RequestLock(DWORD flags, HRESULT* session) override
+        {
+            if (lock)
+            {
+                *session = flags & TS_LF_SYNC ? TS_E_SYNCHRONOUS : TS_S_ASYNC;
+                if (!(flags & TS_LF_SYNC)) pending = flags;
+                return S_OK;
+            }
+            lock = flags;
+            *session = sink->OnLockGranted(flags);
+            while ((lock = pending) != 0)
+            {
+                pending = 0;
+                sink->OnLockGranted(lock);
+            }
+            return S_OK;
+        }
+        STDMETHODIMP GetStatus(TS_STATUS* status) override { *status = {}; return S_OK; }
+        STDMETHODIMP QueryInsert(LONG a, LONG b, ULONG, LONG* start, LONG* end) override { *start = a; *end = b; return S_OK; }
+        STDMETHODIMP GetSelection(ULONG, ULONG, TS_SELECTION_ACP* value, ULONG* count) override
+        {
+            *value = {first, last, {TS_AE_END, FALSE}};
+            *count = 1;
+            return S_OK;
+        }
+        STDMETHODIMP SetSelection(ULONG, const TS_SELECTION_ACP* value) override { first = value->acpStart; last = value->acpEnd; return S_OK; }
+        STDMETHODIMP GetText(LONG start, LONG end, WCHAR* plain, ULONG size, ULONG* read, TS_RUNINFO* runs, ULONG runSize, ULONG* runCount, LONG* next) override
+        {
+            if (end < 0) end = LONG(text.size());
+            if (start < 0 || start > end || end > LONG(text.size())) return TS_E_INVALIDPOS;
+            const ULONG count = size ? (std::min)(size, ULONG(end - start)) : ULONG(end - start);
+            if (size) wmemcpy(plain, text.data() + start, count);
+            *read = size ? count : 0;
+            *runCount = 0;
+            if (runSize && count) { runs[0] = {count, TS_RT_PLAIN}; *runCount = 1; }
+            *next = start + LONG(count);
+            return S_OK;
+        }
+        STDMETHODIMP SetText(DWORD, LONG start, LONG end, const WCHAR* value, ULONG size, TS_TEXTCHANGE* change) override
+        {
+            if (start < 0 || start > end || end > LONG(text.size())) return TS_E_INVALIDPOS;
+            text.replace(start, end - start, value, size);
+            *change = {start, end, start + LONG(size)};
+            first = last = change->acpNewEnd;
+            return S_OK;
+        }
+        STDMETHODIMP InsertTextAtSelection(DWORD flags, const WCHAR* value, ULONG size, LONG* start, LONG* end, TS_TEXTCHANGE* change) override
+        {
+            const LONG a = first, b = last;
+            if (flags & TS_IAS_QUERYONLY) { *start = a; *end = b; return S_OK; }
+            const HRESULT result = SetText(0, a, b, value, size, change);
+            if (start) *start = a;
+            if (end) *end = change->acpNewEnd;
+            return result;
+        }
+        STDMETHODIMP GetFormattedText(LONG, LONG, IDataObject**) override { return E_NOTIMPL; }
+        STDMETHODIMP GetEmbedded(LONG, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+        STDMETHODIMP QueryInsertEmbedded(const GUID*, const FORMATETC*, BOOL* can) override { *can = FALSE; return S_OK; }
+        STDMETHODIMP InsertEmbedded(DWORD, LONG, LONG, IDataObject*, TS_TEXTCHANGE*) override { return E_NOTIMPL; }
+        STDMETHODIMP InsertEmbeddedAtSelection(DWORD, IDataObject*, LONG*, LONG*, TS_TEXTCHANGE*) override { return E_NOTIMPL; }
+        STDMETHODIMP RequestSupportedAttrs(DWORD, ULONG, const TS_ATTRID*) override { return S_OK; }
+        STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
+        STDMETHODIMP RequestAttrsTransitioningAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
+        STDMETHODIMP FindNextAttrTransition(LONG, LONG, ULONG, const TS_ATTRID*, DWORD, LONG*, BOOL* found, LONG*) override { *found = FALSE; return S_OK; }
+        STDMETHODIMP RetrieveRequestedAttrs(ULONG, TS_ATTRVAL*, ULONG* count) override { *count = 0; return S_OK; }
+        STDMETHODIMP GetEndACP(LONG* end) override { *end = LONG(text.size()); return S_OK; }
+        STDMETHODIMP GetActiveView(TsViewCookie* view) override { *view = 1; return S_OK; }
+        STDMETHODIMP GetACPFromPoint(TsViewCookie, const POINT*, DWORD, LONG*) override { return E_NOTIMPL; }
+        STDMETHODIMP GetTextExt(TsViewCookie, LONG start, LONG end, RECT* rect, BOOL* clipped) override
+        {
+            *rect = {100 + start * 10, 100, 100 + end * 10, 120};
+            *clipped = FALSE;
+            return S_OK;
+        }
+        STDMETHODIMP GetScreenExt(TsViewCookie, RECT* rect) override { *rect = {0, 0, 1000, 800}; return S_OK; }
+        STDMETHODIMP GetWnd(TsViewCookie, HWND* value) override { *value = window; return S_OK; }
+    };
+
+    struct Variable
+    {
+        const wchar_t* name;
+        Text saved;
+        Variable(const wchar_t* variable, const Text& value) : name(variable)
+        {
+            wchar_t old[MAX_PATH * 2] = {};
+            GetEnvironmentVariableW(variable, old, ARRAYSIZE(old));
+            saved = old;
+            SetEnvironmentVariableW(variable, value.c_str());
+        }
+        ~Variable() { SetEnvironmentVariableW(name, saved.empty() ? nullptr : saved.c_str()); }
+    };
+
+    static fs::path InstallerDirectory()
+    {
+        wchar_t directory[MAX_PATH] = {};
+        if (GetEnvironmentVariableW(L"DIME_TEST_INSTALLER_DIR", directory, MAX_PATH)) return directory;
+        return fs::path(_CRT_WIDE(__FILE__)).parent_path() / L"..\\..\\installer";
+    }
+
+    static fs::path WindowsTable()
+    {
+        wchar_t path[MAX_PATH] = {};
+        ExpandEnvironmentStringsW(L"%SystemDrive%\\Program Files\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt", path, MAX_PATH);
+        return path;
+    }
+
+    // A temporary profile. DIME makes lime.db there from the seed and from the Dayi table of Windows.
+    struct Profile
+    {
+        fs::path root = fs::temp_directory_path() / (L"DimeTwoCode-" + std::to_wstring(GetCurrentProcessId()));
+        std::unique_ptr<Variable> local, programs;
+        Profile()
+        {
+            Remove();
+            fs::create_directories(root / L"programs\\DIME");
+            fs::create_directories(root / L"programs\\Windows NT\\TableTextService");
+            fs::create_directories(root / L"local\\DIME");
+            fs::copy_file(InstallerDirectory() / L"lime.db", root / L"programs\\DIME\\lime.db");
+            if (fs::exists(WindowsTable())) fs::copy_file(WindowsTable(), Installed());
+            local = std::make_unique<Variable>(L"LOCALAPPDATA", (root / L"local").wstring());
+            programs = std::make_unique<Variable>(L"ProgramW6432", (root / L"programs").wstring());
+        }
+        ~Profile() { Remove(); }
+        void Remove() { std::error_code error; fs::remove_all(root, error); }
+        fs::path Installed() const { return root / L"programs\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt"; }
+        fs::path Lime() const { return root / L"local\\DIME\\lime.db"; }
+    };
+
+    TEST_CLASS(DayiTwoCodeTest)
+    {
+        // One profile for all tests of the class. The import of the table needs about one second.
+        static inline std::unique_ptr<Profile> profile;
+
+        struct Host
+        {
+            CComPtr<ITfThreadMgr> manager;
+            CComPtr<ITfDocumentMgr> document, previous;
+            CComPtr<ITfContext> context;
+            TfClientId client = TF_CLIENTID_NULL;
+            Store store;
+            CComPtr<CDIME> ime;
+            std::unique_ptr<CCompositionProcessorEngine> engine;
+            std::unique_ptr<CCompartment> open;
+            BOOL wasOpen = FALSE;
+            BYTE keyboard[256] = {};
+            IME_MODE mode = Global::imeMode;
+            HWND window = nullptr;
+            Kind action = Kind::Pass; // The decision for the last key.
+            Text passed;              // The keys that the application receives.
+
+            explicit Host(bool live = true, const wchar_t* before = L"")
+            {
+                Global::imeMode = IME_MODE::IME_MODE_DAYI;
+                CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+                CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
+                CConfig::SetDayiTwoCode(TRUE);
+                CConfig::SetDayiTwoCodeLiveList(live);
+                CConfig::SetDoBeep(FALSE);
+                CConfig::SetDoBeepNotify(FALSE);
+                CConfig::SetShowNotifyDesktop(FALSE);
+                // DIME reads the file again when it changes. So the file must contain the mode.
+                CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
+                CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+                Assert::IsTrue(CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI));
+                GetKeyboardState(keyboard);
+                window = CreateWindowExW(0, L"STATIC", L"", WS_OVERLAPPED, 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
+                SetFocus(window);
+                store.window = window;
+                store.text = before;
+                store.first = store.last = LONG(store.text.size());
+                Assert::IsTrue(SUCCEEDED(manager.CoCreateInstance(CLSID_TF_ThreadMgr)));
+                Assert::IsTrue(SUCCEEDED(manager->Activate(&client)));
+                manager->GetFocus(&previous);
+                ime.Attach(new CDIME());
+                ime->_langid = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
+                engine = std::make_unique<CCompositionProcessorEngine>(ime);
+                engine->SetImeMode(IME_MODE::IME_MODE_DAYI);
+                Assert::IsTrue(!!engine->SetupDictionaryFile(IME_MODE::IME_MODE_DAYI, 0x0404));
+                engine->SetupConfiguration(IME_MODE::IME_MODE_DAYI);
+                engine->SetupKeystroke(IME_MODE::IME_MODE_DAYI);
+                engine->SetupCandidateListRange(IME_MODE::IME_MODE_DAYI);
+                Assert::AreEqual(S_OK, manager->CreateDocumentMgr(&document));
+                TfEditCookie cookie = 0;
+                Assert::AreEqual(S_OK, document->CreateContext(client, 0, static_cast<ITextStoreACP*>(&store), &context, &cookie));
+                Assert::AreEqual(S_OK, document->Push(context));
+                Assert::IsTrue(SUCCEEDED(manager->SetFocus(document)));
+                CCompartment disabled(context, client, GUID_COMPARTMENT_KEYBOARD_DISABLED), empty(context, client, GUID_COMPARTMENT_EMPTYCONTEXT);
+                disabled._SetCompartmentBOOL(FALSE);
+                empty._SetCompartmentBOOL(FALSE);
+                open = std::make_unique<CCompartment>(manager, client, Global::DIMEGuidCompartmentIMEMode);
+                open->_GetCompartmentBOOL(wasOpen);
+                open->_SetCompartmentBOOL(TRUE);
+                ime->_tfClientId = client;
+                ime->_pThreadMgr = manager;
+                ime->_isChinese = TRUE;
+                ime->_pCompositionProcessorEngine = engine.get();
+                ime->_pUIPresenter = new CUIPresenter(ime, engine.get());
+                Assert::IsTrue(!!ime->_InitDisplayAttributeGuidAtom());
+            }
+            ~Host()
+            {
+                if (ime->_pContext) ime->_EndComposition(ime->_pContext);
+                ime->_DisconnectUI();
+                ime->_pCompositionProcessorEngine = nullptr;
+                ime->_pThreadMgr = nullptr;
+                engine.reset();
+                open->_SetCompartmentBOOL(wasOpen);
+                document->Pop(TF_POPF_ALL);
+                manager->SetFocus(previous);
+                manager->Deactivate();
+                SetKeyboardState(keyboard);
+                DestroyWindow(window);
+                Global::imeMode = mode;
+                CConfig::SetDayiTwoCode(FALSE);
+                CConfig::SetDayiTwoCodeLiveList(TRUE);
+                CConfig::SetPreselectCandidate(0);
+                CConfig::setDayiArticleMode(FALSE);
+            }
+
+            // One key. Windows asks first and then sends it.
+            bool Press(UINT key, bool shift = false, bool control = false, bool caps = false)
+            {
+                BYTE state[256] = {};
+                if (shift) state[VK_SHIFT] = state[VK_LSHIFT] = 0x80;
+                if (control) state[VK_CONTROL] = state[VK_LCONTROL] = 0x80;
+                if (caps) state[VK_CAPITAL] = 1;
+                state[VK_NUMLOCK] = 1;
+                SetKeyboardState(state);
+                const WCHAR wch = ime->ConvertVKey(key);
+                action = ime->_DecideTwoKey(key, wch).kind;
+                BOOL test = FALSE, eaten = FALSE;
+                Assert::AreEqual(S_OK, ime->OnTestKeyDown(context, key, 1, &test));
+                Assert::AreEqual(S_OK, ime->OnKeyDown(context, key, 1, &eaten));
+                Assert::AreEqual(test, eaten, L"The two key events differ");
+                if (!eaten && wch >= L' ') passed += wch;
+                return eaten != FALSE;
+            }
+            bool Type(const wchar_t* keys)
+            {
+                bool eaten = true;
+                for (; *keys; ++keys)
+                {
+                    // The keys of a US keyboard. DIME uses this layout.
+                    const SHORT key = VkKeyScanExW(*keys, LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL));
+                    eaten = Press(LOBYTE(key), (HIBYTE(key) & 1) != 0);
+                }
+                return eaten;
+            }
+            Text Value() const { return ime->_smart.text(); }
+            WCHAR Open() const { return engine->GetVirtualKey(0); }
+            bool Composing() const { return ime->_pComposition != nullptr; }
+            // The place of the insertion point in the text that is not sent.
+            size_t Caret() const { return ime->_smart.caretOffset(); }
+            bool Visible() const { return ime->_smart.listed && !ime->_pUIPresenter->InlinePreview(); }
+            Words Page()
+            {
+                Words words;
+                const UINT count = ime->_TwoKeyPage();
+                const UINT start = count ? UINT(ime->_pUIPresenter->_GetCandidateSelection()) / 10 * 10 : 0;
+                for (UINT i = start; i < start + count; ++i)
+                {
+                    CComBSTR word;
+                    ime->_pUIPresenter->GetString(i, &word);
+                    words.emplace_back(word, word.Length());
+                }
+                return words;
+            }
+            int Find(const wchar_t* word)
+            {
+                const auto page = Page();
+                const auto at = std::find(page.begin(), page.end(), word);
+                return at == page.end() ? -1 : int(at - page.begin());
+            }
+            // The keys of a character: two keys, or one key and Space.
+            Text Code(const wchar_t* word)
+            {
+                const auto has = [&](const Text& code) {
+                    const auto words = engine->TwoCode().Find(code);
+                    return std::find(words.begin(), words.end(), word) != words.end();
+                };
+                for (wchar_t a = L','; a <= L'z'; ++a)
+                {
+                    if (has({a})) return {a, L' '};
+                    for (wchar_t b = L','; b <= L'z'; ++b) if (has({a, b})) return {a, b};
+                }
+                Assert::Fail(word);
+                return {};
+            }
+            void Clear() { ime->_EndComposition(context); store.text.clear(); store.first = store.last = 0; passed.clear(); }
+        };
+
+        static void Same(const wchar_t* wanted, const Text& value, const wchar_t* message = nullptr) { Assert::AreEqual(wanted, value.c_str(), message); }
+        static constexpr const wchar_t* keys = L"'[]-\\\"{}_|";
+
+    public:
+        TEST_CLASS_INITIALIZE(Setup)
+        {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            profile = std::make_unique<Profile>();
+        }
+        TEST_CLASS_CLEANUP(Finish) { profile.reset(); }
+
+        // Section 2.1 and test 1 of section 6.
+        TEST_METHOD(TwoKeysMakeOneCharacter)
+        {
+            Host host;
+            Assert::IsTrue(host.Type(L"a"));
+            Assert::AreEqual(L'a', host.Open());
+            Assert::IsTrue(host.Value().empty() && host.Composing() && !host.store.text.empty());
+            host.Type(L"t");
+            Same(L"你", host.Value());
+            Assert::AreEqual(L'\0', host.Open());
+            host.Type(L"l");
+            Assert::AreEqual(L'l', host.Open());
+            Same(L"你", host.Value());
+            host.Type(L"g");
+            Same(L"你好", host.Value());
+            Same(L"你好", host.store.text);
+            Assert::IsTrue(host.Composing());
+            Assert::IsTrue(host.Press(VK_RETURN));
+            Same(L"你好", host.store.text);
+            Assert::IsFalse(host.Composing());
+            Assert::IsTrue(host.passed.empty());
+            Assert::AreEqual(1, host.engine->TwoCode().Source(), L"The rows must come from lime.db");
+        }
+
+        // Test 2 of section 6.
+        TEST_METHOD(OneKeyAndSpaceMakeOneCharacter)
+        {
+            Host host;
+            host.Type(L"a ");
+            Same(L"人", host.Value());
+            host.Type(L"t");
+            Assert::AreEqual(L't', host.Open());
+            Same(L"人", host.Value());
+        }
+
+        // Test 3 of section 6, and Space of section 2.2.
+        TEST_METHOD(SpaceAddsABlank)
+        {
+            Host host;
+            Assert::IsFalse(host.Type(L" "));
+            Same(L" ", host.passed);
+            Assert::IsFalse(host.Composing());
+            host.Type(L"atlg ");
+            Same(L"你好 ", host.Value());
+            host.Press(VK_RETURN);
+            Same(L"你好 ", host.store.text);
+            Assert::IsFalse(host.Press(VK_RETURN));
+        }
+
+        // Test 4 of section 6. An open code stays, and the list takes no keys.
+        TEST_METHOD(OpenCodeOnlyGivesASound)
+        {
+            Host host;
+            host.Type(L"atlga");
+            const Text shown = host.store.text;
+            Assert::IsTrue(host.Visible());
+            for (UINT key : {VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_HOME, VK_END, VK_DELETE, VK_PRIOR, VK_NEXT, VK_INSERT, VK_NUMPAD1, VK_ADD})
+            {
+                Assert::IsTrue(host.Press(key));
+                Assert::IsTrue(host.action == Kind::Beep, std::to_wstring(key).c_str());
+            }
+            for (const wchar_t* key = L"'[]-\\\"{}_|!<A="; *key; ++key)
+            {
+                const wchar_t text[] = {*key, 0};
+                Assert::IsTrue(host.Type(text));
+                Assert::IsTrue(host.action == Kind::Beep, text);
+            }
+            Assert::IsTrue(host.Press(VK_TAB) && host.action == Kind::Nothing);
+            Assert::AreEqual(L'a', host.Open());
+            Same(L"你好", host.Value());
+            Same(shown.c_str(), host.store.text);
+            Assert::IsTrue(host.Composing() && host.Visible() && host.passed.empty());
+            Assert::IsTrue(host.Page().size() == 0 || host.Visible());
+        }
+
+        TEST_METHOD(EscapeAndBackspaceRemoveTheOpenCode)
+        {
+            Host host;
+            host.Type(L"at");
+            for (UINT key : {VK_ESCAPE, VK_BACK})
+            {
+                host.Type(L"l");
+                Assert::IsTrue(host.Press(key));
+                Assert::AreEqual(L'\0', host.Open());
+                Same(L"你", host.Value());
+                Same(L"你", host.store.text);
+            }
+            // Without an open code, Esc keeps the text.
+            Assert::IsTrue(host.Press(VK_ESCAPE));
+            Same(L"你", host.Value());
+            host.Clear();
+            host.Type(L"l");
+            host.Press(VK_BACK);
+            Assert::IsTrue(!host.Composing() && host.store.text.empty());
+            Assert::IsTrue(!host.Press(VK_ESCAPE) && !host.Press(VK_BACK) && !host.Press(VK_DELETE) && !host.Press(VK_TAB));
+        }
+
+        TEST_METHOD(CodeWithoutCharacterIsCleared)
+        {
+            Host host;
+            const BOOL clear = CConfig::GetClearOnBeep();
+            for (BOOL setting : {FALSE, TRUE})
+            {
+                CConfig::SetClearOnBeep(setting); // This setting has no effect on the mode.
+                Assert::IsTrue(host.engine->TwoCode().Find(L"=a").empty());
+                host.Type(L"at=a");
+                Assert::AreEqual(L'\0', host.Open());
+                Same(L"你", host.Value());
+                Same(L"你", host.store.text);
+                host.Clear();
+                host.Type(L"=a");
+                Assert::IsTrue(!host.Composing() && host.store.text.empty());
+            }
+            CConfig::SetClearOnBeep(clear);
+        }
+
+        TEST_METHOD(CapitalsAndPrintedKeys)
+        {
+            Host host;
+            for (const wchar_t* key : {L"!", L"<", L"?", L"*", L":"}) Assert::IsFalse(host.Type(key), key);
+            Same(L"!<?*:", host.passed);
+            Assert::IsFalse(host.Composing());
+            Assert::IsTrue(host.Type(L"A"));
+            Same(L"A", host.Value());
+            host.Type(L"!<?*:");
+            Same(L"A!<?*:", host.Value());
+            host.Press(VK_RETURN);
+            Same(L"A!<?*:", host.store.text);
+            // The full width setting applies to the typed characters.
+            host.Clear();
+            host.ime->_isFullShape = TRUE;
+            host.Type(L"A! ");
+            Same(L"Ａ！　", host.Value());
+            host.Clear();
+            host.ime->_isFullShape = FALSE;
+        }
+
+        // The cursor rules of section 2.2, and rule 2 of section 2.3.
+        TEST_METHOD(ListBelongsToTheCharacterAtTheCursor)
+        {
+            Host host;
+            host.Type(L"atlg");
+            Assert::AreEqual(size_t(2), host.Caret());
+            Assert::AreEqual(size_t(1), host.ime->_smart.target());
+            Assert::IsTrue(host.Find(L"好") >= 0);
+            host.Press(VK_LEFT);
+            Assert::AreEqual(size_t(1), host.Caret());
+            Assert::AreEqual(size_t(1), host.ime->_smart.target());
+            host.Press(VK_LEFT);
+            Assert::AreEqual(size_t(0), host.Caret());
+            Assert::AreEqual(size_t(0), host.ime->_smart.target());
+            Assert::IsTrue(host.Find(L"你") >= 0);
+            Assert::AreEqual(0L, host.store.first);
+            host.Press(VK_LEFT);
+            Assert::AreEqual(size_t(0), host.Caret());
+            host.Press(VK_RIGHT);
+            Assert::AreEqual(size_t(1), host.Caret());
+            Assert::AreEqual(1L, host.store.first);
+            host.Press(VK_HOME);
+            Assert::AreEqual(size_t(0), host.Caret());
+            host.Press(VK_END);
+            Assert::AreEqual(size_t(2), host.Caret());
+            // A new character goes to the cursor.
+            host.Press(VK_HOME);
+            host.Type(L"a ");
+            Same(L"人你好", host.Value());
+            Assert::AreEqual(size_t(1), host.Caret());
+            Same(L"人你好", host.store.text);
+        }
+
+        TEST_METHOD(BackspaceAndDeleteAtTheCursor)
+        {
+            Host host;
+            host.Type(L"a atlg");
+            Same(L"人你好", host.Value());
+            Assert::IsTrue(host.Press(VK_DELETE)); // At the end, no character is after the cursor.
+            Same(L"人你好", host.Value());
+            host.Press(VK_LEFT);
+            host.Press(VK_BACK);
+            Same(L"人好", host.Value());
+            Assert::AreEqual(size_t(1), host.Caret());
+            host.Press(VK_HOME);
+            Assert::IsTrue(host.Press(VK_BACK));
+            Same(L"人好", host.Value());
+            host.Press(VK_DELETE);
+            Same(L"好", host.Value());
+            Same(L"好", host.store.text);
+            Assert::AreEqual(size_t(0), host.Caret());
+            host.Press(VK_DELETE);
+            Assert::IsTrue(!host.Composing() && host.store.text.empty());
+        }
+
+        TEST_METHOD(TabSetsAPhraseBoundary)
+        {
+            Host host;
+            host.Type((host.Code(L"大") + host.Code(L"家")).c_str());
+            Same(L"大家", host.Value());
+            host.Press(VK_LEFT);
+            Assert::AreEqual(0, host.Find(L"大家"));
+            Assert::IsTrue(host.Press(VK_TAB));
+            Assert::IsTrue(host.ime->_smart.units[0].boundary);
+            Assert::AreEqual(-1, host.Find(L"大家"));
+            Assert::IsTrue(host.Find(L"家") >= 0);
+            host.Press(VK_TAB);
+            Assert::IsFalse(host.ime->_smart.units[0].boundary);
+            Assert::AreEqual(0, host.Find(L"大家"));
+        }
+
+        // Section 2.3: the visible list, its order, and the selection keys.
+        TEST_METHOD(ListIsVisibleAndSelects)
+        {
+            Host host;
+            host.Type((host.Code(L"大") + host.Code(L"家")).c_str());
+            Assert::IsTrue(host.Visible());
+            auto page = host.Page();
+            Assert::IsTrue(page.size() > 1 && page.size() <= 10);
+            Same(L"大家", page[0]); // A phrase is before the characters.
+            host.Type(L"'");
+            Same(L"大家", host.Value());
+            Assert::IsTrue(host.ime->_smart.units[0].locked && host.ime->_smart.units[1].locked);
+            for (size_t i = 1; i < page.size(); ++i) Assert::IsTrue(page[i].size() <= page[i-1].size());
+            host.Clear();
+            for (size_t i = 0; i < wcslen(keys); ++i)
+            {
+                host.Type(L"at"); // This code has more than ten characters.
+                page = host.Page();
+                if (i >= page.size()) { host.Clear(); continue; }
+                const wchar_t key[] = {keys[i], 0};
+                Assert::IsTrue(host.Type(key));
+                Same(page[i].c_str(), host.Value(), key);
+                Assert::IsTrue(host.ime->_smart.units[0].locked);
+                Assert::IsTrue(host.Visible());
+                host.Clear();
+            }
+            // The digits of the keypad also select. A digit of the main keyboard is a code key.
+            host.Type(L"at");
+            page = host.Page();
+            host.Press(VK_NUMPAD2);
+            Same(page[1].c_str(), host.Value());
+            host.Type(L"2");
+            Assert::AreEqual(L'2', host.Open());
+        }
+
+        // A click in the list sends the same notification as the candidate window.
+        TEST_METHOD(MouseSelects)
+        {
+            Host host;
+            const auto click = [&](UINT index) {
+                host.ime->_pUIPresenter->_SetCandidateSelection(index, FALSE);
+                host.ime->_pUIPresenter->Finalize();
+            };
+            host.Type(L"at");
+            const auto page = host.Page();
+            click(2);
+            Same(page[2].c_str(), host.Value());
+            Same(page[2].c_str(), host.store.text);
+            Assert::IsTrue(host.Composing() && host.Visible() && host.passed.empty());
+            // With an open code, the list takes no click.
+            host.Type(L"l");
+            click(1);
+            Same(page[2].c_str(), host.Value());
+            Assert::AreEqual(L'l', host.Open());
+            host.Type(L"g");
+            Assert::AreEqual(size_t(2), host.Value().size());
+        }
+
+        TEST_METHOD(SelectedCandidateStaysFixed)
+        {
+            Host host;
+            host.Type(L"at");
+            const auto page = host.Page();
+            host.Type(L"[");
+            const Text chosen = host.Value();
+            Same(page[1].c_str(), chosen);
+            host.Type(L"lg");
+            Assert::IsTrue(host.Value().compare(0, chosen.size(), chosen) == 0);
+            host.Press(VK_HOME);
+            host.Press(VK_DELETE);
+            Assert::AreEqual(size_t(1), host.Value().size());
+        }
+
+        TEST_METHOD(DownAndUpChangeThePage)
+        {
+            Host host;
+            // Find a code with more than two pages.
+            Text code;
+            for (wchar_t a = L'a'; a <= L'z' && code.empty(); ++a)
+                for (wchar_t b = L'a'; b <= L'z' && code.empty(); ++b)
+                    if (host.engine->TwoCode().Find({a, b}).size() > 20) code = {a, b};
+            Assert::IsFalse(code.empty());
+            host.Type(code.c_str());
+            const auto first = host.Page();
+            Assert::AreEqual(size_t(10), first.size());
+            Assert::IsTrue(host.Press(VK_UP)); // The first page stays.
+            Assert::IsTrue(first == host.Page());
+            host.Press(VK_DOWN);
+            const auto second = host.Page();
+            Assert::IsTrue(second != first);
+            // Ctrl, Shift and CapsLock keep the page.
+            host.Press(VK_DOWN, true);
+            host.Press(VK_DOWN, false, true);
+            host.Press(VK_DOWN, false, false, true);
+            Assert::IsTrue(second == host.Page());
+            host.Press(VK_UP);
+            Assert::IsTrue(first == host.Page());
+            // The last page goes to the first page.
+            UINT count = 0;
+            host.ime->_pUIPresenter->GetCount(&count);
+            for (UINT i = 0; i < (count + 9) / 10; ++i) host.Press(VK_DOWN);
+            Assert::IsTrue(first == host.Page());
+            // A selection key uses the visible page.
+            host.Press(VK_DOWN);
+            host.Type(L"'");
+            Same(second[0].c_str(), host.Value());
+        }
+
+        TEST_METHOD(LastPageHasOnlyItsOwnKeys)
+        {
+            Host host;
+            Text code;
+            size_t rest = 0;
+            for (wchar_t a = L'a'; a <= L'z' && code.empty(); ++a)
+                for (wchar_t b = L'a'; b <= L'z' && code.empty(); ++b)
+                {
+                    const size_t count = host.engine->TwoCode().Find({a, b}).size();
+                    if (count > 10 && count < 15) { code = {a, b}; rest = count - 10; }
+                }
+            Assert::IsFalse(code.empty());
+            host.Type(code.c_str());
+            host.Press(VK_DOWN);
+            Assert::AreEqual(rest, host.Page().size());
+            // The list does not use this key, so it gives its mark.
+            const Text before = host.Value();
+            host.Type(L"|");
+            Same((before + L"；").c_str(), host.Value());
+        }
+
+        // Section 2.3 with 即時選字 off.
+        TEST_METHOD(HiddenListOpensWithDown)
+        {
+            Host host(false);
+            host.Type(L"atlg");
+            Same(L"你好", host.Value());
+            Assert::IsFalse(host.Visible());
+            Assert::IsTrue(host.Page().empty());
+            // The keys give their marks while the list is closed.
+            host.Type(L"[");
+            Same(L"你好「", host.Value());
+            Assert::IsTrue(host.Press(VK_DOWN)); // A mark has no list.
+            Assert::IsFalse(host.Visible());
+            host.Type(L"a");
+            Assert::AreEqual(L'a', host.Open());
+            host.Type(L"t");
+            host.Press(VK_DOWN);
+            Assert::IsTrue(host.Visible());
+            const auto page = host.Page();
+            const Text text = host.Value();
+            for (const wchar_t* key : {L"a", L"A", L"!", L" ", L"="})
+            {
+                Assert::IsTrue(host.Type(key));
+                Assert::IsTrue(host.action == Kind::Nothing, key);
+            }
+            Assert::IsTrue(host.Visible() && host.Open() == 0);
+            Same(text.c_str(), host.Value());
+            host.Press(VK_ESCAPE);
+            Assert::IsFalse(host.Visible());
+            Same(text.c_str(), host.Value());
+            host.Press(VK_DOWN);
+            Assert::IsTrue(page == host.Page());
+            host.Type(L"2"); // A digit selects now.
+            Same((L"你好「" + page[1]).c_str(), host.Value());
+            Assert::IsFalse(host.Visible());
+            host.Press(VK_RETURN);
+            Same((L"你好「" + page[1]).c_str(), host.store.text);
+        }
+
+        // Section 2.4 and test 5 of section 6.
+        TEST_METHOD(MarksByCodeAndByKey)
+        {
+            const wchar_t* marks[] = {L"，", L"「", L"」", L"。", L"：", L"、", L"（", L"）", L"？", L"；"};
+            const wchar_t* codes[] = {L",m", L"rm", L"tm", L".m", L"=:", L"mm", L"wm", L"em", L"jm", L"dm"};
+            for (bool live : {true, false})
+            {
+                Host host(live);
+                for (int i = 0; i < 10; ++i)
+                {
+                    host.Type(codes[i]);
+                    Same(marks[i], host.Value(), codes[i]);
+                    host.Clear();
+                    const wchar_t key[] = {keys[i], 0};
+                    Assert::IsTrue(host.Type(key));
+                    Same(marks[i], host.Value(), key);
+                    host.Press(VK_RETURN);
+                    Same(marks[i], host.store.text, key);
+                    host.Clear();
+                }
+            }
+            // The characters with the same code are after the mark.
+            Host host;
+            for (auto pair : {std::pair{L",m", L"犻"}, {L".m", L"旆"}, {L"mm", L"霈"}, {L"jm", L"肺"}})
+            {
+                host.Type(pair.first);
+                Assert::IsTrue(host.Find(pair.second) > 0, pair.second);
+                host.Clear();
+            }
+            host.Type(L"atlg");
+            host.Type(L",m");
+            host.Type(L"at");
+            Same(L"你好，你", host.Value());
+        }
+
+        // Test 12 of section 6.
+        TEST_METHOD(AddressKeySettingHasNoEffect)
+        {
+            for (BOOL article : {FALSE, TRUE})
+            {
+                Host host;
+                CConfig::setDayiArticleMode(article);
+                Assert::IsTrue(host.Type(L"["));
+                Same(L"「", host.Value());
+                host.Clear();
+                CConfig::SetDayiTwoCode(FALSE);
+                Assert::IsTrue(host.Type(L"["));
+                Same(article ? L"。" : L"路", host.store.text);
+            }
+        }
+
+        // Test 13 of section 6.
+        TEST_METHOD(SymbolsMatchTheFullCodeMode)
+        {
+            Host host;
+            unsigned found = 0;
+            for (wchar_t key = L' '; key <= L'~'; ++key)
+            {
+                const Text code = {L'=', key};
+                CDIMEArray<CCandidateListItem> list;
+                host.engine->PurgeVirtualKey();
+                host.engine->AddVirtualKey(L'=');
+                host.engine->AddVirtualKey(key);
+                host.engine->GetCandidateList(&list, FALSE, FALSE);
+                Words wanted;
+                for (UINT i = 0; i < list.Count(); ++i)
+                {
+                    const auto& item = list.GetAt(i)->_ItemString;
+                    Text word(item.Get(), item.GetLength());
+                    if (std::find(wanted.begin(), wanted.end(), word) == wanted.end()) wanted.push_back(word);
+                }
+                host.engine->PurgeVirtualKey();
+                auto words = host.engine->TwoCode().Find(code);
+                if (key == L':') Same(L"：", words.at(0)); // The fixed mark is first.
+                else Assert::IsTrue(wanted == words, code.c_str());
+                found += !words.empty();
+            }
+            Assert::IsTrue(found > 20);
+            host.Type(L"atlg=[");
+            Assert::AreEqual(size_t(3), host.ime->_smart.units.size());
+            Same(host.engine->TwoCode().Find(L"=[")[0].c_str(), host.ime->_smart.units[2].value());
+        }
+
+        // Test 10 of section 6.
+        TEST_METHOD(EachCharacterAppearsOneTime)
+        {
+            Host host;
+            const std::pair<const wchar_t*, const wchar_t*> pairs[] = {{L"at", L"你"}, {L"lg", L"好"}};
+            for (const auto& pair : pairs)
+            {
+                const auto words = host.engine->TwoCode().Find(pair.first);
+                Assert::AreEqual(1, int(std::count(words.begin(), words.end(), pair.second)), pair.second);
+            }
+        }
+
+        // Test 11 of section 6. The memory table is the source of a process in an AppContainer.
+        TEST_METHOD(DatabaseAndMemoryGiveTheSameCandidates)
+        {
+            Host host;
+            CDayiTwoCode stored, memory;
+            stored.SetSource(profile->Installed().c_str(), L"", 0x0404);
+            memory.SetSource(profile->Installed().c_str(), L"", 0x0404);
+            const Text letters = L",./;0123456789abcdefghijklmnopqrstuvwxyz";
+            std::vector<std::pair<Text, Words>> rows;
+            for (wchar_t a : letters)
+            {
+                rows.push_back({{a}, stored.Find({a})});
+                for (wchar_t b : letters) rows.push_back({{a, b}, stored.Find({a, b})});
+            }
+            Assert::AreEqual(1, stored.Source());
+            Variable missing(L"LOCALAPPDATA", (profile->root / L"missing").wstring());
+            using Clock = std::chrono::steady_clock;
+            PROCESS_MEMORY_COUNTERS_EX before = {}, after = {};
+            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof(before));
+            const auto start = Clock::now();
+            memory.Find(L"at");
+            const auto time = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+            GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&after), sizeof(after));
+            size_t codes = 0;
+            for (const auto& row : rows)
+            {
+                Assert::IsTrue(row.second == memory.Find(row.first), row.first.c_str());
+                codes += !row.second.empty();
+            }
+            Assert::AreEqual(2, memory.Source());
+            Assert::IsTrue(codes > 1500);
+            Logger::WriteMessage((L"codes=" + std::to_wstring(codes) + L" memory table us=" + std::to_wstring(time) +
+                L" private KB=" + std::to_wstring((long long(after.PrivateUsage) - long long(before.PrivateUsage)) / 1024) + L"\n").c_str());
+        }
+
+        // A Dayi.cin of the user does not change the mode.
+        TEST_METHOD(CustomTableHasNoEffect)
+        {
+            Host host;
+            const fs::path path = profile->root / L"Dayi.cin";
+            {
+                std::ofstream file(path, std::ios::binary);
+                const Text content = L"\xfeff%chardef begin\r\nat\t甲\r\n=[\t乙\r\n%chardef end\r\n";
+                file.write(reinterpret_cast<const char*>(content.data()), content.size() * sizeof(wchar_t));
+            }
+            CFile table;
+            Assert::IsTrue(!!table.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine custom(0x0404, &table, DICTIONARY_TYPE::CIN_DICTIONARY);
+            custom.ParseConfig(IME_MODE::IME_MODE_DAYI);
+            auto*& slot = host.engine->_pTableDictionaryEngine[UINT(IME_MODE::IME_MODE_DAYI)];
+            const auto words = host.engine->TwoCode().Find(L"at"), symbols = host.engine->TwoCode().Find(L"=[");
+            auto* saved = slot;
+            slot = &custom;
+            const auto withCustom = host.engine->TwoCode().Find(L"at"), withSymbols = host.engine->TwoCode().Find(L"=[");
+            slot = saved;
+            Assert::IsTrue(words == withCustom && symbols == withSymbols);
+            Assert::IsTrue(std::find(words.begin(), words.end(), L"甲") == words.end());
+        }
+
+        // The Big5 setting of Dayi also applies here.
+        TEST_METHOD(Big5SettingFiltersTheCandidates)
+        {
+            Host host;
+            const BOOL saved = CConfig::GetBig5Filter();
+            bool fewer = false;
+            for (const wchar_t* code : {L"at", L"lg", L"jm", L"=["})
+            {
+                CConfig::SetBig5Filter(FALSE);
+                const auto all = host.engine->TwoCode().Find(code);
+                CConfig::SetBig5Filter(TRUE);
+                const auto some = host.engine->TwoCode().Find(code);
+                fewer |= some.size() < all.size();
+                for (const auto& word : some) Assert::IsTrue(std::find(all.begin(), all.end(), word) != all.end());
+            }
+            CConfig::SetBig5Filter(saved);
+            Assert::IsTrue(fewer);
+        }
+
+        // Scoring uses the text before the insertion point and the choices of the user.
+        TEST_METHOD(SelectionIsLearned)
+        {
+            {
+                Host host;
+                host.Type(L"at");
+                Same(L"你", host.Value());
+                const auto page = host.Page();
+                Assert::IsTrue(page.size() > 1);
+                host.Type(L"[");
+                const Text chosen = host.Value();
+                Assert::IsFalse(host.ime->_smart.learningBlocked);
+                host.Press(VK_RETURN);
+                bool learned = false;
+                for (int i = 0; i < 100 && !learned; ++i)
+                {
+                    Sleep(20);
+                    Smart::Model model(profile->Lime().wstring());
+                    learned = model.lookup(L"", chosen).uses > 0;
+                    if (learned) Assert::IsTrue(model.clearLearning());
+                }
+                Assert::IsTrue(learned);
+            }
+        }
+
+        // The text can be longer than the setting. The first part goes to the application.
+        TEST_METHOD(LongTextSendsTheFirstPart)
+        {
+            Host host;
+            const int saved = CConfig::GetSmartBufferMode();
+            CConfig::SetSmartBufferMode(0); // 8 characters
+            Text wanted;
+            for (int i = 0; i < 12; ++i)
+            {
+                host.Type(L"atlg");
+                wanted += L"你好";
+                Same(wanted.c_str(), host.store.text);
+                Assert::IsTrue(host.ime->_smart.units.size() <= 9);
+            }
+            host.Press(VK_RETURN);
+            CConfig::SetSmartBufferMode(saved);
+            Same(wanted.c_str(), host.store.text);
+        }
+
+        // The keys with Ctrl belong to the application. The keypad operators are text.
+        TEST_METHOD(ControlKeysAndKeypad)
+        {
+            Host host;
+            Assert::IsFalse(host.Press('A', false, true));
+            Assert::IsFalse(host.Press(VK_NUMPAD1));
+            Assert::IsFalse(host.Press(VK_SUBTRACT));
+            Assert::IsFalse(host.Press(VK_SHIFT, true));
+            Assert::IsFalse(host.Composing());
+            host.Type(L"at");
+            Assert::IsFalse(host.Press('C', false, true));
+            Same(L"你", host.Value());
+            Assert::IsTrue(host.Press(VK_SUBTRACT));
+            Same(L"你-", host.Value());
+            Assert::IsTrue(host.Press(VK_NUMPAD1)); // The mark has no list.
+            Same(L"你-1", host.Value());
+        }
+
+        // Game mode has no text store. It keeps the full codes.
+        TEST_METHOD(GameModeKeepsFullCodes)
+        {
+            Host host;
+            Assert::IsTrue(host.ime->_UsesTwoKeys());
+            host.ime->_isGameMode = TRUE;
+            Assert::IsFalse(host.ime->_UsesTwoKeys());
+            host.ime->_isGameMode = FALSE;
+            CConfig::SetDayiTwoCode(FALSE);
+            Assert::IsFalse(host.ime->_UsesTwoKeys());
+            for (auto mode : {IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC})
+                Assert::IsFalse(CConfig::DayiTwoCodeMode(mode));
+        }
+
+        // The time of a key in the mode, and in the full-code mode with 智慧選字.
+        TEST_METHOD(KeyTime)
+        {
+            Host host;
+            using Clock = std::chrono::steady_clock;
+            auto measure = [&](const wchar_t* text, int rounds = 12) {
+                std::vector<long long> times;
+                for (int round = 0; round < rounds; ++round)
+                {
+                    for (const wchar_t* key = text; *key; ++key)
+                    {
+                        const wchar_t one[] = {*key, 0};
+                        const auto start = Clock::now();
+                        host.Type(one);
+                        times.push_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count());
+                    }
+                    host.Clear();
+                }
+                std::sort(times.begin(), times.end());
+                return L"median=" + std::to_wstring(times[times.size() / 2]) + L" p95=" + std::to_wstring(times[times.size() * 95 / 100]) +
+                    L" max=" + std::to_wstring(times.back());
+            };
+            const auto two = measure(L"atlgatlgatlgatlgatlgatlgatlgatlg");
+            // The parts of a key that converts, with 16 characters in the text.
+            const auto part = [](auto work) {
+                const auto start = Clock::now();
+                for (int i = 0; i < 20; ++i) work();
+                return std::to_wstring(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count() / 20);
+            };
+            host.Type(L"atlgatlgatlgatlgatlgatlgatlgatlg");
+            auto& smart = host.ime->_smart;
+            std::wstring parts = L"find=" + part([&] { host.engine->TwoCode().Find(L"at"); });
+            parts += L" score=" + part([&] { Smart::rescore(smart); });
+            Assert::IsNotNull(smart.model.get());
+            parts += L" menu=" + part([&] {
+                Assert::IsTrue(smart.model->beginRead());
+                Smart::Model::Read transaction{*smart.model};
+                Smart::options(smart, *smart.model);
+            });
+            CDIMEArray<CCandidateListItem> list;
+            for (const auto& word : smart.units[0].words) list.Append()->_ItemString.Set(word.c_str(), word.size());
+            parts += L" list=" + part([&] {
+                host.ime->_pUIPresenter->_ClearCandidateList();
+                host.ime->_pUIPresenter->_SetCandidateText(&list, host.engine->TwoCode().SelectionKeys(), FALSE, 10);
+                host.ime->_pUIPresenter->_SetCandidateSelection(0, FALSE);
+                host.ime->_pUIPresenter->RevealCandidates();
+            });
+            host.Clear();
+            // The longest text, with the code that has the most characters.
+            Text largest;
+            size_t most = 0;
+            for (wchar_t a = L'a'; a <= L'z'; ++a)
+                for (wchar_t b = L'a'; b <= L'z'; ++b)
+                    if (const size_t count = host.engine->TwoCode().Find({a, b}).size(); count > most) { most = count; largest = {a, b}; }
+            Text longest;
+            for (int i = 0; i < 40; ++i) longest += i % 2 ? L"at" : largest;
+            Logger::WriteMessage((L"long text us: candidates=" + std::to_wstring(most) + L" " + measure(longest.c_str(), 1) + L"\n").c_str());
+            Logger::WriteMessage((L"parts us: " + parts + L"\n").c_str());
+            CConfig::SetDayiTwoCode(FALSE);
+            CConfig::SetPreselectCandidate(2);
+            const auto full = measure(L"at lg at lg at lg at lg at lg at lg at lg at lg ");
+            Logger::WriteMessage((L"two-key us: " + two + L"\nfull-code us: " + full + L"\n").c_str());
+        }
+    };
+#else
+    TEST_CLASS(DayiTwoCodeTest)
+    {
+        TEST_METHOD(CppCoreHasNoTwoCodeMode)
+        {
+            const BOOL saved = CConfig::GetDayiTwoCode();
+            CConfig::SetDayiTwoCode(TRUE);
+            const bool active = CConfig::HasTwoCodeMode() || CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI);
+            CConfig::SetDayiTwoCode(saved);
+            Assert::IsFalse(active);
+        }
+    };
+#endif
+}
