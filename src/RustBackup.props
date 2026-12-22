@@ -1,0 +1,30 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Build the Rust core with backup and restore for DIMESettings. DIME.dll does not use this file. -->
+  <!-- This feature has crate dependencies, so Cargo builds it. The first build downloads the crates in Cargo.lock. -->
+  <!-- DIME_BACKUP shows the backup page and enables the commands. DIME_RUST_STORE stays off here. -->
+  <PropertyGroup>
+    <RustBackupSource>$(MSBuildThisFileDirectory)rust\</RustBackupSource>
+    <RustBackupTarget>$(IntDir)lime-core\</RustBackupTarget>
+    <RustBackupLib>$(RustBackupTarget)i686-pc-windows-msvc\release\lime_core.lib</RustBackupLib>
+    <RustBackupFlags Condition="'$(Configuration)'=='Release'">-C target-feature=+crt-static</RustBackupFlags>
+  </PropertyGroup>
+  <ItemGroup>
+    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
+  </ItemGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>DIME_BACKUP;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(RustBackupLib);ntdll.lib;userenv.lib;ws2_32.lib;dbghelp.lib;synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="CheckRustBackupSource">
+    <Error Condition="!Exists('$(RustBackupSource)Cargo.toml')" Text="The Rust core is missing: $(RustBackupSource)Cargo.toml. Run 'git submodule update --init' in the repository root. A build without DimeRustSession does not need the Rust core." />
+  </Target>
+  <Target Name="CompileRustBackup" BeforeTargets="ClCompile" DependsOnTargets="CheckRustBackupSource" Inputs="@(RustBackupInputs)" Outputs="$(RustBackupLib)">
+    <Exec Command="cargo rustc --locked --lib --crate-type staticlib --features backup --release --target i686-pc-windows-msvc --manifest-path &quot;$(RustBackupSource)Cargo.toml&quot; --target-dir &quot;$(RustBackupTarget.TrimEnd('\'))&quot;" EnvironmentVariables="RUSTFLAGS=$(RustBackupFlags)" />
+    <Touch Files="$(RustBackupLib)" />
+  </Target>
+</Project>

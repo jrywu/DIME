@@ -1,0 +1,237 @@
+"""Test DIMESettings.exe --backup and --restore with temporary profiles.
+
+Purpose: check the complete path from the command line to the files. Two temporary profiles
+stand for two computers. The script does not read or write the profile of the signed-in user.
+
+Use: build DIMESettings Release|Win32 with DimeRustSession=true. Then run
+    python scripts/test_backup_commands.py [--exe src/Release/DIMESettings.exe] [--seed installer/lime.db]
+
+The script needs only the Python standard library. It takes some seconds. It deletes its
+temporary folder at the end. The exit code is the number of failed checks.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MODES = ("dayi", "array", "phonetic", "generic")
+SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
+failures = 0
+
+
+def check(name, good, detail=""):
+    global failures
+    failures += not good
+    print(("PASS " if good else "FAIL ") + name + ("" if good else f": {detail}"))
+
+
+class Computer:
+    def __init__(self, root, name, exe):
+        self.home = root / name
+        self.exe = exe
+        self.local = self.home / "AppData" / "Local" / "DIME"
+        self.roaming = self.home / "AppData" / "Roaming" / "DIME"
+        for folder in (self.local, self.roaming, self.home / "Temp"):
+            folder.mkdir(parents=True)
+
+    def run(self, *arguments):
+        environment = dict(os.environ, USERPROFILE=str(self.home),
+                           APPDATA=str(self.roaming.parent), LOCALAPPDATA=str(self.local.parent),
+                           TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"))
+        return subprocess.run([str(self.exe), *map(str, arguments)], env=environment,
+                              capture_output=True, timeout=60)
+
+    def json(self, *arguments):
+        done = self.run(*arguments, "--json")
+        return done.returncode, json.loads(done.stdout)
+
+    def settings(self, mode):
+        return self.run("--mode", mode, "--get-all").stdout
+
+    def database(self):
+        with sqlite3.connect(self.local / "lime.db") as db:
+            tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
+            rows = {t: sorted(map(repr, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
+        db.close()
+        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r]
+        return rows
+
+    def generation(self):
+        db = sqlite3.connect(self.local / "lime.db")
+        row = db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
+        db.close()
+        return int(row[0]) if row else 0
+
+    def execute(self, sql, *values):
+        db = sqlite3.connect(self.local / "lime.db")
+        db.execute(sql, values)
+        db.commit()
+        db.close()
+
+    def files(self):
+        return {str(p.relative_to(self.home)): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in self.home.rglob("*") if p.is_file()}
+
+
+def items(report, part, status):
+    return sorted(i["name"] for i in report["items"] if i["part"] == part and i["status"] == status)
+
+
+def rewrite(source, target, change):
+    """Copy a package. The function gets the names and contents and can change them."""
+    with zipfile.ZipFile(source) as old:
+        content = {n: old.read(n) for n in old.namelist()}
+    change(content)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as new:
+        for name, data in content.items():
+            new.writestr(name, data)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
+    parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
+    options = parser.parse_args()
+    root = pathlib.Path(tempfile.mkdtemp(prefix="DIME 備份測試 "))
+    try:
+        test(root, options.exe.resolve(), options.seed)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print(f"Failures: {failures}")
+    sys.exit(failures)
+
+
+def test(root, exe, seed):
+    a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
+    for computer in (a, b):
+        shutil.copy(seed, computer.local / "lime.db")
+
+    # Computer A: learning, settings, tables of the user, and files that are not user data.
+    a.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue000\ue001',7)")
+    a.execute("INSERT INTO ngram(context,word,customorder) VALUES('@test','\ue002',1)")
+    a.execute("CREATE TABLE IF NOT EXISTS dayi(_id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT,word TEXT)")
+    a.execute("INSERT INTO dayi(code,word) VALUES('a','日')")
+    for number, mode in enumerate(MODES):
+        done = a.run("--mode", mode, "--set", "FontSize", 20 + number, "--set", "MakePhrase", number % 2)
+        check(f"set the {mode} settings", done.returncode == 0, done)
+    ini = a.roaming / "DayiConfig.ini"
+    text = ini.read_text(encoding="utf-16")
+    lines = [l for l in text.splitlines() if not l.startswith("FontFaceName")]
+    ini.write_bytes(("\r\n".join(lines + ["FontFaceName = No Such Font", "FutureSetting = 5", ""])).encode("utf-16"))
+    (a.roaming / "Generic.cin").write_bytes(SMALL_TABLE.format("人").encode("utf-16"))
+    (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
+    (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
+    shutil.copy(ROOT / "installer/Array.cin", a.roaming)
+    first = subprocess.run(["git", "-C", str(ROOT), "log", "--format=%H", "--reverse", "--", "installer/Array-Ext-B.cin"],
+                           capture_output=True, text=True, check=True).stdout.split()[0]
+    (a.roaming / "Array-Ext-B.cin").write_bytes(subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"{first}:installer/Array-Ext-B.cin"], capture_output=True, check=True).stdout)
+    (a.roaming / "TableTextServiceDaYi.txt").write_text("not a user file")
+    (a.roaming / "Dayi-Big5.cin").write_text("not a user file")
+    (a.roaming / "debug.log").write_text("not a user file")
+
+    package = root / "我的 備份.limedb"
+    before = a.files()
+    code, report = a.json("--backup", package)
+    check("backup", code == 0 and report["result"] == "ok", report)
+    check("a backup changes no file of the profile", a.files() == before, "")
+    expected = ["databases/dime.db", "manifest.json", "preferences/windows/ArrayConfig.ini",
+                "preferences/windows/DayiConfig.ini", "preferences/windows/GenericConfig.ini",
+                "preferences/windows/PhoneConfig.ini", "tables/Array-special.cin",
+                "tables/DAYI-CUSTOM.txt", "tables/Generic.cin"]
+    with zipfile.ZipFile(package) as file:
+        names, manifest = sorted(file.namelist()), file.read("manifest.json").decode()
+        copy = root / "copy.db"
+        copy.write_bytes(file.read("databases/dime.db"))
+    check("the package has only user data", names == expected, names)
+    check("supplied tables are in the report", items(report, "table", "supplied") ==
+          ["tables/Array-Ext-B.cin", "tables/Array.cin"], report)
+    private = [str(root), "Users", os.environ.get("USERNAME", "?"), os.environ.get("COMPUTERNAME", "?"), "電腦"]
+    check("the manifest has no path and no name", not any(p in manifest for p in private), manifest)
+    db = sqlite3.connect(copy)
+    rows = db.execute("SELECT count(*) FROM ngram").fetchone()[0], db.execute("SELECT count(*) FROM dayi").fetchone()[0]
+    db.close()
+    check("the package has all rows", rows == tuple(len(a.database()[t]) for t in ("ngram", "dayi")), rows)
+    # Android accepts a ZIP file with a name that ends in lime.db. The table import accepts one file.
+    check("a released LIME version refuses the package",
+          len(names) > 1 and not any(n.endswith("lime.db") for n in names), names)
+
+    # Computer B: different data, and one table that the package does not have.
+    b.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue003',3)")
+    b.run("--mode", "dayi", "--set", "FontSize", 40)
+    (b.roaming / "Phone.cin").write_bytes(SMALL_TABLE.format("水").encode("utf-16"))
+    (b.roaming / "Generic.cin").write_bytes(SMALL_TABLE.format("火").encode("utf-16"))
+    state, old = b.files(), b.database()
+
+    # Refused files.
+    def damage(content):
+        content["tables/Generic.cin"] += b"x"
+
+    def newer(content):
+        content["manifest.json"] = content["manifest.json"].replace(b'"format":1', b'"format":2').replace(
+            b'"format": 1', b'"format": 2')
+
+    def unsafe(content):
+        content["../evil.txt"] = b"x"
+
+    refused = root / "refused.limedb"
+    for name, change, code, result in (("damaged", damage, 3, "damaged"), ("newer", newer, 3, "newer-version"),
+                                       ("unsafe", unsafe, 3, "unsafe")):
+        rewrite(package, refused, change)
+        done = b.json("--restore", refused)
+        check(f"a {name} package is refused", done[0] == code and done[1]["result"] == result, done)
+    with zipfile.ZipFile(refused, "w") as file:
+        file.write(copy, "dayi.db")
+    done = b.json("--restore", refused)
+    check("a table package of LIME is refused", done[0] == 3 and done[1]["result"] == "not-a-backup", done)
+    refused.write_bytes(package.read_bytes()[:-1000])
+    done = b.json("--restore", refused)
+    check("a truncated package is refused", done[0] == 3, done)
+    done = b.json("--restore", root / "missing.limedb")
+    check("a missing file is an I/O error", done[0] == 2 and done[1]["result"] == "io-error", done)
+    done = b.json("--backup", b.local / "lime.db")
+    check("the live database is not a target", done[0] == 1 and done[1]["result"] == "live-file", done)
+    check("--restore needs a file", b.run("--restore").returncode == 1)
+    check("one command only", b.run("--backup", refused, "--restore", refused).returncode == 1)
+    check("a refused command changes no file", b.files() == state)
+
+    # The restore.
+    generation = b.generation()
+    code, report = b.json("--restore", package)
+    check("restore", code == 0 and report["result"] == "ok", report)
+    check("the database is the same", b.database() == a.database())
+    check("the generation is new", b.generation() == generation + 1, b.generation())
+    same = [n for n in expected if not n.startswith(("databases", "manifest"))]
+    check("the settings and tables are the same", all(
+        (a.roaming / pathlib.Path(n).name).read_bytes() == (b.roaming / pathlib.Path(n).name).read_bytes() for n in same))
+    check("a table that is not in the package stays", items(report, "table", "kept") == ["tables/Phone.cin"]
+          and (b.roaming / "Phone.cin").exists(), report)
+    for number, mode in enumerate(MODES):
+        value = b.settings(mode)
+        check(f"the {mode} settings have the same effect", value == a.settings(mode)
+              and f"FontSize={20 + number}".encode() in value, value)
+    check("no temporary file stays", not [n for n in b.files() if "staging" in n or n.endswith((".tmp", ".old", ".lock"))],
+          b.files())
+
+    # The safety backup brings back the earlier state.
+    safety = b.local / "BeforeRestore.limedb"
+    done = b.run("--restore", safety)
+    check("the safety backup restores the earlier database", done.returncode == 0 and b.database() == old, done)
+    check("the safety backup restores the earlier settings", b"FontSize=40" in b.settings("dayi"))
+    check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
+
+    # A new computer without a database.
+    c = Computer(root, "電腦 C", exe)
+    code, report = c.json("--restore", package)
+    check("restore on a computer without DIME data", code == 0 and c.database() == a.database(), report)
+
+
+main()

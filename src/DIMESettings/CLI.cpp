@@ -14,6 +14,8 @@
 #include "..\Globals.h"
 #include "..\CompositionProcessorEngine.h"
 #include "SettingsController.h"
+#include "Backup.h"
+#include <io.h>         // _write
 
 // ---------------------------------------------------------------------------
 // Key registry
@@ -502,6 +504,10 @@ static int HandleHelp(FILE* out)
         L"  --load-array <table> <file>       Load an Array supplementary table\n"
         L"                                    tables: sp, sc, ext-b, ext-cd,\n"
         L"                                            ext-efg, array40, phrase\n"
+        L"  --backup <file>                   Back up the phrase database, tables, and\n"
+        L"                                    settings of the user. No --mode.\n"
+        L"  --restore <file>                  Restore a backup without a question. The\n"
+        L"                                    current data goes to a safety backup first.\n"
         L"\n"
         L"Options:\n"
         L"  --json                            Output in JSON format\n"
@@ -511,7 +517,8 @@ static int HandleHelp(FILE* out)
         L"\n"
         L"Exit codes: 0=success, 1=invalid argument, 2=I/O error,\n"
         L"            3=semantic error (key not applicable, or\n"
-        L"              --import-custom format validation failure)\n"
+        L"              --import-custom format validation failure, or\n"
+        L"              --restore file not accepted)\n"
         L"\n"
         L"Examples:\n"
         L"  DIMESettings.exe                                    (open UI, dayi tab)\n"
@@ -979,6 +986,112 @@ static int HandleLoadArray(const CLIArgs& args, FILE* out, FILE* err)
 }
 
 // ---------------------------------------------------------------------------
+// Commands: --backup <file>, --restore <file>
+// ---------------------------------------------------------------------------
+#ifdef DIME_BACKUP
+static const wchar_t* BackupCodeName(Backup::Code code)
+{
+    static const wchar_t* const names[] = { L"ok", L"busy", L"no-database", L"io-error", L"disk-full",
+        L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
+        L"database-busy", L"database-error", L"live-file", L"upgrade-failed" };
+    const auto index = static_cast<size_t>(code);
+    return index < _countof(names) ? names[index] : L"internal-error";
+}
+
+static int BackupExitCode(Backup::Code code)
+{
+    switch (code)
+    {
+    case Backup::Code::Ok:
+        return 0;
+    case Backup::Code::NotBackup: case Backup::Code::Damaged: case Backup::Code::Newer:
+    case Backup::Code::Unsafe: case Backup::Code::TooLarge: case Backup::Code::OtherSchema:
+        return 3;
+    case Backup::Code::LivePath:
+        return 1;
+    default:
+        return 2;
+    }
+}
+
+// JSON needs no code page, because all other characters become \\uXXXX.
+static std::wstring JsonText(const std::wstring& text)
+{
+    std::wstring result;
+    for (wchar_t c : text)
+    {
+        if (c == L'"' || c == L'\\') { result += L'\\'; result += c; }
+        else if (c < 0x20 || c > 0x7E) { WCHAR code[8]; swprintf_s(code, L"\\u%04x", c); result += code; }
+        else result += c;
+    }
+    return result;
+}
+
+// Paths can contain Chinese characters. The C locale of the program cannot write them with fwprintf.
+static void WriteText(FILE* out, const std::wstring& text)
+{
+    const UINT codePage = GetConsoleOutputCP() ? GetConsoleOutputCP() : CP_ACP;
+    const int length = static_cast<int>(text.size());
+    const int size = WideCharToMultiByte(codePage, 0, text.c_str(), length, nullptr, 0, nullptr, nullptr);
+    std::string bytes(size, '\0');
+    WideCharToMultiByte(codePage, 0, text.c_str(), length, &bytes[0], size, nullptr, nullptr);
+    fflush(out);
+    _write(_fileno(out), bytes.data(), size);
+}
+
+// One line for each item. The text output and the JSON output have the same content.
+static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err)
+{
+    static const wchar_t* const parts[] = { L"database", L"table", L"settings", L"safety-backup", L"package" };
+    static const wchar_t* const states[] = { L"done", L"failed", L"kept", L"ignored", L"supplied", L"absent" };
+    const wchar_t* result = code == Backup::Code::Ok && !Backup::complete(entries) ? L"incomplete" : BackupCodeName(code);
+    std::wstring text;
+    if (args.jsonOutput) text = std::wstring(L"{\"result\":\"") + result + L"\",\"items\":[";
+    bool first = true;
+    for (const auto& entry : entries)
+    {
+        const auto* part = parts[static_cast<size_t>(entry.part)];
+        const auto* state = states[static_cast<size_t>(entry.status)];
+        if (args.jsonOutput)
+            text += std::wstring(first ? L"" : L",") + L"{\"part\":\"" + part + L"\",\"status\":\"" + state +
+                L"\",\"name\":\"" + JsonText(entry.name) + L"\",\"detail\":\"" + JsonText(entry.detail) + L"\"}";
+        else
+            text += std::wstring(part) + L"=" + state + L" " + entry.name +
+                (entry.detail.empty() ? L"" : L" (" + entry.detail + L")") + L"\n";
+        first = false;
+    }
+    WriteText(out, text + (args.jsonOutput ? L"]}\n" : std::wstring(L"result=") + result + L"\n"));
+    if (code != Backup::Code::Ok) fwprintf_s(err, L"Error: %s.\n", result);
+    return code == Backup::Code::Ok && !Backup::complete(entries) ? 2 : BackupExitCode(code);
+}
+
+static int HandleBackup(const CLIArgs& args, FILE* out, FILE* err)
+{
+    Backup::Entries entries;
+    const auto code = Backup::create(args.filePath, entries);
+    return PrintBackupResult(args, code, entries, out, err);
+}
+
+static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
+{
+    Backup::Entries content, entries;
+    Backup::Package package;
+    auto code = package.open(args.filePath, content);
+    if (code != Backup::Code::Ok) return PrintBackupResult(args, code, content, out, err);
+    code = package.apply(entries);
+    return PrintBackupResult(args, code, entries, out, err);
+}
+#else
+static int BackupMissing(FILE* err)
+{
+    fwprintf_s(err, L"Error: this build has no backup and restore.\n");
+    return 1;
+}
+static int HandleBackup(const CLIArgs&, FILE*, FILE* err)  { return BackupMissing(err); }
+static int HandleRestore(const CLIArgs&, FILE*, FILE* err) { return BackupMissing(err); }
+#endif
+
+// ---------------------------------------------------------------------------
 // ParseCLIArgs — public
 // ---------------------------------------------------------------------------
 bool ParseCLIArgs(_In_ const wchar_t* cmdLine, _Out_ CLIArgs& args, _In_ FILE* err)
@@ -1069,6 +1182,17 @@ bool ParseCLIArgs(_In_ const wchar_t* cmdLine, _Out_ CLIArgs& args, _In_ FILE* e
             args.command = CLI_LOAD_PHRASE;
             StringCchCopyW(args.filePath, MAX_PATH, argv[i]);
         }
+        else if (_wcsicmp(arg, L"--backup") == 0 || _wcsicmp(arg, L"--restore") == 0)
+        {
+            const bool backup = _wcsicmp(arg, L"--backup") == 0;
+            if (i + 1 >= argc) { fwprintf_s(err, L"Error: %s requires a file path.\n", arg); ok = false; break; }
+            if (args.command != CLI_NONE) { fwprintf_s(err, L"Error: %s must be the only command.\n", arg); ok = false; break; }
+            i++;
+            args.command = backup ? CLI_BACKUP : CLI_RESTORE;
+            // A shortened path would name a different file.
+            if (!argv[i][0] || FAILED(StringCchCopyW(args.filePath, MAX_PATH, argv[i])))
+            { fwprintf_s(err, L"Error: the file path is empty or too long.\n"); ok = false; break; }
+        }
         else if (_wcsicmp(arg, L"--load-array") == 0)
         {
             if (i + 2 >= argc)
@@ -1123,7 +1247,8 @@ int RunCLI(_In_ const wchar_t* cmdLine, _In_ FILE* out)
         out = nullFile ? nullFile : out;
     }
 
-    if (args.command != CLI_LIST_MODES && args.command != CLI_HELP && !args.hasMode)
+    if (args.command != CLI_LIST_MODES && args.command != CLI_HELP &&
+        args.command != CLI_BACKUP && args.command != CLI_RESTORE && !args.hasMode)
     {
         fwprintf_s(err, L"Error: --mode is required for this command.\n");
         if (nullFile) fclose(nullFile);
@@ -1145,6 +1270,8 @@ int RunCLI(_In_ const wchar_t* cmdLine, _In_ FILE* out)
     case CLI_LOAD_MAIN:    rc = HandleLoadMain(args, out, err);           break;
     case CLI_LOAD_PHRASE:  rc = HandleLoadPhrase(args, out, err);         break;
     case CLI_LOAD_ARRAY:   rc = HandleLoadArray(args, out, err);          break;
+    case CLI_BACKUP:       rc = HandleBackup(args, out, err);             break;
+    case CLI_RESTORE:      rc = HandleRestore(args, out, err);            break;
     default:               rc = 1;                                         break;
     }
 

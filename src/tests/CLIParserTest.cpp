@@ -674,6 +674,33 @@ public:
         Assert::AreEqual(1, rc);
     }
 
+    TEST_METHOD(Backup_ParsesWithoutMode)
+    {
+        FILE* nul = nullptr; _wfopen_s(&nul, L"NUL", L"w");
+        CLIArgs args;
+        Assert::IsTrue(ParseCLIArgs(L"--backup \"C:\\我的 備份.limedb\" --json", args, nul));
+        Assert::AreEqual((int)CLI_BACKUP, (int)args.command);
+        Assert::AreEqual(L"C:\\我的 備份.limedb", args.filePath);
+        Assert::IsTrue(args.jsonOutput);
+        Assert::IsTrue(ParseCLIArgs(L"--restore C:\\a.limedb", args, nul));
+        Assert::AreEqual((int)CLI_RESTORE, (int)args.command);
+        Assert::IsFalse(args.hasMode);
+        fclose(nul);
+    }
+
+    TEST_METHOD(Backup_RefusesUnsafeArguments)
+    {
+        FILE* nul = nullptr; _wfopen_s(&nul, L"NUL", L"w");
+        CLIArgs args;
+        Assert::IsFalse(ParseCLIArgs(L"--backup", args, nul));
+        Assert::IsFalse(ParseCLIArgs(L"--restore \"\"", args, nul));
+        Assert::IsFalse(ParseCLIArgs(L"--backup C:\\a.limedb --restore C:\\a.limedb", args, nul));
+        // A shortened path would name a different file.
+        const std::wstring path = L"--backup C:\\" + std::wstring(MAX_PATH, L'a');
+        Assert::IsFalse(ParseCLIArgs(path.c_str(), args, nul));
+        fclose(nul);
+    }
+
     TEST_METHOD(SetUnknownKey_ReturnsExitCode1)
     {
         FILE* nul = nullptr; _wfopen_s(&nul, L"NUL", L"w");

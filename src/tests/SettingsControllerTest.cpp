@@ -576,6 +576,14 @@ namespace DIMEUnitTests
             Assert::AreEqual(6, count);
         }
 
+        TEST_METHOD(BackupPageOnlyWithBackupFeature)
+        {
+            // The test build has no DIME_BACKUP. scripts/Test-BackupPage.ps1 tests the real page.
+            int count = -1;
+            Assert::IsNull(GetBackupPageLayout(&count));
+            Assert::AreEqual(0, count);
+        }
+
         // ================================================================
         // Issue #161: 滿碼自動上字只在自建輸入法顯示
         // ================================================================

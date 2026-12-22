@@ -46,6 +46,8 @@ enum class RowAction {
     ExportCustomTable, // [匯出] button exports custom table
     ImportCustomTable, // [匯入] button imports custom table
     ResetDefaults,     // [還原預設值] resets appearance to defaults
+    BackupProfile,     // [備份] writes a .limedb file
+    RestoreProfile,    // [還原] restores a .limedb file
 };
 
 // ============================================================================
@@ -89,7 +91,19 @@ const LayoutCard* GetIMEPageLayout(int* count);
 // Get the 載入碼表 page layout
 const LayoutCard* GetLoadTablePageLayout(int* count);
 
-// Get the number of sidebar items (4 IME modes + separator + 載入碼表)
+// Get the 備份與還原 page layout. It is empty in a build without DIME_BACKUP.
+const LayoutCard* GetBackupPageLayout(int* count);
+
+// Sidebar indexes of the pages that do not belong to one IME
+static const int SIDEBAR_LOAD_TABLE = 5;
+static const int SIDEBAR_BACKUP = 6;
+
+// Get the page of a sidebar index from SIDEBAR_LOAD_TABLE
+inline const LayoutCard* GetCommonPageLayout(int sidebarIndex, int* count) {
+    return sidebarIndex == SIDEBAR_BACKUP ? GetBackupPageLayout(count) : GetLoadTablePageLayout(count);
+}
+
+// Get the number of sidebar items (4 IME modes + separator + 載入碼表 + 備份與還原)
 struct SidebarItemDef;  // forward decl
 const SidebarItemDef* GetSidebarItems(int* count);
 

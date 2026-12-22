@@ -7,7 +7,8 @@
 //             2 = I/O error,
 //             3 = command-specific semantic error
 //                 (--get/--set: key not applicable to mode;
-//                  --import-custom: format validation failure).
+//                  --import-custom: format validation failure;
+//                  --restore: the file is not a backup that this version accepts).
 
 #pragma once
 
@@ -31,6 +32,8 @@ enum CLI_COMMAND
     CLI_LOAD_MAIN,
     CLI_LOAD_PHRASE,
     CLI_LOAD_ARRAY,
+    CLI_BACKUP,
+    CLI_RESTORE,
     CLI_LIST_MODES,
     CLI_LIST_KEYS,
     CLI_HELP,

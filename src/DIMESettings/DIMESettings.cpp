@@ -194,7 +194,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         bool hasCLICommand = wcsstr(lpCmdLine, L"--get") || wcsstr(lpCmdLine, L"--set") ||
             hasResetCmd || wcsstr(lpCmdLine, L"--import") ||
             wcsstr(lpCmdLine, L"--export") || wcsstr(lpCmdLine, L"--load") ||
-            wcsstr(lpCmdLine, L"--list") || wcsstr(lpCmdLine, L"--help");
+            wcsstr(lpCmdLine, L"--list") || wcsstr(lpCmdLine, L"--help") ||
+            wcsstr(lpCmdLine, L"--backup") || wcsstr(lpCmdLine, L"--restore");
         if (modeArg && !hasCLICommand && !useLegacyUI) {
             modeArg += 7; // skip "--mode "
             wchar_t modeName[32] = {};
