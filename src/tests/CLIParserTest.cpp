@@ -363,6 +363,19 @@ public:
         Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
     }
 
+    TEST_METHOD(DayiTwoCode_Applicable_OnlyToDayi)
+    {
+        for (const wchar_t* name : { L"DayiTwoCode", L"DayiTwoCodeLiveList" })
+        {
+            const KeyInfo* ki = CLI_FindKey(name);
+            Assert::IsNotNull(ki, name);
+            Assert::IsTrue (CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_DAYI));
+            Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_ARRAY));
+            Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_PHONETIC));
+            Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
+        }
+    }
+
     TEST_METHOD(ArrayScope_Applicable_OnlyToArray)
     {
         const KeyInfo* ki = CLI_FindKey(L"ArrayScope");

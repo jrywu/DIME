@@ -296,6 +296,23 @@ public:
 	//dayi address/article mode
 	static void setDayiArticleMode(BOOL dayiArticleMode) { _dayiArticleMode = dayiArticleMode; }
 	static BOOL getDayiArticleMode() { return _dayiArticleMode; }
+	// 大易二碼模式。設定值保留使用者的選擇，DayiTwoCodeMode 判斷這個組建是否可以使用。
+	static void SetDayiTwoCode(BOOL enabled) { _dayiTwoCode = enabled; }
+	static BOOL GetDayiTwoCode() { return _dayiTwoCode; }
+	static void SetDayiTwoCodeLiveList(BOOL enabled) { _dayiTwoCodeLiveList = enabled; }
+	static BOOL GetDayiTwoCodeLiveList() { return _dayiTwoCodeLiveList; }
+	static bool HasTwoCodeMode()
+	{
+#ifdef DIME_TWO_CODE
+		return true;
+#else
+		return false; // C++ 核心沒有二碼模式。
+#endif
+	}
+	static bool DayiTwoCodeMode(IME_MODE mode)
+	{
+		return HasTwoCodeMode() && mode == IME_MODE::IME_MODE_DAYI && _dayiTwoCode;
+	}
 
 	//convert output string to simplifed chinese
 	static void SetDoHanConvert(BOOL doHanConvert) { _doHanConvert = doHanConvert;}
@@ -410,6 +427,8 @@ private:
 	static BOOL _doHanConvert;
 
 	static BOOL _dayiArticleMode;  // Article mode: input full-shaped symbols with address keys
+	static BOOL _dayiTwoCode;
+	static BOOL _dayiTwoCodeLiveList;
 
 	static PHONETIC_KEYBOARD_LAYOUT _phoneticKeyboardLayout;
 

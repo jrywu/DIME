@@ -597,6 +597,20 @@ public:
             ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiArticleMode"));
     }
 
+    TEST_METHOD(SetDayiTwoCode_InDayiMode_WrittenToINI)
+    {
+        FILE* nul = OpenNullOut();
+        RunCLI(L"--mode dayi --reset", nul);
+        Assert::AreEqual(std::wstring(L"0"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiTwoCode"));
+        Assert::AreEqual(std::wstring(L"1"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiTwoCodeLiveList"));
+        int rc = RunCLI(L"--mode dayi --set DayiTwoCode 1 --set DayiTwoCodeLiveList 0", nul);
+        fclose(nul);
+
+        Assert::AreEqual(0, rc);
+        Assert::AreEqual(std::wstring(L"1"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiTwoCode"));
+        Assert::AreEqual(std::wstring(L"0"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiTwoCodeLiveList"));
+    }
+
     TEST_METHOD(SetBig5Filter_InGenericMode_WrittenToINI)
     {
         DeleteConfigFile(IME_MODE::IME_MODE_GENERIC);

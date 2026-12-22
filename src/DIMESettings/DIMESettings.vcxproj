@@ -92,6 +92,12 @@
       <AdditionalIncludeDirectories>$(ProjectDir)..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
   </ItemDefinitionGroup>
+  <!-- The settings show 二碼模式 only if the DLL has the Rust core. -->
+  <ItemDefinitionGroup Condition="'$(DimeRustSession)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>DIME_TWO_CODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="..\CompositionProcessorEngine.h" />
     <ClInclude Include="..\Config.h" />

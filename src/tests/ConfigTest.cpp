@@ -2013,6 +2013,17 @@ namespace DIMEUnitTests
             Assert::IsTrue(CConfig::getDayiArticleMode() == TRUE);
         }
 
+        TEST_METHOD(DayiTwoCode_DefaultsAndModes)
+        {
+            CConfig::SetDayiTwoCode(TRUE);
+            CConfig::SetDayiTwoCodeLiveList(FALSE);
+            Assert::AreEqual(CConfig::HasTwoCodeMode(), CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI));
+            Assert::IsFalse(CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_ARRAY));
+            CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
+            Assert::IsFalse(CConfig::GetDayiTwoCode() != FALSE);
+            Assert::IsTrue(CConfig::GetDayiTwoCodeLiveList() != FALSE);
+        }
+
         TEST_METHOD(SetGet_ArrayForceSP)
         {
             CConfig::SetArrayForceSP(TRUE);
@@ -2210,6 +2221,12 @@ namespace DIMEUnitTests
 
             GetPrivateProfileStringW(L"Config", L"DayiArticleMode", L"?", buf, 64, iniPath);
             Assert::AreNotEqual(0, wcscmp(buf, L"?"), L"DayiArticleMode must be present");
+
+            for (const wchar_t* key : { L"DayiTwoCode", L"DayiTwoCodeLiveList" })
+            {
+                GetPrivateProfileStringW(L"Config", key, L"?", buf, 64, iniPath);
+                Assert::AreNotEqual(0, wcscmp(buf, L"?"), key);
+            }
 
             // Cleanup
             DeleteFileW(iniPath);

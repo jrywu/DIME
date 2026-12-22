@@ -27,6 +27,8 @@ namespace SettingsKeys {
     constexpr const wchar_t FontItalic[]                   = L"FontItalic";
     constexpr const wchar_t CustomTablePriority[]          = L"CustomTablePriority";
     constexpr const wchar_t DayiArticleMode[]              = L"DayiArticleMode";
+    constexpr const wchar_t DayiTwoCode[]                  = L"DayiTwoCode";
+    constexpr const wchar_t DayiTwoCodeLiveList[]          = L"DayiTwoCodeLiveList";
     constexpr const wchar_t ArrayForceSP[]                 = L"ArrayForceSP";
     constexpr const wchar_t ArrayNotifySP[]                = L"ArrayNotifySP";
     constexpr const wchar_t ArraySingleQuoteCustomPhrase[] = L"ArraySingleQuoteCustomPhrase";

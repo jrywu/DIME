@@ -35,6 +35,8 @@ static const LayoutRow s_soundRows[] = {
 // Single ∨ expandable group per plan
 // ============================================================================
 static const LayoutRow s_inputSettingsRows[] = {
+    { CTRL_DAYI_TWO_CODE,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"二碼模式",             L"輸入首碼和末碼就轉換，按 Enter 送出文字。", SM_MODE_DAYI, false, L'\xE8FB' },
+    { CTRL_DAYI_LIVE_LIST,        RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"即時選字",             L"持續顯示候選字。關閉時按 ↓ 開啟候選字。", SM_MODE_DAYI,   false, L'\xE8FD' },
     { CTRL_PRESELECT_CANDIDATE,   RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"重碼選字方式",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
     { CTRL_SHOW_NOTIFY,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"在桌面模式顯示浮動中英切換視窗", nullptr,                  SM_MODE_ALL,       false, L'\xE982' },
     // --- Input behavior ---

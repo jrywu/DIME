@@ -142,6 +142,22 @@ namespace DIMEUnitTests
             }
         }
 
+        TEST_METHOD(HiddenOption_DayiTwoCode)
+        {
+            for (BOOL on : { FALSE, TRUE })
+            {
+                auto s = MakeSnapshot(0, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+                s.dayiTwoCode = on;
+                const bool active = on && CConfig::HasTwoCodeMode();
+                Assert::AreEqual(CConfig::HasTwoCodeMode(), SettingsModel::OptionApplies(CTRL_DAYI_TWO_CODE, s));
+                Assert::AreEqual(active, SettingsModel::OptionApplies(CTRL_DAYI_LIVE_LIST, s));
+                Assert::AreEqual(active, SettingsModel::OptionApplies(CTRL_SMART_BUFFER, s));
+                Assert::AreEqual(!active, SettingsModel::OptionApplies(CTRL_DAYI_ARTICLE, s));
+                Assert::AreEqual(!active, SettingsModel::OptionApplies(CTRL_MAX_CODES, s));
+                Assert::AreEqual(!active, SettingsModel::OptionApplies(CTRL_PRESELECT_CANDIDATE, s));
+            }
+        }
+
         TEST_METHOD(HiddenOption_CardWithoutShownRowIsHidden)
         {
             static const LayoutRow rows[] = {

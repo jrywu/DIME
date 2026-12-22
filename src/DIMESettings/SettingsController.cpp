@@ -135,6 +135,8 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.arrayAutoCommit = CConfig::GetArrayAutoCommit();
     snap.fullCodeAutoCommit = CConfig::GetFullCodeAutoCommit();
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
+    snap.dayiTwoCode             = CConfig::GetDayiTwoCode();
+    snap.dayiTwoCodeLiveList     = CConfig::GetDayiTwoCodeLiveList();
     snap.doHanConvert            = CConfig::GetDoHanConvert();
     snap.activatedKeyboardMode   = CConfig::GetActivatedKeyboardMode();
     snap.charsetScope            = CConfig::GetCharsetScope();
@@ -186,6 +188,8 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetArrayAutoCommit(snap.arrayAutoCommit);
     CConfig::SetFullCodeAutoCommit(snap.fullCodeAutoCommit);
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
+    CConfig::SetDayiTwoCode(snap.dayiTwoCode);
+    CConfig::SetDayiTwoCodeLiveList(snap.dayiTwoCodeLiveList);
     CConfig::SetDoHanConvert(snap.doHanConvert);
     CConfig::SetActivatedKeyboardMode(snap.activatedKeyboardMode);
     CConfig::SetCharsetScope(snap.charsetScope);
@@ -203,6 +207,28 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
 {
     const bool smart = s.preselectCandidate == 2;   // 智慧選字
     const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(s.arrayScope));
+    if (id == CTRL_DAYI_TWO_CODE) return CConfig::HasTwoCodeMode();
+    if (id == CTRL_DAYI_LIVE_LIST) return CConfig::HasTwoCodeMode() && s.dayiTwoCode;
+    // 二碼模式有自己的按鍵和選字規則。其他輸入法的 dayiTwoCode 一律是 FALSE。
+    if (CConfig::HasTwoCodeMode() && s.dayiTwoCode)
+        switch (id) {
+        case CTRL_SMART_BUFFER:       return true;
+        case CTRL_PRESELECT_CANDIDATE:
+        case CTRL_AUTO_COMPOSE:
+        case CTRL_MAKE_PHRASE:
+        case CTRL_MAX_CODES:
+        case CTRL_NUMERIC_PAD:
+        case CTRL_ARROW_KEY_SW_PAGES:
+        case CTRL_SPACE_AS_PAGEDOWN:
+        case CTRL_CLEAR_ON_BEEP:
+        case CTRL_CUSTOM_TABLE_PRIORITY:
+        case CTRL_SHIFT_ENGLISH_DIGIT_MODE:
+        case CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE:
+        case CTRL_REVERSE_CONVERSION:
+        case CTRL_DO_BEEP_CANDI:
+        case CTRL_DAYI_ARTICLE:       return false;
+        default:                      break;
+        }
     switch (id) {
     case CTRL_SMART_BUFFER:       return smart;
     case CTRL_AUTO_COMPOSE:
@@ -234,6 +260,8 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_KEYBOARD_OPEN_CLOSE: s.activatedKeyboardMode = isOn; break;
     case CTRL_OUTPUT_CHT_CHS:      s.doHanConvert = isOn; break;
     case CTRL_DAYI_ARTICLE:        s.dayiArticleMode = isOn; break;
+    case CTRL_DAYI_TWO_CODE:       s.dayiTwoCode = isOn; break;
+    case CTRL_DAYI_LIVE_LIST:      s.dayiTwoCodeLiveList = isOn; break;
     case CTRL_ARRAY_FORCE_SP:      s.arrayForceSP = isOn; break;
     case CTRL_ARRAY_NOTIFY_SP:     s.arrayNotifySP = isOn; break;
     case CTRL_ARRAY_SINGLE_QUOTE:  s.arraySingleQuoteCustomPhrase = isOn; break;

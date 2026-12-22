@@ -104,7 +104,7 @@ namespace
 
     // Run the window as DIMESettings.exe does: common controls version 6, and the dark app mode for a
     // dark theme (uxtheme ordinal 135, SetPreferredAppMode). Both change this process only.
-    void RunSettingsWindow()
+    void RunSettingsWindow(IME_MODE mode)
     {
         ACTCTXW request = { sizeof(request) };
         request.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID;
@@ -123,7 +123,7 @@ namespace
         if (g_dark && setAppMode) setAppMode(2);    // ForceDark
 
         CoInitialize(nullptr);
-        SettingsWindow::Run(ThisModule(), SW_SHOWNOACTIVATE, IME_MODE::IME_MODE_ARRAY);
+        SettingsWindow::Run(ThisModule(), SW_SHOWNOACTIVATE, mode);
         CoUninitialize();
 
         if (g_dark && setAppMode) setAppMode(0);    // Default
@@ -167,8 +167,10 @@ namespace DIMEIntegratedTests
             HWND content = nullptr;
             SettingsWindow::WindowData* data = nullptr;
             const UINT dpi;
+            const IME_MODE mode;
 
-            Window(UINT testDpi, bool dark, int width, int height) : dpi(testDpi)
+            Window(UINT testDpi, bool dark, int width, int height, IME_MODE testMode = IME_MODE::IME_MODE_ARRAY)
+                : dpi(testDpi), mode(testMode)
             {
                 g_dpi = testDpi;
                 g_dark = dark;
@@ -178,9 +180,9 @@ namespace DIMEIntegratedTests
                 DeleteFileW(settings);
                 wcscpy_s(previousPath, CConfig::_pwszINIFileName);
                 wcscpy_s(CConfig::_pwszINIFileName, settings);
-                CConfig::_imeMode = IME_MODE::IME_MODE_ARRAY;
+                CConfig::_imeMode = mode;
                 CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
-                CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
+                CConfig::ResetAllDefaults(mode);
                 CConfig::SetGetDpiForMonitor(TestDpiForMonitor);
                 g_imports[0] = ReplaceImport("GetProcAddress", TestGetProcAddress);
                 g_imports[1] = ReplaceImport("RegCreateKeyExW", TestRegCreateKeyExW);
@@ -189,7 +191,7 @@ namespace DIMEIntegratedTests
                 Assert::IsNotNull(g_imports[1]);
                 Assert::IsNotNull(g_imports[2]);
 
-                thread = std::thread(RunSettingsWindow);
+                thread = std::thread(RunSettingsWindow, mode);
                 done = thread.native_handle();
                 // The window thread makes COM calls before it shows the window. This thread may own a
                 // single-threaded apartment, so it must pump messages while it waits.
@@ -285,7 +287,7 @@ namespace DIMEIntegratedTests
                 {
                     if (cards[c].action != RowAction::ExpandSection || !data->cardExpanded[c]) continue;
                     for (int r = 0; r < cards[c].rowCount; ++r)
-                        if (IsRowShown(cards[c].rows[r], SM_MODE_ARRAY, data->snapshot))
+                        if (IsRowShown(cards[c].rows[r], mode == IME_MODE::IME_MODE_DAYI ? SM_MODE_DAYI : SM_MODE_ARRAY, data->snapshot))
                             rows.push_back(&cards[c].rows[r]);
                 }
                 return rows;
@@ -306,11 +308,21 @@ namespace DIMEIntegratedTests
                 MapWindowPoints(nullptr, content, reinterpret_cast<POINT*>(&rc), 2);
                 return rc.top + data->scrollPos;
             }
+            // Top of the first shown row. A toggle row has no control, so the first control gives the position.
+            int FirstRowTop() const
+            {
+                const auto rows = ShownRows();
+                for (size_t i = 0; i < rows.size(); ++i)
+                    if (rows[i]->type == RowType::ComboBox || rows[i]->type == RowType::Edit)
+                        return PageTop(rows[i]->id) - static_cast<int>(i) * Pitch();
+                Assert::Fail(L"No row has a control");
+                return 0;
+            }
             void ClickRow(SettingsControlId id)
             {
                 const int index = RowIndex(id);
                 Assert::IsTrue(index >= 0, L"The row to click is hidden");
-                const int y = PageTop(CTRL_PRESELECT_CANDIDATE) - data->scrollPos + S(g_geo.ctrlHeight) / 2
+                const int y = FirstRowTop() - data->scrollPos + S(g_geo.ctrlHeight) / 2
                     + index * Pitch();
                 Click(S(200), y);
             }
@@ -320,7 +332,7 @@ namespace DIMEIntegratedTests
             {
                 Scroll(false);
                 const auto rows = ShownRows();
-                const int first = PageTop(CTRL_PRESELECT_CANDIDATE);
+                const int first = FirstRowTop();
                 for (size_t i = 0; i < rows.size(); ++i)
                 {
                     if (rows[i]->type != RowType::ComboBox && rows[i]->type != RowType::Edit) continue;
@@ -479,6 +491,54 @@ namespace DIMEIntegratedTests
             window.Resize(900, 900);
             Assert::IsFalse(window.data->sidebarNarrowMode, L"wide after resize");
             window.CheckRows(L"wide again");
+        }
+
+        // 二碼模式 hides the options that have no effect in the mode. The C++ core has no such mode.
+        TEST_METHOD(HiddenRows_DayiTwoCode)
+        {
+            if (Skip()) return;
+            Window window(96, false, 900, 900, IME_MODE::IME_MODE_DAYI);
+            const auto picture = [&](const std::wstring& name) {
+                window.Scroll(false);
+                window.Picture((name + L"-top").c_str());
+                window.Scroll(true);
+                window.Picture((name + L"-bottom").c_str());
+            };
+            window.CheckRows(L"full codes");
+            Assert::IsTrue(window.RowIndex(CTRL_DAYI_LIVE_LIST) < 0);
+            Assert::AreEqual(CConfig::HasTwoCodeMode(), window.RowIndex(CTRL_DAYI_TWO_CODE) == 0);
+            if (!CConfig::HasTwoCodeMode()) return;
+            const auto rows = window.ShownRows();
+            const auto before = window.data->snapshot;
+            const int frame = window.FrameHeight();
+            picture(L"dayi-full-code");
+
+            window.Scroll(false);
+            window.ClickRow(CTRL_DAYI_TWO_CODE);
+            Assert::IsTrue(window.data->snapshot.dayiTwoCode && window.data->snapshot.dayiTwoCodeLiveList);
+            window.CheckRows(L"two codes");
+            Assert::AreEqual(frame, window.FrameHeight(), L"gap with two codes");
+            Assert::AreEqual(1, window.RowIndex(CTRL_DAYI_LIVE_LIST));
+            Assert::IsTrue(window.RowIndex(CTRL_SMART_BUFFER) > 0);
+            for (auto id : { CTRL_PRESELECT_CANDIDATE, CTRL_AUTO_COMPOSE, CTRL_MAKE_PHRASE, CTRL_MAX_CODES, CTRL_NUMERIC_PAD,
+                CTRL_ARROW_KEY_SW_PAGES, CTRL_SPACE_AS_PAGEDOWN, CTRL_CLEAR_ON_BEEP, CTRL_CUSTOM_TABLE_PRIORITY,
+                CTRL_SHIFT_ENGLISH_DIGIT_MODE, CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE, CTRL_REVERSE_CONVERSION,
+                CTRL_DO_BEEP_CANDI, CTRL_DAYI_ARTICLE })
+                Assert::IsTrue(window.RowIndex(id) < 0, std::to_wstring(id).c_str());
+            picture(L"dayi-two-code");
+
+            window.Scroll(false);
+            window.ClickRow(CTRL_DAYI_LIVE_LIST);
+            Assert::IsFalse(window.data->snapshot.dayiTwoCodeLiveList != FALSE);
+            window.CheckRows(L"two codes without the visible list");
+
+            // The saved values of the hidden options stay.
+            window.ClickRow(CTRL_DAYI_TWO_CODE);
+            window.CheckRows(L"full codes again");
+            Assert::IsTrue(rows == window.ShownRows());
+            Assert::AreEqual(before.maxCodes, window.data->snapshot.maxCodes);
+            Assert::AreEqual(before.preselectCandidate, window.data->snapshot.preselectCandidate);
+            Assert::AreEqual(before.dayiArticleMode, window.data->snapshot.dayiArticleMode);
         }
 
     private:

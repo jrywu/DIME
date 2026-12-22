@@ -4,7 +4,7 @@
   <!-- The Rust sources are in the lime-core Git submodule at src\rust. -->
   <PropertyGroup>
     <RustSelectionDefine Condition="'$(DimeRustSelection)'=='true'">DIME_RUST_SELECTION;</RustSelectionDefine>
-    <RustSelectionDefine Condition="'$(DimeRustSession)'=='true'">DIME_RUST_SELECTION;DIME_RUST_SESSION;</RustSelectionDefine>
+    <RustSelectionDefine Condition="'$(DimeRustSession)'=='true'">DIME_RUST_SELECTION;DIME_RUST_SESSION;DIME_TWO_CODE;</RustSelectionDefine>
     <RustStoreSource>$(MSBuildThisFileDirectory)rust\src\</RustStoreSource>
     <RustStoreLib>$(IntDir)lime_core.lib</RustStoreLib>
     <!-- The ARM64X link needs both the native and the ARM64EC store. -->

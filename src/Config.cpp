@@ -93,6 +93,8 @@ BOOL CConfig::_fullCodeAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
+BOOL CConfig::_dayiTwoCode = FALSE;
+BOOL CConfig::_dayiTwoCodeLiveList = TRUE;
 BOOL CConfig::_customTableChanged = FALSE;
 BOOL CConfig::_arraySingleQuoteCustomPhrase = FALSE;
 int CConfig::_charsetScope = 0;
@@ -464,6 +466,8 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			if (imeMode == IME_MODE::IME_MODE_DAYI)
 			{
 				fwprintf_s(fp, L"DayiArticleMode = %d\n", _dayiArticleMode ? 1 : 0);
+				fwprintf_s(fp, L"DayiTwoCode = %d\n", _dayiTwoCode ? 1 : 0);
+				fwprintf_s(fp, L"DayiTwoCodeLiveList = %d\n", _dayiTwoCodeLiveList ? 1 : 0);
 			}
 
 			if (imeMode == IME_MODE::IME_MODE_ARRAY)
@@ -573,6 +577,8 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
+	_dayiTwoCode = FALSE;
+	_dayiTwoCodeLiveList = TRUE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)
 	{
@@ -644,6 +650,8 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;
+	_dayiTwoCode                  = FALSE;
+	_dayiTwoCodeLiveList          = TRUE;
 	_charsetScope                 = 0;
 	_numericPad                   = NUMERIC_PAD::NUMERIC_PAD_NUMERIC;
 	_phoneticKeyboardLayout       = PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT;
