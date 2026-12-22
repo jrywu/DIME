@@ -137,7 +137,6 @@ public:
     // Preserved key handler
     void OnPreservedKey(REFGUID rguid, _Out_ BOOL *pIsEaten, _In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
 
-    bool _dayiTableChecked = false; // 使用 Dayi.cin 時，每次啟用只檢查一次 lime.db 的大易碼表。
     // Escape input mode (symbol input for Dayi/Array, custom phrase for Phonetic)
     BOOL IsEscapeInputChar(WCHAR wch);
 	BOOL IsEscapeInput();
@@ -191,6 +190,7 @@ public:
 #endif // DIMESettings
 private:
 
+    bool _dayiTableChecked = false; // 使用 Dayi.cin 時，每次啟用只檢查一次 lime.db 的大易碼表。
     PhoneticPunctuation* _punctuation = nullptr;
     int _phoneticScope = -1;
     __int64 _phoneModified = -1;
