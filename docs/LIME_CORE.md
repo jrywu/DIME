@@ -20,13 +20,13 @@ The core is in the public [lime-core repository](https://github.com/jrywu/lime-c
 | `DimeRustSelection=true` | Store, ranking, segmentation, and correction menus |
 | `DimeRustSession=true` | Store, selection engine, and desktop composition edits |
 
-DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) lookup, the Dayi shortcut rule, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
+DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) parsing, CIN lookup, the Dayi shortcut rule, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
 
 ### DIME 2.0 release
 
 The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
 
-The [file rename](#step-1-file-rename) is complete. The [Dayi shortcut table](#dayi-shortcut-table) is complete on its development branch. The rest of the common LIME schema and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
+The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The rest of the common LIME schema and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
 
 ### Open checks
 
@@ -230,51 +230,116 @@ Step 1 always leaves an unused `Phrase.db` in place. If step 2 adds cleanup, wai
 
 Upgrade LIME v105 in place under its existing `lime.db` name. Retain IM tables, `related` pairs, scores, and per-IM LD and QP preferences. Add `ngram`, model metadata, and missing maintenance tables. Do not count shortcut scores as independent word commits. Both products then use the same schema and upgrade procedure.
 
-### Dayi shortcut table
+### Dayi table
 
-DIME stores the generated Dayi three-code shortcuts in the `dayi` table in `lime.db`. It generates the table one time and uses it again in each process. The table replaces the former in-memory list and the planned trial database. Windows TTS lookup still supplies the native mappings, including the original four-code entries.
+The `dayi` table in `lime.db` holds the full Windows Dayi table and the generated three-code shortcuts. DIME imports the Windows TTS file one time. Each process then uses the table for all Dayi mapping lookups. It no longer scans the TTS text for each key press.
 
-For example, TTS supplies `1fg. → 詩`. The generator adds `1f. → 詩`. Only the second mapping goes into the `dayi` table.
+For example, TTS supplies `1fg. → 詩`. The generator adds `1f. → 詩`. Both mappings go into the `dayi` table.
 
 #### Schema
 
-The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table is identical to `Database/lime.db` in LIME v105. `PRAGMA user_version` stays 3. The bundled seed does not contain the table, because the rows come from a Windows file.
+The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table is identical to `Database/lime.db` in LIME v105. There is one difference: DIME adds the index `dayi_idx_code3r` on `dayi(code3r)`. LIME v105 has such an index only for the table `phonetic`. LIME can read the table with this index, because SQLite maintains it. `PRAGMA user_version` stays 3. The bundled seed does not contain the table, because the rows come from a Windows file.
 
 | Item | Content |
 |---|---|
-| `_id` | The TTS source order, from 1. A lookup sorts by `_id` in each code. |
-| `code` | The generated three-code key in lowercase, as in LIME |
-| `word` | One Big5 level 1 Han character |
-| `score`, `basescore` | 0. A new generation keeps a nonzero `score` if the same mapping remains. |
-| `code3r`, `related` | NULL. `code3r` is for toneless phonetic lookup. |
-| `im` rows for `dayi` | `source`, `name`, `amount`, `version`, and `import` |
+| `_id` | The order of the rows, from 1. The TTS mappings are first, in source order. The generated shortcuts follow, in the source order of their four-code mappings. |
+| `code` | The key in lowercase, as in LIME |
+| `word` | The character |
+| `score`, `basescore` | 0. A new import keeps a nonzero `score` if the same mapping remains. |
+| `code3r` | The two-key code for a later 二碼模式. See the rule below. |
+| `related` | NULL |
+| `im` rows for `dayi` | `source`, `name`, `imkeys`, `imkeynames`, `native`, `amount`, `version`, and `import` |
 
-`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-shortcut-1-490111-0ddbbf174435692e`. Increase the rule number in [PrepareDayiShortcuts](../src/TableDictionaryEngine.cpp) if the generation rule changes.
+`native` is the number of TTS mappings. `amount` is the number of TTS mappings and shortcuts together. A row is a TTS mapping if its `_id` is not more than `native`. A row is a generated shortcut if its `_id` is more than `native` and not more than `amount`. Later rows belong to the user. A new import keeps them. DIME does not show them.
 
-#### Generation and lookup
+`code3r` depends only on `code` and on the number of characters in `word`:
 
-The rule is `ABCD → ABD`. It applies to single Big5 level 1 Han characters in the TTS `[Text]` section. Custom CIN tables do not change. DIME applies the rule. The core functions in `src/rust/src/dayi.rs` write and read the table.
+| Row | `code3r` | Example |
+|---|---|---|
+| TTS row or user row, one or two keys | The code | `ab` gives `ab` |
+| TTS row or user row, three or more keys | The first key and the last key | `1fg.` gives `1.` |
+| Generated shortcut | NULL. The row of the full code already gives the two-key code of this character. | `1f.` gives NULL |
+| Row with more than one character | NULL | |
+
+A character can have several TTS rows with the same two-key code. For example, 你 has `ant` and `at`, and both rows hold `at`. The Windows table has 1,497 such pairs of character and two-key code. Each row keeps its value, and a later lookup must remove the duplicates.
+
+One function in the core, `short_code` in `src/rust/src/dayi.rs`, calculates the value. DIME does not read the column. All current modes give the same candidates as before.
+
+`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-dayi-2-490111-0ddbbf174435692e`. Rule 2 added `code3r` and its index. Increase the rule number in [PrepareDayiTable](../src/TableDictionaryEngine.cpp) if the import rule changes.
+
+The current Windows file gives 23,254 mappings. It gives 3,791 shortcuts. The table does not store 105 shortcuts that repeat a mapping with the same code and character. The table has 26,940 rows.
+
+#### How LIME reads the rows
+
+This description comes from the LIME v105 source code. LIME did not run with this database.
+
+- LIME ignores the `im` title `native`, so it reads each shortcut as a usual mapping.
+- An exact search in LIME sorts by score and then by `_id`. With equal scores, the shortcuts follow the TTS mappings of the same code. This order is the same as in DIME.
+- A prefix search and a reverse lookup in LIME also show the shortcut rows. DIME excludes them.
+- A LIME export writes the shortcuts as usual rows. A later import of that file has no `dime-dayi-` version. DIME then treats the table as a user table and does not change it.
+
+#### Data that stays in the TTS file
+
+| Data | Reason |
+|---|---|
+| `[Phrase]` | DIME uses these phrases for the words after a commit. The applicable LIME table is `related`. All input methods share it, and it holds learned pairs. An import would change predictions in other input methods. |
+| `[Symbol]` | These rows have codes that start with `=`. In the `dayi` table, they would change the results for the key `=`. |
+| `[Radical]` | DIME reads the key names when it loads the settings. The table has a copy in `imkeys` and `imkeynames` for LIME. |
+| Settings sections | DIME reads the settings when it loads the file. |
+
+DIME releases the text of the file when the table is ready. If the user opens the phrase or symbol list, DIME loads the file again without the `[Text]` section. If a lookup falls back to the file, DIME loads the complete file.
+
+DIME reads the file one time in each process to calculate the version. Then each lookup compares only the file time. A changed file time makes DIME use the file until the next activation checks the content.
+
+#### User `Dayi.cin`
+
+A user can load `%APPDATA%/DIME/Dayi.cin`. DIME then uses only this file for typing, lookup, and reverse lookup. It does not generate shortcuts for it. The rows of this file do not go into `lime.db`. The project owner decided this on 2026-12-22.
+
+The owner also decided that `lime.db` always gets the Windows table, also for these users. When the user activates Dayi with a `Dayi.cin`, DIME checks the `dayi` table one time for each activation:
+
+| State of the `dayi` table | Action |
+|---|---|
+| Missing or empty | DIME builds it from the Windows file. |
+| An older rule number | DIME builds it again. Learned scores and user rows stay. |
+| The current rule number or a newer one | DIME reads only the version. It does not read the Windows file for a hash. |
+| Rows without a host version | The table belongs to the user. DIME does not change it. |
+
+An AppContainer process and a profile with `Phrase.db` do not build the table. If the Windows file is missing or the import fails, DIME continues with `Dayi.cin`. The next activation tries again. If the user removes `Dayi.cin`, DIME uses the `dayi` table and compares the full version again.
+
+#### Source of the rows
+
+The installer and the repositories do not contain the Dayi table. The rows come only from the Windows file on the PC of the user. The test `InstallerDatabaseHasNoDayiRows` checks that `installer/lime.db` has no `dayi` rows and that the installer folder has no TTS table. The comparison scripts write their output to `txt/TestResults`, which Git ignores.
+
+#### Import and lookup
+
+The shortcut rule is `ABCD → ABD`. It applies to single Big5 level 1 Han characters in the TTS `[Text]` section. DIME parses the file with the same parser as the file scan and applies the rule. The core functions in `src/rust/src/dayi.rs` write and read the table.
 
 | Case | Result |
 |---|---|
-| New profile | DIME copies the seed and generates the table when the user activates Dayi. |
+| New profile | DIME copies the seed and imports the table when the user activates Dayi. |
 | Existing profile | DIME adds the tables and the rows. All other data stays. |
+| A table with a `dime-shortcut-` version | This former table holds only the shortcuts. DIME replaces it with the full table in one transaction. |
+| A table with rule 1 | DIME builds the table again one time to fill `code3r`. Learned scores and user rows stay. |
 | Same source | DIME compares the version and does not write. |
-| Changed source | The next process that loads the source replaces the rows. A process with the old source uses its own source text. |
-| Interrupted generation | The rows and the version are in one transaction. SQLite restores the previous state. The next activation generates the table. |
-| Two processes | One process writes. The other process finds the same version or uses its source text until its next activation. |
-| A `dayi` table without a generated version | The table belongs to the user. DIME does not change it. |
+| Changed source | The next activation replaces the rows. A process with the old source stops using the table when its version does not match. |
+| Interrupted import | The rows and the version are in one transaction. SQLite restores the previous state. The next activation imports the table. |
+| Two processes | One process writes. The other process finds the same version, or uses the file until its next activation. |
+| A `dayi` table without a host version | The table belongs to the user. DIME does not change it. |
+| A reverse lookup from another input method | DIME opens an existing table read-only. It does not create or import a table. |
 
-DIME scans the loaded TTS text for the typed code if it cannot use the table. It does not build a list. The candidates are the same. This applies to these cases:
+Exact, prefix, incremental, wildcard, and reverse lookup use the table. Only the exact lookup of a three-key code reads the shortcut rows. Prefix, wildcard, and four-key lookups do not return them.
+
+DIME scans the loaded TTS text if it cannot use the table. The candidates are the same. This applies to these cases:
 
 - An AppContainer process. It cannot read the personal database.
 - A profile that still uses `Phrase.db`. DIME does not open the file for this purpose, so that the rename can continue.
 - A locked, missing, or unreadable database.
+- A TTS file with lowercase letters, wildcard characters, or characters outside ASCII in its codes. The LIME table does not keep this information.
 - A build with the C++ core, and DIME Settings.
 
-The candidate order did not change. Custom candidates are first. Native exact matches, generated shortcuts, and longer hints follow. DIME removes duplicate candidates. Four-code input and wildcard input do not use the table.
+The candidate order did not change. Custom candidates are first or last, as the user selected. TTS exact matches, generated shortcuts, and longer hints follow each other in this order. DIME removes duplicate candidates.
 
-See the [comparison and measurements](#dayi-shortcut-table-results).
+See the [comparison and measurements](#dayi-table-results).
 
 ### When a release supplies a newer database
 
@@ -441,41 +506,139 @@ The #161 branch passed 725 x64 Release tests and eight Notepad VM cases. The #13
 The WiX rename branch recorded 725 passes in each of eight core, architecture, and configuration combinations. That branch also tested the 64-bit MSI and universal bundle upgrades in a VM. It verified the seed name, sign-in behavior, learned data, an existing target, repair, uninstall, and downgrade. The integration built the Win32 Settings executable and checked the headless rename in four disposable-profile cases. The integration did not repeat the installer, sign-in, or typing tests in a VM.
 
 
-### Dayi shortcut table results
+### Dayi table results
 
-Run the comparison from PowerShell. It builds the baseline commit `25fbdaf` and the current tree with the Rust session. It runs both with temporary profiles.
+Run the comparison from PowerShell 7. It builds a baseline commit and the current tree with the Rust session. It runs both with temporary profiles.
 
 ```powershell
-scripts\compare_dayi_shortcuts.ps1
-scripts\compare_dayi_shortcuts.ps1 -SkipComparison -Package C:\path\to\package
+scripts\compare_dayi_table.ps1 -Baseline 620f859
+scripts\compare_dayi_table.ps1 -Package C:\path\to\package
 ```
 
-The second command creates a package for a VM. Run `measure_dayi_shortcuts.ps1` in that package.
+The second command creates the benchmark package. Run `measure_dayi_table.ps1` in that package.
 
-The Windows table gave 3,791 shortcuts for 3,307 codes. The 33,039 inputs contained every native code, every prefix, every shortcut code, and a sample of wildcard forms. Each input used exact and incremental lookup. Seven configurations changed the custom table, its priority, the Big5 filter, and the key sort. The key sort ran in one configuration. All 462,546 candidate lists had identical text, codes, and order.
+#### Candidate comparison
 
-After generation in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 139,264 bytes.
+The inputs contain every TTS code, every prefix, every shortcut code, the symbol keys, the phrase heads, every form of each code with one `?` or one `*`, and a reverse lookup for each character of the basic plane. Most inputs use exact and incremental lookup. Thirteen configurations change the custom table, its priority, the Big5 filter, the key sort, the input set, and the source. The sources are the table, the file without a database, and a user `Dayi.cin`.
 
-Each value is the median of 10 rounds. Each round starts new processes and alternates the two builds. The first column of each pair is the baseline. The PC is an x64 Windows 11 PC. The VM is a Windows 11 24H2 VM with four processors.
+All 1,005,756 lists had the same text, codes, and order as commit `64faca2`. The branch then merged `620f859`, which changed the wildcard rule: only words with the same characters are duplicates. The table lookup uses the same rule. A second comparison with `620f859` also gave 1,005,756 lists with the same text, codes, and order. The custom table in the test contains characters that Windows treats as equal, such as U+F9BA and U+4E86. Their wildcard lists now contain both characters in both versions. A third comparison at `f9978d2` with `620f859` also had no difference. It includes the import with a user `Dayi.cin`.
 
-| Measurement | PC, before | PC, after | VM, before | VM, after |
+After an import in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 868,352 bytes. With `code3r` and its index, it grows by 1,179,648 bytes. The former shortcut table added 139,264 bytes.
+
+#### Benchmark of three versions
+
+| Version | Commit | Design |
+|---|---|---|
+| A | `25fbdaf` | The shortcuts stay in memory. The database has no Dayi table. |
+| B | `64faca2` | The database holds only the generated shortcuts. |
+| C | `cbb5d1a` | The database holds the full Dayi table and the shortcuts. |
+
+Each cell gives the median and the 95th percentile. The clients are x64 Release builds with the Rust session. All versions used the same inputs in 20 rounds. The order of the versions changed in each round, and each round started new processes. A first value has 20 samples. A repeated value has 2,400 to 4,000 samples. The PC is an x64 Windows 11 PC. The VM is a Windows 11 24H2 VM with four processors. Both runs started after 60 s of low CPU use. The VM run also waited for low disk use. The file cache was warm.
+
+| Measurement | PC, A | PC, B | PC, C | VM, A | VM, B | VM, C |
+|---|---:|---:|---:|---:|---:|---:|
+| Setup, new profile, ms | 15.46 / 18.02 | 52.50 / 56.39 | 98.68 / 105.08 | 12.04 / 16.89 | 63.81 / 76.13 | 99.84 / 117.03 |
+| Setup, existing profile without the table, ms | 15.04 / 16.48 | 28.57 / 32.38 | 74.81 / 78.30 | 11.55 / 13.39 | 32.18 / 35.80 | 65.84 / 71.44 |
+| Setup, table present, ms | 5.25 / 5.59 | 6.00 / 6.29 | 6.05 / 6.71 | 3.23 / 4.61 | 3.82 / 5.61 | 3.94 / 5.32 |
+| First key press, 1 code, ms | 31.70 / 69.57 | 29.16 / 76.28 | 0.92 / 1.61 | 20.18 / 41.42 | 16.46 / 29.09 | 0.83 / 1.21 |
+| First key press, 2 codes, ms | 4.53 / 5.37 | 4.33 / 8.00 | 0.28 / 0.34 | 3.00 / 3.83 | 2.93 / 4.56 | 0.27 / 0.35 |
+| First key press, 3 codes, ms | 4.30 / 4.78 | 4.51 / 4.85 | 0.43 / 0.54 | 2.58 / 2.75 | 2.80 / 4.22 | 0.29 / 0.47 |
+| First key press, 4 codes, ms | 4.19 / 4.58 | 3.54 / 4.50 | 0.21 / 0.23 | 2.54 / 3.03 | 2.56 / 4.10 | 0.15 / 0.25 |
+| Repeated key press, 1 code, ms | 25.05 / 72.01 | 24.50 / 68.52 | 0.72 / 1.44 | 16.51 / 42.06 | 16.64 / 42.28 | 0.53 / 0.96 |
+| Repeated key press, 2 codes, ms | 4.11 / 6.28 | 3.88 / 6.15 | 0.24 / 0.34 | 2.93 / 4.24 | 2.90 / 4.47 | 0.18 / 0.28 |
+| Repeated key press, 3 codes, ms | 3.42 / 4.63 | 3.19 / 4.70 | 0.29 / 0.40 | 2.60 / 3.52 | 2.68 / 3.92 | 0.16 / 0.30 |
+| Repeated key press, 4 codes, ms | 3.31 / 4.50 | 3.00 / 4.42 | 0.15 / 0.22 | 2.55 / 3.41 | 2.53 / 3.68 | 0.08 / 0.17 |
+| First complete list, 4 codes, ms | 4.10 / 4.38 | 3.63 / 4.40 | 0.20 / 0.27 | 2.49 / 2.60 | 2.49 / 3.97 | 0.14 / 0.20 |
+| Repeated complete list, 4 codes, ms | 3.20 / 4.38 | 2.89 / 4.30 | 0.09 / 0.15 | 2.50 / 3.38 | 2.48 / 3.68 | 0.04 / 0.10 |
+| Repeated complete list, 3 codes, ms | 3.12 / 4.33 | 2.94 / 4.37 | 0.16 / 0.28 | 2.46 / 3.25 | 2.54 / 3.72 | 0.07 / 0.17 |
+| First wildcard lookup, ms | 4.36 / 4.87 | 4.10 / 5.04 | 0.58 / 0.63 | 2.81 / 2.99 | 2.83 / 4.43 | 0.31 / 0.43 |
+| Repeated wildcard lookup, ms | 4.66 / 11.20 | 4.65 / 11.08 | 0.53 / 1.98 | 2.80 / 7.18 | 2.80 / 7.28 | 0.27 / 1.21 |
+| First reverse lookup, ms | 7.97 / 9.41 | 8.70 / 9.79 | 1.85 / 1.97 | 5.58 / 6.70 | 5.70 / 9.42 | 1.33 / 1.47 |
+| Repeated reverse lookup, ms | 7.66 / 9.66 | 6.75 / 9.59 | 0.99 / 1.27 | 5.60 / 6.80 | 5.62 / 7.20 | 0.76 / 1.15 |
+| First phrase list, ms | 2.18 / 3.24 | 2.26 / 3.22 | 1.72 / 2.08 | 1.98 / 2.50 | 1.98 / 2.85 | 1.02 / 1.28 |
+| Private memory after the first import, MB | 1.08 / 1.09 | 1.31 / 1.31 | 2.44 / 2.44 | 1.09 / 1.11 | 1.30 / 1.31 | 2.85 / 2.86 |
+| Private memory after setup, table present, MB | 1.09 / 1.10 | 1.18 / 1.18 | 1.18 / 1.18 | 1.09 / 1.10 | 1.17 / 1.19 | 1.18 / 1.18 |
+| Private memory after 1,452 lookups, MB | 1.28 / 1.33 | 1.51 / 1.65 | 3.33 / 3.46 | 1.31 / 1.36 | 1.61 / 1.65 | 3.39 / 3.47 |
+| Private memory after a phrase list, MB | 1.28 / 1.33 | 1.51 / 1.65 | 3.87 / 4.37 | 1.31 / 1.36 | 1.61 / 1.65 | 3.94 / 4.42 |
+| Size of `lime.db`, MB | 16.23 / 16.23 | 16.37 / 16.37 | 17.10 / 17.10 | 16.23 / 16.23 | 16.37 / 16.37 | 17.10 / 17.10 |
+
+C is faster in all lookups. C is slower or larger in these cases:
+
+- The first setup is slower because it imports the complete table. On the PC, a new profile needs 46 ms more than B and 83 ms more than A. An existing profile needs 46 ms more than B and 60 ms more than A. In the VM, a new profile needs 36 ms more than B and 88 ms more than A. This occurs one time for each profile and each version of the TTS file.
+- The setup with the table present needs 0.7 ms to 0.8 ms more than A. It is almost the same as B.
+- After the lookups, C uses about 2.1 MB more private memory than A and 1.8 MB more than B. After the first phrase list, C uses about 2.6 MB more than A. The memory of the `[Text]` section is free, but the Windows heap keeps part of it for later use. A test with a 512 KB SQLite page cache did not give a consistent reduction, so the default stays.
+- The database is 0.87 MB larger than in A and 0.73 MB larger than in B.
+
+In A and B, a new profile does not include the same work. A does not copy the 16 MB seed during setup. B and C copy it.
+
+The merge of `620f859` after this benchmark changed the duplicate check of the wildcard lookup. Incremental lookup uses the same function, so the change applies to the key presses and the wildcard lookups in the table above. The next benchmark measures both designs with the new rule.
+
+#### Later benchmarks
+
+These versions are additions to the list above:
+
+| Version | Commit | Design |
+|---|---|---|
+| M | `620f859` | Version B with the exact-character rule |
+| C | `8720e72` | The full table with the exact-character rule |
+| D | `dca89d1` | Version C with `code3r` and its index |
+| E | `f9978d2` | Version D with the import for users of `Dayi.cin` |
+
+The method is the same, with 30 rounds for the first two tables and 20 rounds for the last table. The VM started after 60 s of low CPU and disk use. The PC did not have 60 s of low CPU use in 20 minutes, so its runs had some background load. Compare only the columns of one table with each other.
+
+`code3r` and its index:
+
+| Measurement | PC, C | PC, D | VM, C | VM, D |
 |---|---:|---:|---:|---:|
-| Setup, new profile, includes the seed copy | 14.5 ms | 42.7 ms | 11.6 ms | 62.3 ms |
-| Setup, existing profile, includes the generation | 13.5 ms | 25.4 ms | 11.7 ms | 42.6 ms |
-| Setup, table present | 3.7 ms | 4.3 ms | 3.3 ms | 3.9 ms |
-| First shortcut lookup in a process, table present | 1.3 µs | 75.7 µs | 1.2 µs | 60.0 µs |
-| Repeated shortcut lookup | 0.1 µs | 23.6 µs | 0.1 µs | 14.1 µs |
-| First complete candidate list, table present | 2.56 ms | 2.52 ms | 2.53 ms | 2.67 ms |
-| Repeated complete candidate list, table present | 2.54 ms | 2.55 ms | 2.48 ms | 2.57 ms |
-| Private memory after all shortcut lookups, table present | 1.02 MB | 1.79 MB | 0.99 MB | 1.58 MB |
+| Setup, new profile, ms | 103.94 / 122.55 | 116.15 / 127.51 | 96.40 / 141.34 | 105.28 / 135.36 |
+| Setup, existing profile without the table, ms | 80.01 / 85.80 | 94.10 / 105.92 | 69.67 / 134.61 | 80.17 / 336.06 |
+| Setup, upgrade from the shortcut table (B), ms | 68.55 / 74.30 | 80.28 / 88.16 | 55.25 / 77.43 | 64.12 / 73.27 |
+| Setup, upgrade from the full table with rule 1 (C), ms | – | 94.53 / 100.69 | – | 72.29 / 107.04 |
+| Setup, table present, ms | 6.56 / 7.27 | 6.63 / 7.72 | 4.32 / 6.26 | 4.25 / 9.69 |
+| Repeated key press, 1 code, ms | 0.78 / 1.42 | 0.78 / 1.42 | 0.53 / 1.00 | 0.54 / 1.05 |
+| Repeated key press, 4 codes, ms | 0.16 / 0.24 | 0.17 / 0.25 | 0.09 / 0.19 | 0.10 / 0.21 |
+| Repeated complete list, 4 codes, ms | 0.10 / 0.17 | 0.10 / 0.17 | 0.04 / 0.12 | 0.04 / 0.13 |
+| Private memory after the first import, MB | 2.83 / 2.84 | 3.37 / 3.38 | 2.85 / 2.86 | 3.39 / 3.40 |
+| Private memory after the lookups, MB | 3.36 / 3.42 | 3.48 / 3.62 | 3.37 / 3.55 | 3.47 / 3.56 |
+| Size of `lime.db`, MB | 17.10 / 17.10 | 17.41 / 17.41 | 17.10 / 17.10 | 17.41 / 17.41 |
 
-The VM run started after the CPU and disk were quiet for 60 s. The baseline setup in the VM stayed between 11.1 ms and 14.1 ms for a new or existing profile. It stayed between 3.2 ms and 3.7 ms with the table present. The first lookup is the first lookup in a new process. The file cache was warm.
+The import needs 9 ms to 14 ms more, one time. The first import uses 0.54 MB more private memory. The file is 311,296 bytes larger. The lookups and the setup with the table present have no clear difference. In the VM, some first imports in both versions needed more than 100 ms.
 
-The generation adds about 12 ms one time on the PC and about 31 ms in the VM. A new profile also copies the 16 MB seed during setup. Before this change, that copy occurred when Smart selection first opened the model. The SQLite connection uses more memory than the former list. The native TTS scan takes most of the time for a complete candidate list.
+Activation with a user `Dayi.cin`:
 
-The full suite passed 743 of 743 tests with each core in x64 and Win32, Release and Debug. Three of these tests are new. The verifier found no missing or skipped tests. On x64 and x86, all 14 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
+| Measurement | PC, D | PC, E | VM, D | VM, E |
+|---|---:|---:|---:|---:|
+| First activation, new profile, ms | 22.30 / 26.09 | 127.75 / 134.88 | 16.04 / 21.49 | 107.37 / 117.19 |
+| First activation, existing profile without the table, ms | 22.53 / 27.79 | 106.16 / 113.00 | 16.01 / 18.68 | 81.92 / 111.53 |
+| Later activation, ms | 5.56 / 6.65 | 6.90 / 7.91 | 2.86 / 3.47 | 3.98 / 4.65 |
+| Private memory after the first activation, MB | 1.10 / 1.11 | 2.23 / 2.24 | 1.11 / 1.11 | 2.26 / 2.72 |
+| Private memory after a later activation, MB | 1.10 / 1.10 | 1.22 / 1.22 | 1.10 / 1.11 | 1.29 / 1.29 |
+| Size of `lime.db`, MB | 16.23 / 16.23 | 17.41 / 17.41 | 16.23 / 16.23 | 17.41 / 17.41 |
 
-These checks remain open: typing in applications with an installed build, an AppContainer process, and native ARM execution.
+The first activation imports the table and needs 66 ms to 105 ms more, one time. Each later activation needs 1.1 ms to 1.3 ms more to open `lime.db` and read the version. It uses 0.1 MB to 0.2 MB more private memory.
+
+File scan and table with the exact-character rule:
+
+| Measurement | PC, M | PC, E | VM, M | VM, E |
+|---|---:|---:|---:|---:|
+| Repeated key press, 1 code, ms | 22.94 / 44.91 | 0.81 / 1.46 | 11.68 / 22.06 | 0.53 / 0.95 |
+| Repeated key press, 2 codes, ms | 4.85 / 6.71 | 0.29 / 0.40 | 2.96 / 4.39 | 0.18 / 0.30 |
+| Repeated key press, 3 codes, ms | 4.47 / 5.03 | 0.35 / 0.52 | 2.74 / 3.77 | 0.18 / 0.33 |
+| Repeated key press, 4 codes, ms | 4.27 / 4.66 | 0.19 / 0.29 | 2.57 / 3.51 | 0.10 / 0.19 |
+| Repeated complete list, 4 codes, ms | 4.18 / 4.56 | 0.12 / 0.20 | 2.53 / 3.38 | 0.04 / 0.12 |
+| Repeated wildcard lookup, ms | 4.87 / 12.75 | 0.62 / 2.16 | 2.87 / 7.48 | 0.28 / 1.29 |
+| Repeated reverse lookup, ms | 9.03 / 10.12 | 1.23 / 1.42 | 5.73 / 7.40 | 0.79 / 1.21 |
+| Private memory after the lookups, MB | 1.58 / 1.64 | 3.51 / 3.60 | 1.60 / 1.65 | 3.48 / 3.59 |
+
+The table is faster in all these lookups. It uses about 1.9 MB more private memory.
+
+#### Tests
+
+The full suite passed 754 of 754 tests after the merge and 755 of 755 tests at `f9978d2`, with each core in x64 and Win32, Release and Debug. The verifier found no missing or skipped tests. On x64 and x86, all 20 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
+
+`SmartSelectionDatabase` failed one time during these runs. The cause was a script that read `installer/lime.db` in the same tree at the same time. The model upgrade in that test attaches this file and needs an exclusive lock on it if the process can write to the file. A reader makes the upgrade fail, and the model then keeps version 1 until the next start. The failure occurs each time while a reader has the file open. It does not occur if the process cannot write to the seed. This is the usual condition for an installed DIME, so the failure is a problem of the test environment. The C++ core uses the same statements.
+
+These checks remain open: typing in applications with an installed build, an AppContainer process, native ARM execution, and LIME with this database.
 
 ### Stage 2 Windows store
 

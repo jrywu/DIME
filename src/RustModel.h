@@ -94,26 +94,37 @@ public:
         return lime_model_sync(store, view(head), values.data(), values.size()) != 0;
     }
 
-    // lime.db 的大易三碼簡碼。字碼使用小寫，版本代表來源碼表的內容。
-    bool dayiReady(const Text& version) { return lime_model_dayi_ready(store, view(version)) != 0; }
-    bool storeDayi(const Text& version, const Text& source, const Pairs& rows)
+    // lime.db 的大易碼表。字碼使用小寫，版本代表來源碼表的內容。
+    // 1 可以使用，0 需要匯入，-1 屬於使用者或無法讀取。
+    int dayiState(const Text& version) { return lime_model_dayi_state(store, view(version)); }
+    // 只比較匯入規則的編號，不需要來源碼表的內容。
+    int dayiRule(unsigned rule) { return lime_model_dayi_rule(store, rule); }
+    // rows 的前 native 筆是原有對應，其餘是簡碼。fields 是 im 資料表的欄位。
+    bool storeDayi(const Text& version, const Pairs& fields, const Pairs& rows, size_t native)
     {
-        std::vector<LimeStore::Pair> values;
-        values.reserve(rows.size());
-        for (const auto& row : rows) values.push_back({view(row.first), view(row.second)});
-        return lime_model_dayi_store(store, view(version), view(source), values.data(), values.size()) != 0;
+        auto convert = [](const Pairs& pairs) {
+            std::vector<LimeStore::Pair> values;
+            values.reserve(pairs.size());
+            for (const auto& pair : pairs) values.push_back({view(pair.first), view(pair.second)});
+            return values;
+        };
+        const auto metadata = convert(fields), values = convert(rows);
+        return lime_model_dayi_store(store, view(version), metadata.data(), metadata.size(),
+            values.data(), values.size(), native) != 0;
     }
-    // 版本不符或無法讀取時回傳 false。沒有簡碼時回傳 true，words 為空字串。
-    bool dayiWords(const Text& version, const Text& code, Text& words)
+    enum class Dayi { Exact, Shortcut, Pattern, Word };
+    // 依來源順序列出對應。版本不符或無法讀取時回傳 false，此時不得使用已列出的對應。
+    template<class Visit>
+    bool dayiRows(const Text& version, Dayi search, const Text& text, Visit visit)
     {
-        const LimeStore::Row* data = nullptr;
-        size_t size = 0;
-        int current = 0;
-        std::unique_ptr<LimeStore::Batch, decltype(&LimeStore::lime_model_free_rows)> rows(
-            lime_model_dayi_lookup(store, view(version), view(code), &current, &data, &size), LimeStore::lime_model_free_rows);
-        if (!current) return false;
-        for (size_t i = 0; i < size; ++i) words.append(data[i].word.data, data[i].word.size);
-        return true;
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        auto call = [](void* context, int id, LimeStore::Text code, LimeStore::Text word) {
+            auto& state = *static_cast<State*>(context);
+            // 例外不能穿過 Rust。
+            try { if (!state.failed) state.visit(id, code, word); }
+            catch (...) { state.failed = true; }
+        };
+        return lime_model_dayi_rows(store, view(version), int(search), view(text), call, &state) != 0 && !state.failed;
     }
 
 #ifdef DIME_UNIT_TESTING

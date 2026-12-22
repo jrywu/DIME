@@ -58,6 +58,12 @@ public:
 
 	LPCWSTR GetFileName() { return _pFileName;}
 	BOOL IsFileUpdated();
+    __time64_t Modified() const { return _timeStamp.st_mtime; }
+
+    // 讀取完整內容。TTS 碼表可能只保留 [Text] 以外的區段。
+    virtual const WCHAR* FullText() { return GetReadBufferPointer(); }
+    // 資料庫已有 [Text] 的對應。之後只在需要時載入其他區段。
+    virtual void ReleaseMappings() {}
 
 #ifdef DIME_UNIT_TESTING
 	// Test interface to expose protected methods for unit testing
@@ -98,6 +104,21 @@ private:
 	struct _stat _timeStamp;
 };
 
+// Windows TTS 碼表。lime.db 提供 [Text] 的對應時，不在記憶體保留這個區段。
+class CTableTextFile final : public CFile
+{
+public:
+    _Ret_maybenull_
+    const WCHAR* GetReadBufferPointer(_Inout_opt_ BOOL* fileReloaded = nullptr) override;
+    const WCHAR* FullText() override;
+    void ReleaseMappings() override;
+protected:
+    BOOL SetupReadBuffer() override;
+private:
+    void Release();
+    bool _omitMappings = false;
+};
+
 // 注音主碼表只保留所選字集的資料。
 class CPhoneticFile final : public CFile
 {
@@ -127,7 +148,10 @@ public:
     // Constructs from a source CFile*. Does not own pSrcFile - caller must
     // keep it alive.  Buffer is built lazily on first GetReadBufferPointer()
     // call and rebuilt automatically whenever the source reports a reload.
-    CMemoryFile(CFile* pSrcFile, bool fourCodeArray = false);
+    // Pass lazy = true to skip the build in the constructor.
+    CMemoryFile(CFile* pSrcFile, bool fourCodeArray = false, bool lazy = false);
+    // Big5 篩選規則。FilterLine 和 lime.db 的查詢結果使用同一個規則。
+    static bool KeepsValue(const WCHAR* value, DWORD_PTR length);
     static bool IsOriginalBig5Han(WCHAR ch, bool levelOneOnly = false);
 
     _Ret_maybenull_

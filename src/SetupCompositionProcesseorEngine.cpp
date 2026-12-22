@@ -111,18 +111,21 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 		: imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter();
 	if (!needsBig5) return;
 
+	// lime.db 提供大易的對應時，不建立篩選後的內容。符號查詢需要時才建立。
+	const bool database = _pTableDictionaryEngine[slot] && _pTableDictionaryEngine[slot]->HasDayiTable();
 	if (!_pTableDictionaryEngine[slot] || !_pTableDictionaryFile[slot] ||
-		!_pTableDictionaryFile[slot]->GetReadBufferPointer()) return;
+		(!database && !_pTableDictionaryFile[slot]->GetReadBufferPointer())) return;
 
-	_pBig5TableDictionaryFile[slot] = new (std::nothrow) CMemoryFile(_pTableDictionaryFile[slot], CConfig::FourCodeMode(imeMode));
+	_pBig5TableDictionaryFile[slot] = new (std::nothrow) CMemoryFile(_pTableDictionaryFile[slot], CConfig::FourCodeMode(imeMode), database);
 	if (!_pBig5TableDictionaryFile[slot]) return;
 
 	_pBig5TableDictionaryEngine[slot] = new (std::nothrow) CTableDictionaryEngine(
 		locale, _pBig5TableDictionaryFile[slot], _pTableDictionaryEngine[slot]->GetDictionaryType());
 	if (_pBig5TableDictionaryEngine[slot])
 	{
-		_pBig5TableDictionaryEngine[slot]->ParseConfig(imeMode);
-		_pBig5TableDictionaryEngine[slot]->ShareDayiShortcuts(*_pTableDictionaryEngine[slot]);
+		// 篩選後的 TTS 內容沒有設定區段。
+		if (!database) _pBig5TableDictionaryEngine[slot]->ParseConfig(imeMode);
+		_pBig5TableDictionaryEngine[slot]->ShareDayiTable(*_pTableDictionaryEngine[slot]);
 	}
 }
 
@@ -325,7 +328,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	{
 		if (_pTableDictionaryEngine[(UINT)imeMode] == nullptr)
 		{
-			_pTableDictionaryFile[(UINT)imeMode] = new (std::nothrow) CFile();
+			_pTableDictionaryFile[(UINT)imeMode] = new (std::nothrow) CTableTextFile();
 			if (_pTableDictionaryFile[(UINT)imeMode] == nullptr)  goto ErrorExit;
 
 			if (!PathFileExists(pwszTTSFileName))
@@ -350,17 +353,22 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				if (_pTableDictionaryEngine[(UINT)imeMode] == nullptr)  goto ErrorExit;
 
 				_pTableDictionaryEngine[(UINT)imeMode]->ParseConfig(imeMode); //parse config first.
-				SetupBig5Engine(imeMode, locale);
-				big5EngineRebuilt = true;
+				// SetupBig5Engine runs below, after the Dayi table in lime.db is ready.
 
 			}
 		}
 	}
 
-	// 只有使用中的大易輸入法需要三碼簡碼。反查和其他輸入法不開啟資料庫。
-	if (imeMode == IME_MODE::IME_MODE_DAYI && imeMode == Global::imeMode && _pTableDictionaryEngine[(UINT)imeMode] &&
-		_pTableDictionaryEngine[(UINT)imeMode]->PrepareDayiShortcuts() && _pBig5TableDictionaryEngine[(UINT)imeMode])
-		_pBig5TableDictionaryEngine[(UINT)imeMode]->ShareDayiShortcuts(*_pTableDictionaryEngine[(UINT)imeMode]);
+	// 只有使用中的大易輸入法匯入碼表。反查只使用現有的碼表。
+	if (imeMode == IME_MODE::IME_MODE_DAYI && _pTableDictionaryEngine[(UINT)imeMode])
+		_pTableDictionaryEngine[(UINT)imeMode]->PrepareDayiTable(imeMode == Global::imeMode);
+	if (imeMode == IME_MODE::IME_MODE_DAYI && imeMode == Global::imeMode && !_dayiTableChecked && _pTableDictionaryEngine[(UINT)imeMode] &&
+		_pTableDictionaryEngine[(UINT)imeMode]->GetDictionaryType() == DICTIONARY_TYPE::CIN_DICTIONARY)
+	{
+		_dayiTableChecked = true;
+		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt");
+		CTableDictionaryEngine::BuildDayiTable(pwszCINFileNameProgramFiles, pwszTTSFileName, locale);
+	}
 
 	// Config-change path: if neither of the loading branches above called
 	// SetupBig5Engine (dictionary file was already loaded and unchanged on disk,
@@ -751,6 +759,8 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
             delete _pCustomTableDictionaryFile[i];  
             _pCustomTableDictionaryFile[i] = nullptr;  
         }  
+        // 詞語引擎可能沿用這個引擎，所以這裡只關閉資料庫。
+        if (_pTableDictionaryEngine[i]) _pTableDictionaryEngine[i]->ReleaseDayiTable();
         _pTableDictionaryEngine[i] = nullptr;
         _pCustomTableDictionaryEngine[i] = nullptr;
         if (_pBig5TableDictionaryEngine[i])

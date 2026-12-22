@@ -258,6 +258,89 @@ BOOL CFile::IsFileUpdated()
 
 //---------------------------------------------------------------------
 //
+// CTableTextFile
+//
+//---------------------------------------------------------------------
+
+void CTableTextFile::Release()
+{
+    delete[] _pReadBuffer;
+    _pReadBuffer = nullptr;
+    _fileSize = 0;
+}
+
+void CTableTextFile::ReleaseMappings()
+{
+    if (_omitMappings) return;
+    _omitMappings = true;
+    if (_pReadBuffer) Release();
+}
+
+_Ret_maybenull_
+const WCHAR* CTableTextFile::GetReadBufferPointer(_Inout_opt_ BOOL* fileReloaded)
+{
+    if (_pReadBuffer || _fileHandle) return CFile::GetReadBufferPointer(fileReloaded);
+    // 內容已釋放，重新開啟檔案。
+    if (fileReloaded) *fileReloaded = FALSE;
+    if (!GetFileName()) return nullptr;
+    const __time64_t before = Modified();
+    if (!CreateFile(GetFileName(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+    {
+        _fileHandle = nullptr;
+        _fileSize = 0;
+        return nullptr;
+    }
+    if (!SetupReadBuffer())
+    {
+        _fileSize = 0;
+        return nullptr;
+    }
+    if (fileReloaded) *fileReloaded = Modified() != before;
+    return _pReadBuffer;
+}
+
+const WCHAR* CTableTextFile::FullText()
+{
+    if (_omitMappings)
+    {
+        _omitMappings = false;
+        if (_pReadBuffer) Release();
+    }
+    return GetReadBufferPointer();
+}
+
+BOOL CTableTextFile::SetupReadBuffer()
+{
+    if (!CFile::SetupReadBuffer()) return FALSE;
+    if (!_omitMappings || !_pReadBuffer) return TRUE;
+    // 移除 [Text] 區段，保留順序和其他區段。
+    const WCHAR* const end = _pReadBuffer + _fileSize / sizeof(WCHAR);
+    const WCHAR* first = end;
+    const WCHAR* last = end;
+    for (const WCHAR* line = _pReadBuffer; line < end;)
+    {
+        if (*line == L'[')
+        {
+            if (first != end) { last = line; break; }
+            if (end - line >= 6 && _wcsnicmp(line, L"[Text]", 6) == 0) first = line;
+        }
+        while (line < end && *line++ != L'\n') {}
+    }
+    const size_t head = first - _pReadBuffer, tail = end - last;
+    if (first == end || head + tail == 0) return TRUE;
+    if (auto* compact = new (std::nothrow) WCHAR[head + tail])
+    {
+        wmemcpy(compact, _pReadBuffer, head);
+        wmemcpy(compact + head, last, tail);
+        delete[] _pReadBuffer;
+        _pReadBuffer = compact;
+        _fileSize = (head + tail) * sizeof(WCHAR);
+    }
+    return TRUE;
+}
+
+//---------------------------------------------------------------------
+//
 // 辨識舊版安裝程式複製的 phone.cin，保留使用者自行匯入的碼表。
 bool CPhoneticFile::IsLegacyTable(PCWSTR path)
 {
@@ -430,14 +513,15 @@ BOOL CPhoneticFile::SetupReadBuffer()
 // debug dumps (DebugDumpBuffer in _DEBUG builds) fire right at
 // construction rather than being deferred until the first dictionary lookup.
 //
-CMemoryFile::CMemoryFile(CFile* pSrcFile, bool fourCodeArray)
+CMemoryFile::CMemoryFile(CFile* pSrcFile, bool fourCodeArray, bool lazy)
     : CFile(), _fourCodeArray(fourCodeArray), _pSrcFile(pSrcFile)
 {
     // Eagerly build the filtered buffer so that DebugDumpBuffer fires at
     // construction time rather than being delayed until the first dictionary
     // lookup.  Without this, the buffer (and the debug dump) only appear when
     // the user first presses a key in the IME — potentially minutes later.
-    GetReadBufferPointer();
+    // lime.db answers the Dayi lookups, so that table builds the buffer on demand.
+    if (!lazy) GetReadBufferPointer();
 }
 
 //---------------------------------------------------------------------
@@ -496,7 +580,7 @@ BOOL CMemoryFile::SetupReadBuffer()
     // Fast path: load from disk cache if available and valid
     if (TryLoadCache()) return TRUE;
 
-    const WCHAR* src = _pSrcFile->GetReadBufferPointer();
+    const WCHAR* src = _pSrcFile->FullText();
     if (!src) return FALSE;
     DWORD_PTR charLen = _pSrcFile->GetFileSize() / sizeof(WCHAR);
     if (charLen == 0) return FALSE;
@@ -705,6 +789,11 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
         if (length == 2 && towupper(key[0]) == L'O' && towupper(key[1]) == L'U' && ch == L'〇') return TRUE;
         return length <= 4 && IsOriginalBig5Han(ch);
     }
+    return KeepsValue(valStart, valLen);
+}
+
+bool CMemoryFile::KeepsValue(const WCHAR* valStart, DWORD_PTR valLen)
+{
     if (valLen == 0) return TRUE;    // no character — pass through
 
     // ── 6. Classify and filter the extracted character ────────────────────
