@@ -460,18 +460,18 @@ Each value is the median of 10 rounds. Each round starts new processes and alter
 
 | Measurement | PC, before | PC, after | VM, before | VM, after |
 |---|---:|---:|---:|---:|
-| Setup, new profile, includes the seed copy | 14.5 ms | 42.7 ms | 24.3 ms | 456.9 ms |
-| Setup, existing profile, includes the generation | 13.5 ms | 25.4 ms | 22.0 ms | 83.0 ms |
-| Setup, table present | 3.7 ms | 4.3 ms | 5.9 ms | 7.2 ms |
-| First shortcut lookup in a process, table present | 1.3 µs | 75.7 µs | 2.0 µs | 95.0 µs |
-| Repeated shortcut lookup | 0.1 µs | 23.6 µs | 0.2 µs | 16.2 µs |
-| First complete candidate list, table present | 2.56 ms | 2.52 ms | 4.04 ms | 3.71 ms |
-| Repeated complete candidate list, table present | 2.54 ms | 2.55 ms | 3.91 ms | 3.23 ms |
-| Private memory after all shortcut lookups, table present | 1.02 MB | 1.79 MB | 1.01 MB | 1.56 MB |
+| Setup, new profile, includes the seed copy | 14.5 ms | 42.7 ms | 11.6 ms | 62.3 ms |
+| Setup, existing profile, includes the generation | 13.5 ms | 25.4 ms | 11.7 ms | 42.6 ms |
+| Setup, table present | 3.7 ms | 4.3 ms | 3.3 ms | 3.9 ms |
+| First shortcut lookup in a process, table present | 1.3 µs | 75.7 µs | 1.2 µs | 60.0 µs |
+| Repeated shortcut lookup | 0.1 µs | 23.6 µs | 0.1 µs | 14.1 µs |
+| First complete candidate list, table present | 2.56 ms | 2.52 ms | 2.53 ms | 2.67 ms |
+| Repeated complete candidate list, table present | 2.54 ms | 2.55 ms | 2.48 ms | 2.57 ms |
+| Private memory after all shortcut lookups, table present | 1.02 MB | 1.79 MB | 0.99 MB | 1.58 MB |
 
-The VM values are not reliable. Background activity followed the first start of the VM. One setup took 7.5 s, and the baseline setup also had values up to 0.5 s. A quiet VM run is still necessary. The first lookup is the first lookup in a new process. The file cache was warm.
+The VM run started after the CPU and disk were quiet for 60 s. The baseline setup in the VM stayed between 11.1 ms and 14.1 ms for a new or existing profile. It stayed between 3.2 ms and 3.7 ms with the table present. The first lookup is the first lookup in a new process. The file cache was warm.
 
-The generation adds about 12 ms one time on the PC. A new profile also copies the 16 MB seed during setup. Before this change, that copy occurred when Smart selection first opened the model. The SQLite connection uses more memory than the former list. The native TTS scan takes most of the time for a complete candidate list.
+The generation adds about 12 ms one time on the PC and about 31 ms in the VM. A new profile also copies the 16 MB seed during setup. Before this change, that copy occurred when Smart selection first opened the model. The SQLite connection uses more memory than the former list. The native TTS scan takes most of the time for a complete candidate list.
 
 The full suite passed 743 of 743 tests with each core in x64 and Win32, Release and Debug. Three of these tests are new. The verifier found no missing or skipped tests. On x64 and x86, all 14 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
 
