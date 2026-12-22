@@ -476,41 +476,80 @@ The #161 branch passed 725 x64 Release tests and eight Notepad VM cases. The #13
 The WiX rename branch recorded 725 passes in each of eight core, architecture, and configuration combinations. That branch also tested the 64-bit MSI and universal bundle upgrades in a VM. It verified the seed name, sign-in behavior, learned data, an existing target, repair, uninstall, and downgrade. The integration built the Win32 Settings executable and checked the headless rename in four disposable-profile cases. The integration did not repeat the installer, sign-in, or typing tests in a VM.
 
 
-### Dayi shortcut table results
+### Dayi table results
 
-Run the comparison from PowerShell. It builds the baseline commit `25fbdaf` and the current tree with the Rust session. It runs both with temporary profiles.
+Run the comparison from PowerShell 7. It builds a baseline commit and the current tree with the Rust session. It runs both with temporary profiles.
 
 ```powershell
-scripts\compare_dayi_shortcuts.ps1
-scripts\compare_dayi_shortcuts.ps1 -SkipComparison -Package C:\path\to\package
+scripts\compare_dayi_table.ps1 -Baseline 620f859
+scripts\compare_dayi_table.ps1 -Package C:\path\to\package
 ```
 
-The second command creates a package for a VM. Run `measure_dayi_shortcuts.ps1` in that package.
+The second command creates the benchmark package. Run `measure_dayi_table.ps1` in that package.
 
-The Windows table gave 3,791 shortcuts for 3,307 codes. The 33,039 inputs contained every native code, every prefix, every shortcut code, and a sample of wildcard forms. Each input used exact and incremental lookup. Seven configurations changed the custom table, its priority, the Big5 filter, and the key sort. The key sort ran in one configuration. All 462,546 candidate lists had identical text, codes, and order.
+#### Candidate comparison
 
-After generation in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 139,264 bytes.
+The inputs contain every TTS code, every prefix, every shortcut code, the symbol keys, the phrase heads, every form of each code with one `?` or one `*`, and a reverse lookup for each character of the basic plane. Most inputs use exact and incremental lookup. Thirteen configurations change the custom table, its priority, the Big5 filter, the key sort, the input set, and the source. The sources are the table, the file without a database, and a user `Dayi.cin`.
 
-Each value is the median of 10 rounds. Each round starts new processes and alternates the two builds. The first column of each pair is the baseline. The PC is an x64 Windows 11 PC. The VM is a Windows 11 24H2 VM with four processors.
+All 1,005,756 lists had the same text, codes, and order as commit `64faca2`. The branch then merged `620f859`, which changed the wildcard rule: only words with the same characters are duplicates. The table lookup uses the same rule. A second comparison with `620f859` also gave 1,005,756 lists with the same text, codes, and order. The custom table in the test contains characters that Windows treats as equal, such as U+F9BA and U+4E86. Their wildcard lists now contain both characters in both versions.
 
-| Measurement | PC, before | PC, after | VM, before | VM, after |
-|---|---:|---:|---:|---:|
-| Setup, new profile, includes the seed copy | 14.5 ms | 42.7 ms | 11.6 ms | 62.3 ms |
-| Setup, existing profile, includes the generation | 13.5 ms | 25.4 ms | 11.7 ms | 42.6 ms |
-| Setup, table present | 3.7 ms | 4.3 ms | 3.3 ms | 3.9 ms |
-| First shortcut lookup in a process, table present | 1.3 µs | 75.7 µs | 1.2 µs | 60.0 µs |
-| Repeated shortcut lookup | 0.1 µs | 23.6 µs | 0.1 µs | 14.1 µs |
-| First complete candidate list, table present | 2.56 ms | 2.52 ms | 2.53 ms | 2.67 ms |
-| Repeated complete candidate list, table present | 2.54 ms | 2.55 ms | 2.48 ms | 2.57 ms |
-| Private memory after all shortcut lookups, table present | 1.02 MB | 1.79 MB | 0.99 MB | 1.58 MB |
+After an import in a copy of the seed, all 509,252 `ngram` rows were unchanged. The database grew by 868,352 bytes. The former shortcut table added 139,264 bytes.
 
-The VM run started after the CPU and disk were quiet for 60 s. The baseline setup in the VM stayed between 11.1 ms and 14.1 ms for a new or existing profile. It stayed between 3.2 ms and 3.7 ms with the table present. The first lookup is the first lookup in a new process. The file cache was warm.
+#### Benchmark of three versions
 
-The generation adds about 12 ms one time on the PC and about 31 ms in the VM. A new profile also copies the 16 MB seed during setup. Before this change, that copy occurred when Smart selection first opened the model. The SQLite connection uses more memory than the former list. The native TTS scan takes most of the time for a complete candidate list.
+| Version | Commit | Design |
+|---|---|---|
+| A | `25fbdaf` | The shortcuts stay in memory. The database has no Dayi table. |
+| B | `64faca2` | The database holds only the generated shortcuts. |
+| C | `cbb5d1a` | The database holds the full Dayi table and the shortcuts. |
 
-The full suite passed 743 of 743 tests with each core in x64 and Win32, Release and Debug. Three of these tests are new. The verifier found no missing or skipped tests. On x64 and x86, all 14 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
+Each cell gives the median and the 95th percentile. The clients are x64 Release builds with the Rust session. All versions used the same inputs in 20 rounds. The order of the versions changed in each round, and each round started new processes. A first value has 20 samples. A repeated value has 2,400 to 4,000 samples. The PC is an x64 Windows 11 PC. The VM is a Windows 11 24H2 VM with four processors. Both runs started after 60 s of low CPU use. The VM run also waited for low disk use. The file cache was warm.
 
-These checks remain open: typing in applications with an installed build, an AppContainer process, and native ARM execution.
+| Measurement | PC, A | PC, B | PC, C | VM, A | VM, B | VM, C |
+|---|---:|---:|---:|---:|---:|---:|
+| Setup, new profile, ms | 15.46 / 18.02 | 52.50 / 56.39 | 98.68 / 105.08 | 12.04 / 16.89 | 63.81 / 76.13 | 99.84 / 117.03 |
+| Setup, existing profile without the table, ms | 15.04 / 16.48 | 28.57 / 32.38 | 74.81 / 78.30 | 11.55 / 13.39 | 32.18 / 35.80 | 65.84 / 71.44 |
+| Setup, table present, ms | 5.25 / 5.59 | 6.00 / 6.29 | 6.05 / 6.71 | 3.23 / 4.61 | 3.82 / 5.61 | 3.94 / 5.32 |
+| First key press, 1 code, ms | 31.70 / 69.57 | 29.16 / 76.28 | 0.92 / 1.61 | 20.18 / 41.42 | 16.46 / 29.09 | 0.83 / 1.21 |
+| First key press, 2 codes, ms | 4.53 / 5.37 | 4.33 / 8.00 | 0.28 / 0.34 | 3.00 / 3.83 | 2.93 / 4.56 | 0.27 / 0.35 |
+| First key press, 3 codes, ms | 4.30 / 4.78 | 4.51 / 4.85 | 0.43 / 0.54 | 2.58 / 2.75 | 2.80 / 4.22 | 0.29 / 0.47 |
+| First key press, 4 codes, ms | 4.19 / 4.58 | 3.54 / 4.50 | 0.21 / 0.23 | 2.54 / 3.03 | 2.56 / 4.10 | 0.15 / 0.25 |
+| Repeated key press, 1 code, ms | 25.05 / 72.01 | 24.50 / 68.52 | 0.72 / 1.44 | 16.51 / 42.06 | 16.64 / 42.28 | 0.53 / 0.96 |
+| Repeated key press, 2 codes, ms | 4.11 / 6.28 | 3.88 / 6.15 | 0.24 / 0.34 | 2.93 / 4.24 | 2.90 / 4.47 | 0.18 / 0.28 |
+| Repeated key press, 3 codes, ms | 3.42 / 4.63 | 3.19 / 4.70 | 0.29 / 0.40 | 2.60 / 3.52 | 2.68 / 3.92 | 0.16 / 0.30 |
+| Repeated key press, 4 codes, ms | 3.31 / 4.50 | 3.00 / 4.42 | 0.15 / 0.22 | 2.55 / 3.41 | 2.53 / 3.68 | 0.08 / 0.17 |
+| First complete list, 4 codes, ms | 4.10 / 4.38 | 3.63 / 4.40 | 0.20 / 0.27 | 2.49 / 2.60 | 2.49 / 3.97 | 0.14 / 0.20 |
+| Repeated complete list, 4 codes, ms | 3.20 / 4.38 | 2.89 / 4.30 | 0.09 / 0.15 | 2.50 / 3.38 | 2.48 / 3.68 | 0.04 / 0.10 |
+| Repeated complete list, 3 codes, ms | 3.12 / 4.33 | 2.94 / 4.37 | 0.16 / 0.28 | 2.46 / 3.25 | 2.54 / 3.72 | 0.07 / 0.17 |
+| First wildcard lookup, ms | 4.36 / 4.87 | 4.10 / 5.04 | 0.58 / 0.63 | 2.81 / 2.99 | 2.83 / 4.43 | 0.31 / 0.43 |
+| Repeated wildcard lookup, ms | 4.66 / 11.20 | 4.65 / 11.08 | 0.53 / 1.98 | 2.80 / 7.18 | 2.80 / 7.28 | 0.27 / 1.21 |
+| First reverse lookup, ms | 7.97 / 9.41 | 8.70 / 9.79 | 1.85 / 1.97 | 5.58 / 6.70 | 5.70 / 9.42 | 1.33 / 1.47 |
+| Repeated reverse lookup, ms | 7.66 / 9.66 | 6.75 / 9.59 | 0.99 / 1.27 | 5.60 / 6.80 | 5.62 / 7.20 | 0.76 / 1.15 |
+| First phrase list, ms | 2.18 / 3.24 | 2.26 / 3.22 | 1.72 / 2.08 | 1.98 / 2.50 | 1.98 / 2.85 | 1.02 / 1.28 |
+| Private memory after the first import, MB | 1.08 / 1.09 | 1.31 / 1.31 | 2.44 / 2.44 | 1.09 / 1.11 | 1.30 / 1.31 | 2.85 / 2.86 |
+| Private memory after setup, table present, MB | 1.09 / 1.10 | 1.18 / 1.18 | 1.18 / 1.18 | 1.09 / 1.10 | 1.17 / 1.19 | 1.18 / 1.18 |
+| Private memory after 1,452 lookups, MB | 1.28 / 1.33 | 1.51 / 1.65 | 3.33 / 3.46 | 1.31 / 1.36 | 1.61 / 1.65 | 3.39 / 3.47 |
+| Private memory after a phrase list, MB | 1.28 / 1.33 | 1.51 / 1.65 | 3.87 / 4.37 | 1.31 / 1.36 | 1.61 / 1.65 | 3.94 / 4.42 |
+| Size of `lime.db`, MB | 16.23 / 16.23 | 16.37 / 16.37 | 17.10 / 17.10 | 16.23 / 16.23 | 16.37 / 16.37 | 17.10 / 17.10 |
+
+C is faster in all lookups. C is slower or larger in these cases:
+
+- The first setup is slower because it imports the complete table. On the PC, a new profile needs 46 ms more than B and 83 ms more than A. An existing profile needs 46 ms more than B and 60 ms more than A. In the VM, a new profile needs 36 ms more than B and 88 ms more than A. This occurs one time for each profile and each version of the TTS file.
+- The setup with the table present needs 0.7 ms to 0.8 ms more than A. It is almost the same as B.
+- After the lookups, C uses about 2.1 MB more private memory than A and 1.8 MB more than B. After the first phrase list, C uses about 2.6 MB more than A. The memory of the `[Text]` section is free, but the Windows heap keeps part of it for later use. A test with a 512 KB SQLite page cache did not give a consistent reduction, so the default stays.
+- The database is 0.87 MB larger than in A and 0.73 MB larger than in B.
+
+In A and B, a new profile does not include the same work. A does not copy the 16 MB seed during setup. B and C copy it.
+
+The merge of `620f859` after the benchmark changed the duplicate check of the wildcard lookup in the file scan and in the table. The wildcard values above are from before that change. No other measured lookup changed.
+
+#### Tests
+
+The full suite passed 754 of 754 tests after the merge, with each core in x64 and Win32, Release and Debug. The verifier found no missing or skipped tests. On x64 and x86, all 16 Rust unit tests passed. All 509,252 model entries, 1,001 scan rows, and 952 selection trace lines matched the C++ core. The Rust tests include four concurrent processes and a process that stops before the commit.
+
+`SmartSelectionDatabase` failed one time during these runs. The cause was a script that read `installer/lime.db` in the same tree at the same time. The model upgrade in that test attaches this file and needs an exclusive lock on it if the process can write to the file. A reader makes the upgrade fail, and the model then keeps version 1 until the next start. The failure occurs each time while a reader has the file open. It does not occur if the process cannot write to the seed. This is the usual condition for an installed DIME, so the failure is a problem of the test environment. The C++ core uses the same statements.
+
+These checks remain open: typing in applications with an installed build, an AppContainer process, native ARM execution, and LIME with this database.
 
 ### Stage 2 Windows store
 
