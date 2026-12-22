@@ -261,6 +261,8 @@ The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table 
 | Generated shortcut | NULL. The row of the full code already gives the two-key code of this character. | `1f.` gives NULL |
 | Row with more than one character | NULL | |
 
+A character can have several TTS rows with the same two-key code. For example, 你 has `ant` and `at`, and both rows hold `at`. The Windows table has 1,497 such pairs of character and two-key code. Each row keeps its value, and a later lookup must remove the duplicates.
+
 One function in the core, `short_code` in `src/rust/src/dayi.rs`, calculates the value. DIME does not read the column. All current modes give the same candidates as before.
 
 `version` contains the rule number, the source length, and a hash of the source text. An example is `dime-dayi-2-490111-0ddbbf174435692e`. Rule 2 added `code3r` and its index. Increase the rule number in [PrepareDayiTable](../src/TableDictionaryEngine.cpp) if the import rule changes.
