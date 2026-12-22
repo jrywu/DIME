@@ -12,8 +12,8 @@
 # The comparison covers every code, every prefix, every wildcard form with one ? or one *, a reverse lookup
 # for each character of the basic plane, symbols, phrases, a user Dayi.cin, and the lookup without a database.
 # -Quick skips the wildcard forms and the reverse lookups.
-# -Package does not compare. It builds the clients for 25fbdaf (A), 64faca2 (B) and the current tree (C), and
-# copies them with their inputs for a benchmark here or in a VM. There, run measure_dayi_table.ps1.
+# -Package does not compare. It builds the clients for 25fbdaf (A), 64faca2 (B), 8720e72 (C) and the current
+# tree (D), and copies them with their inputs for a benchmark here or in a VM. There, run measure_dayi_table.ps1.
 param(
     [string]$Baseline = '64faca2',
     [string]$Package = '',
@@ -27,7 +27,7 @@ $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Componen
 if (!$vs) { throw 'MSVC tools are missing.' }
 $work = Join-Path $env:TEMP ('DimeDayi-' + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
-$versions = if ($Package) { [ordered]@{ A = '25fbdaf'; B = '64faca2'; C = '' } } else { [ordered]@{ before = $Baseline; after = '' } }
+$versions = if ($Package) { [ordered]@{ A = '25fbdaf'; B = '64faca2'; C = '8720e72'; D = '' } } else { [ordered]@{ before = $Baseline; after = '' } }
 
 function Invoke-Client([string]$Client, [string]$ProfileRoot, [string[]]$Arguments) {
     $info = [Diagnostics.ProcessStartInfo]::new($Client)

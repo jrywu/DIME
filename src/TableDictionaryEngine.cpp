@@ -416,7 +416,7 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
         unsigned long long hash = 14695981039346656037ull;
         for (size_t i = 0; i < size; ++i) hash = (hash ^ text[i]) * 1099511628211ull;
         WCHAR version[64];
-        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-dayi-1-%zu-%016llx", size, hash))) return false;
+        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-dayi-2-%zu-%016llx", size, hash))) return false;
         if (_dayiRejected == version) return false;
 
         // 反查只讀取現有的碼表。

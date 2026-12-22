@@ -353,11 +353,25 @@ namespace DIMEUnitTests
                 Connection db(profile.lime());
                 Assert::AreEqual(L"1fg.x0,1fb.詩0,1f.x5,1f.詩0", db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM dayi ORDER BY _id)").c_str());
                 Assert::AreEqual(L"3,4", db.text("SELECT (SELECT desc FROM im WHERE title='native')||','||(SELECT desc FROM im WHERE title='amount')").c_str());
-                Assert::AreEqual(L"dime-dayi-1-", db.text("SELECT substr(desc,1,12) FROM im WHERE title='version'").c_str());
+                Assert::AreEqual(L"dime-dayi-2-", db.text("SELECT substr(desc,1,12) FROM im WHERE title='version'").c_str());
                 Assert::AreEqual(L"40", db.text("SELECT userscore FROM ngram WHERE word='ab'").c_str());
                 Assert::AreEqual(L"3", db.text("PRAGMA user_version").c_str());
                 Table reverse(profile.root / L"one.txt");
                 Assert::IsTrue(reverse.engine->PrepareDayiTable(false));
+                // The rows of rule 1 had no two-key code. The next activation builds the table again.
+                const char* shortCodes = "SELECT group_concat(code||word||score||coalesce(code3r,'-')) FROM (SELECT * FROM dayi ORDER BY _id)";
+                const wchar_t* filled = L"1fg.x01.,1fb.詩01.,1f.x51.,1f.詩0-";
+                Assert::AreEqual(filled, db.text(shortCodes).c_str());
+                db.run("UPDATE dayi SET code3r=NULL; DROP INDEX dayi_idx_code3r;"
+                    "INSERT INTO dayi(code,word,score) VALUES('zxy','\xe6\x88\x91',3);"
+                    "UPDATE im SET desc=replace(desc,'dime-dayi-2-','dime-dayi-1-') WHERE title='version'");
+                Table next(profile.root / L"one.txt");
+                Assert::IsFalse(next.engine->PrepareDayiTable(false));
+                Assert::IsTrue(next.engine->PrepareDayiTable(true));
+                Assert::AreEqual((Text(filled) + L",zxy我3zy").c_str(), db.text(shortCodes).c_str());
+                Assert::AreEqual(L"1", db.text("SELECT count(*) FROM sqlite_master WHERE name='dayi_idx_code3r'").c_str());
+                Assert::AreEqual(L"x:1FG. 詩:1FB. ", find(*next.engine, Find::Pattern, L"1f*").c_str());
+                Assert::AreEqual(L"x詩", lookup(*next.engine, L"1f.").c_str());
             }
         }
 

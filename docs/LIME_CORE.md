@@ -238,7 +238,7 @@ For example, TTS supplies `1fg. → 詩`. The generator adds `1f. → 詩`. Both
 
 #### Schema
 
-The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table is identical to `Database/lime.db` in LIME v105. `PRAGMA user_version` stays 3. The bundled seed does not contain the table, because the rows come from a Windows file.
+The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table is identical to `Database/lime.db` in LIME v105. There is one difference: DIME adds the index `dayi_idx_code3r` on `dayi(code3r)`. LIME v105 has such an index only for the table `phonetic`. LIME can read the table with this index, because SQLite maintains it. `PRAGMA user_version` stays 3. The bundled seed does not contain the table, because the rows come from a Windows file.
 
 | Item | Content |
 |---|---|
@@ -246,12 +246,24 @@ The SQL text of the `dayi` table, the `dayi_idx_code` index, and the `im` table 
 | `code` | The key in lowercase, as in LIME |
 | `word` | The character |
 | `score`, `basescore` | 0. A new import keeps a nonzero `score` if the same mapping remains. |
-| `code3r`, `related` | NULL. `code3r` is for toneless phonetic lookup. |
+| `code3r` | The two-key code for a later 二碼模式. See the rule below. |
+| `related` | NULL |
 | `im` rows for `dayi` | `source`, `name`, `imkeys`, `imkeynames`, `native`, `amount`, `version`, and `import` |
 
 `native` is the number of TTS mappings. `amount` is the number of TTS mappings and shortcuts together. A row is a TTS mapping if its `_id` is not more than `native`. A row is a generated shortcut if its `_id` is more than `native` and not more than `amount`. Later rows belong to the user. A new import keeps them. DIME does not show them.
 
-`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-dayi-1-490111-0ddbbf174435692e`. Increase the rule number in [PrepareDayiTable](../src/TableDictionaryEngine.cpp) if the import rule changes.
+`code3r` depends only on `code` and on the number of characters in `word`:
+
+| Row | `code3r` | Example |
+|---|---|---|
+| TTS row or user row, one or two keys | The code | `ab` gives `ab` |
+| TTS row or user row, three or more keys | The first key and the last key | `1fg.` gives `1.` |
+| Generated shortcut | NULL. The row of the full code already gives the two-key code of this character. | `1f.` gives NULL |
+| Row with more than one character | NULL | |
+
+One function in the core, `short_code` in `src/rust/src/dayi.rs`, calculates the value. DIME does not read the column. All current modes give the same candidates as before.
+
+`version` contains the rule number, the source length, and a hash of the source text. An example is `dime-dayi-2-490111-0ddbbf174435692e`. Rule 2 added `code3r` and its index. Increase the rule number in [PrepareDayiTable](../src/TableDictionaryEngine.cpp) if the import rule changes.
 
 The current Windows file gives 23,254 mappings. It gives 3,791 shortcuts. The table does not store 105 shortcuts that repeat a mapping with the same code and character. The table has 26,940 rows.
 
@@ -290,6 +302,7 @@ The shortcut rule is `ABCD → ABD`. It applies to single Big5 level 1 Han chara
 | New profile | DIME copies the seed and imports the table when the user activates Dayi. |
 | Existing profile | DIME adds the tables and the rows. All other data stays. |
 | A table with a `dime-shortcut-` version | This former table holds only the shortcuts. DIME replaces it with the full table in one transaction. |
+| A table with rule 1 | DIME builds the table again one time to fill `code3r`. Learned scores and user rows stay. |
 | Same source | DIME compares the version and does not write. |
 | Changed source | The next activation replaces the rows. A process with the old source stops using the table when its version does not match. |
 | Interrupted import | The rows and the version are in one transaction. SQLite restores the previous state. The next activation imports the table. |
