@@ -39,7 +39,7 @@ function New-TestProfile($root, $table) {
     [IO.File]::WriteAllText("$root\AppData\Roaming\DIME\Generic.cin", $table, [Text.Encoding]::Unicode)
 }
 function Get-State($root) {
-    Get-ChildItem $root -Recurse -File | Where-Object Name -ne 'BeforeRestore.limedb' |
+    Get-ChildItem $root -Recurse -File | Where-Object Name -notlike 'BeforeRestore-*.limedb' |
         ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }
 }
 function Assert-That($condition, $message) {
@@ -69,7 +69,7 @@ try {
         Assert-That $good "$real MB free: restore result '$($done.Result)', exit code $($done.Code), old data kept: $same"
         if (Test-Path V:\filler) { Remove-Item V:\filler }
         [IO.File]::WriteAllText('V:\p\AppData\Roaming\DIME\Generic.cin', 'old table', [Text.Encoding]::Unicode)
-        if (Test-Path V:\p\AppData\Local\DIME\BeforeRestore.limedb) { Remove-Item V:\p\AppData\Local\DIME\BeforeRestore.limedb }
+        Remove-Item V:\p\AppData\Local\DIME\BeforeRestore-*.limedb
     }
 
     fsutil file createnew V:\filler ((New-Object IO.DriveInfo 'V').AvailableFreeSpace - 2MB) | Out-Null

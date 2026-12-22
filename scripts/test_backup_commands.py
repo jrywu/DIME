@@ -6,14 +6,17 @@ stand for two computers. The script does not read or write the profile of the si
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Then run
     python scripts/test_backup_commands.py [--exe src/Release/DIMESettings.exe] [--seed installer/lime.db]
 
-The script needs only the Python standard library. It takes some seconds. It deletes its
+The script tests a copy with a different single-instance name. Thus an open settings window of the
+user stays as it is. The script needs only the Python standard library. It takes some seconds. It deletes its
 temporary folder at the end. The exit code is the number of failed checks.
 """
 import argparse
+import ctypes
 import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -22,6 +25,8 @@ import tempfile
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+INSTANCE = "{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
+TEST_INSTANCE = INSTANCE.replace("{B", "{1")
 MODES = ("dayi", "array", "phonetic", "generic")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
 failures = 0
@@ -102,7 +107,12 @@ def main():
     options = parser.parse_args()
     root = pathlib.Path(tempfile.mkdtemp(prefix="DIME 備份測試 "))
     try:
-        test(root, options.exe.resolve(), options.seed)
+        code = options.exe.read_bytes()
+        name = INSTANCE.encode("utf-16-le")
+        check("the program has the single-instance name", name in code)
+        exe = root / "DIMESettings.exe"
+        exe.write_bytes(code.replace(name, TEST_INSTANCE.encode("utf-16-le")))
+        test(root, exe, options.seed)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"Failures: {failures}")
@@ -218,15 +228,48 @@ def test(root, exe, seed):
         value = b.settings(mode)
         check(f"the {mode} settings have the same effect", value == a.settings(mode)
               and f"FontSize={20 + number}".encode() in value, value)
-    check("no temporary file stays", not [n for n in b.files() if "staging" in n or n.endswith((".tmp", ".old", ".lock"))],
+    check("no temporary file stays", not [n for n in b.files() if "staging" in n or n.endswith((".tmp", ".old", ".dime-old", ".lock"))],
           b.files())
 
     # The safety backup brings back the earlier state.
-    safety = b.local / "BeforeRestore.limedb"
+    backups = [i["name"] for i in report["items"] if i["part"] == "safety-backup"]
+    check("the report has the name of the safety backup", [str(p) for p in b.local.glob("BeforeRestore*")] == backups
+          and re.fullmatch(r"BeforeRestore-\d{8}-\d{6}\.limedb", pathlib.Path(backups[0]).name), backups)
+    safety = pathlib.Path(backups[0])
     done = b.run("--restore", safety)
     check("the safety backup restores the earlier database", done.returncode == 0 and b.database() == old, done)
     check("the safety backup restores the earlier settings", b"FontSize=40" in b.settings("dayi"))
     check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
+
+    check("the undo keeps its input and makes one more safety backup",
+          safety.exists() and len(list(b.local.glob("BeforeRestore-*.limedb"))) == 2)
+
+    # An open settings window.
+    state = b.files()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    window = kernel.CreateMutexW(None, False, TEST_INSTANCE)
+    done = b.json("--restore", package)
+    kernel.CloseHandle(ctypes.c_void_p(window))
+    check("an open settings window stops the restore", done == (2, {"result": "settings-open", "items": []})
+          and b.files() == state, done)
+
+    # A backup into a data folder.
+    for target in (b.local / "new.limedb", b.roaming / "new.limedb"):
+        done = b.json("--backup", target)
+        check(f"no backup into {target.parent.parent.name}", done[0] == 1 and done[1]["result"] == "live-file", done)
+
+    # A live database without a header.
+    damaged = bytes(len((b.local / "lime.db").read_bytes()))
+    (b.local / "lime.db").write_bytes(damaged)
+    done = b.json("--backup", refused)
+    check("a backup names the damaged database", done[0] == 2 and done[1]["result"] == "live-database", done)
+    code, report = b.json("--restore", package)
+    entry = report["items"][0]
+    check("a restore repairs the damaged database", code == 0 and b.database() == a.database()
+          and entry["detail"] == "damaged", report)
+    with zipfile.ZipFile(entry["name"]) as file:
+        check("the safety backup has the damaged bytes", file.read("databases/dime.db") == damaged)
 
     # A new computer without a database.
     c = Computer(root, "電腦 C", exe)

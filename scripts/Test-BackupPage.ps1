@@ -36,6 +36,7 @@ public static class BackupWin {
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, int f);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, int f);
+    [DllImport("kernel32.dll")] public static extern bool LockFileEx(Microsoft.Win32.SafeHandles.SafeFileHandle h, int flags, int reserved, int low, int high, ref System.Threading.NativeOverlapped place);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
     static string Name(IntPtr h) { var b = new StringBuilder(256); GetClassNameW(h, b, 256); return b.ToString(); }
@@ -139,7 +140,9 @@ try {
     $name = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}'))
     $place = $text.IndexOf($name, [StringComparison]::Ordinal)
     if ($place -lt 0) { throw 'The single-instance name is not in the program.' }
-    $code[$place + 2] = [byte][char]'0'
+    for (; $place -ge 0; $place = $text.IndexOf($name, $place + 1, [StringComparison]::Ordinal)) {
+        $code[$place + 2] = [byte][char]'0'
+    }
     $Exe = "$profileDir\DIMESettings.exe"
     [IO.File]::WriteAllBytes($Exe, $code)
     [IO.File]::WriteAllText("$roaming\Generic.cin", "%chardef begin`r`na 人`r`n%chardef end`r`n", [Text.Encoding]::Unicode)
@@ -186,7 +189,13 @@ try {
     Assert-That ([BackupWin]::IsWindowEnabled($main)) 'the window accepts input again'
     Assert-That ((Get-Value dayi FontSize) -eq '22' -and (Get-Value array FontSize) -eq '22') 'the restore brings back the settings of each input method'
     Assert-That ((Get-Content "$roaming\Generic.cin" -Encoding unicode -Raw) -match '人') 'the restore brings back the table'
-    Assert-That (Test-Path "$local\BeforeRestore.limedb") 'the safety backup exists'
+    $safety = @(Get-ChildItem $local -Filter 'BeforeRestore*')
+    Assert-That ($safety.Count -eq 1 -and $safety[0].Name -match '^BeforeRestore-\d{8}-\d{6}\.limedb$') 'the safety backup has the date and time in its name'
+
+    # The command must not restore while this window keeps the current settings.
+    $command = Start-Settings "--restore ""$package"""
+    $command.WaitForExit()
+    Assert-That ($command.ExitCode -eq 2 -and @(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 1) 'the command --restore stops while the window is open'
 
     # A change in the open window must keep the restored values.
     Open-Page 0
@@ -210,6 +219,36 @@ try {
     $message = Wait-Top 'DIMEThemedMsgBoxClass'
     Save-Picture $message '5-refused.png'
     Close-Message $message 0
+
+    # A failed restore also shows the name of its safety backup. This lock imitates an application.
+    $busy = [IO.File]::Open("$local\lime.db", 'Open', 'ReadWrite', 'ReadWrite')
+    try {
+        # SQLite readers lock 510 bytes at this place. A reader permits the safety backup but blocks the restore.
+        $place = [Threading.NativeOverlapped]::new(); $place.OffsetLow = 0x40000002
+        Assert-That ([BackupWin]::LockFileEx($busy.SafeFileHandle, 1, 0, 510, 0, [ref]$place)) 'the test locks the database'
+        Push-Button 401
+        Select-File $package
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message '6-restore-busy.png'
+        Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
+        Close-Message $message 0
+    } finally { $busy.Dispose() }
+
+    # A damaged database and a table that another program holds.
+    [IO.File]::WriteAllBytes("$local\lime.db", [byte[]]::new(8192))
+    $held = [IO.File]::Open("$roaming\Generic.cin", 'Open', 'Read', 'Read')
+    try {
+        Push-Button 401
+        Select-File $package
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message '7-restore-incomplete.png'
+        Close-Message $message 0
+    } finally { $held.Dispose() }
+    Assert-That ((Get-Item "$local\lime.db").Length -gt 1MB) 'the restore replaces a database without a header'
     Assert-That (-not $proc.HasExited) 'the program still runs'
 }
 finally {

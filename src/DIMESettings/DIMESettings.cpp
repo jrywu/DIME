@@ -55,7 +55,6 @@ static void SetAppPreferredMode(int mode)
 name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
 processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #include <commctrl.h>  
-constexpr wchar_t DIME_SETTINGS_INSTANCE_MUTEX_NAME[] = L"{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}";
 
 // Global Variables:
 HINSTANCE hInst;                                // current instance

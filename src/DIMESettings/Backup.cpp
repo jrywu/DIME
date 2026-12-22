@@ -87,7 +87,7 @@ public:
     Profile()
         : data(folder(CSIDL_LOCAL_APPDATA)), roaming(folder(CSIDL_APPDATA)), installed(installedFolder()),
           database(data + L"lime.db"), legacy(data + L"Phrase.db"), seed(installed + L"lime.db"),
-          safety(data + L"BeforeRestore.limedb")
+          safety(data)
     {
         texts.reserve(3 * (_countof(SETTINGS) + _countof(TABLES)));
         for (const auto& file : SETTINGS) add(Part::Settings, SETTINGS_FOLDER, file);
@@ -145,7 +145,8 @@ std::wstring list(const Entries& entries, Part part, Status status)
 {
     std::wstring text;
     for (const auto& entry : entries)
-        if (entry.part == part && entry.status == status) text += L"\n　" + label(entry);
+        if (entry.part == part && entry.status == status)
+            text += L"\n　" + label(entry) + (entry.detail.empty() ? L"" : L"：" + entry.detail);
     return text;
 }
 }
@@ -181,14 +182,15 @@ std::wstring errorText(Code code)
     case Code::NoDatabase:   return L"找不到個人詞庫。請先使用 DIME 輸入文字，再備份。";
     case Code::DiskFull:     return L"磁碟空間不足。請清出空間後再試一次。";
     case Code::NotBackup:    return L"這個檔案不是 DIME 的完整備份。";
-    case Code::Damaged:      return L"檔案內容已損壞。";
+    case Code::Damaged:      return L"備份檔的內容已損壞。";
     case Code::Newer:        return L"較新版本的 DIME 建立了這個備份檔。請先更新 DIME。";
     case Code::Unsafe:       return L"備份檔含有不安全的內容，DIME 不會還原。";
     case Code::TooLarge:     return L"備份檔的內容超過大小上限，DIME 不會還原。";
     case Code::OtherSchema:  return L"備份檔的資料庫不屬於 DIME，無法還原。";
-    case Code::DatabaseBusy: return L"應用程式正在使用個人詞庫。請稍後再試一次。";
-    case Code::LivePath:     return L"DIME 正在使用這個檔案。請選擇其他位置。";
+    case Code::DatabaseBusy: return L"應用程式正在使用個人詞庫。請關閉正在輸入文字的應用程式，再試一次。";
+    case Code::LivePath:     return L"DIME 使用這個檔案或資料夾。請選擇其他位置。";
     case Code::Upgrade:      return L"DIME 無法更新備份檔的舊版資料庫。請重新安裝 DIME 後再試一次。";
+    case Code::LiveDatabase: return L"目前的個人詞庫已損壞或格式不正確，因此無法備份。您可以從先前的備份檔還原。";
     case Code::Sqlite:       return L"讀取或寫入個人詞庫時發生錯誤。";
     case Code::Io:           return L"無法讀取或寫入檔案。請檢查檔案位置和存取權限。";
     default:                 return L"發生內部錯誤。";
@@ -248,17 +250,23 @@ std::wstring resultText(const Entries& entries)
     text += L"\n碼表：" + summary(Part::Table, L" 個檔案");
     text += L"\n設定：" + summary(Part::Settings, L" 個檔案");
     if (!complete(entries))
-        text += L"\n\n無法還原下列檔案。請關閉使用這些檔案的應用程式，再還原一次：" +
+        text += L"\n\n無法還原下列檔案。請依原因處理後，再還原一次。若檔案正在使用中，請先關閉使用它的應用程式。" +
             list(entries, Part::Table, Status::Failed) + list(entries, Part::Settings, Status::Failed);
     if (count(entries, Part::Table, Status::Kept))
         text += L"\n\n備份檔沒有下列碼表，因此保留目前的碼表：" + list(entries, Part::Table, Status::Kept);
+    return text + safetyText(entries, true);
+}
+
+std::wstring safetyText(const Entries& entries, bool restored)
+{
     for (const auto& entry : entries)
-        if (entry.part == Part::Safety && entry.status == Status::Done)
-        {
-            text += L"\n\n還原前的資料已備份到：\n" + entry.name;
-            if (!entry.detail.empty()) text += L"\n還原前的個人詞庫已損壞，這份備份只供救援資料使用。";
-        }
-    return text;
+        if (entry.part == Part::Safety && entry.status == Status::Done && !restored)
+            return L"\n\n這次還原前建立的備份：\n" + entry.name;
+        else if (entry.part == Part::Safety && entry.status == Status::Done)
+            return L"\n\n還原前的資料已備份到：\n" + entry.name + (entry.detail.empty()
+                ? L"\n若要回復還原前的資料，請還原這個檔案。"
+                : L"\n還原前的個人詞庫已損壞或格式不正確，因此 DIME 不能還原這份備份。它只供救援資料使用。");
+    return {};
 }
 
 bool complete(const Entries& entries)

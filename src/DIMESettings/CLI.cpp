@@ -508,6 +508,7 @@ static int HandleHelp(FILE* out)
         L"                                    settings of the user. No --mode.\n"
         L"  --restore <file>                  Restore a backup without a question. The\n"
         L"                                    current data goes to a safety backup first.\n"
+        L"                                    Close the settings window before.\n"
         L"\n"
         L"Options:\n"
         L"  --json                            Output in JSON format\n"
@@ -993,7 +994,7 @@ static const wchar_t* BackupCodeName(Backup::Code code)
 {
     static const wchar_t* const names[] = { L"ok", L"busy", L"no-database", L"io-error", L"disk-full",
         L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
-        L"database-busy", L"database-error", L"live-file", L"upgrade-failed" };
+        L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database" };
     const auto index = static_cast<size_t>(code);
     return index < _countof(names) ? names[index] : L"internal-error";
 }
@@ -1074,12 +1075,23 @@ static int HandleBackup(const CLIArgs& args, FILE* out, FILE* err)
 
 static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
 {
+    // An open settings window keeps its values and would write them over the restored settings.
+    // The mutex also prevents a new window until this command ends.
+    HANDLE window = CreateMutexW(nullptr, FALSE, DIME_SETTINGS_INSTANCE_MUTEX_NAME);
+    if (!window || GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        if (window) CloseHandle(window);
+        WriteText(out, args.jsonOutput ? L"{\"result\":\"settings-open\",\"items\":[]}\n" : L"result=settings-open\n");
+        fwprintf_s(err, L"Error: settings-open. Close the DIME settings window or the other restore, then try again.\n");
+        return 2;
+    }
     Backup::Entries content, entries;
     Backup::Package package;
     auto code = package.open(args.filePath, content);
-    if (code != Backup::Code::Ok) return PrintBackupResult(args, code, content, out, err);
-    code = package.apply(entries);
-    return PrintBackupResult(args, code, entries, out, err);
+    const bool opened = code == Backup::Code::Ok;
+    if (opened) code = package.apply(entries);
+    CloseHandle(window);
+    return PrintBackupResult(args, code, opened ? entries : content, out, err);
 }
 #else
 static int BackupMissing(FILE* err)

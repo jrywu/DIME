@@ -17,6 +17,9 @@
 #include "..\define.h"
 #include "..\BaseStructure.h"
 
+// The settings window holds this mutex. --restore checks it.
+#define DIME_SETTINGS_INSTANCE_MUTEX_NAME L"{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
+
 // ---------------------------------------------------------------------------
 // CLI command identifiers
 // ---------------------------------------------------------------------------

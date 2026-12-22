@@ -31,6 +31,7 @@ public:
     Package& operator=(const Package&) = delete;
     ~Package() { LimeStore::lime_restore_close(handle); }
     Code open(const std::wstring& file, Entries& entries);
+    // 每次還原前都會建立新的備份。entries 的 Part::Safety 是這次備份的位置。
     Code apply(Entries& entries);
 private:
     LimeStore::Restore* handle = nullptr;
@@ -42,6 +43,7 @@ std::wstring label(const Entry& entry);          // 例如「大易主碼表」
 std::wstring createdText(const Entries& entries);
 std::wstring confirmText(const Entries& entries);
 std::wstring resultText(const Entries& entries);
+std::wstring safetyText(const Entries& entries, bool restored); // 還原前備份的位置。沒有備份時是空字串
 bool complete(const Entries& entries);           // 沒有還原失敗的檔案
 }
 #endif

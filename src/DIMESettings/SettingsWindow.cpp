@@ -446,7 +446,8 @@ static bool RestoreUserData(HWND hWnd)
         RunBackupTask(hWnd, [&] { code = package.apply(entries); });
     }
     if (code != Backup::Code::Ok) {
-        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code)).c_str(),
+        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code) +
+            Backup::safetyText(entries, false)).c_str(),
             L"DIME 還原", MB_ICONERROR);
         return false;
     }

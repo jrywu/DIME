@@ -167,7 +167,11 @@ The file is not encrypted. It contains words that the user typed. The backup doe
 ---
 
 ### `--restore <file>`
-Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data to `%LOCALAPPDATA%\DIME\BeforeRestore.limedb` and restores the database, the tables, and the settings. No `--mode` is required.
+Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data and restores the database, the tables, and the settings. No `--mode` is required.
+
+Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
+
+Close the DIME settings window before this command. An open window can write its old values over the restored settings, so the command stops with the result `settings-open`.
 
 ```
 DIMESettings.exe --restore "D:\backup\dime.limedb" --json
@@ -176,7 +180,7 @@ DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 `--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`.
 
 ```
-safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore.limedb
+safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
 database=done databases/dime.db
 table=done tables/Generic.cin
 settings=done preferences/windows/DayiConfig.ini
@@ -187,18 +191,22 @@ result=ok
 | Status | Meaning |
 |--------|---------|
 | `done` | The item is in the backup, or the restore was successful. |
-| `failed` | The restore of this file failed. The other items are complete. |
+| `failed` | The restore of this file failed. The text in parentheses is the reason. The other items are complete. |
 | `kept` | A table of the user is not in the backup. It stays. |
 | `ignored` | This version does not know the file in the backup. |
 | `supplied` | DIME supplies this table. It is not in the backup. |
 | `absent` | The computer has no data for a safety backup. |
 
+The detail `damaged` after a safety backup means that the live database was damaged. The file keeps the bytes of the damaged database, but `--restore` refuses it.
+
 | Result | Exit code |
 |--------|-----------|
 | `ok` | 0 |
 | `live-file` | 1 |
-| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `internal-error` | 2 |
+| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `settings-open`, `internal-error` | 2 |
 | `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
+
+`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up.
 
 Except for `incomplete`, an error means that the live database, tables, and settings did not change.
 
