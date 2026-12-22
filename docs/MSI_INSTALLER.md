@@ -20,6 +20,15 @@ The Burn bundle selects which MSI to install based on OS architecture.
 - **No prerequisites** — DIME binaries use static CRT (`/MT`); no Visual C++ Redistributable needed
 - **Clean uninstall** — removes DLLs, `.cin` files, registry entries, Burn ARP entry, and Package Cache
 
+### Windows version check
+
+DIME 2.0 requires Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8.
+
+- Each MSI reads `CurrentMajorVersionNumber` from `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`. This value exists only on Windows 10 and later. The MSI does not use `VersionNT`, because Windows Installer reports `603` on Windows 8.1 and on later versions.
+- The `Launch` condition stops the installation before Windows Installer removes an older DIME version or changes its files. Repair and uninstall remain available.
+- `DIME-Universal.exe` has no separate check. The MSI that it starts shows the message.
+- The NSIS installer uses `AtLeastWin10` at the start of `.onInit`.
+
 ---
 
 ## DLL Installation Location

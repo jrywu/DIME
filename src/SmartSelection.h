@@ -87,6 +87,7 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+#if !defined(DIME_RUST_STORE) || defined(DIME_UNIT_TESTING)
 #define DIME_SQL_FUNCS(X) X(open_v2) X(close) X(prepare_v2) X(step) X(reset) X(finalize) \
     X(bind_text16) X(column_text16) X(column_double) X(column_int) X(column_type) X(exec)
 struct Sql
@@ -104,6 +105,7 @@ struct Sql
     ~Sql() { if (dll) FreeLibrary(dll); }
 };
 #undef DIME_SQL_FUNCS
+#endif
 
 // 模型使用常用對數。個人選字次數會調整對應的權重。
 constexpr double usageWeight = 30.0;
@@ -125,6 +127,12 @@ struct Entry
     }
 };
 
+#ifdef DIME_RUST_STORE
+} // namespace Smart
+#include "RustModel.h"
+namespace Smart
+{
+#else
 class Model
 {
     Sql api;
@@ -269,17 +277,10 @@ public:
         api.reset(stmt);
         valid = ok && rc == SQLITE_DONE;
     }
-    bool addPhrase(Buffer& buffer)
+    bool addPhrase(Buffer& buffer);
+private:
+    bool storePhrase(const Text& readingKey, const Text& word)
     {
-        if (!valid || readOnly || buffer.learningBlocked || !buffer.marked() || buffer.last()-buffer.first()>=8) return false;
-        Text readingKey, word;
-        for (size_t i=buffer.first(); i<=buffer.last(); ++i)
-        {
-            const auto& unit = buffer.units[i];
-            if (unit.key.empty() || unit.value().empty() || tail(unit.value(),1)!=unit.value()) return false;
-            readingKey += (readingKey.empty() ? L"@" : L" ") + unit.key;
-            word += unit.value();
-        }
         sqlite3_stmt* stmt = nullptr;
         bool ok = prepare("INSERT INTO ngram(context,word,customorder) VALUES(?,?,1) "
                           "ON CONFLICT(context,word) DO UPDATE SET customorder=1",&stmt) &&
@@ -287,18 +288,9 @@ public:
         api.finalize(stmt);
         if (!ok) return false;
         cache.clear();
-        buffer.graph.reset();
-        buffer.splitAt(buffer.first());
-        for (size_t i=buffer.first(); i<=buffer.last(); ++i)
-        {
-            buffer.units[i].locked = true;
-            buffer.units[i].span = i==buffer.first() ? buffer.last()-i+1 : 0;
-            buffer.units[i].segmentEnd = i==buffer.last();
-        }
-        buffer.cursor = buffer.last();
-        buffer.unmark();
         return true;
     }
+public:
 #ifdef DIME_UNIT_TESTING
     bool clearLearning()
     {
@@ -431,6 +423,45 @@ public:
 #endif
 };
 
+#endif
+
+inline bool Model::addPhrase(Buffer& buffer)
+{
+    if (!*this || readOnly || buffer.learningBlocked || !buffer.marked() || buffer.last()-buffer.first()>=8) return false;
+    Text readingKey, word;
+    for (size_t i=buffer.first(); i<=buffer.last(); ++i)
+    {
+        const auto& unit = buffer.units[i];
+        if (unit.key.empty() || unit.value().empty() || tail(unit.value(),1)!=unit.value()) return false;
+        readingKey += (readingKey.empty() ? L"@" : L" ") + unit.key;
+        word += unit.value();
+    }
+#ifdef DIME_RUST_SESSION
+    Session::Edit edit(buffer);
+    if (edit.run(Session::Operation::LockPhrase)==Text::npos || !storePhrase(readingKey,word)) return false;
+    edit.apply(buffer);
+#else
+    if (!storePhrase(readingKey, word)) return false;
+    buffer.graph.reset();
+    buffer.splitAt(buffer.first());
+    for (size_t i=buffer.first(); i<=buffer.last(); ++i)
+    {
+        buffer.units[i].locked = true;
+        buffer.units[i].span = i==buffer.first() ? buffer.last()-i+1 : 0;
+        buffer.units[i].segmentEnd = i==buffer.last();
+    }
+    buffer.cursor = buffer.last();
+    buffer.unmark();
+#endif
+    return true;
+}
+
+#ifdef DIME_RUST_SELECTION
+} // namespace Smart
+#include "RustSelection.h"
+namespace Smart
+{
+#else
 // 改寫自 Manjusri 的 Node::findHighestScorePair 及 Graph::fastWalk。
 // 已上字的前文固定。相同位置、相同前詞的路徑只保留最高分。
 inline double findHighestScorePair(double unigram, double bigram, double backoffWeight)
@@ -781,6 +812,8 @@ inline size_t firstSegment(const Buffer& buffer)
     return 1;
 }
 
+#endif
+
 inline void reconsider(Buffer& buffer)
 {
     if (buffer.empty()) return;
@@ -788,11 +821,17 @@ inline void reconsider(Buffer& buffer)
     {
         if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
         auto& model = *buffer.model;
+#ifdef DIME_RUST_SESSION
+        auto graph = std::make_shared<Graph>();
+        Bridge::Input input(buffer);
+        if (!dime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
+#else
         if (!model.beginRead()) return;
         Model::Read readScope{model};
         auto graph = std::make_shared<Graph>();
         graph->build(model,buffer);
         if (!model) return;
+#endif
         graph->apply(buffer);
         buffer.graph = std::move(graph);
     }
@@ -817,6 +856,7 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
     return model.sync(head,words);
 }
 
+#ifndef DIME_RUST_SELECTION
 inline bool learnableCharacter(const Unit& unit)
 {
     return unit.arrayInput != ArrayInput::Symbol && !unit.value().empty() && tail(unit.value(),1)==unit.value();
@@ -940,6 +980,8 @@ inline Pairs contextChoices(const Buffer& buffer)
     }
     return result;
 }
+
+#endif
 
 struct Pending
 {

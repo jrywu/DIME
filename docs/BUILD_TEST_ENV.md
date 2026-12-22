@@ -59,19 +59,19 @@ foreach ($id in $packages) {
 
 Avoid importing personal browser data. A temporary Edge profile can still sign in automatically through Windows. Check the profile before testing.
 
-Install the [build tools](HOW_TO_BUILD.md#系統需求--system-requirements) for the targets you need. Include WiX for installer tests. Select test runners that work on your Windows system.
+Install the [build tools](HOW_TO_BUILD.md#系統需求--system-requirements) for the targets you need. Install [Rust and its Windows targets](HOW_TO_BUILD.md#rust) for the DIME 2.0 core. Include WiX for installer tests. Select test runners that work on your Windows system.
 
 ## 3. Start a build session
 
 1. Use the [source and version checks](HOW_TO_BUILD.md#1-取得原始碼--get-source-code) to confirm the clone, branch and commit count.
-2. Run the [PowerShell setup](HOW_TO_BUILD.md#powershell) in the test account. It defines `Build-DimeTarget` and sets `$repo`, `$run`, `$osArch` and `$testTools`. Save the paths to the clone and run directory.
+2. Run the [PowerShell setup](HOW_TO_BUILD.md#powershell) in the test account. It defines `Build-DimeTarget` and sets `$repo`, `$run`, `$rustCore`, `$osArch` and `$testTools`. Keep `$rustCore` set to `'true'` to test the Rust core. Save the paths to the clone and run directory.
 3. For local installer tests, [build all four Release targets](HOW_TO_BUILD.md#編譯所有平台--build-all-platforms). Keep this PowerShell session open for the test commands and packaging.
 
 ## 4. Run automated tests
 
 Use a dedicated Windows test profile. Some tests write settings or import custom tables. A different working directory alone does not isolate the profile. See [PR #156](%23156_ISSUE.md). Run one configuration at a time. Keep logs and TRX reports in `$run`. The project files determine binary output paths.
 
-The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses a separate ARM64EC input method DLL. The [GitHub test workflow](../.github/workflows/DIME_tests.yml) uses a different runner and matrix.
+The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses a separate ARM64EC input method DLL. The [GitHub test workflow](../.github/workflows/DIME_tests.yml) uses a different runner and matrix. It tests the C++ and Rust cores separately.
 
 ### Choose the test matrix for your system
 
@@ -82,6 +82,8 @@ The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses 
 | Native ARM64 applications | ARM64 Release | `vstest.console.arm64.exe /Platform:ARM64` |
 
 Use the configurations that Windows and the installed runner can execute. For example, the reference ARM64 VM ran both emulated architectures and the native suite. An x64 PC or VM can run the Win32 and x64 suites. Use another compatible system for the remaining targets. Record any gaps.
+
+If you move the test binaries to another PC, keep the same folder structure under `src`. Copy `Phrase.db`, `bpmf-ext.cin` and `bpmf-punctuations.cin` from the same build into one folder. Set `$env:DIME_TEST_INSTALLER_DIR` to the full path of that folder. For `SmartSelectionDatabase`, `DIME_TEST_PHRASE_DB` takes priority.
 
 The function below captures the console log and TRX report. Some negative CLI tests intentionally write to standard error. Check the process exit code, the TRX counters and the test messages together.
 
@@ -97,6 +99,10 @@ function Test-DimeConfiguration($Platform, $Configuration, $Filter = '') {
     $log = Join-Path $run "$label.log"
     $trx = Join-Path $run "$label.trx"
     if (Test-Path $trx) { throw "Choose a new run directory before repeating $label" }
+    if (!$Filter) {
+        & "$testTools\$runner" $dll "/Platform:$arch" /ListTests > (Join-Path $run "$label-list.log")
+        if ($LASTEXITCODE) { throw "Test discovery failed for $label" }
+    }
     $testArgs = @($dll,"/Platform:$arch","/ResultsDirectory:$run","/Logger:trx;LogFileName=$label.trx")
     if ($Filter) { $testArgs += "/TestCaseFilter:$Filter" }
     $previous = $ErrorActionPreference
@@ -132,13 +138,33 @@ foreach ($platform in $matrix) {
 
 For a focused run after building, use `Test-DimeConfiguration $matrix[0] Release 'FullyQualifiedName~Issue140'`. Change the filter for other issues. The #140 reference run reported seven focused passes and 645 passes in each full configuration. Test counts depend on the revision.
 
+### Test the Rust core
+
+Run these scripts from the build session. They need `cargo`, the x64 and x86 Rust targets, and the MSVC tools. They use a temporary copy of `installer\Phrase.db` and do not change the test profile.
+
+```powershell
+foreach ($arch in 'x64','x86') {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\test_rust_model.ps1" -Architecture $arch
+    if ($LASTEXITCODE) { throw "Check test_rust_model.ps1 for $arch" }
+}
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo\scripts\test_rust_binding.ps1"
+if ($LASTEXITCODE) { throw 'Check test_rust_binding.ps1' }
+```
+
+`test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_rust_binding.ps1` checks the C interface and repeated library loading.
+
+To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](RUST_CORE.md#2-test-contract) for the required evidence.
+
+### Diagnose test failures
+
+- If the build cannot find `rustc`, open a new PowerShell window after the Rust installation. If `rustc` reports that it cannot find crate `std`, add the missing [Rust target](HOW_TO_BUILD.md#rust).
 - If ARM64 tests skip with a C++ unit test framework load error, check the runner name. The x64 runner gave a successful exit code with skipped ARM64 tests on the reference VM.
 - Some settings tests return early when dialog creation fails. Look for error 1406, missing resources and skip messages in the console log and TRX. Record the coverage gap even if VSTest reports a pass. See the [settings test observations](TSF_CARET_TRACKING_RESEARCH.md#automated-checks).
 - If MSBuild reports missing tools or libraries, check the [build requirements](HOW_TO_BUILD.md#系統需求--system-requirements). Keep the project output paths unchanged.
 
 ## 5. Verify a local installation
 
-Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. Save the paths to the clone and package. Close test applications and protect unsaved work.
+Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. Use `-RustCore` to build and package the Rust core in one step. Save the paths to the clone and package. Close test applications and protect unsaved work.
 
 Open an elevated PowerShell session. Replace both example paths with the absolute paths from the build session. Keep this session open for installation and hash checks.
 
@@ -157,7 +183,7 @@ Get-Content $installLog -Tail 8
 
 Expect exit code 0. Record 3010 as a requested restart and inspect the log. Save work and arrange a restart before claiming a clean installation. The [installer test plan](MSI_INSTALLER_TEST.md) has stricter reboot criteria. For destructive upgrade and uninstall tests, use a test system you can restore, such as a disposable VM or a spare PC.
 
-Compare both installed DLLs with the matching build outputs. Use the actual installation directory if it differs from the default. On 64-bit Windows, the [MSI](../installer/wix/DIME-64bit.wxs) selects the native DLL and also installs the x86 DLL. A matching product version alone is insufficient.
+Compare both installed DLLs with the matching build outputs. Use the actual installation directory if it differs from the default. On 64-bit Windows, the [MSI](../installer/wix/DIME-64bit.wxs) selects the native DLL and also installs the x86 DLL. A matching product version alone is insufficient. The C++ and Rust builds of one revision have the same version. Keep the build log to identify the core.
 
 ```powershell
 $osArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
@@ -261,7 +287,7 @@ $page
 
 ## 7. Finish the run
 
-- Record the revision, Windows version, app versions, input method, build targets and test results. Include the installer and DLL hashes, logs and any restart request.
+- Record the revision, Windows version, app versions, input method, build targets, core (C++ or Rust), `rustc` version and test results. Include the installer and DLL hashes, logs and any restart request.
 - Report automated tests and interactive checks separately. Distinguish verified cases, failures, early returns and cases that require a license or real hardware. For a flicker report, distinguish the first observed position from the final position.
 - Close test applications one at a time to free memory. Discard only documents created for the run. Remove temporary test profiles after their processes exit. Restore any test settings with `DIMESettings.exe`.
 - Run `git status --short` and `git diff --check`. Check generated `src\BuildInfo.h`, installer artifacts and README checksums. Keep local outputs out of source commits. Review generated changes separately from user edits.

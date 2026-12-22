@@ -63,13 +63,20 @@ HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringR
     }
     CStringRange replacement;
     replacement.Set(display.c_str(),display.size());
-    HRESULT hr = _SetInputString(ec,context,range,&replacement,TRUE,trailing);
+    bool accepted = false;
+#ifdef DIME_RUST_SESSION
+    const auto generation = _smart.generation;
+#endif
+    HRESULT hr = _SetInputString(ec,context,range,&replacement,TRUE,trailing,&accepted);
     range->Release();
-    if (SUCCEEDED(hr) && _pComposition == composition && !_smart.empty())
+#ifdef DIME_RUST_SESSION
+    if (generation != _smart.generation) return E_ABORT;
+#endif
+    if (accepted && _pComposition == composition && !_smart.empty())
     {
         _smartDisplay = std::move(display);
         lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
-        if (!reading)
+        if (!reading && SUCCEEDED(hr))
         {
             ITfRange* target = nullptr;
             ITfProperty* property = nullptr;
@@ -152,8 +159,9 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
 {
     if (_smart.marked())
     {
+        Smart::PreviewEdit edit(_smart);
         _smart.unmark();
-        return _RestoreSmart(ec,context);
+        return edit.finish(_RestoreSmart(ec,context));
     }
     if (!_smart.empty() && _pUIPresenter && !_pUIPresenter->InlinePreview())
         return _RestoreSmart(ec,context);
@@ -199,25 +207,60 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     return result;
 }
 
-bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
+// S_FALSE requests a full commit. E_ABORT stops work on a replaced composition.
+HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
-    if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return false;
+    if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return S_FALSE;
+#ifdef DIME_RUST_SESSION
+    Smart::PrefixEdit action(_smart,Smart::firstSegment(_smart));
+    const size_t count = action.count;
+#else
     size_t count = Smart::firstSegment(_smart);
-    if (!count || count >= _smart.units.size()) return false;
+#endif
+    if (!count || count >= _smart.units.size()) return S_FALSE;
     auto composition = _pComposition;
+#ifndef DIME_RUST_SESSION
     const size_t size = _smart.units.size();
+#endif
     const bool learn = _SmartLearningAllowed(ec,context);
-    if (composition != _pComposition || size != _smart.units.size()) return false;
+#ifdef DIME_RUST_SESSION
+    if (composition != _pComposition || !action.current(_smart)) return E_ABORT;
+#else
+    if (composition != _pComposition || size != _smart.units.size()) return S_FALSE;
+#endif
     Smart::Buffer prefix = _smart;
     prefix.units.resize(count);
     const auto released = prefix.text();
     ITfRange* rest = nullptr;
-    if (FAILED(_pComposition->GetRange(&rest)) || !rest) return false;
+    if (FAILED(_pComposition->GetRange(&rest)) || !rest)
+    {
+#ifdef DIME_RUST_SESSION
+        if (composition != _pComposition || !action.current(_smart)) return E_ABORT;
+#endif
+        return S_FALSE;
+    }
     LONG moved = 0;
     ITfRange* done = nullptr;
     bool ok = SUCCEEDED(rest->Clone(&done)) && done &&
         SUCCEEDED(rest->ShiftStart(ec,LONG(released.size()),&moved,nullptr)) && moved==LONG(released.size()) &&
-        SUCCEEDED(done->ShiftEndToRange(ec,rest,TF_ANCHOR_START)) && _pComposition == composition && composition->ShiftStart(ec,rest)==S_OK;
+        SUCCEEDED(done->ShiftEndToRange(ec,rest,TF_ANCHOR_START)) && _pComposition == composition &&
+#ifdef DIME_RUST_SESSION
+        action.current(_smart) &&
+#endif
+        composition->ShiftStart(ec,rest)==S_OK;
+#ifdef DIME_RUST_SESSION
+    // Update the buffer before releasing COM objects or clearing attributes.
+    const bool same = composition == _pComposition;
+    const bool current = same && action.current(_smart);
+    const bool applied = current ? action.finish(_smart,ok) : same && ok && action.release(_smart);
+    if (applied)
+    {
+        _smartDisplay = _smart.text();
+        lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
+    }
+    const auto cleanup = current ? DimeStore::dime_session_begin() : 0;
+    if (current) _smart.pending = cleanup;
+#endif
     rest->Release();
     if (ok)
     {
@@ -229,7 +272,12 @@ bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         }
     }
     if (done) done->Release();
-    if (!ok || composition != _pComposition || size != _smart.units.size()) return false;
+#ifdef DIME_RUST_SESSION
+    if (!current || !DimeStore::dime_session_finish(&_smart.pending,cleanup,1) || composition != _pComposition)
+        return E_ABORT;
+    if (!applied) return S_FALSE;
+#else
+    if (!ok || composition != _pComposition || size != _smart.units.size()) return S_FALSE;
     _smart.menu.clear();
     _smart.unmark();
     _smart.before = Smart::tail(_smart.before+released);
@@ -238,6 +286,7 @@ bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
     _smart.graph.reset();
     _smartDisplay = _smart.text();
     lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
+#endif
     if (learn && !_smart.learningBlocked && !_IsSecureMode())
     {
         try
@@ -248,7 +297,7 @@ bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         }
         catch (...) {}
     }
-    return true;
+    return S_OK;
 }
 
 void CDIME::_SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind)
@@ -277,9 +326,10 @@ HRESULT CDIME::_SelectSmartArrayInput(TfEditCookie ec, ITfContext* context)
     _arrayInput = {};
     _SmartLearningAllowed(ec,context);
     if (composition != _pComposition || !_pUIPresenter) return S_FALSE;
+    Smart::PreviewEdit edit(_smart);
     _smart.append(std::move(choice));
     if (!_IsSecureMode()) Smart::reconsider(_smart);
-    return _RestoreSmart(ec,context);
+    return edit.finish(_RestoreSmart(ec,context));
 }
 
 HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing)
@@ -294,8 +344,14 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
             _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
             if (!_IsSecureMode()) Smart::reconsider(_smart);
         }
-        if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2 || (_smart.units.size() >= CConfig::SmartBufferLimit() && !_ShiftSmart(ec,pContext)))
+        if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2)
             return _CommitSmart(ec,pContext);
+        if (_smart.units.size() >= CConfig::SmartBufferLimit())
+        {
+            const HRESULT shifted = _ShiftSmart(ec,pContext);
+            if (FAILED(shifted)) return S_FALSE;
+            if (shifted == S_FALSE) return _CommitSmart(ec,pContext);
+        }
         _DeleteCandidateList(TRUE,pContext);
         return S_OK;
     }
@@ -324,9 +380,10 @@ HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContex
             return S_OK;
         }
         if (_pUIPresenter->InlinePreview()) return _CommitSmart(ec,pContext);
+        Smart::PreviewEdit edit(_smart);
         _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
         if (!_IsSecureMode()) Smart::reconsider(_smart);
-        return _RestoreSmart(ec,pContext);
+        return edit.finish(_RestoreSmart(ec,pContext));
     }
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
     return _HandleCandidateWorker(ec, pContext);
@@ -554,20 +611,38 @@ HRESULT CDIME::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pConte
             (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT ||
              keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT))
         {
+            Smart::PreviewEdit edit(_smart);
             if (_smart.mark(keyFunction==KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT))
-                return _RestoreSmart(ec,pContext);
+                return edit.finish(_RestoreSmart(ec,pContext));
             return S_OK;
         }
         if (_smart.marked())
         {
+            Smart::PreviewEdit edit(_smart);
             _smart.unmark();
-            return _RestoreSmart(ec,pContext);
+            return edit.finish(_RestoreSmart(ec,pContext));
         }
         if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN)
         {
             if (!_smart.empty()) return _RestoreSmart(ec,pContext,true);
             _pUIPresenter->RevealCandidates();
         }
+#ifdef DIME_RUST_SESSION
+        else if (!_smart.empty())
+        {
+            unsigned direction;
+            switch (keyFunction)
+            {
+            case KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP: direction=0; break;
+            case KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM: direction=1; break;
+            case KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT: direction=2; break;
+            case KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT: direction=3; break;
+            default: return S_OK;
+            }
+            Smart::PreviewEdit edit(_smart);
+            if (_smart.moveCursor(direction)) return edit.finish(_RestoreSmart(ec,pContext));
+        }
+#else
         else if (!_smart.empty() && (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ||
                  keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM))
         {
@@ -584,6 +659,7 @@ HRESULT CDIME::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pConte
             ++_smart.cursor;
             return _RestoreSmart(ec,pContext);
         }
+#endif
         return S_OK;
     }
     _pUIPresenter->AdviseUIChangedByArrowKey(keyFunction);

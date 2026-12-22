@@ -969,10 +969,19 @@ namespace DIMEIntegratedTests
             CConfig::SetPreselectCandidate(original);
         }
 
+        static Smart::Text InstallerDirectory()
+        {
+            wchar_t directory[MAX_PATH] = {};
+            const DWORD length = GetEnvironmentVariableW(L"DIME_TEST_INSTALLER_DIR",directory,MAX_PATH);
+            Assert::IsTrue(length < MAX_PATH);
+            if (length) return Smart::Text(directory) + L"\\";
+            const Smart::Text source = _CRT_WIDE(__FILE__);
+            return source.substr(0,source.find_last_of(L"\\/")) + L"\\..\\..\\installer\\";
+        }
+
         TEST_METHOD(PhoneticPunctuationTable)
         {
-            Smart::Text path = _CRT_WIDE(__FILE__);
-            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\bpmf-punctuations.cin";
+            const auto path = InstallerDirectory() + L"bpmf-punctuations.cin";
             const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
             PhoneticPunctuation table(path,locale);
             _T_RadicalMap main;
@@ -1037,8 +1046,7 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(SmartPhoneticLookupTiming)
         {
-            Smart::Text path = _CRT_WIDE(__FILE__);
-            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\";
+            const auto path = InstallerDirectory();
             CPhoneticFile file(2,true);
             Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
             CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
@@ -1158,8 +1166,7 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(SmartPhoneticPassage)
         {
-            Smart::Text path = _CRT_WIDE(__FILE__);
-            path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\";
+            const auto path = InstallerDirectory();
             CPhoneticFile file(0);
             Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
             CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
@@ -1217,8 +1224,7 @@ namespace DIMEIntegratedTests
             wchar_t source[MAX_PATH] = {}, dir[MAX_PATH] = {}, file[MAX_PATH] = {};
             if (!GetEnvironmentVariableW(L"DIME_TEST_PHRASE_DB", source, MAX_PATH))
             {
-                Smart::Text path = _CRT_WIDE(__FILE__);
-                path = path.substr(0,path.find_last_of(L"\\/")) + L"\\..\\..\\installer\\Phrase.db";
+                const auto path = InstallerDirectory() + L"Phrase.db";
                 Assert::IsTrue(SUCCEEDED(StringCchCopyW(source,MAX_PATH,path.c_str())));
             }
             Assert::IsTrue(GetTempPathW(MAX_PATH,dir) > 0 && GetTempFileNameW(dir,L"ime",0,file) != 0);
@@ -1587,47 +1593,152 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(normal && !four && unicode);
         }
 
+        class RangeInput : public StubTfContext, public ITfComposition, public ITfRange
+        {
+        public:
+            BOOL empty = TRUE;
+            STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
+            STDMETHODIMP_(ULONG) AddRef() override { return 2; }
+            STDMETHODIMP_(ULONG) Release() override { return 1; }
+            STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION* value, ULONG* count) override
+            {
+                *count = 1;
+                return GetRange(&value->range);
+            }
+            STDMETHODIMP GetRange(ITfRange** range) override { *range = this; AddRef(); return S_OK; }
+            STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
+            STDMETHODIMP EndComposition(TfEditCookie) override { return S_OK; }
+            STDMETHODIMP GetText(TfEditCookie, DWORD, WCHAR*, ULONG, ULONG*) override { return E_NOTIMPL; }
+            STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return E_NOTIMPL; }
+            STDMETHODIMP GetFormattedText(TfEditCookie, IDataObject**) override { return E_NOTIMPL; }
+            STDMETHODIMP GetEmbedded(TfEditCookie, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
+            STDMETHODIMP InsertEmbedded(TfEditCookie, DWORD, IDataObject*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftStart(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+            STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
+            STDMETHODIMP IsEmpty(TfEditCookie, BOOL* value) override { *value = empty; return S_OK; }
+            STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
+            STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+            STDMETHODIMP IsEqualEnd(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
+            STDMETHODIMP CompareStart(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+            STDMETHODIMP CompareEnd(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
+            STDMETHODIMP AdjustForInsert(TfEditCookie, ULONG, BOOL*) override { return E_NOTIMPL; }
+            STDMETHODIMP GetGravity(TfGravity*, TfGravity*) override { return E_NOTIMPL; }
+            STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override { return E_NOTIMPL; }
+            STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
+            STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
+        };
+
+        TEST_METHOD(SmartSessionPrefixRelease)
+        {
+            struct Host : RangeInput
+            {
+                HRESULT result = S_FALSE;
+                LONG requested = 0;
+                unsigned shifts = 0;
+                std::function<void()> onRelease;
+                std::function<void()> onShift;
+                HRESULT textResult = E_FAIL;
+                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return textResult; }
+                STDMETHODIMP Clone(ITfRange** range) override { return GetRange(range); }
+                STDMETHODIMP ShiftStart(TfEditCookie, LONG length, LONG* moved, const TF_HALTCOND*) override
+                {
+                    requested = *moved = length;
+                    return S_OK;
+                }
+                STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return S_OK; }
+                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override
+                {
+                    ++shifts;
+                    if (onShift) onShift();
+                    return result;
+                }
+                STDMETHODIMP_(ULONG) Release() override
+                {
+                    if (onRelease)
+                    {
+                        auto callback = std::move(onRelease);
+                        onRelease = nullptr;
+                        callback();
+                    }
+                    return 1;
+                }
+            } host;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            ime->_pComposition = &host;
+            auto& buffer = ime->_smart;
+            buffer.learningBlocked = true;
+            buffer.append({{L"\u5929"}});
+            buffer.append({{L"\U00020000"}});
+            buffer.append({{L"\u6c23\u8c61"}});
+            buffer.units[0].segmentEnd = false;
+            const auto original = buffer.text();
+            const BOOL convert = CConfig::GetDoHanConvert();
+            CConfig::SetDoHanConvert(FALSE);
+            const auto rejected = ime->_ShiftSmart(1,&host);
+            const bool unchanged = buffer.text()==original && buffer.cursor==2 && buffer.before.empty();
+            host.result = S_OK;
+            const auto accepted = ime->_ShiftSmart(1,&host);
+            const bool released = buffer.text()==L"\u6c23\u8c61" && buffer.cursor==0 &&
+                buffer.before==L"\u5929\U00020000" && host.requested==3 && host.shifts==2;
+            const auto exhausted = ime->_ShiftSmart(1,&host);
+            const bool once = host.shifts==2;
+#ifdef DIME_RUST_SESSION
+            buffer.append({{L"\u4e2d"}});
+            bool observed = false;
+            host.onRelease = [&] {
+                observed = buffer.text()==L"\u4e2d" && ime->_smartDisplay==buffer.text();
+                ime->OnKillThreadFocus();
+            };
+            const auto interrupted = ime->_ShiftSmart(1,&host);
+            const bool cleaned = buffer.text()==L"\u4e2d" && host.shifts==3 && !buffer.pending;
+
+            // Windows can accept the prefix and report a focus change in the same call.
+            buffer.append({{L"\u6587"}});
+            host.onShift = [&] { ime->OnKillThreadFocus(); };
+            const auto unfocused = ime->_ShiftSmart(1,&host);
+            const bool removed = buffer.text()==L"\u6587" && ime->_smartDisplay==buffer.text() &&
+                host.shifts==4 && !buffer.pending;
+
+            // Restore the buffer only when Windows rejects the text itself.
+            auto preview = [&](HRESULT textResult) {
+                host.textResult = textResult;
+                Smart::PreviewEdit edit(buffer);
+                buffer.append({{L"\u5b57"}});
+                return edit.finish(ime->_RenderSmart(1,&host));
+            };
+            const bool restored = FAILED(preview(E_FAIL)) && buffer.text()==L"\u6587";
+            const bool retained = FAILED(preview(S_OK)) && buffer.text()==L"\u6587\u5b57" && !buffer.pending &&
+                ime->_smartDisplay==buffer.text();
+            host.onShift = [&] {
+                Smart::PreviewEdit nested(buffer);
+                buffer.cursor = 0;
+                nested.finish(S_OK);
+            };
+            const auto stale = ime->_ShiftSmart(1,&host);
+            const bool preserved = buffer.text()==L"\u6587\u5b57" && buffer.cursor==0 && !buffer.pending;
+#endif
+            ime->_pComposition = nullptr;
+            CConfig::SetDoHanConvert(convert);
+            Assert::IsTrue(rejected==S_FALSE && unchanged);
+            Assert::IsTrue(accepted==S_OK && released);
+            Assert::IsTrue(exhausted==S_FALSE && once);
+#ifdef DIME_RUST_SESSION
+            Assert::IsTrue(interrupted==E_ABORT && observed && cleaned);
+            Assert::IsTrue(unfocused==E_ABORT && removed);
+            Assert::IsTrue(restored && retained);
+            Assert::IsTrue(stale==E_ABORT && preserved);
+#endif
+        }
+
         TEST_METHOD(Issue129_SameKeyCommitRequiresEmptySelection)
         {
-            class Input : public StubTfContext, public ITfComposition, public ITfRange
-            {
-            public:
-                BOOL empty = TRUE;
-                STDMETHODIMP QueryInterface(REFIID, void** obj) override { *obj = nullptr; return E_NOINTERFACE; }
-                STDMETHODIMP_(ULONG) AddRef() override { return 2; }
-                STDMETHODIMP_(ULONG) Release() override { return 1; }
-                STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION* value, ULONG* count) override
-                {
-                    *count = 1;
-                    return GetRange(&value->range);
-                }
-                STDMETHODIMP GetRange(ITfRange** range) override { *range = this; AddRef(); return S_OK; }
-                STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftEnd(TfEditCookie, ITfRange*) override { return E_NOTIMPL; }
-                STDMETHODIMP EndComposition(TfEditCookie) override { return S_OK; }
-                STDMETHODIMP GetText(TfEditCookie, DWORD, WCHAR*, ULONG, ULONG*) override { return E_NOTIMPL; }
-                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR*, LONG) override { return E_NOTIMPL; }
-                STDMETHODIMP GetFormattedText(TfEditCookie, IDataObject**) override { return E_NOTIMPL; }
-                STDMETHODIMP GetEmbedded(TfEditCookie, REFGUID, REFIID, IUnknown**) override { return E_NOTIMPL; }
-                STDMETHODIMP InsertEmbedded(TfEditCookie, DWORD, IDataObject*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftStart(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftEnd(TfEditCookie, LONG, LONG*, const TF_HALTCOND*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftStartToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftEndToRange(TfEditCookie, ITfRange*, TfAnchor) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftStartRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
-                STDMETHODIMP ShiftEndRegion(TfEditCookie, TfShiftDir, BOOL*) override { return E_NOTIMPL; }
-                STDMETHODIMP IsEmpty(TfEditCookie, BOOL* value) override { *value = empty; return S_OK; }
-                STDMETHODIMP Collapse(TfEditCookie, TfAnchor) override { return E_NOTIMPL; }
-                STDMETHODIMP IsEqualStart(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
-                STDMETHODIMP IsEqualEnd(TfEditCookie, ITfRange*, TfAnchor, BOOL*) override { return E_NOTIMPL; }
-                STDMETHODIMP CompareStart(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
-                STDMETHODIMP CompareEnd(TfEditCookie, ITfRange*, TfAnchor, LONG*) override { return E_NOTIMPL; }
-                STDMETHODIMP AdjustForInsert(TfEditCookie, ULONG, BOOL*) override { return E_NOTIMPL; }
-                STDMETHODIMP GetGravity(TfGravity*, TfGravity*) override { return E_NOTIMPL; }
-                STDMETHODIMP SetGravity(TfEditCookie, TfGravity, TfGravity) override { return E_NOTIMPL; }
-                STDMETHODIMP Clone(ITfRange**) override { return E_NOTIMPL; }
-                STDMETHODIMP GetContext(ITfContext**) override { return E_NOTIMPL; }
-            } input;
+            RangeInput input;
 
             CComPtr<CDIME> ime;
             ime.Attach(new CDIME());

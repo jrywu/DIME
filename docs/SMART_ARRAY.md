@@ -106,3 +106,35 @@ Both layouts accepted a simulated mouse click on the first entry. Typing aa7 nex
 The automated tests cover slot positions, insertion, learning restrictions, and independent counts for different bigrams. The VM checks did not cover all wildcard and four-code paths. In Notepad, the sequence a2aa2aa7a0 produced 到元次要. After three left arrows, ↓ opened the correction list. Esc closed the list. Enter committed the original text.
 
 In the WPF editor, both candidate layouts followed the caret at the first, middle, and last characters. The horizontal list also followed the caret after 天 in the phonetic composition 天氣天氣.
+
+## 2026-12-22 Rust 第 4 階段跨程式複測
+
+Excel 儲存格內的更正清單有時停在儲存格右緣。其餘五個輸入位置的清單均隨游標移動。六個位置的四組簡碼都能選出預期的字。
+
+測試使用以 `3a40d54` 為基礎的工作副本、x64 Release、`DimeRustSession=true`、行列 30 和智慧選字。測試 DLL 的 SHA-256 為 `50CA351A36901B8465AF2968C22AD36C252527A280E6930801AEF9DDC7A5699D`。橫排使用 `AutoCompose=1`，直排使用 `AutoCompose=0`。
+
+| 輸入位置 | `a2 / a0 / aa2 / aa7` | 更正清單定位及觀察結果 |
+|---|---|---|
+| Windows 記事本 | 到、要、元、次 | 兩種排列均跟隨游標。按 Esc 關閉清單，再按 Enter，只輸入一次「到元次要」。 |
+| Notepad++ | 到、要、元、次 | 兩種排列均跟隨游標。組字時部分字形顯示為方框，切換至英數模式後確認上字結果。 |
+| 7-Zip 網址列 | 到、要、元、次 | 兩種排列均跟隨游標。用 Ctrl+Space 測試上字，未執行網址列內容。 |
+| LibreOffice Writer | 到、要、元、次 | 兩種排列的清單均隨更正位置移動。 |
+| Excel 365 儲存格 | 到、要、元、次 | 部分測試中清單未跟隨游標。詳見下方重現步驟。 |
+| Excel 365 資料編輯列 | 到、要、元、次 | 兩種排列均跟隨游標。停用 Excel 自動完成並逐次改用空白儲存格後，16 次讀回的值均符合預期。 |
+
+另測第三碼隱藏清單、Backspace 恢復清單、空白欄位、滑鼠選字、`w1`、`hg0`、句中插入及更正。記事本另測萬用字元、詞組、手動選字、聯想預選及行列 40。行列 30 Big5 開啟四碼自動上字後，`aaax` 輸入「貳」，再按一次空白鍵仍為「貳」。本次未在每個程式逐一比較大易、注音及自建輸入法。
+
+### Excel 儲存格內的更正清單
+
+1. 將 A 欄欄寬設為 28。在空白的 A1 按 F2。
+2. 輸入 `a2aa2aa7a0`，確認組字區顯示「到元次要」。
+3. 按 ↓，記錄清單左緣的位置。按 Esc 關閉清單，再按 ←。逐字重複，直到反白「到」。
+4. 將欄寬改為 12，再測兩種排列。
+
+欄寬為 28 時，橫排清單在四個位置的 X 座標均為 226。直排依序為 88、73、58、43。欄寬為 12 時，兩種排列均固定在 114。資料編輯列的兩種排列均依序為 291、276、261、246。數值單位為測試畫面的像素。各次均能正確輸入「到元次要」。用 `3a40d54` 的 C++ 參考版重測儲存格，兩種欄寬、兩種排列及四個更正位置的 16 組座標全部相同。參考版已有此定位問題。
+
+### 自動測試及參考畫面
+
+x64 Release 的 715 項測試全部通過，測試名稱與第 4 階段的清單一致，未見跳過測試的紀錄。WPF 編輯器交叉測試橫排、直排及兩種 `AutoCompose` 設定，每組記錄 22 個狀態。
+
+跨程式測試後，四張更正清單畫面中的「一次」與「到元」順序和參考版不同。還原測試前的 `Phrase.db` 後，重測的 88 張畫面與 C++ 參考版逐位元組相同，文字與游標紀錄也一致。

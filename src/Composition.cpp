@@ -443,8 +443,12 @@ HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfR
     return hr;
 }
 
-HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing)
+HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing, bool* accepted)
 {
+    if (accepted) *accepted = false;
+#ifdef DIME_RUST_SESSION
+    const auto pending = _smart.pending;
+#endif
 	debugPrint(L"CDIME::_SetInputString() exist_composing = %x", exist_composing);
     ITfRange* pRangeInsert = nullptr;
 	HRESULT hr = S_OK;
@@ -465,6 +469,11 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 			debugPrint(L"CDIME::_SetInputString() pRange->SetText() failed with hr = %x", hr);			
 			goto exit;
 		}
+        if (accepted) *accepted = true;
+#ifdef DIME_RUST_SESSION
+        // The document has the new text. A later formatting error must not restore the old buffer.
+        if (_smart.pending == pending) _smart.pending = 0;
+#endif
 
     }
 	

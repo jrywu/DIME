@@ -1,6 +1,7 @@
 ﻿Unicode True
 !include MUI2.nsh
 !include x64.nsh
+!include WinVer.nsh
 
 
 !define PRODUCT_NAME "DIME"
@@ -94,6 +95,10 @@ Var "URL_VCX64"
 Var "URL_VCARM64"
 
 Function .onInit
+  ${IfNot} ${AtLeastWin10}
+    MessageBox MB_OK|MB_ICONSTOP "DIME 2.0 需要 Windows 10 以上版本。Windows 8 請使用 DIME v1.3.730。" /SD IDOK
+    Abort
+  ${EndIf}
   InitPluginsDir
   StrCpy $URL_VCX86 "${URL_VC_REDISTX86}"
   StrCpy $URL_VCX64 "${URL_VC_REDISTX64}"

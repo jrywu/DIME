@@ -2,6 +2,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+#ifdef DIME_RUST_SESSION
+#include <cstdint>
+#endif
 
 namespace Smart
 {
@@ -22,6 +25,9 @@ struct Unit
     ArrayInput arrayInput = ArrayInput::None;
 
     // 簡碼的空格保留原來的選字鍵，選定後才從可修改的候選清單移除。
+#ifdef DIME_RUST_SESSION
+    bool selectArraySlot(unsigned slot);
+#else
     bool selectArraySlot(unsigned slot)
     {
         if (slot >= words.size() || words[slot].empty()) return false;
@@ -40,6 +46,7 @@ struct Unit
         return true;
     }
 
+#endif
     const std::wstring& value() const { return words[selected]; }
 };
 
@@ -66,6 +73,12 @@ struct Buffer
     void unmark() { anchor = std::wstring::npos; }
     size_t first() const { return anchor < cursor ? anchor : cursor; }
     size_t last() const { return anchor < units.size() && anchor > cursor ? anchor : cursor; }
+#ifdef DIME_RUST_SESSION
+    uint64_t pending = 0;
+    uint64_t generation = 0;
+    bool moveCursor(unsigned direction);
+    bool mark(bool right);
+#else
     bool mark(bool right)
     {
         if (empty() || current().key.empty() || (right ? cursor+1>=units.size() : !cursor))
@@ -78,6 +91,7 @@ struct Buffer
         if (cursor==anchor) unmark();
         return true;
     }
+#endif
     std::wstring before;
     bool empty() const { return units.empty(); }
     Unit& current() { return units[cursor]; }
@@ -87,6 +101,15 @@ struct Buffer
         for (size_t i = 0; i < units.size() && i < end; ++i) result += units[i].value();
         return result;
     }
+#ifdef DIME_RUST_SESSION
+    size_t caretOffset() const;
+    size_t trailingLength() const;
+    void splitAt(size_t pos);
+    void append(Unit unit);
+    unsigned menuSelection() const;
+    void choose(unsigned index);
+    void erase();
+#else
     // TSF 以 UTF-16 碼元計算位置，候選項可能包含多個字或代理對。
     size_t caretOffset() const
     {
@@ -186,5 +209,50 @@ struct Buffer
         if (cursor) --cursor;
         if (!phonetic && !empty() && !current().locked) current().selected = current().initial;
     }
+#endif
+};
+}
+
+#ifdef DIME_RUST_SESSION
+#include "RustSession.h"
+#endif
+
+namespace Smart
+{
+// Windows can reject an edit or replace the composition during a callback.
+class PreviewEdit
+{
+#ifdef DIME_RUST_SESSION
+    Buffer& active;
+    Buffer previous;
+    uint64_t id = 0;
+public:
+    explicit PreviewEdit(Buffer& buffer, bool enabled = true) : active(buffer)
+    {
+        if (!enabled) return;
+        previous = buffer;
+        // A shared graph would force a full rebuild on every new key.
+        previous.graph.reset();
+        previous.pending = 0;
+        active.generation = active.pending = id = DimeStore::dime_session_begin();
+    }
+    PreviewEdit(const PreviewEdit&) = delete;
+    ~PreviewEdit() { if (id && active.pending==id) active.pending=0; }
+    bool current() const { return !id || id==active.pending; }
+    long finish(long status)
+    {
+        if (id && DimeStore::dime_session_finish(&active.pending,id,status==0)<0)
+        {
+            previous.learningBlocked |= active.learningBlocked;
+            active = std::move(previous);
+        }
+        return status;
+    }
+#else
+public:
+    explicit PreviewEdit(Buffer&, bool = true) {}
+    bool current() const { return true; }
+    long finish(long status) const { return status; }
+#endif
 };
 }

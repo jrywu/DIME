@@ -11,7 +11,9 @@
 #include <atlcom.h>
 
 // Define DIME_UNIT_TESTING to expose internal test hooks
+#ifndef DIME_UNIT_TESTING
 #define DIME_UNIT_TESTING
+#endif
 #include "../DIME.h"
 #include "../Globals.h"
 #include "../Config.h"

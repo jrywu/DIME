@@ -1,0 +1,33 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Build the dependency-free store in the project's own intermediate directory. -->
+  <PropertyGroup>
+    <RustSelectionDefine Condition="'$(DimeRustSelection)'=='true'">DIME_RUST_SELECTION;</RustSelectionDefine>
+    <RustSelectionDefine Condition="'$(DimeRustSession)'=='true'">DIME_RUST_SELECTION;DIME_RUST_SESSION;</RustSelectionDefine>
+    <RustStoreSource>$(MSBuildThisFileDirectory)src\</RustStoreSource>
+    <RustStoreLib>$(IntDir)dime_core.lib</RustStoreLib>
+    <!-- The ARM64X link needs both the native and the ARM64EC store. -->
+    <RustStoreLink Condition="'$(Platform)'=='ARM64EC' and '$(MSBuildProjectName)'=='DIME'">$(Configuration)\ARM64\dime_core.lib</RustStoreLink>
+    <RustStoreArch Condition="'$(Platform)'=='Win32'">i686</RustStoreArch>
+    <RustStoreArch Condition="'$(Platform)'=='x64'">x86_64</RustStoreArch>
+    <RustStoreArch Condition="'$(Platform)'=='ARM64'">aarch64</RustStoreArch>
+    <RustStoreArch Condition="'$(Platform)'=='ARM64EC'">arm64ec</RustStoreArch>
+    <RustStoreOptions Condition="'$(MSBuildProjectName)'=='DIMETests'">--cfg feature=\&quot;model-tests\&quot;</RustStoreOptions>
+    <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) -C opt-level=3</RustStoreOptions>
+    <RustStoreOptions Condition="'$(Configuration)'=='Release' and '$(MSBuildProjectName)'=='DIME'">$(RustStoreOptions) -C target-feature=+crt-static</RustStoreOptions>
+  </PropertyGroup>
+  <ItemGroup>
+    <RustStoreInputs Include="$(RustStoreSource)*.rs;$(MSBuildThisFileFullPath)" />
+  </ItemGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>DIME_RUST_STORE;$(RustSelectionDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(RustStoreLib);$(RustStoreLink);ntdll.lib;userenv.lib;ws2_32.lib;dbghelp.lib;synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="CompileRustStore" BeforeTargets="ClCompile" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
+    <Exec Command="rustc --edition 2024 --crate-name dime_core --crate-type staticlib --target $(RustStoreArch)-pc-windows-msvc $(RustStoreOptions) &quot;$(RustStoreSource)lib.rs&quot; -o &quot;$(RustStoreLib)&quot;" />
+  </Target>
+</Project>

@@ -58,6 +58,86 @@
     <Filter Include="Source Files\TextService\IMInterface\CompositionProcesserEngine">
       <UniqueIdentifier>{b09c5d2a-0ab3-4bc9-904e-6515fd1d9336}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Rust Core">
+      <UniqueIdentifier>{cd20f088-d331-4061-b664-b5833b4b419d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Rust Core\src">
+      <UniqueIdentifier>{925134b2-abc6-4d46-bc3a-e1438b78ffa2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Rust Core\src\model">
+      <UniqueIdentifier>{6b8dc718-1618-49c0-bb77-b06db74e90df}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Rust Core\include">
+      <UniqueIdentifier>{a593de64-1974-4c9a-9953-34bf9930807a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Rust Core\C++ wrappers">
+      <UniqueIdentifier>{003da94f-9521-49f3-b945-55fbfb3f88e4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Rust Core\tests">
+      <UniqueIdentifier>{5b16475b-b66c-47a2-91d0-18dc81dc18a3}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup Label="RustCore">
+    <None Include="rust\Cargo.toml">
+      <Filter>Rust Core</Filter>
+    </None>
+    <None Include="rust\Store.props">
+      <Filter>Rust Core</Filter>
+    </None>
+    <None Include="rust\src\lib.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\model.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\model_ffi.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\selection.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\selection_ffi.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\session.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\sqlite.rs">
+      <Filter>Rust Core\src</Filter>
+    </None>
+    <None Include="rust\src\model\tests.rs">
+      <Filter>Rust Core\src\model</Filter>
+    </None>
+    <None Include="rust\tests\binding.cpp">
+      <Filter>Rust Core\tests</Filter>
+    </None>
+    <None Include="rust\tests\model_parity.cpp">
+      <Filter>Rust Core\tests</Filter>
+    </None>
+    <None Include="rust\tests\selection_parity.cpp">
+      <Filter>Rust Core\tests</Filter>
+    </None>
+    <ClInclude Include="rust\include\dime_core.h">
+      <Filter>Rust Core\include</Filter>
+    </ClInclude>
+    <ClInclude Include="rust\include\model.h">
+      <Filter>Rust Core\include</Filter>
+    </ClInclude>
+    <ClInclude Include="rust\include\selection.h">
+      <Filter>Rust Core\include</Filter>
+    </ClInclude>
+    <ClInclude Include="rust\include\session.h">
+      <Filter>Rust Core\include</Filter>
+    </ClInclude>
+    <ClInclude Include="RustModel.h">
+      <Filter>Rust Core\C++ wrappers</Filter>
+    </ClInclude>
+    <ClInclude Include="RustSelection.h">
+      <Filter>Rust Core\C++ wrappers</Filter>
+    </ClInclude>
+    <ClInclude Include="RustSession.h">
+      <Filter>Rust Core\C++ wrappers</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="image\ImeModeOn.ico">

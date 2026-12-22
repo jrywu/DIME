@@ -1,4 +1,4 @@
-// TSFIntegrationTest_Simple.cpp - IT-01-02: Direct Unit Tests
+﻿// TSFIntegrationTest_Simple.cpp - IT-01-02: Direct Unit Tests
 // Tests CDIME classes directly without COM/TSF framework dependencies
 // Target Coverage: ≥80% for Server.cpp, DIME.cpp, Compartment.cpp, LanguageBar.cpp
 
@@ -9,7 +9,9 @@
 #include <atlbase.h>
 
 // Define DIME_UNIT_TESTING to expose internal test hooks
+#ifndef DIME_UNIT_TESTING
 #define DIME_UNIT_TESTING
+#endif
 #include "../DIME.h"
 #include "../Globals.h"
 #include "../Compartment.h"

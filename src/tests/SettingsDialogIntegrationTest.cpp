@@ -9,6 +9,8 @@
 #include <shlwapi.h>
 #include <Prsht.h>
 #include <richedit.h>
+#include <filesystem>
+#include <memory>
 
 #pragma comment(lib, "shlwapi.lib")
 
@@ -19,6 +21,113 @@ namespace DIMEIntegratedTests
     TEST_CLASS(SettingsDialogIntegrationTest)
     {
     public:
+        // Use the same child page and context as the property sheet.
+        class CommonPage
+        {
+            IME_MODE mode;
+            IME_MODE previousMode = CConfig::_imeMode;
+            BOOL previousWindowsVersion = Global::isWindows1809OrLater;
+            BOOL previousPermission = CConfig::_appPermissionSet;
+            struct _stat previousTimestamp = CConfig::_initTimeStamp;
+            WCHAR previousPath[MAX_PATH] = {};
+            WCHAR temporary[MAX_PATH] = {};
+            HMODULE resources = nullptr;
+            HWND parent = nullptr;
+            HWND dialog = nullptr;
+
+        public:
+            explicit CommonPage(IME_MODE inputMode) : mode(inputMode)
+            {
+                WCHAR folder[MAX_PATH] = {};
+                const DWORD length = GetTempPathW(MAX_PATH, folder);
+                Assert::IsTrue(length > 0 && length < MAX_PATH);
+                Assert::IsTrue(GetTempFileNameW(folder, L"dim", 0, temporary) != 0);
+                wcscpy_s(previousPath, CConfig::_pwszINIFileName);
+                wcscpy_s(CConfig::_pwszINIFileName, temporary);
+                CConfig::_imeMode = mode;
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                CConfig::_appPermissionSet = TRUE;
+                // The test DLL does not run the input method's version detection.
+                Global::isWindows1809OrLater = TRUE;
+                CConfig::ResetAllDefaults(mode);
+            }
+
+            CommonPage(const CommonPage&) = delete;
+            CommonPage& operator=(const CommonPage&) = delete;
+
+            ~CommonPage()
+            {
+                // WM_DESTROY releases the context and its brushes.
+                if (parent) DestroyWindow(parent);
+                if (resources) FreeLibrary(resources);
+                DeleteFileW(temporary);
+                Global::isWindows1809OrLater = previousWindowsVersion;
+                CConfig::_appPermissionSet = previousPermission;
+                CConfig::_initTimeStamp = previousTimestamp;
+                CConfig::_imeMode = previousMode;
+                wcscpy_s(CConfig::_pwszINIFileName, previousPath);
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            }
+
+            HWND Open()
+            {
+                CConfig::WriteConfig(mode, FALSE);
+                // The solution puts tests in bin/<platform>/<configuration>.
+                WCHAR path[MAX_PATH] = {};
+                HMODULE tests = GetModuleHandleW(L"DIMETests.dll");
+                Assert::IsNotNull(tests);
+                const DWORD length = GetModuleFileNameW(tests, path, MAX_PATH);
+                Assert::IsTrue(length > 0 && length < MAX_PATH);
+                const auto directory = std::filesystem::path(path).parent_path();
+                const auto source = directory.parent_path().parent_path().parent_path();
+                auto platform = directory.parent_path().filename();
+                if (platform == L"ARM64") platform = L"ARM64EC";
+                const auto dll = source / directory.filename() / platform / L"DIME.dll";
+                resources = LoadLibraryExW(dll.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
+                Assert::IsNotNull(resources, dll.c_str());
+                parent = CreateWindowExW(0, L"STATIC", nullptr, WS_POPUP, 0, 0, 800, 600,
+                    nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+                Assert::IsNotNull(parent, L"Cannot create the property page host");
+
+                PROPSHEETPAGEW page = {};
+                page.dwSize = sizeof(page);
+                page.hInstance = resources;
+                page.pszTemplate = MAKEINTRESOURCEW(IDD_DIALOG_COMMON);
+                page.pfnDlgProc = CConfig::CommonPropertyPageWndProc;
+                auto context = std::make_unique<DialogContext>();
+                context->imeMode = mode;
+                context->maxCodes = CConfig::GetMaxCodes();
+                page.lParam = reinterpret_cast<LPARAM>(context.get());
+                dialog = CreateDialogParamW(resources, page.pszTemplate, parent,
+                    page.pfnDlgProc, reinterpret_cast<LPARAM>(&page));
+                Assert::IsNotNull(dialog, L"Cannot create the common settings page");
+                const auto stored = GetWindowLongPtrW(dialog, GWLP_USERDATA);
+                if (stored == page.lParam) context.release();
+                Assert::IsTrue(stored == page.lParam, L"WM_INITDIALOG must attach the page context");
+                return dialog;
+            }
+
+            void Select(int control, WPARAM index)
+            {
+                HWND combo = GetDlgItem(dialog, control);
+                Assert::IsNotNull(combo);
+                Assert::IsTrue(SendMessageW(combo, CB_SETCURSEL, index, 0) != CB_ERR);
+                SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(control, CBN_SELCHANGE),
+                    reinterpret_cast<LPARAM>(combo));
+            }
+
+            void Apply()
+            {
+                PSHNOTIFY notification = {};
+                notification.hdr.code = PSN_APPLY;
+                notification.hdr.hwndFrom = parent;
+                SendMessageW(dialog, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&notification));
+                // Two writes in the same second can share a timestamp.
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                Assert::IsTrue(CConfig::LoadConfig(mode), L"Cannot reload the test settings");
+            }
+        };
+
         TEST_CLASS_INITIALIZE(ClassSetup)
         {
             CoInitialize(NULL);
@@ -35,57 +144,16 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_01_FontSize_LoadChangeApplyVerify)
         {
-            // Arrange: Create dialog and initialize
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
 
-            // Load the DIME DLL for resource access
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (hDimeDll == NULL)
-            {
-                // Skip test if DIME.dll not available (unit test environment)
-                Logger::WriteMessage(L"DIME.dll not loaded - skipping dialog test");
-                // Skip test gracefully
-                return;
-            }
-
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL, 
-                                         CConfig::CommonPropertyPageWndProc, 0);
-
-            if (hDlg == NULL)
-            {
-                DWORD err = GetLastError();
-                WCHAR msg[256];
-                swprintf_s(msg, L"CreateDialogParam failed with error %d", err);
-                Logger::WriteMessage(msg);
-                FreeLibrary(hDimeDll);
-                // Skip test gracefully
-                return;
-            }
-
-            // Send WM_INITDIALOG to load config into controls
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-            UINT originalSize = CConfig::GetFontSize();
             UINT newSize = 20;
 
-            // Act: Change control value and send PSN_APPLY
-            SetDlgItemInt(hDlg, IDC_EDIT_FONTPOINT, newSize, FALSE);
+            Assert::IsTrue(SetDlgItemInt(hDlg, IDC_EDIT_FONTPOINT, newSize, FALSE) != FALSE);
 
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert: Verify persistence
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            page.Apply();
             Assert::AreEqual(newSize, CConfig::GetFontSize(), 
                            L"FontSize should persist after PSN_APPLY");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetFontSize(originalSize);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // IT07_02: REMOVED - No dialog control for FontWeight
@@ -98,131 +166,45 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_03_MaxCodes_LoadChangeApplyVerify)
         {
-            // Arrange: Create dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
 
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (hDimeDll == NULL)
-            {
-                Logger::WriteMessage(L"DIME.dll not loaded - skipping dialog test");
-                // Skip test gracefully
-                return;
-            }
-
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (hDlg == NULL)
-            {
-                FreeLibrary(hDimeDll);
-                // Skip test gracefully
-                return;
-            }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-            UINT originalMax = CConfig::GetMaxCodes();
             UINT newMax = 8;
 
-            // Act: Change MaxCodes control and send PSN_APPLY
-            SetDlgItemInt(hDlg, IDC_EDIT_MAXWIDTH, newMax, FALSE);
+            Assert::IsTrue(SetDlgItemInt(hDlg, IDC_EDIT_MAXWIDTH, newMax, FALSE) != FALSE);
 
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            page.Apply();
             Assert::AreEqual(newMax, CConfig::GetMaxCodes(),
                            L"MaxCodes should persist after PSN_APPLY");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetMaxCodes(originalMax);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         TEST_METHOD(IT07_04_AutoCompose_LoadChangeApplyVerify)
         {
-            // Arrange: Create dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            // Array 30 always enables AutoCompose. Array 40 accepts either value.
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY40_BIG5);
+            HWND hDlg = page.Open();
 
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (hDimeDll == NULL)
-            {
-                Logger::WriteMessage(L"DIME.dll not loaded - skipping dialog test");
-                // Skip test gracefully
-                return;
-            }
+            BOOL newValue = !CConfig::GetAutoCompose();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (hDlg == NULL)
-            {
-                FreeLibrary(hDimeDll);
-                // Skip test gracefully
-                return;
-            }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_AUTOCOMPOSE, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-            BOOL original = CConfig::GetAutoCompose();
-            BOOL newValue = !original;
-
-            // Act: Toggle AutoCompose checkbox and send PSN_APPLY
-            CheckDlgButton(hDlg, IDC_CHECKBOX_AUTOCOMPOSE, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetAutoCompose(),
                            L"AutoCompose should persist after PSN_APPLY");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetAutoCompose(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         TEST_METHOD(IT07_05_ClearOnBeep_LoadChangeApplyVerify)
         {
-            // Arrange: Create REAL dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetClearOnBeep();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_CLEAR_ONBEEP, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetClearOnBeep();
-            BOOL newValue = !original;
-
-            // Act: Toggle ClearOnBeep checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_CLEAR_ONBEEP, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetClearOnBeep(),
                            L"ClearOnBeep should persist after PSN_APPLY");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetClearOnBeep(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -231,107 +213,41 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_06_DoBeep_LoadChangeApplyVerify)
         {
-            // Arrange: Create REAL dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_DAYI);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_DAYI);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetDoBeep();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEP, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetDoBeep();
-            BOOL newValue = !original;
-
-            // Act: Toggle DoBeep checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEP, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetDoBeep(),
                            L"DoBeep should persist to DayiConfig.ini");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetDoBeep(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
         }
 
         TEST_METHOD(IT07_07_DoBeepNotify_LoadChangeApplyVerify)
         {
-            // Arrange: Create REAL dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_DAYI);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_DAYI);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetDoBeepNotify();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEPNOTIFY, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetDoBeepNotify();
-            BOOL newValue = !original;
-
-            // Act: Toggle checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEPNOTIFY, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetDoBeepNotify(),
                            L"DoBeepNotify should persist");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetDoBeepNotify(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
         }
 
         TEST_METHOD(IT07_08_DoBeepOnCandi_LoadChangeApplyVerify)
         {
-            // Arrange: Create REAL dialog
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_DAYI);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_DAYI);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetDoBeepOnCandi();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEP_CANDI, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetDoBeepOnCandi();
-            BOOL newValue = !original;
-
-            // Act: Toggle checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_DOBEEP_CANDI, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetDoBeepOnCandi(),
                            L"DoBeepOnCandi should persist");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetDoBeepOnCandi(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
         }
 
         // ====================================================================
@@ -340,19 +256,9 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_09_IMEShiftMode_AllValues_Persist)
         {
-            // From Config.cpp line 479-480: reads combo with CB_GETCURSEL
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            page.Open();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            IME_SHIFT_MODE original = CConfig::GetIMEShiftMode();
-
-            // Test ALL 4 valid enum values
             IME_SHIFT_MODE testValues[] = {
                 IME_SHIFT_MODE::IME_BOTH_SHIFT,
                 IME_SHIFT_MODE::IME_RIGHT_SHIFT_ONLY,
@@ -362,26 +268,12 @@ namespace DIMEIntegratedTests
 
             for (auto testValue : testValues)
             {
-                // Act: Change combo selection
-                HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_IME_SHIFT_MODE);
-                SendMessage(hwndCombo, CB_SETCURSEL, (WPARAM)testValue, 0);
+                page.Select(IDC_COMBO_IME_SHIFT_MODE, static_cast<WPARAM>(testValue));
 
-                PSHNOTIFY psh = {0};
-                psh.hdr.code = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                // Assert
-                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+                page.Apply();
                 Assert::IsTrue(CConfig::GetIMEShiftMode() == testValue,
                              L"IMEShiftMode should persist");
             }
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetIMEShiftMode(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -390,19 +282,9 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_10_DoubleSingleByteMode_AllValues_Persist)
         {
-            // From Config.cpp line 483-484: reads combo with CB_GETCURSEL
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            page.Open();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            DOUBLE_SINGLE_BYTE_MODE original = CConfig::GetDoubleSingleByteMode();
-
-            // Test ALL 3 valid enum values
             DOUBLE_SINGLE_BYTE_MODE testValues[] = {
                 DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE,
                 DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_SINGLE,
@@ -411,26 +293,12 @@ namespace DIMEIntegratedTests
 
             for (auto testValue : testValues)
             {
-                // Act: Change combo selection
-                HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_DOUBLE_SINGLE_BYTE);
-                SendMessage(hwndCombo, CB_SETCURSEL, (WPARAM)testValue, 0);
+                page.Select(IDC_COMBO_DOUBLE_SINGLE_BYTE, static_cast<WPARAM>(testValue));
 
-                PSHNOTIFY psh = {0};
-                psh.hdr.code = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                // Assert
-                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+                page.Apply();
                 Assert::IsTrue(CConfig::GetDoubleSingleByteMode() == testValue,
                              L"DoubleSingleByteMode should persist");
             }
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetDoubleSingleByteMode(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -439,19 +307,9 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_11_ArrayScope_AllValues_Persist)
         {
-            // From Config.cpp line 514-515: reads combo with CB_GETCURSEL
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            ARRAY_SCOPE original = CConfig::GetArrayScope();
-
-            // Test ALL 6 valid enum values from BaseStructure.h (including new ARRAY30_BIG5 = 5)
             ARRAY_SCOPE testValues[] = {
                 ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A,
                 ARRAY_SCOPE::ARRAY30_UNICODE_EXT_AB,
@@ -463,26 +321,18 @@ namespace DIMEIntegratedTests
 
             for (auto testValue : testValues)
             {
-                // Act: Change combo selection
                 HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_ARRAY_SCOPE);
-                SendMessage(hwndCombo, CB_SETCURSEL, (WPARAM)testValue, 0);
+                const LRESULT count = SendMessage(hwndCombo, CB_GETCOUNT, 0, 0);
+                LRESULT index = 0;
+                while (index < count && SendMessage(hwndCombo, CB_GETITEMDATA, index, 0) != static_cast<LRESULT>(testValue))
+                    ++index;
+                Assert::IsTrue(index < count);
+                page.Select(IDC_COMBO_ARRAY_SCOPE, index);
 
-                PSHNOTIFY psh = {0};
-                psh.hdr.code = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                // Assert
-                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+                page.Apply();
                 Assert::IsTrue(CConfig::GetArrayScope() == testValue,
                              L"ArrayScope should persist");
             }
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetArrayScope(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -495,43 +345,21 @@ namespace DIMEIntegratedTests
             //   index 0 = "完整字集" → _big5Filter = FALSE
             //   index 1 = "繁體中文" → _big5Filter = TRUE
             // Test with IME_MODE_DAYI as the representative non-Array mode.
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_DAYI);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
-
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetBig5Filter();
+            CommonPage page(IME_MODE::IME_MODE_DAYI);
+            page.Open();
 
             // -- Test index 1 → _big5Filter = TRUE --
-            HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_CHARSET_SCOPE);
-            SendMessage(hwndCombo, CB_SETCURSEL, 1, 0);
+            page.Select(IDC_COMBO_CHARSET_SCOPE, 1);
 
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Apply();
             Assert::IsTrue(CConfig::GetBig5Filter() == TRUE,
                 L"Big5Filter must be TRUE when charset combo index 1 is applied");
 
             // -- Test index 0 → _big5Filter = FALSE --
-            SendMessage(hwndCombo, CB_SETCURSEL, 0, 0);
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Select(IDC_COMBO_CHARSET_SCOPE, 0);
+            page.Apply();
             Assert::IsTrue(CConfig::GetBig5Filter() == FALSE,
                 L"Big5Filter must be FALSE when charset combo index 0 is applied");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetBig5Filter(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
         }
 
         // ====================================================================
@@ -540,19 +368,9 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_12_NumericPad_AllValues_Persist)
         {
-            // From Config.cpp line 487-488: reads combo with CB_GETCURSEL
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            page.Open();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            NUMERIC_PAD original = CConfig::GetNumericPad();
-
-            // Test ALL 3 valid values from BaseStructure.h
             NUMERIC_PAD testValues[] = {
                 NUMERIC_PAD::NUMERIC_PAD_NUMERIC,
                 NUMERIC_PAD::NUMERIC_PAD_NUMERIC_COMPOSITION,
@@ -561,26 +379,12 @@ namespace DIMEIntegratedTests
 
             for (auto testValue : testValues)
             {
-                // Act: Change combo selection
-                HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_NUMERIC_PAD);
-                SendMessage(hwndCombo, CB_SETCURSEL, (WPARAM)testValue, 0);
+                page.Select(IDC_COMBO_NUMERIC_PAD, static_cast<WPARAM>(testValue));
 
-                PSHNOTIFY psh = {0};
-                psh.hdr.code = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                // Assert
-                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+                page.Apply();
                 Assert::IsTrue(CConfig::GetNumericPad() == testValue,
                              L"NumericPad should persist");
             }
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetNumericPad(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -589,19 +393,9 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_13_PhoneticKeyboardLayout_AllValues_Persist)
         {
-            // From Config.cpp line 533-534: reads combo with CB_GETCURSEL
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_PHONETIC);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_PHONETIC);
+            page.Open();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
-
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            PHONETIC_KEYBOARD_LAYOUT original = CConfig::getPhoneticKeyboardLayout();
-
-            // Test ALL 2 valid enum values from BaseStructure.h
             PHONETIC_KEYBOARD_LAYOUT testValues[] = {
                 PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT,
                 PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT
@@ -609,26 +403,12 @@ namespace DIMEIntegratedTests
 
             for (auto testValue : testValues)
             {
-                // Act: Change combo selection
-                HWND hwndCombo = GetDlgItem(hDlg, IDC_COMBO_PHONETIC_KEYBOARD);
-                SendMessage(hwndCombo, CB_SETCURSEL, (WPARAM)testValue, 0);
+                page.Select(IDC_COMBO_PHONETIC_KEYBOARD, static_cast<WPARAM>(testValue));
 
-                PSHNOTIFY psh = {0};
-                psh.hdr.code = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                // Assert
-                CConfig::LoadConfig(IME_MODE::IME_MODE_PHONETIC);
+                page.Apply();
                 Assert::IsTrue(CConfig::getPhoneticKeyboardLayout() == testValue,
                              L"PhoneticKeyboardLayout should persist");
             }
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::setPhoneticKeyboardLayout(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_PHONETIC, FALSE);
         }
 
         // ====================================================================
@@ -637,37 +417,15 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_14_MakePhrase_LoadChangeApplyVerify)
         {
-            // From Config.cpp line 440: reads checkbox
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_DAYI);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_DAYI);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetMakePhrase();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_PHRASE, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetMakePhrase();
-            BOOL newValue = !original;
-
-            // Act: Toggle MakePhrase checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_PHRASE, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetMakePhrase(),
                            L"MakePhrase should persist to DayiConfig.ini");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetMakePhrase(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
         }
 
         // ====================================================================
@@ -676,37 +434,15 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT07_15_ShowNotifyDesktop_LoadChangeApplyVerify)
         {
-            // From Config.cpp line 443: reads checkbox
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not loaded"); return; }
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
+            BOOL newValue = !CConfig::GetShowNotifyDesktop();
 
-            HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                                         CConfig::CommonPropertyPageWndProc, 0);
-            if (!hDlg) { FreeLibrary(hDimeDll); return; }
+            Assert::IsTrue(CheckDlgButton(hDlg, IDC_CHECKBOX_SHOWNOTIFY, newValue ? BST_CHECKED : BST_UNCHECKED) != FALSE);
 
-            SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-            BOOL original = CConfig::GetShowNotifyDesktop();
-            BOOL newValue = !original;
-
-            // Act: Toggle ShowNotify checkbox
-            CheckDlgButton(hDlg, IDC_CHECKBOX_SHOWNOTIFY, newValue ? BST_CHECKED : BST_UNCHECKED);
-
-            PSHNOTIFY psh = {0};
-            psh.hdr.code = PSN_APPLY;
-            psh.hdr.hwndFrom = hDlg;
-            SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-            // Assert
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            page.Apply();
             Assert::AreEqual(newValue, CConfig::GetShowNotifyDesktop(),
                            L"ShowNotifyDesktop should persist");
-
-            // Cleanup
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            CConfig::SetShowNotifyDesktop(original);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
         }
 
         // ====================================================================
@@ -715,223 +451,103 @@ namespace DIMEIntegratedTests
 
         TEST_METHOD(IT_CM_01_ColorModeCombo_InitialisesWithSavedValue)
         {
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            IME_COLOR_MODE savedMode = CConfig::GetColorMode();
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
 
-            // Arrange: persist DARK mode then reload so in-memory == DARK
             CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_DARK);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
-            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
 
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not available\n"); goto cleanup_mode_01; }
-
-            {
-                HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                    CConfig::CommonPropertyPageWndProc, 0);
-                if (!hDlg) { FreeLibrary(hDimeDll); goto cleanup_mode_01; }
-
-                SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-                HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
-                Assert::IsNotNull(hCombo, L"IDC_COMBO_COLOR_MODE must exist in dialog");
-
-                int sel = (int)SendMessage(hCombo, CB_GETCURSEL, 0, 0);
-                Assert::AreEqual(
-                    static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_DARK), sel,
-                    L"Combo selection must reflect the saved DARK mode (index 2)");
-
-                DestroyWindow(hDlg);
-                FreeLibrary(hDimeDll);
-            }
-
-        cleanup_mode_01:
-            CConfig::SetColorMode(savedMode);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
+            HWND hDlg = page.Open();
+            HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
+            Assert::IsNotNull(hCombo, L"IDC_COMBO_COLOR_MODE must exist in dialog");
+            Assert::AreEqual(static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_DARK),
+                static_cast<int>(SendMessage(hCombo, CB_GETCURSEL, 0, 0)),
+                L"Combo selection must reflect the saved DARK mode (index 2)");
         }
-
-        // ====================================================================
-        // IT-CM-02: Color boxes enabled only when CUSTOM mode is active
-        // ====================================================================
 
         TEST_METHOD(IT_CM_02_ColorBoxes_DisabledUnlessCustomMode)
         {
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            IME_COLOR_MODE savedMode = CConfig::GetColorMode();
-            CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_LIGHT);
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM);
+            HWND hDlg = page.Open();
 
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not available\n"); goto cleanup_mode_02; }
-
+            // Keep the original test name. All three independent palettes are editable.
+            auto checkBoxes = [hDlg](bool editable)
             {
-                HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                    CConfig::CommonPropertyPageWndProc, 0);
-                if (!hDlg) { FreeLibrary(hDimeDll); goto cleanup_mode_02; }
-
-                SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-                const int colorBoxIds[] = {
-                    IDC_COL_BG, IDC_COL_FR, IDC_COL_NU,
-                    IDC_COL_PHRASE, IDC_COL_SEBG, IDC_COL_SEFR
-                };
-
-                // In LIGHT mode all 6 colour boxes must be disabled
-                for (int id : colorBoxIds)
+                const int ids[] = { IDC_COL_BG, IDC_COL_FR, IDC_COL_NU,
+                    IDC_COL_PHRASE, IDC_COL_SEBG, IDC_COL_SEFR };
+                for (int id : ids)
                 {
-                    HWND hBox = GetDlgItem(hDlg, id);
-                    if (hBox)
-                        Assert::IsFalse(IsWindowEnabled(hBox) != FALSE,
-                            L"Colour box must be disabled in LIGHT mode");
+                    HWND box = GetDlgItem(hDlg, id);
+                    Assert::IsNotNull(box);
+                    Assert::AreEqual(editable, IsWindowEnabled(box) != FALSE);
                 }
-
-                // Switch combo to CUSTOM and verify boxes become enabled
-                HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
-                if (hCombo)
-                {
-                    SendMessage(hCombo, CB_SETCURSEL,
-                        static_cast<WPARAM>(IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM), 0);
-                    SendMessage(hDlg, WM_COMMAND,
-                        MAKEWPARAM(IDC_COMBO_COLOR_MODE, CBN_SELCHANGE), (LPARAM)hCombo);
-
-                    for (int id : colorBoxIds)
-                    {
-                        HWND hBox = GetDlgItem(hDlg, id);
-                        if (hBox)
-                            Assert::IsTrue(IsWindowEnabled(hBox) != FALSE,
-                                L"Colour box must be enabled in CUSTOM mode");
-                    }
-                }
-
-                DestroyWindow(hDlg);
-                FreeLibrary(hDimeDll);
+            };
+            checkBoxes(false);
+            for (auto mode : { IME_COLOR_MODE::IME_COLOR_MODE_LIGHT,
+                               IME_COLOR_MODE::IME_COLOR_MODE_DARK,
+                               IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM })
+            {
+                page.Select(IDC_COMBO_COLOR_MODE, static_cast<WPARAM>(mode));
+                checkBoxes(true);
             }
-
-        cleanup_mode_02:
-            CConfig::SetColorMode(savedMode);
+            page.Select(IDC_COMBO_COLOR_MODE, static_cast<WPARAM>(IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM));
+            checkBoxes(false);
         }
-
-        // ====================================================================
-        // IT-CM-03: PSN_APPLY persists the combo-selected colour mode to disk
-        // ====================================================================
 
         TEST_METHOD(IT_CM_03_PSN_Apply_PersistsColorMode)
         {
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            IME_COLOR_MODE savedMode = CConfig::GetColorMode();
-
-            // Start from SYSTEM on disk
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
             CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
-
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not available\n"); goto cleanup_mode_03; }
-
-            {
-                HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                    CConfig::CommonPropertyPageWndProc, 0);
-                if (!hDlg) { FreeLibrary(hDimeDll); goto cleanup_mode_03; }
-
-                SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-                // Change combo selection to DARK
-                HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
-                if (hCombo)
-                {
-                    SendMessage(hCombo, CB_SETCURSEL,
-                        static_cast<WPARAM>(IME_COLOR_MODE::IME_COLOR_MODE_DARK), 0);
-                    SendMessage(hDlg, WM_COMMAND,
-                        MAKEWPARAM(IDC_COMBO_COLOR_MODE, CBN_SELCHANGE), (LPARAM)hCombo);
-                }
-
-                // Simulate PSN_APPLY
-                PSHNOTIFY psh = {0};
-                psh.hdr.code     = PSN_APPLY;
-                psh.hdr.hwndFrom = hDlg;
-                SendMessage(hDlg, WM_NOTIFY, 0, (LPARAM)&psh);
-
-                DestroyWindow(hDlg);
-                FreeLibrary(hDimeDll);
-
-                // Reload from disk and verify DARK was persisted
-                CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM); // perturb
-                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
-                Assert::AreEqual(
-                    static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_DARK),
-                    static_cast<int>(CConfig::GetColorMode()),
-                    L"DARK mode must be persisted to disk after PSN_APPLY");
-            }
-
-        cleanup_mode_03:
-            CConfig::SetColorMode(savedMode);
-            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
+            page.Open();
+            page.Select(IDC_COMBO_COLOR_MODE, static_cast<WPARAM>(IME_COLOR_MODE::IME_COLOR_MODE_DARK));
+            page.Apply();
+            Assert::AreEqual(
+                static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_DARK),
+                static_cast<int>(CConfig::GetColorMode()),
+                L"DARK mode must be persisted to disk after PSN_APPLY");
         }
-
-        // ====================================================================
-        // IT-CM-04: Restore Default resets only the current palette; combo unchanged
-        // ====================================================================
 
         TEST_METHOD(IT_CM_04_RestoreDefault_ResetsCurrentPaletteOnly)
         {
-            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
-            IME_COLOR_MODE savedMode = CConfig::GetColorMode();
-            COLORREF savedItemColor = CConfig::GetItemColor();
+            CommonPage page(IME_MODE::IME_MODE_ARRAY);
             CConfig::SetColorMode(IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM);
-            // Dirty the custom palette so we can verify reset
             CConfig::SetItemColor(0x123456);
+            HWND hDlg = page.Open();
 
-            HMODULE hDimeDll = LoadLibrary(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not available\n"); goto cleanup_mode_04; }
+            Assert::AreEqual(static_cast<DWORD>(0x123456), CConfig::GetItemColor());
 
+            // Click Restore Default
+            HWND hBtn = GetDlgItem(hDlg, IDC_BUTTON_RESTOREDEFAULT);
+            Assert::IsNotNull(hBtn);
+            SendMessage(hDlg, WM_COMMAND,
+                MAKEWPARAM(IDC_BUTTON_RESTOREDEFAULT, BN_CLICKED), (LPARAM)hBtn);
+
+            // Combo must still show CUSTOM — not reset to SYSTEM
+            HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
+            Assert::IsNotNull(hCombo);
+            IME_COLOR_MODE mode = CConfig::GetComboSelectedMode(hCombo);
+            Assert::AreEqual(
+                static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM),
+                static_cast<int>(mode),
+                L"Combo must remain CUSTOM after Restore Default");
+
+            // Colour boxes must remain enabled (CUSTOM mode keeps them enabled)
+            const int colorBoxIds[] = {
+                IDC_COL_BG, IDC_COL_FR, IDC_COL_NU,
+                IDC_COL_PHRASE, IDC_COL_SEBG, IDC_COL_SEFR
+            };
+            for (int id : colorBoxIds)
             {
-                HWND hDlg = CreateDialogParam(hDimeDll, MAKEINTRESOURCE(IDD_DIALOG_COMMON), NULL,
-                    CConfig::CommonPropertyPageWndProc, 0);
-                if (!hDlg) { FreeLibrary(hDimeDll); goto cleanup_mode_04; }
-
-                SendMessage(hDlg, WM_INITDIALOG, 0, 0);
-
-                // Click Restore Default
-                HWND hBtn = GetDlgItem(hDlg, IDC_BUTTON_RESTOREDEFAULT);
-                if (hBtn)
-                    SendMessage(hDlg, WM_COMMAND,
-                        MAKEWPARAM(IDC_BUTTON_RESTOREDEFAULT, BN_CLICKED), (LPARAM)hBtn);
-
-                // Combo must still show CUSTOM — not reset to SYSTEM
-                HWND hCombo = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
-                if (hCombo)
-                {
-                    IME_COLOR_MODE mode = CConfig::GetComboSelectedMode(hCombo);
-                    Assert::AreEqual(
-                        static_cast<int>(IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM),
-                        static_cast<int>(mode),
-                        L"Combo must remain CUSTOM after Restore Default");
-                }
-
-                // Colour boxes must remain enabled (CUSTOM mode keeps them enabled)
-                const int colorBoxIds[] = {
-                    IDC_COL_BG, IDC_COL_FR, IDC_COL_NU,
-                    IDC_COL_PHRASE, IDC_COL_SEBG, IDC_COL_SEFR
-                };
-                for (int id : colorBoxIds)
-                {
-                    HWND hBox = GetDlgItem(hDlg, id);
-                    if (hBox)
-                        Assert::IsTrue(IsWindowEnabled(hBox) != FALSE,
-                            L"Colour boxes must remain enabled in CUSTOM mode after Restore Default");
-                }
-
-                // Custom item color must be back to factory default
-                Assert::AreEqual(
-                    static_cast<DWORD>(CANDWND_ITEM_COLOR),
-                    static_cast<DWORD>(CConfig::GetItemColor()),
-                    L"Custom item color must be reset to factory default");
-
-                DestroyWindow(hDlg);
-                FreeLibrary(hDimeDll);
+                HWND hBox = GetDlgItem(hDlg, id);
+                Assert::IsNotNull(hBox);
+                Assert::IsTrue(IsWindowEnabled(hBox) != FALSE,
+                    L"Colour boxes must remain enabled in CUSTOM mode after Restore Default");
             }
 
-        cleanup_mode_04:
-            CConfig::SetItemColor(savedItemColor);
-            CConfig::SetColorMode(savedMode);
+            // Custom item color must be back to factory default
+            Assert::AreEqual(
+                static_cast<DWORD>(CANDWND_ITEM_COLOR),
+                static_cast<DWORD>(CConfig::GetItemColor()),
+                L"Custom item color must be reset to factory default");
         }
     };
 
@@ -1157,52 +773,13 @@ namespace DIMEIntegratedTests
         // ------------------------------------------------------------------
         TEST_METHOD(IT_CV_09_WM_THEMECHANGED_UpdatesDarkThemeFlag)
         {
-            // Use the Common page dialog (simpler setup than Dictionary page)
-            // to test that WM_THEMECHANGED in CommonPropertyPageWndProc
-            // re-reads IsSystemDarkTheme() and stores it in pCtx->isDarkTheme.
-            HMODULE hDimeDll = LoadLibraryW(L"DIME.dll");
-            if (!hDimeDll) { Logger::WriteMessage(L"Skip: DIME.dll not available"); return; }
-
-            DialogContext* pCtx = new DialogContext();
-            pCtx->imeMode  = IME_MODE::IME_MODE_ARRAY;
-            pCtx->maxCodes = 4;
-
-            // Deliberately set isDarkTheme to the *opposite* of the real theme
-            // so we can detect the update.
-            bool realTheme = CConfig::IsSystemDarkTheme();
+            SettingsDialogIntegrationTest::CommonPage page(IME_MODE::IME_MODE_ARRAY);
+            HWND hDlg = page.Open();
+            auto* pCtx = reinterpret_cast<DialogContext*>(GetWindowLongPtrW(hDlg, GWLP_USERDATA));
+            const bool realTheme = CConfig::IsSystemDarkTheme();
             pCtx->isDarkTheme = !realTheme;
-
-            // Inject pCtx via GWLP_USERDATA on a test window that uses
-            // CommonPropertyPageWndProc as its dialog proc.
-            HWND hDlg = CreateDialogParamW(hDimeDll,
-                MAKEINTRESOURCE(IDD_DIALOG_COMMON), nullptr,
-                CConfig::CommonPropertyPageWndProc, 0);
-
-            if (!hDlg)
-            {
-                Logger::WriteMessage(L"Skip: could not create common dialog");
-                delete pCtx;
-                FreeLibrary(hDimeDll);
-                return;
-            }
-
-            // Override GWLP_USERDATA with our test context
-            pCtx->isDarkTheme = !realTheme;
-            SetWindowLongPtr(hDlg, GWLP_USERDATA, (LONG_PTR)pCtx);
-
-            // Send WM_THEMECHANGED — should call IsSystemDarkTheme() and update pCtx
             SendMessage(hDlg, WM_THEMECHANGED, 0, 0);
-
-            // Verify isDarkTheme now matches the real system theme
-            bool updated = pCtx->isDarkTheme;
-
-            // Clean up before asserting (avoid leaking on failure)
-            SetWindowLongPtr(hDlg, GWLP_USERDATA, 0);
-            DestroyWindow(hDlg);
-            FreeLibrary(hDimeDll);
-            if (pCtx->hBrushBackground) { DeleteObject(pCtx->hBrushBackground); }
-            if (pCtx->hBrushEditControl) { DeleteObject(pCtx->hBrushEditControl); }
-            delete pCtx;
+            const bool updated = pCtx->isDarkTheme;
 
             Assert::AreEqual(realTheme, updated,
                 L"WM_THEMECHANGED should update isDarkTheme to match system theme");
