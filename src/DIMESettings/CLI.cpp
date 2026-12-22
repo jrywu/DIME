@@ -45,6 +45,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"ArrayNotifySP",                BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArraySingleQuoteCustomPhrase", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArrayAutoCommit", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
+    { L"FullCodeAutoCommit",           BOOL_T,   0,   1,   CLI_MASK_GENERIC   },
     { L"Big5Filter",                   INT_T,    0,   3,   CLI_MASK_NOT_ARRAY },
     // Integer / enum keys
     { L"MaxCodes",                     INT_T,    1,  20,   CLI_MASK_ALL       },
@@ -225,6 +226,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArraySingleQuoteCustomPhrase() ? 1 : 0);
     else if (_wcsicmp(n, L"ArrayAutoCommit") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayAutoCommit() ? 1 : 0);
+    else if (_wcsicmp(n, L"FullCodeAutoCommit") == 0)
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetFullCodeAutoCommit() ? 1 : 0);
     else if (_wcsicmp(n, L"Big5Filter") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::StoredCharsetScope(CConfig::GetIMEMode()));
     // --- Integer / enum ---
@@ -374,6 +377,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"ArrayNotifySP") == 0)            CConfig::SetArrayNotifySP((BOOL)v);
         else if (_wcsicmp(n, L"ArraySingleQuoteCustomPhrase") == 0) CConfig::SetArraySingleQuoteCustomPhrase((BOOL)v);
         else if (_wcsicmp(n, L"ArrayAutoCommit") == 0) CConfig::SetArrayAutoCommit((BOOL)v);
+        else if (_wcsicmp(n, L"FullCodeAutoCommit") == 0)       CConfig::SetFullCodeAutoCommit((BOOL)v);
         else if (_wcsicmp(n, L"Big5Filter") == 0)               CConfig::LoadCharsetScope(CConfig::GetIMEMode(), (int)v);
         else if (_wcsicmp(n, L"MaxCodes") == 0)                 CConfig::SetMaxCodes((UINT)v);
         else if (_wcsicmp(n, L"FontSize") == 0)                 CConfig::SetFontSize((UINT)v);

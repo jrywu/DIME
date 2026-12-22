@@ -89,6 +89,7 @@ BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
 BOOL CConfig::_arrayAutoCommit = FALSE;
+BOOL CConfig::_fullCodeAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
@@ -474,6 +475,11 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 				fwprintf_s(fp, L"ArraySingleQuoteCustomPhrase = %d\n", _arraySingleQuoteCustomPhrase ? 1 : 0);
 			}
 
+			if (imeMode == IME_MODE::IME_MODE_GENERIC)
+			{
+				fwprintf_s(fp, L"FullCodeAutoCommit = %d\n", _fullCodeAutoCommit ? 1 : 0);
+			}
+
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 			{
 				fwprintf_s(fp, L"PhoneticKeyboardLayout = %d\n", _phoneticKeyboardLayout);
@@ -566,6 +572,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	_smartBufferMode = 2;
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
+	_fullCodeAutoCommit = FALSE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)
 	{

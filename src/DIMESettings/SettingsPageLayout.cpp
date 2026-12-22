@@ -67,6 +67,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_ARRAY_NOTIFY_SP,       RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"特別碼提示",           nullptr,                                SM_MODE_ARRAY,     false, L'\xE7E7' },
     { CTRL_ARRAY_SINGLE_QUOTE,    RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"以'鍵查詢自建詞庫",    nullptr,                                SM_MODE_ARRAY,     false, L'\xE848' },
     { CTRL_ARRAY_AUTO_COMMIT,    RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打滿四碼自動上字",    nullptr,                                SM_MODE_ARRAY,     false, L'\xE8FB' },
+    { CTRL_FULL_CODE_AUTO_COMMIT, RowType::Toggle,  RowAction::ToggleValue, CTRL_NONE, 0, L"滿碼自動上字",        L"打滿碼表的最長字碼時自動查字。只有一個候選字時直接上字。", SM_MODE_GENERIC, false, L'\xE8FB' },
 };
 
 // ============================================================================
