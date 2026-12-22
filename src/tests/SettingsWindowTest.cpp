@@ -344,10 +344,9 @@ namespace DIMEIntegratedTests
                 return data->totalContentHeight - static_cast<int>(ShownRows().size()) * Pitch();
             }
 
-            void Picture(const wchar_t* name)
+            // Draw the window into a bitmap. The caller deletes the bitmap.
+            HBITMAP Capture() const
             {
-                WCHAR folder[MAX_PATH] = {};
-                if (!GetEnvironmentVariableW(L"DIME_TEST_PICTURE_DIR", folder, MAX_PATH)) return;
                 RedrawWindow(main, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
                 Sleep(200);
                 RECT rc = {};
@@ -358,6 +357,16 @@ namespace DIMEIntegratedTests
                 HGDIOBJ previous = SelectObject(memory, bitmap);
                 PrintWindow(main, memory, 2);   // PW_RENDERFULLCONTENT
                 SelectObject(memory, previous);
+                DeleteDC(memory);
+                ReleaseDC(nullptr, screen);
+                return bitmap;
+            }
+
+            void Picture(const wchar_t* name)
+            {
+                WCHAR folder[MAX_PATH] = {};
+                if (!GetEnvironmentVariableW(L"DIME_TEST_PICTURE_DIR", folder, MAX_PATH)) return;
+                HBITMAP bitmap = Capture();
                 {
                     const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
                     Gdiplus::Bitmap image(bitmap, nullptr);
@@ -366,8 +375,78 @@ namespace DIMEIntegratedTests
                     Assert::IsTrue(image.Save(path, &png) == Gdiplus::Ok, path);
                 }
                 DeleteObject(bitmap);
+            }
+
+            // Check the drawn labels of the combo box and edit rows. A label must end before its control, must
+            // stay inside its row, and must use a second line only when one line is too short.
+            // Returns the number of labels with two lines.
+            int CheckLabels()
+            {
+                Scroll(false);
+                int wrapped = 0;
+                for (const auto row : ShownRows())
+                {
+                    if (row->type != RowType::ComboBox && row->type != RowType::Edit) continue;
+                    // Bring the whole row into view.
+                    RECT control = {}, client = {};
+                    GetClientRect(content, &client);
+                    for (int i = 0; i < 80; ++i)
+                    {
+                        GetWindowRect(Control(row->id), &control);
+                        MapWindowPoints(nullptr, content, reinterpret_cast<POINT*>(&control), 2);
+                        if (control.bottom + S(g_geo.childRowH) / 2 < client.bottom) break;
+                        SendMessageW(content, WM_VSCROLL, SB_LINEDOWN, 0);
+                    }
+
+                    HDC dc = GetDC(content);
+                    const HGDIOBJ font = SelectObject(dc, data->hFontBody);
+                    SIZE text = {};
+                    GetTextExtentPoint32W(dc, row->label, static_cast<int>(wcslen(row->label)), &text);
+                    SelectObject(dc, font);
+                    ReleaseDC(content, dc);
+
+                    const int left = S(g_geo.contentMargin + g_geo.rowIconPadLeft + 2 * (g_geo.rowIconSize + g_geo.rowIconGap));
+                    const int middle = control.top + S(g_geo.ctrlHeight) / 2, half = S(g_geo.childRowH) / 2 - 1;
+                    const RECT ink = Ink({ left - S(2), middle - half, control.left, middle + half });
+                    Assert::IsTrue(ink.right > ink.left, row->label);
+                    Assert::IsTrue(ink.right <= control.left - S(4), row->label);
+                    Assert::IsTrue(ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2), row->label);
+                    const bool two = ink.bottom - ink.top > text.cy * 5 / 4;
+                    Assert::AreEqual(text.cx > control.left - S(g_geo.rowLabelGap) - left, two, row->label);
+                    wrapped += two;
+                }
+                return wrapped;
+            }
+
+        private:
+            // The bounds of the drawn pixels in a card area, in content coordinates.
+            RECT Ink(RECT area) const
+            {
+                RECT frame = {};
+                GetWindowRect(main, &frame);
+                POINT origin = {};
+                ClientToScreen(content, &origin);
+                const int dx = origin.x - frame.left, dy = origin.y - frame.top;
+                HBITMAP bitmap = Capture();
+                HDC memory = CreateCompatibleDC(nullptr);
+                const HGDIOBJ previous = SelectObject(memory, bitmap);
+                const COLORREF back = data->theme.cardBg;
+                RECT ink = { area.right, area.bottom, area.left, area.top };
+                for (int y = area.top; y < area.bottom; ++y)
+                    for (int x = area.left; x < area.right; ++x)
+                    {
+                        const COLORREF pixel = GetPixel(memory, x + dx, y + dy);
+                        if (abs(GetRValue(pixel) - GetRValue(back)) + abs(GetGValue(pixel) - GetGValue(back)) +
+                            abs(GetBValue(pixel) - GetBValue(back)) < 90) continue;
+                        ink.left = min(ink.left, x);
+                        ink.right = max(ink.right, x + 1);
+                        ink.top = min(ink.top, y);
+                        ink.bottom = max(ink.bottom, y + 1);
+                    }
+                SelectObject(memory, previous);
                 DeleteDC(memory);
-                ReleaseDC(nullptr, screen);
+                DeleteObject(bitmap);
+                return ink;
             }
         };
 
@@ -445,6 +524,10 @@ namespace DIMEIntegratedTests
         TEST_METHOD(HiddenRows_Dpi150) { CheckDpi(144); }
         TEST_METHOD(HiddenRows_Dpi200) { CheckDpi(192); }
 
+        TEST_METHOD(RowLabels_Dpi100) { CheckRowLabels(96); }
+        TEST_METHOD(RowLabels_Dpi150) { CheckRowLabels(144); }
+        TEST_METHOD(RowLabels_Dpi200) { CheckRowLabels(192); }
+
         TEST_METHOD(HiddenRows_DarkMode)
         {
             if (Skip()) return;
@@ -495,6 +578,29 @@ namespace DIMEIntegratedTests
         }
 
     private:
+        // The labels of the two Shift rows are longer than the space beside the combo box in a narrow window.
+        static void CheckRowLabels(UINT dpi)
+        {
+            if (Skip()) return;
+            const auto name = L"labels-dpi" + std::to_wstring(MulDiv(dpi, 100, 96));
+            Window window(dpi, false, 900, 700);
+            for (int width : { 900, 820, g_geo.windowMinW })
+            {
+                window.Resize(width, 700);
+                window.Picture((name + L"-width" + std::to_wstring(width)).c_str());
+            }
+            window.Resize(900, 700);
+            Assert::AreEqual(0, window.CheckLabels(), L"one line at the default width");
+
+            window.Resize(820, 700);
+            Assert::IsFalse(window.data->sidebarNarrowMode, L"the sidebar is visible");
+            Assert::AreEqual(2, window.CheckLabels(), L"two long labels with the sidebar");
+
+            window.Resize(g_geo.windowMinW, 700);
+            Assert::IsTrue(window.data->sidebarNarrowMode, L"no sidebar");
+            Assert::AreEqual(2, window.CheckLabels(), L"two long labels at the minimum width");
+        }
+
         static void CheckDpi(UINT dpi)
         {
             if (Skip()) return;

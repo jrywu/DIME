@@ -1804,7 +1804,22 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
             StringCchPrintfW(preview, 128, L"%s  —  %s, %upt", lr.label, wd->snapshot.fontFaceName, wd->snapshot.fontSize);
             DrawTextW(hdc, preview, -1, &rcL, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
         } else {
-            DrawTextW(hdc, lr.label, -1, &rcL, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+            UINT format = DT_SINGLELINE | DT_LEFT | DT_VCENTER;
+            // 下拉選單和輸入框會遮住標籤。標籤在控制項左側放不下時換行，並垂直置中。
+            if (!lr.description && (lr.type == RowType::ComboBox || lr.type == RowType::Edit)) {
+                int controlW = lr.type == RowType::ComboBox ? g_geo.comboWidth : g_geo.editWidth;
+                int labelRight = ctrlRightEdge - ScaleForDpi(controlW, dpi) - ScaleForDpi(g_geo.rowLabelGap, dpi);
+                SIZE text = {};
+                GetTextExtentPoint32W(hdc, lr.label, (int)wcslen(lr.label), &text);
+                if (labelRight > labelLeft && text.cx > labelRight - labelLeft) {
+                    RECT rcText = { 0, 0, labelRight - labelLeft, 0 };
+                    int textH = DrawTextW(hdc, lr.label, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_LEFT);
+                    int textTop = curY + (thisH - textH) / 2;
+                    rcL = { labelLeft, textTop, labelRight, textTop + textH };
+                    format = DT_WORDBREAK | DT_LEFT;
+                }
+            }
+            DrawTextW(hdc, lr.label, -1, &rcL, format);
         }
 
         if (lr.description) {
