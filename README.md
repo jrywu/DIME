@@ -354,6 +354,7 @@ Shift+數字鍵的輸出對照：
 | 注音輸入法 | 注音輸入法的所有設定 |
 | 自建輸入法 | 自建 .cin 碼表輸入法的所有設定 |
 | 自定碼表 | 載入或更新各輸入法主碼表及額外碼表 |
+| 備份與還原 | 備份或還原個人詞庫、學習紀錄、自訂碼表和設定 |
 
 ### 設定頁面結構
 
@@ -600,7 +601,7 @@ usa 美國
 
 ### 自定碼表
 
-側邊欄最下方的「自定碼表」頁面可載入或更新各輸入法的主碼表及額外碼表：
+側邊欄的「自定碼表」頁面可載入或更新各輸入法的主碼表及額外碼表：
 
 ![自定碼表頁面](docs/NewSettings_LoadTables.png)
 
@@ -614,6 +615,26 @@ usa 美國
 | 聯想詞彙表 | 載入所有輸入法共用的聯想詞彙表 |
 
 > **自訂碼表提示：** 若要客製化碼表內容，可直接編輯內建的 .cin 檔案（位於 `%ProgramFiles%\DIME\` 目錄），編輯存檔後點選對應按鈕重新載入即可生效。碼表格式請參考[自訂碼表格式](#自訂碼表格式-cin)說明。
+
+### 備份與還原
+
+「備份與還原」頁面可將個人資料存成一個 `.limedb` 檔案，並在同一部或另一部 Windows 電腦還原：
+
+![備份與還原頁面](docs/NewSettings_Backup.png)
+
+備份檔包含：
+
+- 個人詞庫 `lime.db`，包括學習紀錄和手動新增的詞。
+- 四種輸入法的設定。
+- 您載入的碼表和自建詞庫。DIME 隨附的碼表和 Windows 內建的碼表檔案不在備份檔中。
+
+> **備份檔未加密，並包含您輸入過的詞語。請存放在安全的位置。**
+
+還原時，DIME 先檢查備份檔，再列出內容並請您確認。還原會取代目前的個人詞庫，以及備份檔中的設定和碼表。備份檔沒有的自訂碼表會保留。還原後，DIME 會分別列出個人詞庫、碼表和設定的結果。
+
+DIME 在還原前自動備份目前的資料，存為 `%LOCALAPPDATA%\DIME\BeforeRestore.limedb`，只保留最近一份。若要取消這次還原，請還原這個檔案。
+
+還原期間可以繼續輸入文字。還原前尚未寫入的學習紀錄會捨棄。新版 DIME 建立的備份檔不能用舊版 DIME 還原。
 
 ### 深色模式
 
@@ -849,7 +870,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 
 ### 智慧選字的個人詞庫
 
-在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
+在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](#備份與還原)。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
 
 v1.3.730 及更早版本的檔名是 `Phrase.db`。升級後，安裝程式將個人詞庫改名為 `lime.db`，內容和學習紀錄不變。安裝時已登入的使用者，在下次登入 Windows 時完成改名。改名完成前，DIME 沿用 `Phrase.db`。若 `lime.db` 已存在，安裝程式不覆寫它。
 
@@ -1071,11 +1092,13 @@ $dime = "$env:ProgramFiles\DIME\DIMESettings.exe"
 & $dime --mode dayi --set FontSize 16 --set ColorMode 2 # Change settings
 & $dime --mode array --reset                            # Reset to defaults
 & $dime --mode generic --load-main "$env:USERPROFILE\Documents\my.cin"  # Load dictionary
+& $dime --backup "$env:USERPROFILE\Documents\dime.limedb"   # Back up the data of the user
+& $dime --restore "$env:USERPROFILE\Documents\dime.limedb"  # Restore without a question
 ```
 
 All switches, mode names, key names, and table names are case-insensitive.
 
-Exit codes: 0=success, 1=invalid argument, 2=I/O error, 3=key not applicable to mode.
+Exit codes: 0=success, 1=invalid argument, 2=I/O error, 3=key not applicable to mode, or backup file not accepted.
 
 ### Loading .cin Dictionaries
 

@@ -155,6 +155,57 @@ DIMESettings.exe --mode array --load-array ext-b
 
 ---
 
+### `--backup <file>`
+Write the phrase database, the settings, and the tables of the user to one `.limedb` file. The command replaces an existing file. No `--mode` is required.
+
+```
+DIMESettings.exe --backup "D:\backup\dime.limedb"
+```
+
+The file is not encrypted. It contains words that the user typed. The backup does not contain the tables that DIME or Windows supplies.
+
+---
+
+### `--restore <file>`
+Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data to `%LOCALAPPDATA%\DIME\BeforeRestore.limedb` and restores the database, the tables, and the settings. No `--mode` is required.
+
+```
+DIMESettings.exe --restore "D:\backup\dime.limedb" --json
+```
+
+`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`.
+
+```
+safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore.limedb
+database=done databases/dime.db
+table=done tables/Generic.cin
+settings=done preferences/windows/DayiConfig.ini
+table=kept tables/Phone.cin
+result=ok
+```
+
+| Status | Meaning |
+|--------|---------|
+| `done` | The item is in the backup, or the restore was successful. |
+| `failed` | The restore of this file failed. The other items are complete. |
+| `kept` | A table of the user is not in the backup. It stays. |
+| `ignored` | This version does not know the file in the backup. |
+| `supplied` | DIME supplies this table. It is not in the backup. |
+| `absent` | The computer has no data for a safety backup. |
+
+| Result | Exit code |
+|--------|-----------|
+| `ok` | 0 |
+| `live-file` | 1 |
+| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `internal-error` | 2 |
+| `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
+
+Except for `incomplete`, an error means that the live database, tables, and settings did not change.
+
+A build without the Rust core has no backup and restore. The two commands then return exit code 1.
+
+---
+
 ### `--list-modes`
 Print the four available IME modes. No `--mode` needed.
 
@@ -178,7 +229,7 @@ DIMESettings.exe --mode phonetic --list-keys
 ---
 
 ### `--json`
-Optional flag on any read command (`--get`, `--get-all`, `--list-keys`). Output is a single JSON object.
+Optional flag on any read command (`--get`, `--get-all`, `--list-keys`), `--backup`, and `--restore`. Output is a single JSON object.
 
 ---
 
@@ -300,7 +351,7 @@ DIMESettings.exe --mode array --set ColorMode 3 --set ItemColor 0xFFFFFF --set I
 | 0 | Success |
 | 1 | Invalid argument or unknown key/value |
 | 2 | I/O error (config file read/write failed) |
-| 3 | Key not applicable to the selected mode |
+| 3 | Key not applicable to the selected mode, or the file for `--restore` is not accepted |
 
 ---
 

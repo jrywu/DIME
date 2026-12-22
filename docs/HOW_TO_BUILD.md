@@ -210,6 +210,14 @@ function Build-DimeTarget($Target, $Platform, $Configuration = 'Release') {
 
 `Build-DimeTarget` uses `DimeRustSession=true` to build the Rust core. A normal Visual Studio build and an MSBuild command without this property still use the C++ core. To build the Rust core in Visual Studio, close Visual Studio first. Then open the solution from a PowerShell session where `$env:DimeRustSession = 'true'` is set. Rebuild all targets after you change the core.
 
+`DimeRustSession=true` 也會在 DIMESettings 加入「備份與還原」。這項功能使用 Cargo 和 `src\rust\Cargo.lock` 列出的套件，第一次建置須連上網路。C++ 核心的 DIMESettings 沒有這項功能。`DIME.dll` 不使用這些套件。
+
+`DimeRustSession=true` also adds backup and restore to DIMESettings. This feature uses Cargo and the crates in `src\rust\Cargo.lock`, so the first build needs a network connection. DIMESettings with the C++ core does not have this feature. `DIME.dll` does not use these crates.
+
+若變更 `installer\` 的隨附碼表，請執行 `python scripts\list_supplied_table_hashes.py`。備份功能用這份清單分辨隨附碼表和使用者的碼表。
+
+After you change a supplied table in `installer\`, run `python scripts\list_supplied_table_hashes.py`. The backup uses this list to find the tables that belong to the user.
+
 #### 編譯單一平台 / Build Single Platform
 
 在 Visual Studio 選取組態和平台，再以滑鼠右鍵點選要建置的專案，選擇「建置」。也可以在上述 PowerShell 工作階段執行下列範例。
