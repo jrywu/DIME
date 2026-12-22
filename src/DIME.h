@@ -276,6 +276,8 @@ private:
     friend class CKeyHandlerEditSession;
     BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts);
     bool _IsPasswordField(ITfContext* context);
+    friend class CCompositionProcessorEngine;
+    bool _IsFocusInPasswordField(ITfThreadMgr* manager);
     BOOL _ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty);
     BOOL _ApplyKeyboardState(BOOL disabled, BOOL empty, HWND target);
     void _LeaveGameMode();

@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "SmartSelection.h"
 #include <InputScope.h>
+#include <wrl/client.h>
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -511,10 +512,14 @@ bool CDIME::_SmartLearningAllowed(TfEditCookie ec, ITfContext* context)
 // Win32 密碼欄位。
 static bool IsPasswordWindow(HWND window)
 {
+    if (!window || !(GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD)) return false;
     WCHAR name[32] = {};
-    return window && GetClassNameW(window, name, ARRAYSIZE(name)) &&
-        (!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
-        (GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD);
+    // WinForms、Delphi 和 VB6 以自己的類別名稱包裝 Edit。RealGetWindowClassW 傳回原本的名稱。
+    if (RealGetWindowClassW(window, name, ARRAYSIZE(name)) &&
+        (!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8))) return true;
+    // 程式包裝 RichEdit 或視覺樣式的 Edit 時，RealGetWindowClassW 仍傳回新名稱，因此須詢問控制項的密碼字元。其他控制項傳回 0。
+    // 焦點視窗屬於目前的執行緒，因此 SendMessageW 直接呼叫控制項。
+    return SendMessageW(window, EM_GETPASSWORDCHAR, 0, 0) != 0;
 }
 
 // IS_PRIVATE 不是密碼。瀏覽器的私密視窗將所有欄位設為 IS_PRIVATE，使用者仍須能輸入中文。
@@ -582,9 +587,20 @@ bool CDIME::_IsPasswordField(ITfContext* context)
     auto* session = context ? new (std::nothrow) CPasswordEditSession(this, context, password) : nullptr;
     if (!session) return false;
     HRESULT result = S_OK;
-    context->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
+    const HRESULT request = context->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
+    // 應用程式拒絕讀取時仍可輸入中文，以免一般欄位無法使用。學習紀錄另有檢查。
+    if (FAILED(request) || FAILED(result))
+        debugPrint(L"CDIME::_IsPasswordField() the read session is refused, request=%08X result=%08X", request, result);
     session->Release();
     return password;
+}
+
+bool CDIME::_IsFocusInPasswordField(ITfThreadMgr* manager)
+{
+    Microsoft::WRL::ComPtr<ITfDocumentMgr> document;
+    Microsoft::WRL::ComPtr<ITfContext> context;
+    if (manager && manager->GetFocus(&document) == S_OK && document) document->GetTop(&context);
+    return _IsPasswordField(context.Get());
 }
 
 bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range)

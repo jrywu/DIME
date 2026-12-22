@@ -71,6 +71,7 @@ namespace DIMEIntegratedTests
         HWND window = nullptr;
         CComPtr<ITextStoreACPSink> sink;
         bool readOnly = false;
+        bool refusesRead = false; // For a read session that DIME needs at once.
         unsigned writes = 0;
         std::vector<InputScope> scopes;
 
@@ -88,6 +89,7 @@ namespace DIMEIntegratedTests
         STDMETHODIMP UnadviseSink(IUnknown*) override { sink = nullptr; return S_OK; }
         STDMETHODIMP RequestLock(DWORD flags, HRESULT* session) override
         {
+            if (refusesRead && flags == (TS_LF_READ | TS_LF_SYNC)) { *session = TS_E_SYNCHRONOUS; return S_OK; }
             if (lock)
             {
                 *session = flags & TS_LF_SYNC ? TS_E_SYNCHRONOUS : TS_S_ASYNC;
@@ -715,6 +717,94 @@ namespace DIMEIntegratedTests
                     Assert::IsTrue(host.ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
                     SameRows({});
                 }
+        }
+        // WinForms, Delphi and VB6 give their own class name to the edit control of Windows.
+        // With visual styles, the control is in version 6 of comctl32. There, RealGetWindowClassW gives the new name.
+        TEST_METHOD(PasswordFieldWithItsOwnClassNameGetsTheKeys)
+        {
+            wchar_t shell[MAX_PATH] = {};
+            GetSystemDirectoryW(shell, MAX_PATH);
+            wcscat_s(shell, L"\\shell32.dll");
+            ACTCTXW styles = {sizeof(styles), ACTCTX_FLAG_RESOURCE_NAME_VALID, shell};
+            styles.lpResourceName = MAKEINTRESOURCEW(124); // The manifest for version 6 of comctl32.
+            const HANDLE visual = CreateActCtxW(&styles);
+            Assert::IsTrue(visual != INVALID_HANDLE_VALUE);
+            const HMODULE rich = LoadLibraryW(L"msftedit.dll");
+            struct Case { const wchar_t* base; const wchar_t* name; bool visual; };
+            for (const Case& c : {Case{L"Edit", L"WindowsForms10.EDIT.app.0.test", false}, {L"Edit", L"WindowsForms10.EDIT.app.0.visual", true},
+                                  {L"RICHEDIT50W", L"WindowsForms10.RichEdit50W.app.0.test", false}})
+                for (const bool password : {true, false})
+                {
+                    ULONG_PTR cookie = 0;
+                    if (c.visual)
+                    {
+                        Assert::IsTrue(!!ActivateActCtx(visual, &cookie));
+                        LoadLibraryW(L"comctl32.dll");
+                    }
+                    WNDCLASSEXW type = {sizeof(type)};
+                    const bool found = GetClassInfoExW(c.visual || rich == nullptr || *c.base == L'E' ? nullptr : rich, c.base, &type) != FALSE;
+                    type.lpszClassName = c.name;
+                    type.hInstance = GetModuleHandleW(nullptr);
+                    type.style &= ~CS_GLOBALCLASS;
+                    RegisterClassExW(&type);
+                    const HWND field = CreateWindowExW(0, c.name, L"", WS_OVERLAPPED | (password ? ES_PASSWORD : 0), 0, 0, 100, 30, nullptr, nullptr, type.hInstance, nullptr);
+                    if (c.visual) DeactivateActCtx(0, cookie);
+                    Assert::IsTrue(found && field, c.name);
+                    {
+                        Host host(true, L"");
+                        host.Mode(false);
+                        SetFocus(field);
+                        host.manager->SetFocus(host.document);
+                        Assert::IsTrue(GetFocus() == field, c.name);
+                        host.Type(L"at");
+                        Same(password ? L"at" : L"", host.passed, c.name);
+                        Assert::AreEqual(!password, host.Composing(), c.name);
+                        Assert::AreEqual(password, host.store.writes == 0, c.name);
+                    }
+                    DestroyWindow(field);
+                    UnregisterClassW(c.name, type.hInstance);
+                }
+            ReleaseActCtx(visual);
+        }
+        // Shift+Space is a preserved key, so it does not use the usual key events.
+        TEST_METHOD(ShiftSpaceInAPasswordFieldGoesToTheApplication)
+        {
+            const auto setting = CConfig::GetDoubleSingleByteMode();
+            for (const bool two : modes)
+                for (const bool full : {false, true})
+                    for (const bool window : {false, true})
+                        for (const auto keys : {DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_SINGLE, DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE})
+                        {
+                            Host host(true, L"", window);
+                            host.Mode(two);
+                            CConfig::SetDoubleSingleByteMode(keys);
+                            if (!window) host.store.scopes = {IS_PASSWORD};
+                            host.engine->SetupPreserved(host.manager, host.client);
+                            host.ime->_isFullShape = full;
+                            CCompartment width(host.manager, host.client, Global::DIMEGuidCompartmentDoubleSingleByte);
+                            BOOL before = FALSE, after = FALSE, eaten = TRUE;
+                            width._GetCompartmentBOOL(before);
+                            host.engine->OnPreservedKey(Global::DIMEGuidDoubleSingleBytePreserveKey, &eaten, host.manager, host.client);
+                            host.Pump();
+                            width._GetCompartmentBOOL(after);
+                            width._SetCompartmentBOOL(before);
+                            CConfig::SetDoubleSingleByteMode(setting);
+                            host.ime->_isFullShape = FALSE;
+                            Assert::IsFalse(!!eaten);
+                            Assert::AreEqual(0u, host.store.writes);
+                            Assert::AreEqual(before, after);
+                            Assert::IsFalse(host.Composing());
+                        }
+        }
+        // An application can refuse the check of the field. The user can still type Chinese there.
+        TEST_METHOD(RefusedPasswordCheckDoesNotStopTheInput)
+        {
+            Host host;
+            host.Mode(false);
+            host.store.refusesRead = true;
+            Assert::IsFalse(host.ime->_IsPasswordField(host.context));
+            host.Type(L"at ");
+            Same(L"你", host.store.text);
         }
         // The password field of Edge and a game have an empty text context. Only the password field has the input scope.
         TEST_METHOD(EmptyContextOfAPasswordFieldIsNotAGame)

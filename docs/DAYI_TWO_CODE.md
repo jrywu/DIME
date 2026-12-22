@@ -51,7 +51,7 @@ The mode reads the settings before the first key of a text. A change of the sett
 - Page Up and Page Down change the page. They do not open a hidden list.
 - The game mode uses full codes, because it has no text that the user can edit.
 - The Big5 setting of Dayi also applies to this mode.
-- A password field gets the keys, in all input methods. DIME converts nothing, shows nothing, and learns nothing. See `_IsPasswordField` in `KeyHandler.cpp`. The private window of a browser gives the input scope `IS_PRIVATE` for all fields. There, DIME converts and learns nothing.
+- A password field gets the keys, in all input methods. DIME converts nothing, shows nothing, and learns nothing. See `_IsPasswordField` in `KeyHandler.cpp`. Shift+Space also goes to the application. The check finds a Win32 password field by its real class or its password character, because WinForms, Delphi and VB6 use their own class names. If the application refuses the check, DIME converts. The private window of a browser gives the input scope `IS_PRIVATE` for all fields. There, DIME converts and learns nothing.
 - The visible list does not hold the mouse. The first click outside the list goes to the application. Then DIME ends the text, but a click in the text only moves the insertion point. See `CClickEditSession` in `EndComposition.cpp`.
 - An event outside DIME can end the text: a click outside the text, a change to a different application, a change of the width, the settings window, or the application. The converted text stays, and DIME removes only the open code. See `_KeepSmartText` in `EndComposition.cpp`. 智慧選字 has the same rule. DIME writes nothing if the document is read-only, or if the application changed the text. In these two cases, an open code can stay in the text.
 - The old settings dialog (`ConfigDialog`) has no switch for this mode.
@@ -102,7 +102,7 @@ A backup contains both settings of this mode and all learned rows. `scripts/test
 | 2.2 Long text | `LongTextSendsTheFirstPart` |
 | 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
 | 2.3 Insertion point and boundaries of a selection | `SelectionKeepsTheInsertionPoint` |
-| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `OtherModesDoNotChange`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `PasswordFieldGetsTheKeys`, `PrivateFieldConvertsWithoutLearning`, `SentTextIsOnlyForThisMode` |
+| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `OtherModesDoNotChange`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `PasswordFieldGetsTheKeys`, `PasswordFieldWithItsOwnClassNameGetsTheKeys`, `ShiftSpaceInAPasswordFieldGoesToTheApplication`, `RefusedPasswordCheckDoesNotStopTheInput`, `PrivateFieldConvertsWithoutLearning`, `SentTextIsOnlyForThisMode` |
 | 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
 | 2.3 即時選字 off | `HiddenListOpensWithDown` |
 | 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |

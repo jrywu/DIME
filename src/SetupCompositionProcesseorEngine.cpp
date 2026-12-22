@@ -1292,6 +1292,12 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 	}
 	else if (IsEqualGUID(rguid, _PreservedKey_DoubleSingleByte.Guid))
 	{
+		// The blank can be a part of a password. The application gets the key.
+		if (_pTextService && _pTextService->_IsFocusInPasswordField(pThreadMgr))
+		{
+			*pIsEaten = FALSE;
+			return;
+		}
 		if (CConfig::GetDoubleSingleByteMode() != DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE)
 		{
 			// When not in Shift-Space switching mode, inject a space character instead
