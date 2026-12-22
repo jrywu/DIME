@@ -1,6 +1,6 @@
 ﻿# Big5/CP950 Candidate Filter — Implementation Summary
 
-注音使用獨立的記憶體碼表。`CPhoneticFile` 載入 `bpmf-ext.cin` 時，依設定篩選標準字集或 Unicode ExtA。Unicode ExtAB 直接使用完整碼表。下列磁碟快取機制不適用於注音。
+注音使用獨立的記憶體碼表。`CPhoneticFile` 載入 `bpmf-ext.cin` 時，依設定篩選標準字集或 Unicode ExtA。Unicode ExtA 包含標準字集的全部字元，以及 CJK 基本區、擴充 A 區和「〇」。標準字集的相容漢字 `U+FA0C` 和 `U+FA0D` 位於這兩個 CJK 區段之外，ExtA 同樣收錄。Unicode ExtAB 直接使用完整碼表。下列磁碟快取機制不適用於注音。
 
 **Scope**: Filter single-character candidates to CP950 (Big5) encodable characters only.
 **Architecture**: Parallel engine — one normal engine, one Big5-filtered engine. The filtered table is cached to disk (e.g. `Dayi-Big5.cin`) so that only the first process performs the expensive line-by-line filtering; subsequent processes load the pre-filtered cache directly. Query time selects the engine pointer; no mutation.

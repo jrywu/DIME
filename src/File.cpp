@@ -386,8 +386,10 @@ namespace
         const WCHAR ch = *line;
         if ((ch >= 0x3105 && ch <= 0x3129) || ch == L'ˇ' || ch == L'ˊ' || ch == L'ˋ' || ch == L'˙')
             return true;
-        if (scope == 1)
-            return (ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇';
+        // ExtA 包含標準字集。CP950 的相容漢字 U+FA0C 和 U+FA0D 位於 CJK 區段之外。
+        if (scope == 1 &&
+            ((ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇'))
+            return true;
         static const PhoneticBig5 big5;
         return big5.contains[ch];
     }

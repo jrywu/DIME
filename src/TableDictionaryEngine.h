@@ -88,6 +88,11 @@ public:
 	VOID SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList);
 
 	_T_RadicalMap* GetRadicalMap() { return _pRadicalMap;};
+#ifdef DIME_UNIT_TESTING
+    // Exposes the sorted-table index so a test can confirm that lookups use it.
+    bool IsSortedForTest() const { return _sortedCIN != FALSE; }
+    const _T_RadicalIndexMap* RadicalIndexMapForTest() const { return _pRadicalIndexMap; }
+#endif
 	DICTIONARY_TYPE GetDictionaryType() { return _dictionaryType;};
 
 	PWCH GetSelkey() { return _pSelkey; };

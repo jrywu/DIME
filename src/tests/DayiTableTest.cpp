@@ -392,6 +392,12 @@ namespace DIMEUnitTests
                     for (Find kind : { Find::Exact, Find::Pattern })
                         Assert::AreEqual(find(*scanned.engine, kind, key).c_str(), find(*stored.engine, kind, key).c_str());
             }
+            // Windows treats U+9F9C and U+F907 as equal. A wildcard list keeps both characters.
+            const auto similar = profile.source(L"similar.txt", L"\"1A\"=\"\x9f9c\"\r\n\"1B\"=\"\xf907\"\r\n\"1C\"=\"\x9f9c\"\r\n");
+            Table exact(similar), exactScan(similar);
+            Assert::AreEqual(database, exact.engine->PrepareDayiTable(true));
+            Assert::AreEqual(L"\x9f9c:1A \xf907:1B ", find(*exact.engine, Find::Pattern, L"1*").c_str());
+            Assert::AreEqual(L"\x9f9c:1A \xf907:1B ", find(*exactScan.engine, Find::Pattern, L"1*").c_str());
             // A phrase or a long code does not fit in the fixed row.
             const auto phrases = profile.source(L"long.txt", L"\"ABCDE\"=\"大易輸入法\"\r\n\"AB\"=\"𠀀\"\r\n");
             Table stored(phrases), scanned(phrases);

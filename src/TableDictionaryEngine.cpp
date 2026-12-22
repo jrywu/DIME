@@ -179,15 +179,10 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
     std::vector<DayiRow> rows;
     if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows))
     {
-        // 排序鍵相同等於 CStringRange::Compare 相等。這樣不必逐一比較清單裡的字。
-        std::unordered_set<std::string> seen;
+        // 和下方掃描檔案的規則相同，只有字元完全相同才算重複。
+        std::unordered_set<std::wstring> seen;
         auto add = [&](const CStringRange& word) {
-            char key[256];
-            const int size = word.GetLength() ? LCMapStringW(_locale, LCMAP_SORTKEY | NORM_IGNORECASE, word.Get(),
-                static_cast<int>(word.GetLength()), reinterpret_cast<WCHAR*>(key), sizeof(key)) : 0;
-            // 過長的文字直接比較原文。
-            return seen.insert(size ? std::string(key, size) : std::string(1, '\0') +
-                std::string(reinterpret_cast<const char*>(word.Get()), word.GetLength() * sizeof(WCHAR))).second;
+            return seen.insert(word.GetLength() ? std::wstring(word.Get(), word.GetLength()) : std::wstring()).second;
         };
         for (UINT i = 0; i < pItemList->Count(); ++i) add(pItemList->GetAt(i)->_ItemString);
         for (const auto& row : rows)
@@ -219,7 +214,11 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 			//check if the itemText is dupped.
 			for (UINT i = 0; i < pItemList->Count(); i++)
 			{
-				if (CStringRange::Compare(_locale, &pItemList->GetAt(i)->_ItemString, pdret->_FindPhraseList.GetAt(iIndex)) == CSTR_EQUAL)
+				// Compare the exact characters. CompareString treats some distinct characters,
+				// such as U+9F9C and U+F907, as equal.
+				const auto& item = pItemList->GetAt(i)->_ItemString;
+				const auto* found = pdret->_FindPhraseList.GetAt(iIndex);
+				if (item.GetLength() == found->GetLength() && wmemcmp(item.Get(), found->Get(), item.GetLength()) == 0)
 				{
 					dupped = TRUE;
 					break;

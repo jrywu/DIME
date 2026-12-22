@@ -2893,8 +2893,10 @@ bool SettingsWindow::RegisterWindowClass(HINSTANCE hInstance)
     wcex.hInstance = hInstance;
     wcex.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wcex.lpszClassName = SETTINGS_WND_CLASS;
-    wcex.hIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_DIMESETTINGS));
-    wcex.hIconSm = wcex.hIcon;
+    wcex.hIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_DIME_LOGO));
+    // Load the small size from the icon file. The logo has a simple drawing for small sizes.
+    wcex.hIconSm = (HICON)LoadImageW(hInstance, MAKEINTRESOURCEW(IDI_DIME_LOGO), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     return RegisterClassExW(&wcex) != 0;
 }
 
