@@ -283,7 +283,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ArrayForceSP` | 僅接受輸入特別碼 | 0 | array |
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
 | `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
-| `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫 | 0 | array |
+| `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫（行列40 不使用此設定，一律查詢自建詞庫） | 0 | array |
 | `FullCodeAutoCommit` | 滿碼自動上字（滿碼長度取自載入的碼表） | 0 | generic |
 
 ### Integer / enum keys

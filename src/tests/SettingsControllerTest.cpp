@@ -126,6 +126,21 @@ namespace DIMEUnitTests
             Assert::IsTrue(applies(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, TRUE));
         }
 
+        // Array40 has no ' lookup. See CustomPhrase_Array40IsAlwaysReachable for the effect on typing.
+        TEST_METHOD(HiddenOption_SingleQuoteNotWithArray40)
+        {
+            for (BOOL quote : { FALSE, TRUE })
+            {
+                auto s = MakeSnapshot(0, ARRAY_SCOPE::ARRAY40_BIG5, FALSE);
+                s.arraySingleQuoteCustomPhrase = quote;
+                Assert::IsFalse(SettingsModel::OptionApplies(CTRL_ARRAY_SINGLE_QUOTE, s));
+                Assert::AreEqual(quote, s.arraySingleQuoteCustomPhrase, L"the stored value stays");
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_CUSTOM_TABLE_PRIORITY, s));
+                s.arrayScope = static_cast<int>(ARRAY_SCOPE::ARRAY30_BIG5);
+                Assert::IsTrue(SettingsModel::OptionApplies(CTRL_ARRAY_SINGLE_QUOTE, s));
+            }
+        }
+
         TEST_METHOD(HiddenOption_SpecialCodeHintNotWithArray40)
         {
             for (auto scope : { ARRAY_SCOPE::ARRAY30_BIG5, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A,
