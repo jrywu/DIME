@@ -362,6 +362,13 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	// 只有使用中的大易輸入法匯入碼表。反查只使用現有的碼表。
 	if (imeMode == IME_MODE::IME_MODE_DAYI && _pTableDictionaryEngine[(UINT)imeMode])
 		_pTableDictionaryEngine[(UINT)imeMode]->PrepareDayiTable(imeMode == Global::imeMode);
+	if (imeMode == IME_MODE::IME_MODE_DAYI && imeMode == Global::imeMode && !_dayiTableChecked && _pTableDictionaryEngine[(UINT)imeMode] &&
+		_pTableDictionaryEngine[(UINT)imeMode]->GetDictionaryType() == DICTIONARY_TYPE::CIN_DICTIONARY)
+	{
+		_dayiTableChecked = true;
+		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt");
+		CTableDictionaryEngine::BuildDayiTable(pwszCINFileNameProgramFiles, pwszTTSFileName, locale);
+	}
 
 	// Config-change path: if neither of the loading branches above called
 	// SetupBig5Engine (dictionary file was already loaded and unchanged on disk,
@@ -752,6 +759,8 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
             delete _pCustomTableDictionaryFile[i];  
             _pCustomTableDictionaryFile[i] = nullptr;  
         }  
+        // 詞語引擎可能沿用這個引擎，所以這裡只關閉資料庫。
+        if (_pTableDictionaryEngine[i]) _pTableDictionaryEngine[i]->ReleaseDayiTable();
         _pTableDictionaryEngine[i] = nullptr;
         _pCustomTableDictionaryEngine[i] = nullptr;
         if (_pBig5TableDictionaryEngine[i])

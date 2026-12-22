@@ -3,22 +3,25 @@
 #   A  25fbdaf   The shortcuts stay in memory. The database has no Dayi table.
 #   B  64faca2   The database holds the generated shortcuts only.
 #   C  8720e72   The database holds the full Dayi table and the shortcuts.
-#   D  current   The table also has the two-key code in code3r and an index for it.
+#   D  dca89d1   The table also has the two-key code in code3r and an index for it.
+#   E  current   A user Dayi.cin also builds the table.
+#   M  620f859   Version B with the exact-character rule for duplicates in wildcard lookups.
 #
 # Create the package folder with scripts\compare_dayi_table.ps1 -Package <folder>.
 # Copy the folder to the test VM. Run this script in the copy. It uses temporary profiles
 # in the package folder. Windows PowerShell 5.1 or later is sufficient.
 # Do not build or render on the computer during the measurement.
 #
-# Use: measure_dayi_table.ps1 [-Rounds 30] [-Versions A,B,C,D] [-UpgradeFrom B,C]
+# Use: measure_dayi_table.ps1 [-Rounds 30] [-Versions A,B,C] [-UpgradeFrom B,C] [-UserCin]
 # The script changes the order of the versions in each round. It measures these profiles:
 #   new        The profile folder is empty. DIME copies the seed and builds its table.
 #   existing   The profile has lime.db without a dayi table. DIME builds its table.
 #   ready      The profile has the table of this version. This process also runs the lookups.
 #   upgrade-X  The profile has the table of version X. DIME replaces it. Use -UpgradeFrom to select X.
+# -UserCin puts a user Dayi.cin in each profile and measures only the setup. The state `ready` is a later activation.
 # Output: summary.csv with the count, median, 95th percentile, minimum and maximum of each metric.
 # The script puts the values of all rounds together before it calculates the percentiles.
-param([int]$Rounds = 30, [string[]]$Versions = @('A','B','C','D'), [string[]]$UpgradeFrom = @())
+param([int]$Rounds = 30, [string[]]$Versions = @('A','B','C'), [string[]]$UpgradeFrom = @(), [switch]$UserCin)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $values = [ordered]@{}
@@ -45,6 +48,7 @@ try {
                     if (Test-Path $user) { Remove-Item $user -Recurse -Force }
                     New-Item -ItemType Directory "$user\AppData\Roaming\DIME","$user\AppData\Local" -Force | Out-Null
                     Copy-Item "$root\programs\Windows NT\TableTextService\TableTextServiceDaYi.txt" "$user\AppData\Roaming\DIME"
+                    if ($UserCin) { Copy-Item "$root\Dayi.cin" "$user\AppData\Roaming\DIME" }
                     if ($state -ne 'new') {
                         New-Item -ItemType Directory "$user\AppData\Local\DIME" | Out-Null
                         Copy-Item "$root\programs\DIME\lime.db" "$user\AppData\Local\DIME"
@@ -57,7 +61,7 @@ try {
                 $env:ProgramFiles = "$root\programs"
                 # The former version builds its table first. The measurement does not include this step.
                 if ($state -like 'upgrade-*') { $null = & "$root\$($state.Substring(8)).exe" setup }
-                $output = if ($state -eq 'ready') { & "$root\$variant.exe" bench "$root\bench.txt" } else { & "$root\$variant.exe" setup }
+                $output = if ($state -eq 'ready' -and !$UserCin) { & "$root\$variant.exe" bench "$root\bench.txt" } else { & "$root\$variant.exe" setup }
                 $code = $LASTEXITCODE
                 foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
                 if ($code) { throw "$variant $state failed with exit code $code" }

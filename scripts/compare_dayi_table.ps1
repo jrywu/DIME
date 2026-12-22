@@ -12,8 +12,7 @@
 # The comparison covers every code, every prefix, every wildcard form with one ? or one *, a reverse lookup
 # for each character of the basic plane, symbols, phrases, a user Dayi.cin, and the lookup without a database.
 # -Quick skips the wildcard forms and the reverse lookups.
-# -Package does not compare. It builds the clients for 25fbdaf (A), 64faca2 (B), 8720e72 (C) and the current
-# tree (D), and copies them with their inputs for a benchmark here or in a VM. There, run measure_dayi_table.ps1.
+# -Package does not compare. It builds a client for each version in measure_dayi_table.ps1, and copies them with their inputs for a benchmark here or in a VM. There, run measure_dayi_table.ps1.
 param(
     [string]$Baseline = '64faca2',
     [string]$Package = '',
@@ -27,7 +26,7 @@ $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Componen
 if (!$vs) { throw 'MSVC tools are missing.' }
 $work = Join-Path $env:TEMP ('DimeDayi-' + [guid]::NewGuid())
 New-Item -ItemType Directory $work | Out-Null
-$versions = if ($Package) { [ordered]@{ A = '25fbdaf'; B = '64faca2'; C = '8720e72'; D = '' } } else { [ordered]@{ before = $Baseline; after = '' } }
+$versions = if ($Package) { [ordered]@{ A = '25fbdaf'; B = '64faca2'; C = '8720e72'; D = 'dca89d1'; E = ''; M = '620f859' } } else { [ordered]@{ before = $Baseline; after = '' } }
 
 function Invoke-Client([string]$Client, [string]$ProfileRoot, [string[]]$Arguments) {
     $info = [Diagnostics.ProcessStartInfo]::new($Client)
@@ -95,7 +94,7 @@ try {
 
     if ($Package) {
         New-Item -ItemType Directory $Package -Force | Out-Null
-        Copy-Item "$work\programs","$work\bench.txt","$PSScriptRoot\measure_dayi_table.ps1" $Package -Recurse -Force
+        Copy-Item "$work\programs","$work\bench.txt","$work\Dayi.cin","$PSScriptRoot\measure_dayi_table.ps1" $Package -Recurse -Force
         foreach ($variant in $versions.Keys) { Copy-Item "$work\$variant\dayi_parity.exe" "$Package\$variant.exe" -Force }
         Write-Output "Package: $Package"
         return
@@ -149,7 +148,7 @@ try {
         $job.Process.WaitForExit()
         if ($job.Process.ExitCode) { throw "$($job.Variant) $($job.Name) failed with exit code $($job.Process.ExitCode)." }
         if ($job.Variant -ne 'after') { Copy-Item "$work\before-$($job.Name).txt" "$cache\$($job.Name).txt"; continue }
-        if ($job.Source -eq 'table') {
+        if ($job.Source -ne 'file') { # A user Dayi.cin also builds the table.
             # A missing table means that the client used the scan and did not test the database.
             $version = & python -c "import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute('select desc from im where code=? and title=?',('dayi','version')).fetchone()[0])" $job.Database
             if ($LASTEXITCODE -or !$version.StartsWith('dime-dayi-')) { throw "$($job.Name) did not import the Dayi table." }

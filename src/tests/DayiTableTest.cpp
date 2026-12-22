@@ -480,6 +480,13 @@ namespace DIMEUnitTests
             const wchar_t* stored = database ? L"ZZ" : L"1FG.";
             Assert::AreEqual(stored, reverse(dayi, L"詩").c_str());
             Assert::AreEqual(stored, reverse(phonetic, L"詩").c_str());
+            if (database)
+            {
+                // No composition engine is left, so no connection keeps the file open.
+                const HANDLE file = CreateFileW(profile.lime().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                Assert::IsTrue(file != INVALID_HANDLE_VALUE, L"lime.db is still open");
+                CloseHandle(file);
+            }
             {
                 std::ofstream file(cin.file, std::ios::binary);
                 const Text content = L"\xfeff%keyname begin\r\n1\t言\r\n%keyname end\r\n%chardef begin\r\n1fgh\t詩\r\n%chardef end\r\n";
@@ -488,10 +495,87 @@ namespace DIMEUnitTests
             const auto before = database ? bytes(profile.lime()) : std::string();
             Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
             Assert::AreEqual(L"1fgh", reverse(phonetic, L"詩").c_str());
-            if (database) Assert::IsTrue(before == bytes(profile.lime()), L"Dayi.cin changed the database");
+            if (database) Assert::IsTrue(before == bytes(profile.lime()), L"Dayi.cin changed a ready table");
+            auto keep = [&](const wchar_t* message) {
+                const auto now = bytes(profile.lime());
+                Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
+                Assert::IsTrue(now == bytes(profile.lime()), message);
+            };
+            if (database)
+            {
+                const char* state = "SELECT group_concat(code||word||score||coalesce(code3r,'-')) FROM (SELECT * FROM dayi ORDER BY _id)";
+                const char* version = "SELECT substr(desc,1,12) FROM im WHERE title='version'";
+                const Text built = L"1fg.詩01.,1f.詩0-";
+                auto run = [&](const char* sql) { Connection(profile.lime()).run(sql); };
+                auto read = [&](const char* sql) { return Connection(profile.lime()).text(sql); };
+                // An empty table, a missing table, and an older rule number need an import.
+                for (const char* change : { "DELETE FROM dayi", "DROP TABLE dayi", "DROP TABLE dayi; DROP TABLE im",
+                    "UPDATE im SET desc=replace(desc,'dime-dayi-2-','dime-dayi-1-') WHERE title='version'; UPDATE dayi SET code3r=NULL" })
+                {
+                    run(change);
+                    const auto changed = bytes(profile.lime());
+                    // Another active input method does not build the table.
+                    Assert::AreEqual(L"1fgh", reverse(phonetic, L"詩").c_str());
+                    Assert::IsTrue(changed == bytes(profile.lime()));
+                    Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
+                    Assert::AreEqual(built.c_str(), read(state).c_str());
+                    Assert::AreEqual(L"dime-dayi-2-", read(version).c_str());
+                }
+                // Learned scores and user rows stay after a new rule.
+                run("UPDATE dayi SET score=4 WHERE _id=1; INSERT INTO dayi(code,word,score) VALUES('abc','x',2);"
+                    "UPDATE im SET desc=replace(desc,'dime-dayi-2-','dime-dayi-1-') WHERE title='version'");
+                Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
+                Assert::AreEqual(L"1fg.詩41.,1f.詩0-,abcx2ac", read(state).c_str());
+                // A different source hash or a newer rule number does not matter while Dayi.cin is in use.
+                for (const char* other : { "dime-dayi-2-1-00", "dime-dayi-3-1-00" })
+                {
+                    run((std::string("UPDATE im SET desc='") + other + "' WHERE title='version'").c_str());
+                    keep(L"Dayi.cin read the source again");
+                }
+                // The table of the user stays.
+                run("DELETE FROM im WHERE title='version'");
+                keep(L"Dayi.cin changed the table of the user");
+                // A failed import leaves Dayi.cin in use.
+                run("DROP TABLE dayi");
+                {
+                    Connection writer(profile.lime());
+                    writer.run("BEGIN IMMEDIATE");
+                    Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
+                    writer.run("ROLLBACK");
+                }
+                Assert::AreEqual(L"0", read("SELECT count(*) FROM sqlite_master WHERE name='dayi'").c_str());
+                {
+                    Aside source(table.file);
+                    // The profile folder has no copy, and this Program Files folder has no Windows table.
+                    keep(L"A missing source changed the database");
+                }
+                // A new profile gets the table.
+                fs::remove(profile.lime());
+                Assert::AreEqual(L"1fgh", reverse(dayi, L"詩").c_str());
+                Assert::AreEqual(built.c_str(), read(state).c_str());
+                run("UPDATE dayi SET code='zz' WHERE _id=1");
+            }
             fs::remove(cin.file);
+            const auto last = database ? bytes(profile.lime()) : std::string();
             Assert::AreEqual(stored, reverse(dayi, L"詩").c_str());
-            if (database) Assert::IsTrue(before == bytes(profile.lime()), L"The table was imported again");
+            if (database) Assert::IsTrue(last == bytes(profile.lime()), L"The table was imported again");
+        }
+
+        // The Windows table must not be in the installer. DIME reads the rows on the PC of the user.
+        TEST_METHOD(InstallerDatabaseHasNoDayiRows)
+        {
+            wchar_t directory[MAX_PATH] = {};
+            GetEnvironmentVariableW(L"DIME_TEST_INSTALLER_DIR", directory, MAX_PATH);
+            const fs::path installer = *directory ? fs::path(directory) : fs::path(_CRT_WIDE(__FILE__)).parent_path() / L"..\\..\\installer";
+            Profile profile;
+            const fs::path copy = profile.root / L"installer.db";
+            fs::copy_file(installer / L"lime.db", copy);
+            Connection db(copy);
+            Assert::AreNotEqual(L"0", db.text("SELECT count(*) FROM ngram").c_str());
+            if (db.text("SELECT count(*) FROM sqlite_master WHERE name='dayi'") != L"0")
+                Assert::AreEqual(L"0", db.text("SELECT count(*) FROM dayi").c_str());
+            for (const auto& file : fs::recursive_directory_iterator(installer))
+                Assert::IsTrue(_wcsnicmp(file.path().filename().c_str(), L"TableTextService", 16) != 0, file.path().c_str());
         }
 
         TEST_METHOD(EveryShortcutMatchesTheFormerList)

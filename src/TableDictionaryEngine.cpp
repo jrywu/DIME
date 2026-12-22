@@ -351,6 +351,9 @@ void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
 }
 
 #ifdef DIME_RUST_STORE
+// 匯入規則改變時增加這個編號，現有的碼表會重新匯入。
+static const unsigned DayiRule = 2;
+
 // 碼表使用 ASCII 字碼。LIME 的字碼使用小寫，Windows TTS 碼表使用大寫。
 static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
 {
@@ -416,7 +419,7 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
         unsigned long long hash = 14695981039346656037ull;
         for (size_t i = 0; i < size; ++i) hash = (hash ^ text[i]) * 1099511628211ull;
         WCHAR version[64];
-        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-dayi-2-%zu-%016llx", size, hash))) return false;
+        if (FAILED(StringCchPrintfW(version, ARRAYSIZE(version), L"dime-dayi-%u-%zu-%016llx", DayiRule, size, hash))) return false;
         if (_dayiRejected == version) return false;
 
         // 反查只讀取現有的碼表。
@@ -500,6 +503,35 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
     UNREFERENCED_PARAMETER(build);
 #endif
     return false;
+}
+
+void CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale)
+{
+#ifdef DIME_RUST_STORE
+    try
+    {
+        if (Smart::inAppContainer()) return;
+        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+        bool legacy = false;
+        if (directory.empty()) return;
+        const std::wstring path = Smart::profileDatabase(directory, legacy);
+        if (legacy) return;
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            Smart::Model model(path, std::wstring(), true);
+            if (!model || model.dayiRule(DayiRule) != 0) return;
+        }
+        CopyFileW(installed, source, TRUE); // 已有副本時不覆寫。
+        CTableTextFile file;
+        if (!file.CreateFile(source, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return;
+        CTableDictionaryEngine engine(locale, &file, DICTIONARY_TYPE::TTS_DICTIONARY);
+        engine.ParseConfig(IME_MODE::IME_MODE_DAYI);
+        engine.PrepareDayiTable(true);
+    }
+    catch (...) {} // 建立失敗不影響 Dayi.cin。下次啟用輸入法再試。
+#else
+    UNREFERENCED_PARAMETER(installed); UNREFERENCED_PARAMETER(source); UNREFERENCED_PARAMETER(locale);
+#endif
 }
 
 void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)

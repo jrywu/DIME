@@ -293,7 +293,22 @@ DIME reads the file one time in each process to calculate the version. Then each
 
 #### User `Dayi.cin`
 
-A user can load `%APPDATA%/DIME/Dayi.cin`. The project owner decided on 2026-12-22 that this file does not go into `lime.db`. DIME reads the file directly and does not generate shortcuts for it. DIME does not read or change the `dayi` table during that time. If the user removes the file, DIME uses the `dayi` table again.
+A user can load `%APPDATA%/DIME/Dayi.cin`. DIME then uses only this file for typing, lookup, and reverse lookup. It does not generate shortcuts for it. The rows of this file do not go into `lime.db`. The project owner decided this on 2026-12-22.
+
+The owner also decided that `lime.db` always gets the Windows table, also for these users. When the user activates Dayi with a `Dayi.cin`, DIME checks the `dayi` table one time for each activation:
+
+| State of the `dayi` table | Action |
+|---|---|
+| Missing or empty | DIME builds it from the Windows file. |
+| An older rule number | DIME builds it again. Learned scores and user rows stay. |
+| The current rule number or a newer one | DIME reads only the version. It does not read the Windows file for a hash. |
+| Rows without a host version | The table belongs to the user. DIME does not change it. |
+
+An AppContainer process and a profile with `Phrase.db` do not build the table. If the Windows file is missing or the import fails, DIME continues with `Dayi.cin`. The next activation tries again. If the user removes `Dayi.cin`, DIME uses the `dayi` table and compares the full version again.
+
+#### Source of the rows
+
+The installer and the repositories do not contain the Dayi table. The rows come only from the Windows file on the PC of the user. The test `InstallerDatabaseHasNoDayiRows` checks that `installer/lime.db` has no `dayi` rows and that the installer folder has no TTS table. The comparison scripts write their output to `txt/TestResults`, which Git ignores.
 
 #### Import and lookup
 

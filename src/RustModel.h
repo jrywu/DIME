@@ -97,6 +97,8 @@ public:
     // lime.db 的大易碼表。字碼使用小寫，版本代表來源碼表的內容。
     // 1 可以使用，0 需要匯入，-1 屬於使用者或無法讀取。
     int dayiState(const Text& version) { return lime_model_dayi_state(store, view(version)); }
+    // 只比較匯入規則的編號，不需要來源碼表的內容。
+    int dayiRule(unsigned rule) { return lime_model_dayi_rule(store, rule); }
     // rows 的前 native 筆是原有對應，其餘是簡碼。fields 是 im 資料表的欄位。
     bool storeDayi(const Text& version, const Pairs& fields, const Pairs& rows, size_t native)
     {
