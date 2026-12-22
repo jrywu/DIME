@@ -101,10 +101,10 @@ DIME thus continues to learn into `Phrase.db`, and the later rename keeps that d
 | C++ | Win32 | Debug | 725 passed, 0 failed | 725 discovered identities; 0 problems |
 | Rust | x64 | Release | 725 passed, 0 failed | 725 discovered identities; 0 problems |
 | Rust | x64 | Debug | 725 passed, 0 failed | 725 discovered identities; 0 problems |
-| Rust | Win32 | Release | Not completed | The build stopped before test discovery. MSBuild could not find `BuildInfo.cmd`. |
-| Rust | Win32 | Debug | Not run | The Rust Win32 Release build stopped before the matrix could continue. |
+| Rust | Win32 | Release | 725 passed, 0 failed | 725 discovered identities; 0 problems |
+| Rust | Win32 | Debug | 725 passed, 0 failed | 725 discovered identities; 0 problems |
 
-The expected list contains 725 tests in each completed configuration. Each completed TRX run matched the discovered list with no repeated or missing identities. No test failure was reported in a completed run. Rust Win32 Release and Debug remain unverified. A fresh Rust matrix attempt stopped at the first build because the project pre-build event could not resolve `BuildInfo.cmd`; no tests ran in that attempt.
+The expected list contains 725 tests in each configuration. Each TRX run matched the discovered list with no repeated or missing identities. No test failed. The Rust Win32 runs completed after removing `NoDefaultCurrentDirectoryInExePath` from the build process environment. The build stopped before test discovery when that variable was set.
 
 The suite has 725 tests. Ten are new, in `src/tests/LimeDbRenameTest.cpp`.
 
