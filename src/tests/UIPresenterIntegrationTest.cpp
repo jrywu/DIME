@@ -932,6 +932,125 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(1, selected);
         }
 
+        struct ListFixture
+        {
+            CCandidateRange range;
+            std::vector<CANDWND_ACTION> actions;
+            std::unique_ptr<CCandidateWindow> list;
+            HWND window = nullptr;
+            explicit ListFixture(bool horizontal)
+            {
+                Global::RegisterWindowClass();
+                for (int i = 0; i < 3; ++i) range.Append()->CandIndex = L'1' + i;
+                auto callback = [](void* data, CANDWND_ACTION action) -> HRESULT {
+                    static_cast<ListFixture*>(data)->actions.push_back(action);
+                    return S_OK;
+                };
+                if (horizontal) list = std::make_unique<CHorizontalCandidateWindow>(callback, this, &range, FALSE);
+                else list = std::make_unique<CCandidateWindow>(callback, this, &range, FALSE);
+                Assert::IsTrue(!!list->_Create(8, 16, nullptr));
+                window = list->_GetWnd();
+                for (int i = 0; i < 30; ++i)
+                {
+                    CCandidateListItem item;
+                    item._ItemString.Set(L"字", 1);
+                    list->_AddString(&item, FALSE);
+                }
+                UINT pages[10] = {};
+                for (UINT i = 0; i < 10; ++i) pages[i] = i * 3;
+                list->_SetPageIndex(pages, 10);
+                list->_SetScrollInfo(30, 3);
+                list->_ResizeWindow();
+                list->_Show(TRUE);
+                UpdateWindow(window);
+            }
+            ~ListFixture()
+            {
+                list->_Show(FALSE);
+                list->_Destroy();
+                for (ATOM* atom : {&Global::AtomCandidateWindow, &Global::AtomCandidateShadowWindow, &Global::AtomCandidateScrollBarWindow,
+                                   &Global::AtomNotifyWindow, &Global::AtomNotifyShadowWindow})
+                {
+                    CBaseWindow::_UninitWindowClass(*atom);
+                    *atom = 0;
+                }
+            }
+            LRESULT Send(UINT message, POINT point) const { return SendMessageW(window, message, 0, MAKELPARAM(point.x, point.y)); }
+        };
+
+        // A list that holds the mouse takes the clicks of the application.
+        TEST_METHOD(ListLeavesTheMouseToTheApplication)
+        {
+            for (const bool horizontal : { false, true })
+            {
+                ListFixture test(horizontal);
+                Assert::IsTrue(IsWindowVisible(test.window) != FALSE);
+                Assert::IsTrue(GetCapture() == nullptr, L"The visible list holds the mouse");
+                test.Send(WM_MOUSEMOVE, { 10, 10 });
+                Assert::IsTrue(GetCapture() == nullptr, L"The list holds the mouse after a movement");
+                // A click on the shadow also goes to the application.
+                Assert::IsNotNull(test.list->_pShadowWnd.get());
+                Assert::IsTrue((GetWindowLongW(test.list->_pShadowWnd->_GetWnd(), GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0);
+                Assert::IsTrue(test.actions.empty());
+            }
+        }
+
+        // Windows sends WM_SETCURSOR with the button message before the button message itself.
+        TEST_METHOD(OneClickSelectsOneTime)
+        {
+            for (const bool horizontal : { false, true })
+            {
+                ListFixture test(horizontal);
+                RECT client = {};
+                GetClientRect(test.window, &client);
+                const POINT item = { client.right / 4, horizontal ? client.bottom / 2 : client.bottom / 3 };
+                for (const UINT message : { WM_LBUTTONDOWN, WM_LBUTTONUP })
+                {
+                    const size_t before = test.actions.size();
+                    SendMessageW(test.window, WM_SETCURSOR, reinterpret_cast<WPARAM>(test.window), MAKELPARAM(HTCLIENT, message));
+                    Assert::AreEqual(before, test.actions.size(), L"The list handles the button two times");
+                    test.Send(message, item);
+                }
+                Assert::AreEqual(size_t(1), test.actions.size());
+                Assert::IsTrue(test.actions[0] == CANDWND_ACTION::CAND_ITEM_SELECT);
+                Assert::IsTrue(GetCapture() == nullptr);
+            }
+        }
+
+        // The scroll bar gives its mouse messages to the list. The list holds the mouse only while the button is down.
+        TEST_METHOD(ScrollBarWorksWithoutTheMouseCapture)
+        {
+            {
+                ListFixture test(false);
+                CScrollBarWindow* bar = test.list->_pVScrollBarWnd.get();
+                Assert::IsNotNull(bar);
+                Assert::AreEqual(LRESULT(HTTRANSPARENT), SendMessageW(bar->_GetWnd(), WM_NCHITTEST, 0, 0));
+                RECT place = {};
+                GetClientRect(bar->_GetWnd(), &place);
+                POINT down = { place.right / 2, place.bottom - 3 };
+                MapWindowPoints(bar->_GetWnd(), test.window, &down, 1);
+                test.Send(WM_LBUTTONDOWN, down);
+                Assert::IsTrue(GetCapture() == test.window);
+                test.Send(WM_LBUTTONUP, down);
+                Assert::IsTrue(GetCapture() == nullptr);
+                Assert::IsTrue(test.list->_GetSelection() > 0);
+                Assert::IsTrue(test.actions.empty());
+            }
+            {
+                ListFixture test(true);
+                Assert::IsTrue(test.list->_HandleGridKey(VK_DOWN));
+                RECT grid = {};
+                GetClientRect(test.window, &grid);
+                const POINT down = { grid.right - 6, grid.bottom - 12 };
+                test.Send(WM_LBUTTONDOWN, down);
+                Assert::IsTrue(GetCapture() == test.window);
+                test.Send(WM_LBUTTONUP, down);
+                Assert::IsTrue(GetCapture() == nullptr);
+                Assert::IsTrue(test.list->_GetSelection() > 0);
+                Assert::IsTrue(test.actions.empty());
+            }
+        }
+
         TEST_METHOD(Issue158_WheelDismissalReleasesMouseCapture)
         {
             CCandidateRange range;
@@ -947,6 +1066,7 @@ namespace DIMEIntegratedTests
             if (created)
             {
                 list._Show(TRUE);
+                SetCapture(window); // As the scroll bar does while the button is down.
                 captured = GetCapture() == window;
                 RECT bounds = {};
                 list._GetWindowRect(&bounds);

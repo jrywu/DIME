@@ -334,7 +334,6 @@ void CHorizontalCandidateWindow::ScrollTo(int y)
 
 void CHorizontalCandidateWindow::_OnMouseMove(POINT point)
 {
-    if (!_IsCapture()) SetCapture(_GetWnd());
     if (_pressed && (GetKeyState(VK_LBUTTON) & 0x8000))
     {
         if (!_moving && abs(point.x - _grab.x) < GetSystemMetrics(SM_CXDRAG) &&
@@ -403,6 +402,7 @@ void CHorizontalCandidateWindow::_OnLButtonDown(POINT point)
 void CHorizontalCandidateWindow::_OnLButtonUp(POINT point)
 {
     const bool click = _pressed && !_moving;
+    if (_GetWnd() && GetCapture() == _GetWnd()) ReleaseCapture();
     _pressed = _moving = false;
     _dragOffset = -1;
     if (!click || !_pfnCallback || _pressedIndex < 0 ||

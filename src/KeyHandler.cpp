@@ -508,45 +508,94 @@ bool CDIME::_SmartLearningAllowed(TfEditCookie ec, ITfContext* context)
     return allowed;
 }
 
+// Win32 密碼欄位。
+static bool IsPasswordWindow(HWND window)
+{
+    WCHAR name[32] = {};
+    return window && GetClassNameW(window, name, ARRAYSIZE(name)) &&
+        (!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
+        (GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD);
+}
+
+// IS_PRIVATE 不是密碼。瀏覽器的私密視窗將所有欄位設為 IS_PRIVATE，使用者仍須能輸入中文。
+static bool IsPasswordScope(InputScope scope)
+{
+    return scope == IS_PASSWORD || scope == IS_NUMERIC_PASSWORD || scope == IS_NUMERIC_PIN ||
+        scope == IS_ALPHANUMERIC_PIN || scope == IS_ALPHANUMERIC_PIN_SET;
+}
+
+// 輸入範圍由應用程式提供，須透過唯讀屬性查詢。應用程式提供無法讀取的內容時，視為符合。
+bool CDIME::_HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope))
+{
+    ITfReadOnlyProperty* property = nullptr;
+    if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return false;
+    VARIANT v = {};
+    bool found = false;
+    if (SUCCEEDED(property->GetValue(ec, range, &v)) && v.vt == VT_UNKNOWN && v.punkVal)
+    {
+        ITfInputScope* scope = nullptr;
+        if (SUCCEEDED(v.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) && scope)
+        {
+            InputScope* scopes = nullptr;
+            UINT count = 0;
+            if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)))
+            {
+                if (count && !scopes) found = true;
+                for (UINT i = 0; scopes && i < count; ++i) found = found || match(scopes[i]);
+            }
+            CoTaskMemFree(scopes);
+            scope->Release();
+        }
+    }
+    VariantClear(&v);
+    property->Release();
+    return found;
+}
+
+class CPasswordEditSession : public CEditSessionBase
+{
+public:
+    CPasswordEditSession(CDIME* service, ITfContext* context, bool& password)
+        : CEditSessionBase(service, context), _password(password)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec)
+    {
+        TF_SELECTION selection = {};
+        ULONG count = 0;
+        if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1 || !selection.range) return S_OK;
+        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, IsPasswordScope);
+        selection.range->Release();
+        return S_OK;
+    }
+
+private:
+    bool& _password; // 只要求同步作業，因此呼叫端的變數仍然存在。
+};
+
+// Edge 的密碼欄位和遊戲相同，都將文字存放區標示為空白。只有輸入範圍可以區分。
+bool CDIME::_IsPasswordField(ITfContext* context)
+{
+    if (IsPasswordWindow(GetFocus())) return true;
+    bool password = false;
+    auto* session = context ? new (std::nothrow) CPasswordEditSession(this, context, password) : nullptr;
+    if (!session) return false;
+    HRESULT result = S_OK;
+    context->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
+    session->Release();
+    return password;
+}
+
 bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range)
 {
     TF_STATUS status = {};
     if (_IsSecureMode() || !context || !range || FAILED(context->GetStatus(&status)) ||
         (status.dwDynamicFlags & TF_SD_READONLY)) return false;
     HWND focus = GetFocus();
-    WCHAR name[32] = {};
-    if (!focus || !GetClassNameW(focus, name, ARRAYSIZE(name))) return false;
-    if ((!_wcsicmp(name, L"Edit") || !_wcsnicmp(name, L"RichEdit", 8)) &&
-        (GetWindowLongPtrW(focus, GWL_STYLE) & ES_PASSWORD)) return false;
-    // 輸入範圍由應用程式提供，須透過唯讀屬性查詢。
-    ITfReadOnlyProperty* property = nullptr;
-    if (SUCCEEDED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) && property)
-    {
-        VARIANT v = {};
-        bool sensitive = false;
-        if (SUCCEEDED(property->GetValue(ec, range, &v)) && v.vt == VT_UNKNOWN && v.punkVal)
-        {
-            ITfInputScope* scope = nullptr;
-            if (SUCCEEDED(v.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) && scope)
-            {
-                InputScope* scopes = nullptr;
-                UINT count = 0;
-                const HRESULT scopeResult = scope->GetInputScopes(&scopes, &count);
-                if (SUCCEEDED(scopeResult) && count && !scopes) sensitive = true;
-                if (SUCCEEDED(scopeResult) && scopes)
-                    for (UINT i = 0; i < count; ++i)
-                        if (scopes[i] == IS_PASSWORD || scopes[i] == IS_PRIVATE || scopes[i] == IS_NUMERIC_PASSWORD ||
-                            scopes[i] == IS_NUMERIC_PIN || scopes[i] == IS_ALPHANUMERIC_PIN || scopes[i] == IS_ALPHANUMERIC_PIN_SET)
-                            sensitive = true;
-                CoTaskMemFree(scopes);
-                scope->Release();
-            }
-        }
-        VariantClear(&v);
-        property->Release();
-        if (sensitive) return false;
-    }
-    return true;
+    if (!focus) return false;
+    return !IsPasswordWindow(focus) &&
+        !_HasInputScope(ec, context, range, [](InputScope scope) { return scope == IS_PRIVATE || IsPasswordScope(scope); });
 }
 
 void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value)

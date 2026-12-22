@@ -45,13 +45,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 enum class CANDWND_ACTION
 {
     CAND_ITEM_SELECT,
-	CAND_CANCEL
+	CAND_CANCEL,
+    CAND_CLICK_OUTSIDE // The application has the click. _GetClick gives its place.
 };
 
 typedef HRESULT (*CANDWNDCALLBACK)(void *pv, enum CANDWND_ACTION action);
 
 #ifdef DIME_UNIT_TESTING
-namespace DIMEIntegratedTests { class UIPresenterIntegrationTest; }
+namespace DIMEIntegratedTests { class UIPresenterIntegrationTest; class DayiTwoCodeTest; }
 #endif
 
 class CCandidateWindow : public CBaseWindow
@@ -64,6 +65,7 @@ public:
     virtual bool _IsGridExpanded() const { return false; }
     virtual bool _HandleGridWheel(int) { return false; }
     virtual void _SetGridAnchor(const RECT&) {}
+    POINT _GetClick() const { return _click; }
 
     BOOL _Create(_In_ UINT wndWidth, _In_ UINT fontSize, _In_opt_ HWND parentWndHandle);
 
@@ -116,10 +118,12 @@ private:
     friend class CHorizontalCandidateWindow;
 #ifdef DIME_UNIT_TESTING
     friend class DIMEIntegratedTests::UIPresenterIntegrationTest;
+    friend class DIMEIntegratedTests::DayiTwoCodeTest;
 #endif
     static LRESULT CALLBACK _WheelHook(int code, WPARAM message, LPARAM data);
     void _StopWheelTracking();
     bool _wheelPending = false;
+    POINT _click = {};
     void _ObserveWheel(POINT point);
     bool _ApplyWheelDismissal();
     void _HandleMouseMsg(_In_ UINT mouseMsg, _In_ POINT point);

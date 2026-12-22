@@ -78,6 +78,41 @@ private:
     const bool _commitSmart;
 };
 
+// The user clicked outside the visible list. A click in the text moves the insertion point. Another click ends the text.
+class CClickEditSession : public CEditSessionBase
+{
+public:
+    CClickEditSession(CDIME* service, ITfContext* context, ITfComposition* composition, POINT point)
+        : CEditSessionBase(service, context), _expected(composition), _point(point)
+    {
+    }
+
+    STDMETHODIMP DoEditSession(TfEditCookie ec)
+    {
+        // The application can end the text while it handles the click.
+        if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
+        if (_pTextService->_smart.empty()) return _pTextService->_HandleCancel(ec, _pContext);
+        if (InText(ec)) return _pTextService->_smart.twoKey ? S_OK : _pTextService->_CancelSmartKey(ec, _pContext);
+        _pTextService->_EndComposition(_pContext);
+        return S_OK;
+    }
+
+private:
+    bool InText(TfEditCookie ec)
+    {
+        using Microsoft::WRL::ComPtr;
+        ComPtr<ITfContextView> view;
+        ComPtr<ITfRange> range;
+        RECT place = {};
+        BOOL clipped = FALSE;
+        return SUCCEEDED(_pContext->GetActiveView(&view)) && view && SUCCEEDED(_expected->GetRange(&range)) && range &&
+            view->GetTextExt(ec, range.Get(), &place, &clipped) == S_OK && PtInRect(&place, _point);
+    }
+
+    Microsoft::WRL::ComPtr<ITfComposition> _expected;
+    const POINT _point;
+};
+
 //////////////////////////////////////////////////////////////////////
 //
 // CDIME class
@@ -185,6 +220,18 @@ void CDIME::_KeepSmartText(TfEditCookie ec, ITfContext* context, ITfComposition*
     }
     // 有些應用程式在修改文字後移動游標。
     if (place) context->SetSelection(ec, 1, &selection);
+}
+
+// The result is false when there is no composition.
+bool CDIME::_EndTextAfterClick(POINT point)
+{
+    if (!_pComposition || !_pContext) return false;
+    Microsoft::WRL::ComPtr<ITfContext> context = _pContext;
+    Microsoft::WRL::ComPtr<ITfEditSession> session;
+    session.Attach(new (std::nothrow) CClickEditSession(this, context.Get(), _pComposition, point));
+    HRESULT result = S_OK;
+    if (session) context->RequestEditSession(_tfClientId, session.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result);
+    return true;
 }
 
 //+---------------------------------------------------------------------------

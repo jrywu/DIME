@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma once
 
 #include "KeyHandlerEditSession.h"
+#include <InputScope.h>
 #include "BaseStructure.h"
 #include "Compartment.h"
 #include <string>
@@ -210,6 +211,7 @@ public:
     HRESULT _HandlePhraseSelectByNumber(TfEditCookie ec, _In_ ITfContext *pContext, _In_ UINT uCode, _In_ WCHAR wch);
 
     static BOOL _IsSecureMode(void) { return (_dwActivateFlags & TF_TMAE_SECUREMODE) ? TRUE : FALSE; }
+    bool _EndTextAfterClick(POINT point);
     static BOOL _IsComLess(void) { return (_dwActivateFlags & TF_TMAE_COMLESS) ? TRUE : FALSE; }
 	static BOOL _IsStoreAppMode(void) { return (_dwActivateFlags & TF_TMF_IMMERSIVEMODE) ? TRUE : FALSE; }
 	BOOL _IsUILessMode(void);
@@ -269,8 +271,11 @@ private:
     void _StartComposition(_In_ ITfContext *pContext, bool reloadConfig = true);
     void _EndComposition(_In_opt_ ITfContext *pContext, bool commitSmart = false);
     friend class CEndCompositionEditSession;
+    friend class CClickEditSession;
+    friend class CPasswordEditSession;
     friend class CKeyHandlerEditSession;
-    BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen);
+    BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts);
+    bool _IsPasswordField(ITfContext* context);
     BOOL _ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty);
     BOOL _ApplyKeyboardState(BOOL disabled, BOOL empty, HWND target);
     void _LeaveGameMode();
@@ -483,6 +488,7 @@ private:
     void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
     bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
+    static bool _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
 #ifdef DIME_TWO_CODE
     bool _UsesTwoKeys() const;

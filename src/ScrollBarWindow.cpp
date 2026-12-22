@@ -209,6 +209,10 @@ LRESULT CALLBACK CScrollBarWindow::_WindowProcCallback(_In_ HWND wndHandle, _In_
         }
         return 0;
 
+    case WM_NCHITTEST:
+        // The list handles the mouse messages of the scroll bar.
+        return HTTRANSPARENT;
+
     case WM_MOUSELEAVE:
         _isTrackingMouse = FALSE;
         return 0;

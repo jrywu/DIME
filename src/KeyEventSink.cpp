@@ -112,7 +112,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
         *pwch = L'\0';
     }
 
-    if (!_ReadKeyboardState(pContext, isOpen))
+    if (!_ReadKeyboardState(pContext, isOpen, isOpen || isDoubleSingleByte))
     {
         return FALSE;
     }
@@ -329,7 +329,7 @@ BOOL CDIME::_ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty)
            SUCCEEDED(store._GetCompartmentBOOL(empty));
 }
 
-BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen)
+BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts)
 {
     ITfDocumentMgr* focus = nullptr;
     ITfContext* context = nullptr;
@@ -338,6 +338,14 @@ BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen)
     HWND target = nullptr;
     BOOL valid = _pThreadMgr && _pThreadMgr->GetFocus(&focus) == S_OK && focus &&
         focus->GetTop(&context) == S_OK && _ReadContextFlags(context, disabled, empty);
+
+    // The keys of a password field go to the application. A composition can only start in another field.
+    if (valid && converts && !_pComposition && _IsPasswordField(context))
+    {
+        valid = FALSE;
+        // The mode notification of this key also stays hidden.
+        if (_pUIPresenter) _pUIPresenter->ClearNotify();
+    }
 
     // Only an empty context can use the fallback. Keep normal TSF input independent of HWNDs.
     if (valid && empty && isOpen && !_IsSecureMode() && context == keyContext)

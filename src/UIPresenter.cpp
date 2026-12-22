@@ -1234,6 +1234,12 @@ HRESULT CUIPresenter::_CandidateChangeNotification(_In_ enum CANDWND_ACTION acti
 {
     HRESULT hr = E_FAIL;
     if (_pTextService == nullptr) return hr;
+    if (action == CANDWND_ACTION::CAND_CLICK_OUTSIDE)
+    {
+        // Without a composition, the list has suggestions for sent text. A click closes it.
+        if (_pCandidateWnd && _pTextService->_EndTextAfterClick(_pCandidateWnd->_GetClick())) return S_OK;
+        action = CANDWND_ACTION::CAND_CANCEL;
+    }
 
     TfClientId tfClientId = _pTextService->_GetClientId();
     ITfThreadMgr* pThreadMgr = nullptr;
@@ -1417,7 +1423,7 @@ HRESULT CUIPresenter::OnKillThreadFocus()
 	debugPrint(L"CUIPresenter::OnKillThreadFocus()");
 
 #ifdef CANCEL_CAND_ON_KILL_FOCUS
-	if (_pCandidateWnd && _pCandidateWnd->_IsWindowVisible())
+	if (_pCandidateWnd && !_inlinePreview && _pCandidateWnd->_IsWindowVisible())
 		_CandidateChangeNotification(CANDWND_ACTION::CAND_CANCEL);
 #endif
 

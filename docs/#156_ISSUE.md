@@ -65,7 +65,7 @@ Microsoft defines `GUID_COMPARTMENT_EMPTYCONTEXT` and `GUID_COMPARTMENT_KEYBOARD
 | No | Yes | Check whether DIME can use the fallback. |
 | Yes | Yes | Apply the same fallback checks. The contributor observed this combination in the game. |
 
-DIME requires Chinese input, a matching foreground control on the current thread, and a context that permits input. It excludes secure mode and read-only contexts. If a normal composition, candidate list, or pending code still owns the buffer, DIME leaves it intact. A failed context lookup passes the key to the application.
+DIME requires Chinese input, a matching foreground control on the current thread, and a context that permits input. It excludes secure mode, read-only contexts, and password fields. The password field of Chromium browsers sets both flags, but it has a text store with the input scope `IS_PASSWORD`. DIME passes its keys to the application. If a normal composition, candidate list, or pending code still owns the buffer, DIME leaves it intact. A failed context lookup passes the key to the application.
 
 An application can reject [StartComposition](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition) even when the call returns success. This rejection alone does not indicate an empty context. DIME returns an unhandled key when a synchronous composition attempt declines it. An [asynchronous edit session](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontext-requesteditsession) retains the key to avoid duplicate input.
 

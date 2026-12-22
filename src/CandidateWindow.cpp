@@ -168,7 +168,7 @@ BOOL CCandidateWindow::_CreateBackGroundShadowWindow()
 
     if (!_pShadowWnd->_Create(Global::AtomCandidateShadowWindow,
         WS_EX_TOPMOST | 
-		WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+		WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, // A click on the shadow goes to the application.
         WS_DISABLED | WS_POPUP, this))
     {
         _DeleteShadowWnd();
@@ -285,8 +285,10 @@ void CCandidateWindow::_OnTimerID(UINT_PTR timerID)
 
 //+---------------------------------------------------------------------------
 //
-// Wheel events
+// Wheel events, and clicks outside the list
 //
+// The list does not hold the mouse, so the application gets each click outside the list.
+// The hook only sees the click. The list ends the text after the application handles the click.
 //----------------------------------------------------------------------------
 
 namespace
@@ -296,6 +298,25 @@ namespace
     thread_local HHOOK wheelHook = nullptr;
     constexpr UINT candidateWheel = WM_APP + 158;
     constexpr UINT cancelAfterWheel = WM_APP + 159;
+    constexpr UINT endAfterClick = WM_APP + 160;
+
+    bool IsButtonDown(WPARAM message)
+    {
+        switch (message)
+        {
+        case WM_LBUTTONDOWN: case WM_MBUTTONDOWN: case WM_RBUTTONDOWN: case WM_XBUTTONDOWN:
+        case WM_NCLBUTTONDOWN: case WM_NCMBUTTONDOWN: case WM_NCRBUTTONDOWN: case WM_NCXBUTTONDOWN:
+            return true;
+        }
+        return false;
+    }
+
+    bool IsDimeWindow(HWND window)
+    {
+        const ATOM atom = static_cast<ATOM>(GetClassWord(window, GCW_ATOM));
+        return atom && (atom == Global::AtomCandidateWindow || atom == Global::AtomCandidateShadowWindow ||
+            atom == Global::AtomCandidateScrollBarWindow || atom == Global::AtomNotifyWindow || atom == Global::AtomNotifyShadowWindow);
+    }
 }
 
 void CCandidateWindow::_StopWheelTracking()
@@ -333,6 +354,15 @@ bool CCandidateWindow::_ApplyWheelDismissal()
 
 LRESULT CALLBACK CCandidateWindow::_WheelHook(int code, WPARAM message, LPARAM data)
 {
+    if (code == HC_ACTION && wheelOwner && data && IsButtonDown(message))
+    {
+        const auto* mouse = reinterpret_cast<const MOUSEHOOKSTRUCT*>(data);
+        if (wheelOwner->_GetWnd() && !IsDimeWindow(mouse->hwnd))
+        {
+            wheelOwner->_click = mouse->pt;
+            PostMessageW(wheelOwner->_GetWnd(), endAfterClick, 0, 0);
+        }
+    }
     if (code == HC_ACTION && wheelOwner && data &&
         (message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL))
     {
@@ -397,11 +427,6 @@ void CCandidateWindow::_Show(BOOL isShowWnd)
         debugPrint(L"  _Show: after SetWindowRgn, visible=%d, rect=(%d,%d,%d,%d) cx=%d cy=%d",
             IsWindowVisible(_GetWnd()), rc.left, rc.top, rc.right, rc.bottom, cx, cy);
     }
-	if (isShowWnd && !_IsCapture())
-	{
-		SetCapture(_GetWnd());
-	}
-
 	// #135: keep candidate above any host WS_EX_TOPMOST popup that opens async
 	// after our show (Firefox autocomplete races our show by ~50-500ms). Re-stamp
 	// HWND_TOPMOST every STAY_ON_TOP_TICK_MS while window is visible. Using a raw
@@ -477,7 +502,7 @@ void CCandidateWindow::_Show(BOOL isShowWnd)
         if (h)
         {
             KillTimer(h, UI::STAY_ON_TOP_TIMER_ID);
-            // SetCapture above bypasses the capture state in CBaseWindow.
+            // The user can still hold the scroll bar or the list.
             if (GetCapture() == h) ReleaseCapture();
         }
 	}
@@ -678,11 +703,12 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
         {
             POINT cursorPoint;
 
-            GetCursorPos(&cursorPoint);
-            MapWindowPoints(NULL, wndHandle, &cursorPoint, 1);
-
-            // handle mouse message
-            _HandleMouseMsg(HIWORD(lParam), cursorPoint);
+            // Windows sends the button message itself after this message. Only a movement sets the cursor.
+            if (HIWORD(lParam) == WM_MOUSEMOVE && GetCursorPos(&cursorPoint))
+            {
+                MapWindowPoints(NULL, wndHandle, &cursorPoint, 1);
+                _HandleMouseMsg(WM_MOUSEMOVE, cursorPoint);
+            }
         }
         return 1;
 
@@ -727,6 +753,11 @@ LRESULT CALLBACK CCandidateWindow::_WindowProcCallback(_In_ HWND wndHandle, UINT
 
     case cancelAfterWheel:
         _ApplyWheelDismissal();
+        return 0;
+
+    case endAfterClick:
+        // The callback can destroy this window.
+        if (_pfnCallback) _pfnCallback(_pObj, CANDWND_ACTION::CAND_CLICK_OUTSIDE);
         return 0;
 
     case candidateWheel:
@@ -947,10 +978,6 @@ void CCandidateWindow::_OnLButtonUp(POINT pt)
 
 void CCandidateWindow::_OnMouseMove(POINT pt)
 {
-	if (!_IsCapture())
-	{
-		SetCapture(_GetWnd());
-	}
 	RECT rcWindow = { 0, 0, 0, 0 }, rc = { 0, 0, 0, 0 };
 	_GetClientRect(&rcWindow);
 

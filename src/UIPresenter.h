@@ -74,6 +74,7 @@ class CUIPresenter :
 #ifdef DIME_UNIT_TESTING
     // Friend declaration for integration tests
     friend class DIMEIntegratedTests::UIPresenterIntegrationTest;
+    friend class DIMEIntegratedTests::DayiTwoCodeTest;
 #endif
 
 public:

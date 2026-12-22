@@ -5,6 +5,8 @@
 #include "CppUnitTest.h"
 #include <atlbase.h>
 #include <textstor.h>
+#include <inputscope.h>
+#include <tsattrs.h>
 #include <psapi.h>
 #include <chrono>
 #include <filesystem>
@@ -28,6 +30,36 @@ namespace DIMEIntegratedTests
 #endif
     using Words = std::vector<Text>;
 
+    // The input scopes that an application gives for its text field.
+    class Scopes : public ITfInputScope
+    {
+        LONG refs = 1;
+        std::vector<InputScope> values;
+    public:
+        explicit Scopes(const std::vector<InputScope>& scopes) : values(scopes) {}
+        STDMETHODIMP QueryInterface(REFIID id, void** out) override
+        {
+            *out = nullptr;
+            if (id != IID_IUnknown && id != __uuidof(ITfInputScope)) return E_NOINTERFACE;
+            *out = static_cast<ITfInputScope*>(this);
+            AddRef();
+            return S_OK;
+        }
+        STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+        STDMETHODIMP_(ULONG) Release() override { const ULONG left = --refs; if (!left) delete this; return left; }
+        STDMETHODIMP GetInputScopes(InputScope** scopes, UINT* count) override
+        {
+            *count = UINT(values.size());
+            *scopes = static_cast<InputScope*>(CoTaskMemAlloc(sizeof(InputScope) * values.size()));
+            std::copy(values.begin(), values.end(), *scopes);
+            return S_OK;
+        }
+        STDMETHODIMP GetPhrase(BSTR**, UINT*) override { return E_NOTIMPL; }
+        STDMETHODIMP GetRegularExpression(BSTR*) override { return E_NOTIMPL; }
+        STDMETHODIMP GetSRGS(BSTR*) override { return E_NOTIMPL; }
+        STDMETHODIMP GetXML(BSTR*) override { return E_NOTIMPL; }
+    };
+
     // The text of an application. It accepts one lock at a time, as a normal edit control does.
     class Store : public ITextStoreACP
     {
@@ -40,6 +72,7 @@ namespace DIMEIntegratedTests
         CComPtr<ITextStoreACPSink> sink;
         bool readOnly = false;
         unsigned writes = 0;
+        std::vector<InputScope> scopes;
 
         STDMETHODIMP QueryInterface(REFIID id, void** out) override
         {
@@ -119,7 +152,17 @@ namespace DIMEIntegratedTests
         STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
         STDMETHODIMP RequestAttrsTransitioningAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
         STDMETHODIMP FindNextAttrTransition(LONG, LONG, ULONG, const TS_ATTRID*, DWORD, LONG*, BOOL* found, LONG*) override { *found = FALSE; return S_OK; }
-        STDMETHODIMP RetrieveRequestedAttrs(ULONG, TS_ATTRVAL*, ULONG* count) override { *count = 0; return S_OK; }
+        STDMETHODIMP RetrieveRequestedAttrs(ULONG size, TS_ATTRVAL* values, ULONG* count) override
+        {
+            *count = 0;
+            if (scopes.empty() || !size) return S_OK;
+            values[0].idAttr = GUID_PROP_INPUTSCOPE;
+            values[0].dwOverlapId = 0;
+            values[0].varValue.vt = VT_UNKNOWN;
+            values[0].varValue.punkVal = new Scopes(scopes);
+            *count = 1;
+            return S_OK;
+        }
         STDMETHODIMP GetEndACP(LONG* end) override { *end = LONG(text.size()); return S_OK; }
         STDMETHODIMP GetActiveView(TsViewCookie* view) override { *view = 1; return S_OK; }
         STDMETHODIMP GetACPFromPoint(TsViewCookie, const POINT*, DWORD, LONG*) override { return E_NOTIMPL; }
@@ -194,6 +237,21 @@ namespace DIMEIntegratedTests
         void Remove() { std::error_code error; fs::remove_all(root, error); }
         fs::path Installed() const { return root / L"programs\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt"; }
         fs::path Lime() const { return root / L"local\\DIME\\lime.db"; }
+    };
+
+    // The list and its parts are real windows while this object exists.
+    struct ListWindows
+    {
+        ListWindows() { Assert::IsTrue(!!Global::RegisterWindowClass()); }
+        ~ListWindows()
+        {
+            for (ATOM* atom : {&Global::AtomCandidateWindow, &Global::AtomCandidateShadowWindow, &Global::AtomCandidateScrollBarWindow,
+                               &Global::AtomNotifyWindow, &Global::AtomNotifyShadowWindow})
+            {
+                CBaseWindow::_UninitWindowClass(*atom);
+                *atom = 0;
+            }
+        }
     };
 
     TEST_CLASS(DayiTwoCodeTest)
@@ -358,6 +416,16 @@ namespace DIMEIntegratedTests
                 Pump();
             }
             static void Pump() { MSG message; while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message); }
+            CCandidateWindow* List() const { return ime->_pUIPresenter ? ime->_pUIPresenter->_pCandidateWnd.get() : nullptr; }
+            bool ListShown() const { return List() && List()->_GetWnd() && IsWindowVisible(List()->_GetWnd()); }
+            // Windows gives a mouse message to the application. DIME sees it before that. The result is false when DIME takes it.
+            bool Mouse(UINT message, POINT point)
+            {
+                MOUSEHOOKSTRUCTEX mouse = {};
+                mouse.hwnd = window;
+                mouse.pt = point;
+                return GetCapture() == nullptr && !CCandidateWindow::_WheelHook(HC_ACTION, message, reinterpret_cast<LPARAM>(&mouse));
+            }
             void ApplicationEnds()
             {
                 CComQIPtr<ITfContextOwnerCompositionServices> services(context);
@@ -522,6 +590,166 @@ namespace DIMEIntegratedTests
         {
             KeepsOpenText([](Host& host) { host.ime->OnSwitchedToFullShape(); }, -1);
             KeepsOpenText([](Host& host) { host.ime->OnSwitchedToHalfShape(); }, -1);
+        }
+        // Another application gets the focus. The application then ends the composition or keeps it.
+        TEST_METHOD(FocusLossKeepsTheOpenText)
+        {
+            KeepsOpenText([](Host& host) { host.ime->OnKillThreadFocus(); host.ApplicationEnds(); }, -2);
+            ListWindows windows;
+            KeepsOpenText([](Host& host) { host.ime->OnKillThreadFocus(); host.ApplicationEnds(); }, -2);
+            for (const bool two : modes)
+            {
+                Host host(true, L"XYZ");
+                host.Mode(two);
+                host.Type(two ? L"atlg" : L"at lg ");
+                if (!two) host.Press(VK_DOWN);
+                Assert::IsTrue(host.ListShown());
+                host.ime->OnKillThreadFocus();
+                Same(L"XYZ你好", host.store.text);
+                Assert::IsFalse(host.ListShown());
+            }
+        }
+        TEST_METHOD(DeactivationKeepsTheOpenText)
+        {
+            for (const bool two : modes)
+                for (const bool open : {false, true})
+                {
+                    Host host(true, L"XYZ");
+                    host.Mode(two);
+                    host.Type(two ? L"atlg" : L"at lg ");
+                    if (open) host.Type(L"a");
+                    // Deactivate deletes the engine and releases the manager.
+                    host.engine.release();
+                    host.manager.p->AddRef();
+                    host.ime->Deactivate();
+                    host.Pump();
+                    Same(L"XYZ你好", host.store.text);
+                    Assert::IsFalse(host.Composing());
+                }
+        }
+
+        // The first click outside the list goes to the application and ends the text.
+        TEST_METHOD(ClickOutsideTheListEndsTheText)
+        {
+            ListWindows windows;
+            for (const bool two : modes)
+                for (const bool open : {false, true})
+                    for (const UINT message : {WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN})
+                        for (const bool moves : {false, true})
+                        {
+                            if (!two && open) continue; // 智慧選字 shows no list for one open key.
+                            Host host(true, L"XYZ");
+                            host.Mode(two);
+                            host.ime->_InitTextEditSink(host.document);
+                            host.Type(two ? L"atlg" : L"at lg ");
+                            if (open) host.Type(L"a");
+                            else if (!two) host.Press(VK_DOWN);
+                            Assert::IsTrue(host.ListShown());
+                            Assert::IsTrue(host.Mouse(message, {500, 500}), L"The application does not get the click");
+                            if (moves) host.Click(0);
+                            else host.Pump();
+                            Same(L"XYZ你好", host.store.text);
+                            Assert::IsFalse(host.Composing());
+                            Assert::AreEqual(L'\0', host.Open());
+                            Assert::IsFalse(host.ListShown());
+                            Assert::AreEqual(LONG(moves ? 0 : 5), host.store.first);
+                            // The click has no effect on the next text.
+                            host.Type(two ? L"at" : L"at ");
+                            host.Pump();
+                            Assert::IsTrue(host.Composing());
+                            Same(L"你", host.Value());
+                        }
+        }
+        TEST_METHOD(ClickInTheTextKeepsItOpen)
+        {
+            ListWindows windows;
+            for (const bool two : modes)
+            {
+                Host host(true, L"XYZ");
+                host.Mode(two);
+                host.ime->_InitTextEditSink(host.document);
+                host.Type(two ? L"atlg" : L"at lg ");
+                if (!two) host.Press(VK_DOWN);
+                Assert::IsTrue(host.ListShown());
+                Assert::IsTrue(host.Mouse(WM_LBUTTONDOWN, {135, 110}), L"The application does not get the click");
+                host.Click(4);
+                Same(L"XYZ你好", host.store.text);
+                Assert::IsTrue(host.Composing());
+                Assert::AreEqual(two, host.ListShown());
+                host.Press(VK_RETURN);
+                Same(L"XYZ你好", host.store.text);
+            }
+        }
+        TEST_METHOD(ClickOutsideTheListClearsAFullCode)
+        {
+            ListWindows windows;
+            Host host(true, L"XYZ");
+            CConfig::SetDayiTwoCode(FALSE);
+            CConfig::SetPreselectCandidate(0);
+            host.Type(L"at");
+            host.Press(VK_SPACE);
+            Assert::IsTrue(host.ListShown());
+            Assert::IsTrue(host.Mouse(WM_LBUTTONDOWN, {500, 500}), L"The application does not get the click");
+            host.Pump();
+            Same(L"XYZ", host.store.text);
+            Assert::IsFalse(host.Composing() || host.ListShown());
+        }
+
+        // A password field gets the keys. DIME shows nothing, converts nothing, and learns nothing.
+        TEST_METHOD(PasswordFieldGetsTheKeys)
+        {
+            for (int mode = 0; mode < 3; ++mode)
+                for (const InputScope scope : {IS_DEFAULT, IS_PASSWORD, IS_NUMERIC_PASSWORD, IS_NUMERIC_PIN, IS_ALPHANUMERIC_PIN, IS_ALPHANUMERIC_PIN_SET})
+                {
+#ifndef DIME_TWO_CODE
+                    if (!mode) continue;
+#endif
+                    Host host(true, L"", scope == IS_DEFAULT); // IS_DEFAULT is for a Win32 password field.
+                    CConfig::SetDayiTwoCode(mode == 0);
+                    CConfig::SetPreselectCandidate(mode == 1 ? 2 : 0);
+                    host.store.scopes = {IS_DEFAULT, scope};
+                    host.Type(L"atlg =");
+                    Same(L"atlg =", host.passed);
+                    Assert::IsFalse(host.ime->_IsComposing());
+                    Assert::AreEqual(0u, host.store.writes);
+                    Assert::IsTrue(host.ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+                    SameRows({});
+                }
+        }
+        // The password field of Edge and a game have an empty text context. Only the password field has the input scope.
+        TEST_METHOD(EmptyContextOfAPasswordFieldIsNotAGame)
+        {
+            Host host;
+            for (REFGUID flag : {GUID_COMPARTMENT_KEYBOARD_DISABLED, GUID_COMPARTMENT_EMPTYCONTEXT})
+                CCompartment(host.context, host.client, flag)._SetCompartmentBOOL(TRUE);
+            Assert::IsFalse(host.ime->_IsPasswordField(host.context));
+            Assert::IsTrue(!!host.ime->_ApplyKeyboardState(TRUE, TRUE, host.window));
+            Assert::IsTrue(!!host.ime->_isGameMode);
+            host.store.scopes = {IS_PASSWORD};
+            Assert::IsTrue(host.ime->_IsPasswordField(host.context));
+            host.Type(L"atlg");
+            Same(L"atlg", host.passed);
+            Assert::IsFalse(host.ime->_isGameMode || host.ime->_IsComposing());
+            // An application can also give no text store at all.
+            CComPtr<ITfContext> none;
+            TfEditCookie cookie = 0;
+            Assert::AreEqual(S_OK, host.document->CreateContext(host.client, 0, nullptr, &none, &cookie));
+            Assert::AreEqual(S_OK, host.document->Push(none));
+            Assert::IsFalse(host.ime->_IsPasswordField(none));
+        }
+        // The private window of a browser gives IS_PRIVATE. The user can type Chinese there, and DIME learns nothing.
+        TEST_METHOD(PrivateFieldConvertsWithoutLearning)
+        {
+            for (const bool two : modes)
+            {
+                Host host;
+                host.Mode(two);
+                host.store.scopes = {IS_DEFAULT, IS_PRIVATE};
+                host.Type(two ? L"at[lg" : L"at lg ");
+                host.Press(VK_RETURN);
+                Assert::AreEqual(size_t(2), host.store.text.size());
+                SameRows({});
+            }
         }
         TEST_METHOD(EnglishKeepsTheOpenText)
         {
@@ -1395,15 +1623,6 @@ namespace DIMEIntegratedTests
                 host.Type(L"atlg");
                 Same(wanted.c_str(), host.Value(), std::to_wstring(sent).c_str());
             }
-        }
-
-        TEST_METHOD(NoLearningInAPasswordField)
-        {
-            Host host(true, L"", true);
-            host.Type(L"at[lg");
-            host.Press(VK_RETURN);
-            Assert::AreEqual(size_t(2), host.store.text.size());
-            SameRows({});
         }
 
         // The rows of Enter have no effect on the full-code mode with 智慧選字, and it adds none.
