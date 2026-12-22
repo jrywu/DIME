@@ -1,4 +1,4 @@
-﻿# Build DIMETests and run the full suite in an isolated temporary profile.
+﻿# Build DIME and DIMETests, and run the full suite in an isolated temporary profile.
 #
 # The suite writes settings and tables below %APPDATA%\DIME. This script gives
 # the test process its own USERPROFILE, APPDATA, LOCALAPPDATA, TEMP and TMP, so
@@ -23,8 +23,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
-if (!$vs) { throw 'Visual Studio with MSBuild is missing.' }
+# DIME.dll needs the Spectre-mitigated libraries. Use a Visual Studio instance that has them.
+$vs = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
+    Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre -property installationPath
+if (!$vs) { throw 'Visual Studio with MSBuild and the Spectre-mitigated libraries is missing. See docs/HOW_TO_BUILD.md.' }
 $msbuild = Join-Path $vs 'MSBuild\Current\Bin\amd64\MSBuild.exe'
 if (!(Test-Path $msbuild)) { $msbuild = Join-Path $vs 'MSBuild\Current\Bin\MSBuild.exe' }
 $vstest = Join-Path $vs 'Common7\IDE\Extensions\TestPlatform\vstest.console.exe'
@@ -51,13 +53,18 @@ try {
         foreach ($configuration in $Configurations) {
             $label = "$platform-$configuration"
             # Build with the normal environment. The compiler and rustc use the real profile.
-            & $msbuild (Join-Path $repo 'src\DIME.sln') /t:DIMETests "/p:Platform=$platform" "/p:Configuration=$configuration" `
+            # The settings dialog tests load resources from DIME.dll, so build DIME too.
+            & $msbuild (Join-Path $repo 'src\DIME.sln') '/t:DIME;DIMETests' "/p:Platform=$platform" "/p:Configuration=$configuration" `
                 "/p:DimeRustSession=$($Core -eq 'rust')" /m:3 /verbosity:minimal /nologo *> (Join-Path $results "build-$label.log")
             if ($LASTEXITCODE) { throw "Build failed. Inspect $results\build-$label.log" }
 
             $dll = Join-Path $repo "src\bin\$platform\$configuration\DIMETests.dll"
             $arch = if ($platform -eq 'Win32') { 'x86' } else { 'x64' }
             foreach ($value in $isolated.Values) { New-Item -ItemType Directory -Path $value -Force | Out-Null }
+            # DIME copies Array.cin to %APPDATA%\DIME at first use. Three tests read that copy.
+            $tables = Join-Path $isolated['APPDATA'] 'DIME'
+            New-Item -ItemType Directory -Path $tables -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $repo 'installer\Array.cin') -Destination $tables -Force
             foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $isolated[$name]) }
             try {
                 if (!$Filter) {
