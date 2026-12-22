@@ -181,13 +181,13 @@ try {
     Click-RowBelowReverseLookup 3      # the same row, one place higher
     Assert-That (((Get-StoredSettings) -join ';') -eq ($before -join ';')) 'a second click restores every stored value'
 
-    # 行列40 (index 5) hides one row, 特別碼提示. The stored value stays.
+    # 行列40 (index 5) hides two rows, 特別碼提示 and 以'鍵查詢自建詞庫. The stored values stay.
     Set-Scroll 0
     $array30 = (Get-Scroll).nMax
     Select-Combo 'CTRL_ARRAY_SCOPE' 5
     Save-Pictures 'manual-array40'
     Set-Scroll 0
-    Assert-That (($array30 - (Get-Scroll).nMax) -eq ([int][Math]::Round(50 * $scale) + 1)) '行列40 hides one row'
+    Assert-That (($array30 - (Get-Scroll).nMax) -eq 2 * ([int][Math]::Round(50 * $scale) + 1)) '行列40 hides two rows'
     Assert-That ((Get-StoredSettings) -match '^ArrayScope = 4') '行列40 is selected'
     Assert-That (((Get-Content "$profileDir/AppData/Roaming/DIME/ArrayConfig.ini" -Encoding unicode) -match '^ArrayNotifySP = 1').Count -eq 1) 'the hidden option keeps its stored value'
     Select-Combo 'CTRL_ARRAY_SCOPE' 0

@@ -53,6 +53,11 @@ if ($LASTEXITCODE -ne 0) {
     throw 'The Rust toolchain is unavailable. See docs/HOW_TO_BUILD.md.'
 }
 
+# DIMESettings uses crates for backup and restore, so its build needs Cargo.
+if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
+    throw 'cargo is missing. Set up the Rust toolchain. See docs/HOW_TO_BUILD.md.'
+}
+
 # The ARM64X DLL needs the ARM64 and ARM64EC targets.
 foreach ($arch in 'i686', 'x86_64', 'aarch64', 'arm64ec') {
     $target = "$arch-pc-windows-msvc"
@@ -126,7 +131,7 @@ foreach ($platform in 'ARM64EC', 'x64', 'Win32') {
 }
 
 Write-Host 'Building DIME Settings Release|Win32...' -ForegroundColor Yellow
-& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /nologo /v:minimal
+& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /p:DimeRustSession=true /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) { throw 'DIME Settings Release|Win32 build failed.' }
 
 # ==============================================================================

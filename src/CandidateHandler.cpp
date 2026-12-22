@@ -136,7 +136,7 @@ HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
             {
                 if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
                 auto& model = *_smart.model;
-                if (model.beginRead())
+                if (Smart::beginRead(_smart,model))
                 {
                     Smart::Model::Read transaction{model};
                     Smart::options(_smart,model);
@@ -199,6 +199,7 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     }
     Smart::Words choices;
     Smart::Pairs pairs;
+    const int generation = _smart.dataGeneration;
     if (_SmartLearningAllowed(ec,context))
     {
         choices = Smart::corrections(_smart);
@@ -212,7 +213,7 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     HRESULT result = _HandleComplete(ec,context);
     if (result == S_OK && (!choices.empty() || !pairs.empty()))
     {
-        try { Smart::remember(std::move(choices),std::move(pairs)); }
+        try { Smart::remember(std::move(choices),std::move(pairs),generation); }
         catch (...) {}
     }
     return result;
@@ -304,7 +305,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         {
             auto pairs = Smart::contextChoices(prefix);
             auto words = Smart::corrections(prefix);
-            if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs));
+            if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs),prefix.dataGeneration);
         }
         catch (...) {}
     }

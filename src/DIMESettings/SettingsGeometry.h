@@ -56,6 +56,7 @@ struct SettingsGeometry {
     int rowIconPadLeft        = 20;   // left padding before icon (inside card)
     int rowIconGap            = 14;   // gap between icon and text
     int rowSepIndent          = 54;   // separator indented past icon area
+    int rowLabelGap           = 8;    // minimum gap between a label and its combo/edit control
 
     // Toggle switch
     int toggleW               = 40;

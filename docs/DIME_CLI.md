@@ -155,6 +155,65 @@ DIMESettings.exe --mode array --load-array ext-b
 
 ---
 
+### `--backup <file>`
+Write the phrase database, the settings, and the tables of the user to one `.limedb` file. The command replaces an existing file. No `--mode` is required.
+
+```
+DIMESettings.exe --backup "D:\backup\dime.limedb"
+```
+
+The file is not encrypted. It contains words that the user typed. The backup does not contain the tables that DIME or Windows supplies.
+
+---
+
+### `--restore <file>`
+Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data and restores the database, the tables, and the settings. No `--mode` is required.
+
+Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
+
+Close the DIME settings window before this command. An open window can write its old values over the restored settings, so the command stops with the result `settings-open`.
+
+```
+DIMESettings.exe --restore "D:\backup\dime.limedb" --json
+```
+
+`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`.
+
+```
+safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
+database=done databases/dime.db
+table=done tables/Generic.cin
+settings=done preferences/windows/DayiConfig.ini
+table=kept tables/Phone.cin
+result=ok
+```
+
+| Status | Meaning |
+|--------|---------|
+| `done` | The item is in the backup, or the restore was successful. |
+| `failed` | The restore of this file failed. The text in parentheses is the reason. The other items are complete. |
+| `kept` | A table of the user is not in the backup. It stays. |
+| `ignored` | This version does not know the file in the backup. |
+| `supplied` | DIME supplies this table. It is not in the backup. |
+| `absent` | The computer has no data for a safety backup. |
+
+The detail `damaged` after a safety backup means that the live database was damaged. The file keeps the bytes of the damaged database, but `--restore` refuses it.
+
+| Result | Exit code |
+|--------|-----------|
+| `ok` | 0 |
+| `live-file` | 1 |
+| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `settings-open`, `internal-error` | 2 |
+| `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
+
+`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up.
+
+Except for `incomplete`, an error means that the live database, tables, and settings did not change.
+
+A build without the Rust core has no backup and restore. The two commands then return exit code 1.
+
+---
+
 ### `--list-modes`
 Print the four available IME modes. No `--mode` needed.
 
@@ -178,7 +237,7 @@ DIMESettings.exe --mode phonetic --list-keys
 ---
 
 ### `--json`
-Optional flag on any read command (`--get`, `--get-all`, `--list-keys`). Output is a single JSON object.
+Optional flag on any read command (`--get`, `--get-all`, `--list-keys`), `--backup`, and `--restore`. Output is a single JSON object.
 
 ---
 
@@ -232,7 +291,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ArrayForceSP` | 僅接受輸入特別碼 | 0 | array |
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
 | `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
-| `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫 | 0 | array |
+| `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫（行列40 不使用此設定，一律查詢自建詞庫） | 0 | array |
 | `FullCodeAutoCommit` | 滿碼自動上字（滿碼長度取自載入的碼表） | 0 | generic |
 
 ### Integer / enum keys
@@ -300,7 +359,7 @@ DIMESettings.exe --mode array --set ColorMode 3 --set ItemColor 0xFFFFFF --set I
 | 0 | Success |
 | 1 | Invalid argument or unknown key/value |
 | 2 | I/O error (config file read/write failed) |
-| 3 | Key not applicable to the selected mode |
+| 3 | Key not applicable to the selected mode, or the file for `--restore` is not accepted |
 
 ---
 

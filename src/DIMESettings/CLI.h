@@ -7,7 +7,8 @@
 //             2 = I/O error,
 //             3 = command-specific semantic error
 //                 (--get/--set: key not applicable to mode;
-//                  --import-custom: format validation failure).
+//                  --import-custom: format validation failure;
+//                  --restore: the file is not a backup that this version accepts).
 
 #pragma once
 
@@ -15,6 +16,9 @@
 #include <stdio.h>
 #include "..\define.h"
 #include "..\BaseStructure.h"
+
+// The settings window holds this mutex. --restore checks it.
+#define DIME_SETTINGS_INSTANCE_MUTEX_NAME L"{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
 
 // ---------------------------------------------------------------------------
 // CLI command identifiers
@@ -31,6 +35,8 @@ enum CLI_COMMAND
     CLI_LOAD_MAIN,
     CLI_LOAD_PHRASE,
     CLI_LOAD_ARRAY,
+    CLI_BACKUP,
+    CLI_RESTORE,
     CLI_LIST_MODES,
     CLI_LIST_KEYS,
     CLI_HELP,

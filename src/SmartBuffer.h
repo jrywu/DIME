@@ -68,6 +68,7 @@ struct Buffer
     std::shared_ptr<Model> model;
     std::vector<Option> menu;
     bool learningBlocked = false;
+    int dataGeneration = -1; // 這次組字第一次讀取詞庫時的資料世代，-1 表示尚未讀取。
     bool phonetic = false;
     // 大易二碼模式。游標是插入點左邊的字，npos 表示插入點在最前面。
     bool twoKey = false;

@@ -73,3 +73,90 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+DIMESettings.exe 的備份與還原功能使用下列 Rust 套件。DIME 依 MIT 授權使用這些套件。
+
+adler2 2.0.1
+https://github.com/oyvindln/adler2
+
+block-buffer 0.12.3
+https://github.com/RustCrypto/utils
+Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+cfg-if 1.0.5
+https://github.com/rust-lang/cfg-if
+Copyright (c) 2014 Alex Crichton
+
+cpufeatures 0.3.2
+https://github.com/RustCrypto/utils
+Copyright (c) 2020-2026 The RustCrypto Project Developers
+
+crc32fast 1.5.6
+https://github.com/srijs/rust-crc32fast
+Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
+
+crypto-common 0.2.2
+https://github.com/RustCrypto/traits
+Copyright (c) 2021-2026 RustCrypto Developers
+
+digest 0.11.3
+https://github.com/RustCrypto/traits
+Copyright (c) 2017-2025 RustCrypto Developers; Copyright (c) 2017 Artyom Pavlov
+
+flate2 1.1.11
+https://github.com/rust-lang/flate2-rs
+Copyright (c) 2014-2026 Alex Crichton
+
+hybrid-array 0.4.16
+https://github.com/RustCrypto/hybrid-array
+Copyright (c) 2022-2026 The RustCrypto Project Developers
+
+itoa 1.0.19
+https://github.com/dtolnay/itoa
+
+memchr 2.8.4
+https://github.com/BurntSushi/memchr
+Copyright (c) 2015 Andrew Gallant
+
+miniz_oxide 0.9.1
+https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
+
+serde_core 1.0.230
+https://github.com/serde-rs/serde
+
+serde_json 1.0.157
+https://github.com/serde-rs/json
+
+sha2 0.11.3
+https://github.com/RustCrypto/hashes
+Copyright (c) 2016-2026 The RustCrypto Project Developers; Copyright (c) 2016 Artyom Pavlov; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2006-2009 Graydon Hoare
+
+simd-adler32 0.3.10
+https://github.com/mcountryman/simd-adler32
+Copyright (c) [2021] [Marvin Countryman]
+
+typenum 1.20.1
+https://github.com/paholg/typenum
+Copyright (c) 2014 Paho Lurie-Gregg
+
+zmij 1.0.23
+https://github.com/dtolnay/zmij
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

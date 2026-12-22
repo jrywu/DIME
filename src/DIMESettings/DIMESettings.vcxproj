@@ -43,6 +43,7 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
+  <Import Project="..\RustBackup.props" Condition="'$(DimeRustSession)'=='true'" />
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
@@ -104,7 +105,9 @@
     <ClInclude Include="..\Globals.h" />
     <ClInclude Include="..\LimeDbRename.h" />
     <ClInclude Include="..\resource.h" />
+    <ClInclude Include="Backup.h" />
     <ClInclude Include="CLI.h" />
+    <ClInclude Include="SuppliedTables.h" />
     <ClInclude Include="SettingsKeys.h" />
     <ClInclude Include="SettingsController.h" />
     <ClInclude Include="SettingsWindow.h" />
@@ -127,6 +130,7 @@
     <ClCompile Include="..\SetupCompositionProcesseorEngine.cpp" />
     <ClCompile Include="..\TableDictionaryEngine.cpp" />
     <ClCompile Include="..\TfInputProcessorProfile.cpp" />
+    <ClCompile Include="Backup.cpp" />
     <ClCompile Include="CLI.cpp" />
     <ClCompile Include="DIMESettings.cpp" />
     <ClCompile Include="SettingsController.cpp" />

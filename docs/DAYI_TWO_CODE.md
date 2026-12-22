@@ -77,6 +77,8 @@ A row with `+` has a smaller effect than a selection:
 
 DIME writes the learned rows in the order of the actions. It writes nothing in a password field or in an AppContainer process. If Windows ends the text without Enter, or if DIME sends the first part of a long text, the text without a selection is not learned.
 
+A backup contains both settings of this mode and all learned rows. `scripts/test_backup_commands.py` checks them after a restore. If a restore occurs while a text is open, DIME does not write the learned rows of that text.
+
 ## 7. Tests
 
 `src/tests/DayiTwoCodeTest.cpp` sends key events through the TSF thread manager to a text store. It uses the installed Windows Dayi table and a temporary profile. If the Windows table is missing, these tests fail.

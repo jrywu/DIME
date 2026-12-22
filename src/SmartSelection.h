@@ -294,7 +294,7 @@ public:
     }
     bool addPhrase(Buffer& buffer);
 private:
-    bool storePhrase(const Text& readingKey, const Text& word)
+    bool storePhrase(const Text& readingKey, const Text& word, int)
     {
         sqlite3_stmt* stmt = nullptr;
         bool ok = prepare("INSERT INTO ngram(context,word,customorder) VALUES(?,?,1) "
@@ -325,12 +325,14 @@ public:
         version = current;
         return true;
     }
+    // C++ 核心沒有備份與還原，不使用資料世代。
+    int generation() const { return 0; }
     struct Read
     {
         Model& owner;
         ~Read() { if (!owner.execute("ROLLBACK")) owner.valid = false; }
     };
-    bool learnChoices(const Words& words, const Pairs& pairs = {})
+    bool learnChoices(const Words& words, const Pairs& pairs = {}, int = -1)
     {
         if (!valid || readOnly || (words.empty() && pairs.empty()) || !execute("PRAGMA busy_timeout=1000") || !execute("BEGIN IMMEDIATE")) return false;
         sqlite3_stmt* stmt = nullptr;
@@ -453,10 +455,10 @@ inline bool Model::addPhrase(Buffer& buffer)
     }
 #ifdef DIME_RUST_SESSION
     Session::Edit edit(buffer);
-    if (edit.run(Session::Operation::LockPhrase)==Text::npos || !storePhrase(readingKey,word)) return false;
+    if (edit.run(Session::Operation::LockPhrase)==Text::npos || !storePhrase(readingKey,word,buffer.dataGeneration)) return false;
     edit.apply(buffer);
 #else
-    if (!storePhrase(readingKey, word)) return false;
+    if (!storePhrase(readingKey, word, buffer.dataGeneration)) return false;
     buffer.graph.reset();
     buffer.splitAt(buffer.first());
     for (size_t i=buffer.first(); i<=buffer.last(); ++i)
@@ -829,6 +831,14 @@ inline size_t firstSegment(const Buffer& buffer)
 
 #endif
 
+// 開始讀取，並記住這次組字使用的資料世代。確認選字後，學習紀錄只能寫入相同世代的詞庫。
+inline bool beginRead(Buffer& buffer, Model& model)
+{
+    if (!model.beginRead()) return false;
+    if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
+    return true;
+}
+
 inline void reconsider(Buffer& buffer)
 {
     if (buffer.empty()) return;
@@ -840,8 +850,9 @@ inline void reconsider(Buffer& buffer)
         auto graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
         if (!lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
+        if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
 #else
-        if (!model.beginRead()) return;
+        if (!beginRead(buffer,model)) return;
         Model::Read readScope{model};
         auto graph = std::make_shared<Graph>();
         graph->build(model,buffer);
@@ -866,6 +877,7 @@ inline void rescore(Buffer& buffer)
             graph->skipped + graph->count - graph->fixed + 1 != buffer.units.size()) graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
         if (!lime_session_recalculate(graph->handle,Bridge::source(*buffer.model),input.borrow(buffer),graph.get())) return;
+        if (buffer.dataGeneration < 0) buffer.dataGeneration = buffer.model->generation();
         graph->apply(buffer);
         buffer.graph = std::move(graph);
     }
@@ -1023,6 +1035,7 @@ struct Pending
     HMODULE module = nullptr;
     Words words;
     Pairs pairs;
+    int generation = -1;
 };
 
 // 後來的選字可以取代先前的紀錄，所以依照送出的順序寫入。
@@ -1062,16 +1075,18 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
     std::lock_guard<std::mutex> order(queue.run);
     const auto job = queue.take();
     if (!job) return;
-    try { Model model; model.learnChoices(job->words,job->pairs); }
+    try { Model model; model.learnChoices(job->words,job->pairs,job->generation); }
     catch (...) {}
 }
 
-inline void remember(Words words, Pairs pairs = {})
+// 沒有讀取過詞庫時，無法確認選字使用的資料世代，因此不學習。
+inline void remember(Words words, Pairs pairs, int generation)
 {
-    if (inAppContainer()) return;
+    if (inAppContainer() || generation < 0) return;
     std::unique_ptr<Pending> job(new Pending);
     job->pairs = std::move(pairs);
     job->words = std::move(words);
+    job->generation = generation;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&job->module)) return;
     const HMODULE module = job->module;
     const Pending* const added = job.get();

@@ -55,7 +55,6 @@ static void SetAppPreferredMode(int mode)
 name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
 processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #include <commctrl.h>  
-constexpr wchar_t DIME_SETTINGS_INSTANCE_MUTEX_NAME[] = L"{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}";
 
 // Global Variables:
 HINSTANCE hInst;                                // current instance
@@ -194,7 +193,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         bool hasCLICommand = wcsstr(lpCmdLine, L"--get") || wcsstr(lpCmdLine, L"--set") ||
             hasResetCmd || wcsstr(lpCmdLine, L"--import") ||
             wcsstr(lpCmdLine, L"--export") || wcsstr(lpCmdLine, L"--load") ||
-            wcsstr(lpCmdLine, L"--list") || wcsstr(lpCmdLine, L"--help");
+            wcsstr(lpCmdLine, L"--list") || wcsstr(lpCmdLine, L"--help") ||
+            wcsstr(lpCmdLine, L"--backup") || wcsstr(lpCmdLine, L"--restore");
         if (modeArg && !hasCLICommand && !useLegacyUI) {
             modeArg += 7; // skip "--mode "
             wchar_t modeName[32] = {};

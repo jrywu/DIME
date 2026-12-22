@@ -148,6 +148,23 @@ static const LayoutCard s_loadTablePageLayout[] = {
 static const int s_loadTablePageLayoutCount = COUNTOF(s_loadTablePageLayout);
 
 // ============================================================================
+// 備份與還原 page
+// ============================================================================
+#ifdef DIME_BACKUP
+static const LayoutRow s_backupRow[]  = { { CTRL_BACKUP,  RowType::Button, RowAction::BackupProfile,  CTRL_NONE, 0, L"備份", nullptr, SM_MODE_ALL } };
+static const LayoutRow s_restoreRow[] = { { CTRL_RESTORE, RowType::Button, RowAction::RestoreProfile, CTRL_NONE, 0, L"還原", nullptr, SM_MODE_ALL } };
+
+static const LayoutCard s_backupPageLayout[] = {
+    { L"備份",         L"將個人詞庫、學習紀錄、自訂碼表和設定存成一個檔案",
+      RowAction::None, s_backupRow, 1, 0, L'\xE74E', false },
+    { L"還原",         L"還原前會自動備份目前的資料，並保留最近 5 份",
+      RowAction::None, s_restoreRow, 1, 0, L'\xE777', false },
+    { L"備份檔未加密", L"備份檔包含您輸入過的詞語，請存放在安全的位置",
+      RowAction::None, nullptr, 0, 0, L'\xE785', false },
+};
+#endif
+
+// ============================================================================
 // Sidebar items — IME modes + separator + 自定碼表
 // ============================================================================
 static const SidebarItemDef s_sidebarItems[] = {
@@ -157,6 +174,9 @@ static const SidebarItemDef s_sidebarItems[] = {
     { L"自建輸入法",       IDI_GENERIC },
     { nullptr,             -1 },         // separator (iconResourceId == -1)
     { L"自定碼表",         IDI_DIMESETTINGS },
+#ifdef DIME_BACKUP
+    { L"備份與還原",       0, L'\xE777' },
+#endif
 };
 
 static const int s_sidebarItemCount = COUNTOF(s_sidebarItems);
@@ -176,6 +196,17 @@ const LayoutCard* GetLoadTablePageLayout(int* count)
 {
     if (count) *count = s_loadTablePageLayoutCount;
     return s_loadTablePageLayout;
+}
+
+const LayoutCard* GetBackupPageLayout(int* count)
+{
+#ifdef DIME_BACKUP
+    if (count) *count = ARRAYSIZE(s_backupPageLayout);
+    return s_backupPageLayout;
+#else
+    if (count) *count = 0;
+    return nullptr;
+#endif
 }
 
 const SidebarItemDef* GetSidebarItems(int* count)

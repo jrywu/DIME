@@ -457,7 +457,7 @@ HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)
         try
         {
             auto pairs = Smart::contextChoices(_smart, Smart::Learning::Selection, start);
-            if (!pairs.empty()) Smart::remember({}, std::move(pairs));
+            if (!pairs.empty()) Smart::remember({}, std::move(pairs), _smart.dataGeneration);
         }
         catch (...) {}
     }
@@ -481,7 +481,7 @@ HRESULT CDIME::_ShowTwoKey(TfEditCookie ec, ITfContext* context)
         {
             if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
             auto& model = *_smart.model;
-            if (model.beginRead())
+            if (Smart::beginRead(_smart, model))
             {
                 Smart::Model::Read transaction{model};
                 Smart::options(_smart, model);

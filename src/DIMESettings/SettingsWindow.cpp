@@ -30,12 +30,14 @@
 #include "SettingsController.h"
 #include "SettingsPageLayout.h"
 #include "SettingsGeometry.h"
+#include "Backup.h"
 
 #include <Richedit.h>
 #include <MLang.h>
 #include <Shlwapi.h>
 #include <regex>
 #include <string>
+#include <thread>
 
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "uxtheme.lib")
@@ -324,6 +326,8 @@ static int ThemedMessageBox(HWND hParent, const wchar_t* text, const wchar_t* ca
         md.btnIds[0] = IDOK;    md.btnLabels[0] = L"確定";
     }
 
+    if (type & MB_DEFBUTTON2) md.defaultBtn = 1;
+
     if (type & MB_ICONWARNING)         md.hIcon = LoadIcon(nullptr, IDI_WARNING);
     else if (type & MB_ICONERROR)      md.hIcon = LoadIcon(nullptr, IDI_ERROR);
     else if (type & MB_ICONQUESTION)   md.hIcon = LoadIcon(nullptr, IDI_QUESTION);
@@ -357,6 +361,102 @@ static int ThemedMessageBox(HWND hParent, const wchar_t* text, const wchar_t* ca
     if (hParent) { EnableWindow(hParent, TRUE); SetForegroundWindow(hParent); }
     return s_result;
 }
+
+#ifdef DIME_BACKUP
+// ============================================================================
+// 備份與還原
+// ============================================================================
+static bool s_backupActive = false; // WM_CLOSE waits for the end of the task.
+
+// Run a task on a second thread. The window repaints but accepts no input during the task.
+template <class Task>
+static void RunBackupTask(HWND hWnd, Task task)
+{
+    EnableWindow(hWnd, FALSE);
+    HCURSOR cursor = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    s_backupActive = true;
+    std::thread worker(task);
+    HANDLE handle = worker.native_handle();
+    while (MsgWaitForMultipleObjects(1, &handle, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    worker.join();
+    s_backupActive = false;
+    SetCursor(cursor);
+    EnableWindow(hWnd, TRUE);
+}
+
+// Return an empty string if the user cancels.
+static std::wstring AskBackupFile(HWND hWnd, bool save)
+{
+    WCHAR path[MAX_PATH] = {};
+    if (save) {
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        StringCchPrintfW(path, MAX_PATH, L"DIME-%04u-%02u-%02u.limedb", now.wYear, now.wMonth, now.wDay);
+    }
+    HMODULE library = LoadLibraryW(L"comdlg32.dll");
+    if (!library) return {};
+    auto ask = reinterpret_cast<_T_GetOpenFileName>(GetProcAddress(library, save ? "GetSaveFileNameW" : "GetOpenFileNameW"));
+    OPENFILENAMEW ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hWnd;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"DIME 備份檔 (*.limedb)\0*.limedb\0";
+    ofn.lpstrDefExt = L"limedb";
+    ofn.lpstrTitle = save ? L"儲存備份檔" : L"選擇備份檔";
+    ofn.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
+    const bool chosen = ask && ask(&ofn);
+    FreeLibrary(library);
+    return chosen ? path : L"";
+}
+
+static void BackupUserData(HWND hWnd)
+{
+    const std::wstring file = AskBackupFile(hWnd, true);
+    if (file.empty()) return;
+    Backup::Entries entries;
+    Backup::Code code = Backup::Code::Internal;
+    RunBackupTask(hWnd, [&] { code = Backup::create(file, entries); });
+    if (code == Backup::Code::Ok)
+        ThemedMessageBox(hWnd, (L"備份完成：\n" + file +
+            L"\n\n這個檔案未加密，並包含您輸入過的詞語。請存放在安全的位置。").c_str(), L"DIME 備份", MB_ICONINFORMATION);
+    else
+        ThemedMessageBox(hWnd, (L"無法完成備份。\n\n" + Backup::errorText(code)).c_str(), L"DIME 備份", MB_ICONERROR);
+}
+
+// Return true if the live data changed.
+static bool RestoreUserData(HWND hWnd)
+{
+    const std::wstring file = AskBackupFile(hWnd, false);
+    if (file.empty()) return false;
+    Backup::Entries content, entries;
+    Backup::Package package;
+    Backup::Code code = Backup::Code::Internal;
+    RunBackupTask(hWnd, [&] { code = package.open(file, content); });
+    if (code == Backup::Code::Ok) {
+        if (ThemedMessageBox(hWnd, Backup::confirmText(content).c_str(), L"DIME 還原",
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return false;
+        code = Backup::Code::Internal;
+        RunBackupTask(hWnd, [&] { code = package.apply(entries); });
+    }
+    if (code != Backup::Code::Ok) {
+        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code) +
+            Backup::safetyText(entries, false)).c_str(),
+            L"DIME 還原", MB_ICONERROR);
+        return false;
+    }
+    const bool complete = Backup::complete(entries);
+    ThemedMessageBox(hWnd, ((complete ? L"還原完成。\n\n" : L"部分檔案沒有還原。\n\n") + Backup::resultText(entries)).c_str(),
+        L"DIME 還原", complete ? MB_ICONINFORMATION : MB_ICONWARNING);
+    return true;
+}
+#endif
 
 // ============================================================================
 // Child control WM_MOUSEWHEEL forwarder
@@ -1483,6 +1583,12 @@ void SettingsWindow::PaintSidebar(HWND hWnd, HDC hdc, WindowData* wd)
                 DrawIconEx(hdc, iconX, iconY, hIcon, iconSize, iconSize, 0, nullptr, DI_NORMAL);
                 DestroyIcon(hIcon);
             }
+        } else if (items[i].iconGlyph && wd->hFontMDL2Icon && wd->hasMDL2) {
+            HFONT textFont = (HFONT)SelectObject(hdc, wd->hFontMDL2Icon);
+            SetTextColor(hdc, tc.textPrimary);
+            RECT rcGlyph = { iconX, iconY, iconX + iconSize, iconY + iconSize };
+            DrawTextW(hdc, &items[i].iconGlyph, 1, &rcGlyph, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOCLIP);
+            SelectObject(hdc, textFont);
         }
 
         // Text
@@ -1499,12 +1605,12 @@ void SettingsWindow::PaintContent(HWND hWnd, HDC hdc, WindowData* wd)
     RECT rc; GetClientRect(hWnd, &rc);
     FillRect(hdc, &rc, wd->hBrushContentBg);
 
-    if (wd->selectedModeIndex == 5) {
-        // 載入碼表 page — uses shared PaintCardList renderer
+    if (wd->selectedModeIndex >= SIDEBAR_LOAD_TABLE) {
+        // 載入碼表 and 備份與還原 pages — use shared PaintCardList renderer
         int ltPageCount = 0;
-        const LayoutCard* ltPage = GetLoadTablePageLayout(&ltPageCount);
+        const LayoutCard* ltPage = GetCommonPageLayout(wd->selectedModeIndex, &ltPageCount);
         // expandBaseIdx=4: cardExpanded[4+i] stores expand states (avoids overlap with IME mode cards 0-3)
-        PaintCardList(hWnd, hdc, wd, L"載入碼表", ltPage, ltPageCount, SM_MODE_ALL, 4);
+        PaintCardList(hWnd, hdc, wd, wd->selectedModeIndex == SIDEBAR_BACKUP ? L"備份與還原" : L"載入碼表", ltPage, ltPageCount, SM_MODE_ALL, 4);
     } else if (wd->navLevel == 0) {
         PaintCategoryList(hWnd, hdc, wd);
     } else {
@@ -1804,7 +1910,22 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
             StringCchPrintfW(preview, 128, L"%s  —  %s, %upt", lr.label, wd->snapshot.fontFaceName, wd->snapshot.fontSize);
             DrawTextW(hdc, preview, -1, &rcL, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
         } else {
-            DrawTextW(hdc, lr.label, -1, &rcL, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+            UINT format = DT_SINGLELINE | DT_LEFT | DT_VCENTER;
+            // 下拉選單和輸入框會遮住標籤。標籤在控制項左側放不下時換行，並垂直置中。
+            if (!lr.description && (lr.type == RowType::ComboBox || lr.type == RowType::Edit)) {
+                int controlW = lr.type == RowType::ComboBox ? g_geo.comboWidth : g_geo.editWidth;
+                int labelRight = ctrlRightEdge - ScaleForDpi(controlW, dpi) - ScaleForDpi(g_geo.rowLabelGap, dpi);
+                SIZE text = {};
+                GetTextExtentPoint32W(hdc, lr.label, (int)wcslen(lr.label), &text);
+                if (labelRight > labelLeft && text.cx > labelRight - labelLeft) {
+                    RECT rcText = { 0, 0, labelRight - labelLeft, 0 };
+                    int textH = DrawTextW(hdc, lr.label, -1, &rcText, DT_CALCRECT | DT_WORDBREAK | DT_LEFT);
+                    int textTop = curY + (thisH - textH) / 2;
+                    rcL = { labelLeft, textTop, labelRight, textTop + textH };
+                    format = DT_WORDBREAK | DT_LEFT;
+                }
+            }
+            DrawTextW(hdc, lr.label, -1, &rcL, format);
         }
 
         if (lr.description) {
@@ -2584,12 +2705,12 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
             SetWindowSubclass(h, ChildWheelSubclassProc, 1, 0);
     };
 
-    if (wd->selectedModeIndex == 5) {
+    if (wd->selectedModeIndex >= SIDEBAR_LOAD_TABLE) {
         // =========================================================
-        // 載入碼表 page — same per-card structure as Level 0
+        // 載入碼表 and 備份與還原 pages — same per-card structure as Level 0
         // =========================================================
         int ltPageCount = 0;
-        const LayoutCard* ltCards = GetLoadTablePageLayout(&ltPageCount);
+        const LayoutCard* ltCards = GetCommonPageLayout(wd->selectedModeIndex, &ltPageCount);
         int cardGapLT = ScaleForDpi(g_geo.cardGap, dpi);
         int cRowHLT = ScaleForDpi(g_geo.childRowH, dpi);
         int curY = ScaleForDpi(g_geo.topMargin, dpi) + pad;
@@ -3185,14 +3306,14 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
             IME_MODE newMode = IndexToMode(idx);
             if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                 SwitchMode(hWnd, wd, newMode);
-        } else if (idx == 5) {
-            wd->selectedModeIndex = 5;
+        } else if (idx >= SIDEBAR_LOAD_TABLE) {
+            wd->selectedModeIndex = idx;
             wd->navLevel = 0;
             wd->scrollPos = 0;
-            // Reset 載入碼表 expand states from layout defaults
+            // Reset the expand states from layout defaults
             {
                 int ltCount = 0;
-                const LayoutCard* ltCards = GetLoadTablePageLayout(&ltCount);
+                const LayoutCard* ltCards = GetCommonPageLayout(idx, &ltCount);
                 for (int li = 0; li < ltCount && (4 + li) < 16; li++)
                     wd->cardExpanded[4 + li] = ltCards[li].defaultExpanded;
             }
@@ -3322,6 +3443,12 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         InvalidateRect(hWnd, nullptr, TRUE);
         return 0;
     }
+
+#ifdef DIME_BACKUP
+    case WM_CLOSE:
+        if (s_backupActive) return 0;
+        break;
+#endif
 
     case WM_DESTROY:
         SaveWindowPlacement(hWnd);
@@ -3490,9 +3617,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
             int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
             newHover = HitTestCardList(y, cards, layoutCount, modeMask, wd->cardExpanded, 0, dpi, wd->scrollPos, wd->snapshot);
-        } else if (wd->selectedModeIndex == 5) {
+        } else if (wd->selectedModeIndex >= SIDEBAR_LOAD_TABLE) {
             int ltCount = 0;
-            const LayoutCard* ltCards = GetLoadTablePageLayout(&ltCount);
+            const LayoutCard* ltCards = GetCommonPageLayout(wd->selectedModeIndex, &ltCount);
             newHover = HitTestCardList(y, ltCards, ltCount, SM_MODE_ALL, wd->cardExpanded, 4, dpi, wd->scrollPos, wd->snapshot);
         } else if (wd->navLevel == 1 && wd->selectedModeIndex < 4) {
             int layoutCount = 0;
@@ -3562,12 +3689,12 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                         IME_MODE newMode = IndexToMode(idx);
                         if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                             SwitchMode(hParent, wd, newMode);
-                    } else if (idx == 5) {
-                        wd->selectedModeIndex = 5;
+                    } else if (idx >= SIDEBAR_LOAD_TABLE) {
+                        wd->selectedModeIndex = idx;
                         wd->navLevel = 0;
                         wd->scrollPos = 0;
                         int ltCount = 0;
-                        const LayoutCard* ltCards = GetLoadTablePageLayout(&ltCount);
+                        const LayoutCard* ltCards = GetCommonPageLayout(idx, &ltCount);
                         for (int li = 0; li < ltCount && (4 + li) < 16; li++)
                             wd->cardExpanded[4 + li] = ltCards[li].defaultExpanded;
                         RebuildContentArea(hParent, wd);
@@ -3599,9 +3726,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 if (HandleRowCardClick(y, hWnd, wd, allCards[wd->currentCardIndex], dpi))
                     return 0;
             }
-        } else if (wd->selectedModeIndex == 5) {
+        } else if (wd->selectedModeIndex >= SIDEBAR_LOAD_TABLE) {
             int ltPageCount = 0;
-            const LayoutCard* ltCards = GetLoadTablePageLayout(&ltPageCount);
+            const LayoutCard* ltCards = GetCommonPageLayout(wd->selectedModeIndex, &ltPageCount);
             if (HandleCardListClick(y, hWnd, hParent, wd, ltCards, ltPageCount, SM_MODE_ALL, 4, dpi))
                 return 0;
         }
@@ -3628,9 +3755,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
             for (int ci = 0; ci < layoutCount && action == RowAction::None; ci++)
                 if (cards[ci].rows) findAction(cards[ci].rows, cards[ci].rowCount);
-            if (action == RowAction::None) {
+            for (int page = SIDEBAR_LOAD_TABLE; page <= SIDEBAR_BACKUP && action == RowAction::None; page++) {
                 int ltCount = 0;
-                const LayoutCard* ltCards = GetLoadTablePageLayout(&ltCount);
+                const LayoutCard* ltCards = GetCommonPageLayout(page, &ltCount);
                 for (int ci = 0; ci < ltCount && action == RowAction::None; ci++)
                     if (ltCards[ci].rows) findAction(ltCards[ci].rows, ltCards[ci].rowCount);
             }
@@ -3686,6 +3813,21 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 UpdateWindow(hWnd);
                 break;
             }
+#ifdef DIME_BACKUP
+            case RowAction::BackupProfile:
+                BackupUserData(GetParent(hWnd));
+                break;
+            case RowAction::RestoreProfile:
+                // Read the restored settings again. The next change must not write the old values.
+                if (RestoreUserData(GetParent(hWnd))) {
+                    CConfig::LoadConfig(wd->currentMode);
+                    CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
+                    wd->snapshot = SettingsModel::LoadFromConfig();
+                    SettingsModel::DestroyEngine(wd->pEngine);
+                    wd->pEngine = SettingsModel::CreateEngine(wd->currentMode);
+                }
+                break;
+#endif
             case RowAction::LoadTable:
             {
                 // Determine target .cin filename based on control id

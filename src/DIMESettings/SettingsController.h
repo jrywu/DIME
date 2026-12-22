@@ -102,6 +102,10 @@ enum SettingsControlId {
     CTRL_LOAD_PHONETIC_MAIN   = 310,
     CTRL_LOAD_GENERIC_MAIN    = 311,
     CTRL_LOAD_ASSOC_PHRASE    = 312,
+
+    // ── 備份與還原 page controls ────────────────────────────────────────────
+    CTRL_BACKUP               = 400,
+    CTRL_RESTORE              = 401,
 };
 
 // ============================================================================
@@ -109,7 +113,8 @@ enum SettingsControlId {
 // ============================================================================
 struct SidebarItemDef {
     const wchar_t* label;
-    int iconResourceId;   // Icon resource ID (IDI_xxx), 0 = no icon
+    int iconResourceId;   // Icon resource ID (IDI_xxx), 0 = use iconGlyph, -1 = separator
+    wchar_t iconGlyph;    // Segoe MDL2 Assets codepoint (0 = no icon)
 };
 
 // ============================================================================
