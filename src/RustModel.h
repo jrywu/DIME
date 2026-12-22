@@ -23,9 +23,9 @@ class Model
         ~Rows() { lime_model_free_rows(owner); }
     };
 
-    bool storePhrase(const Text& reading, const Text& word)
+    bool storePhrase(const Text& reading, const Text& word, int expected)
     {
-        return lime_model_add(store, view(reading), view(word)) != 0;
+        return lime_model_add(store, view(reading), view(word), expected) != 0;
     }
 
 public:
@@ -61,6 +61,9 @@ public:
         ~Read() { lime_model_end(owner.store); }
     };
 
+    // 最近一次讀取時的資料世代。還原或匯入碼表後，世代會改變。
+    int generation() const { return lime_model_generation(store); }
+
     Entry lookup(const Text& previous, const Text& word)
     {
         LimeStore::Entry value{};
@@ -77,13 +80,14 @@ public:
 
     bool addPhrase(Buffer& buffer);
 
-    bool learnChoices(const Words& words, const Pairs& pairs = {})
+    // expected 是選字時的資料世代，-1 表示不檢查。世代不同時不學習。
+    bool learnChoices(const Words& words, const Pairs& pairs = {}, int expected = -1)
     {
         std::vector<LimeStore::Pair> changes;
         changes.reserve(words.size() + pairs.size());
         for (const auto& word : words) changes.push_back({{}, view(word)});
         for (const auto& pair : pairs) changes.push_back({view(pair.first), view(pair.second)});
-        return lime_model_learn(store, changes.data(), changes.size(), words.size()) != 0;
+        return lime_model_learn(store, changes.data(), changes.size(), words.size(), expected) != 0;
     }
 
     bool sync(const Text& head, const Words& suffixes)

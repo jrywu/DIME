@@ -635,7 +635,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                     }
                     if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
                     auto& model = *_smart.model;
-                    if (model.beginRead())
+                    if (Smart::beginRead(_smart,model))
                     {
                         Smart::Model::Read readScope{model};
                         return Smart::revise(model,_smart,words,unit.readingScores,unit.key);
@@ -646,6 +646,8 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
             if (!_smart.empty()) return 0;
             if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
             auto& model = *_smart.model;
+            if (!Smart::beginRead(_smart,model)) return 0;
+            Smart::Model::Read readScope{model};
             int best = 0;
             UINT selected = 0;
             for (UINT i = 0; i < candidates.Count(); ++i)
@@ -695,7 +697,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                 words.emplace_back(value.Get() ? value.Get() : L"", value.Get() ? value.GetLength() : 0);
             }
             const auto head = Smart::tail(prefix,1);
-            if (model && Smart::syncPhrases(model,head,phrases,_pCompositionProcessorEngine->HasCustomPhrases()) && model.beginRead())
+            if (model && Smart::syncPhrases(model,head,phrases,_pCompositionProcessorEngine->HasCustomPhrases()) && Smart::beginRead(_smart,model))
             {
                 Smart::Model::Read readScope{model};
                 auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);

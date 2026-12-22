@@ -66,6 +66,7 @@ struct Buffer
     std::shared_ptr<Model> model;
     std::vector<Option> menu;
     bool learningBlocked = false;
+    int dataGeneration = -1; // 這次組字第一次讀取詞庫時的資料世代，-1 表示尚未讀取。
     bool phonetic = false;
     size_t cursor = 0;
     size_t anchor = std::wstring::npos;
