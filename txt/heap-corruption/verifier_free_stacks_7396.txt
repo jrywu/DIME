@@ -1,0 +1,71 @@
+Source: Notepad.exe.7396.dmp (Application Verifier, page heap for DIME.dll), DIME 1.3.735.61222 (branch jrywu/array-candidate-selection-modes build; UIPresenter.cpp, BaseWindow.cpp, DIME.cpp and ThreadFocusSink.cpp line numbers match origin/master af2526b).
+Verifier stop 0xE: a freed heap block was modified. Block 0x1e89e1e0ec0, size 0xF8 (CNotifyWindow). Modified bytes: offset +8, 8 zero bytes (CBaseWindow::_wndHandle).
+Line numbers are return addresses. Thus "UIPresenter.cpp @ 1999" is the return from the call in line 1998, and "BaseWindow.cpp @ 236" is the return from DestroyWindow in line 235.
+
+== Free stack of the CNotifyWindow block (verifier trace database) ==
+verifier!AVrfDebugPageHeapFree+0xaf
+ntdll!RtlDebugFreeHeap+0x37
+ntdll!RtlpFreeHeap+0x178c
+ntdll!RtlFreeHeap+0x620
+DIME!_free_base+0x1c [minkernel\crts\ucrt\src\appcrt\heap\free_base.cpp @ 105]
+DIME!CNotifyWindow::`scalar deleting destructor'+0x126
+DIME!CUIPresenter::DisposeNotifyWindow+0x57 [UIPresenter.cpp @ 1994]
+DIME!CUIPresenter::Shutdown+0x2b [UIPresenter.cpp @ 101]
+DIME!CDIME::_DisconnectUI+0x2f [DIME.cpp @ 356]
+DIME!CDIME::Deactivate+0x5c [DIME.cpp @ 614]
+msctf!CThreadInputMgr::_DeactivateTip+0xfe
+msctf!CThreadInputMgr::ActivateInputProfile+0x51b
+msctf!CThreadInputMgr::OnCleanupContextsEnded+0xd0
+msctf!CCleanupShared::~CCleanupShared+0x73
+msctf!CCleanupShared::Release+0x2f
+msctf!CThreadInputMgr::_CleanupContexts+0x1dc
+msctf!TF_Notify+0x6a5
+user32!CtfHookProcWorker+0x1f
+user32!CallHookWithSEH+0x28
+user32!_fnHkINDWORD+0x23
+ntdll!KiUserCallbackDispatcherContinue
+win32u!NtUserDestroyWindow+0x14
+DIME!CBaseWindow::_Destroy+0x18 [BaseWindow.cpp @ 236]
+DIME!CUIPresenter::DisposeNotifyWindow+0x3b [UIPresenter.cpp @ 1999]
+DIME!CUIPresenter::OnKillThreadFocus+0xe6 [UIPresenter.cpp @ 1420]
+DIME!CDIME::OnKillThreadFocus+0xa3 [ThreadFocusSink.cpp @ 94]
+msctf!CThreadInputMgr::_OnThreadFocus+0x206
+user32!UserCallWinProc+0x239
+user32!DispatchMessageWorker+0x345
+Notepad+0x8fea2
+Notepad+0x9e7e4
+ucrtbase!thread_start<unsigned int (__cdecl*)(void *),1>+0x30
+
+== Free stack of the CUIPresenter object (same trace database) ==
+verifier!AVrfDebugPageHeapFree+0xaf
+ntdll!RtlDebugFreeHeap+0x37
+ntdll!RtlpFreeHeap+0x178c
+ntdll!RtlFreeHeap+0x620
+DIME!_free_base+0x1c [minkernel\crts\ucrt\src\appcrt\heap\free_base.cpp @ 105]
+DIME!CUIPresenter::`scalar deleting destructor'+0x123
+DIME!CUIPresenter::Release+0x23 [UIPresenter.cpp @ 172]
+DIME!CDIME::_DisconnectUI+0x3f [DIME.cpp @ 358]
+DIME!CDIME::Deactivate+0x5c [DIME.cpp @ 614]
+msctf!CThreadInputMgr::_DeactivateTip+0xfe
+msctf!CThreadInputMgr::ActivateInputProfile+0x51b
+msctf!CThreadInputMgr::OnCleanupContextsEnded+0xd0
+msctf!CCleanupShared::~CCleanupShared+0x73
+msctf!CCleanupShared::Release+0x2f
+msctf!CThreadInputMgr::_CleanupContexts+0x1dc
+msctf!TF_Notify+0x6a5
+user32!CtfHookProcWorker+0x1f
+user32!CallHookWithSEH+0x28
+user32!_fnHkINDWORD+0x23
+ntdll!KiUserCallbackDispatcherContinue
+win32u!NtUserDestroyWindow+0x14
+DIME!CBaseWindow::_Destroy+0x18 [BaseWindow.cpp @ 236]
+DIME!CUIPresenter::DisposeNotifyWindow+0x3b [UIPresenter.cpp @ 1999]
+DIME!CUIPresenter::OnKillThreadFocus+0xe6 [UIPresenter.cpp @ 1420]
+DIME!CDIME::OnKillThreadFocus+0xa3 [ThreadFocusSink.cpp @ 94]
+msctf!CThreadInputMgr::_OnThreadFocus+0x206
+user32!UserCallWinProc+0x239
+user32!DispatchMessageWorker+0x345
+Notepad+0x8fea2
+Notepad+0x9e7e4
+ucrtbase!thread_start<unsigned int (__cdecl*)(void *),1>+0x30
+kernel32!BaseThreadInitThunk+0x17

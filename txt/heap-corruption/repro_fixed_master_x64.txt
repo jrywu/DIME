@@ -1,0 +1,18 @@
+Build: af2526b + fix (src/UIPresenter.cpp, src/UIPresenter.h), x64 Release, DIME.dll SHA-256 EB766F887747E29DA33441DCCE22CE285B332312CDD2B8B53557C7FFB49E893B
+VM: DIME-161-test, Windows 11 24H2 26100.4349, ntdll 10.0.26100.4202, Notepad 11.2402.22.0, no page heap
+Command: Repro-NotifyWindowHeapCorruption.ps1 -Iterations 12 (focus taker: new Explorer window)
+Date: 2026-12-22. The same Notepad process (pid 13392) was used for all 12 iterations.
+
+1 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+2 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+3 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+4 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+5 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+6 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+7 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+8 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+9 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+10 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+11 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+12 pid=13392 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=False exitedAfter= newDumps=0
+CRASHED 0 / 12

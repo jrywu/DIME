@@ -1,0 +1,16 @@
+Build: origin/master af2526b, x64 Release, DIME.dll 1.3.731.61222, SHA-256 DCEB93AAFE1A63C032CF9EF4BA0325694319A3F93A07DD7F90F1097792E4FCCC
+VM: DIME-161-test, Windows 11 24H2 26100.4349, ntdll 10.0.26100.4202, Notepad 11.2402.22.0, no page heap
+Command: Repro-NotifyWindowHeapCorruption.ps1 -Iterations 10 (focus taker: new Explorer window)
+Date: 2026-12-22
+
+1 pid=7604 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=5.9 newDumps=1
+2 pid=6480 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.4 newDumps=1
+3 pid=12932 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.4 newDumps=1
+4 pid=13784 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.5 newDumps=1
+5 pid=11336 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.6 newDumps=1
+6 pid=11532 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.1 newDumps=1
+7 pid=4732 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.1 newDumps=1
+8 pid=8100 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.4 newDumps=1
+9 pid=11336 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.3 newDumps=1
+10 pid=13508 activated=True fgNotepad=True exitedBeforeFocusLoss=False crashed=True exitedAfter=4.3 newDumps=1
+CRASHED 10 / 10

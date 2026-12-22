@@ -109,6 +109,39 @@ namespace DIMEIntegratedTests
         STDMETHODIMP CreateRangeBackup(TfEditCookie ec, ITfRange *pRange, ITfRangeBackup **ppBackup) { return E_NOTIMPL; }
     };
 
+    // Records the object lifetime for the test of a re-entrant call inside DestroyWindow.
+    struct DestroyReentryState
+    {
+        std::function<void()> disconnect;
+        unsigned calls = 0;
+        bool windowDeleted = false, presenterDeleted = false;
+        bool windowDeletedInside = false, presenterDeletedInside = false;
+    };
+
+    // A window that runs the callback from WM_NCDESTROY, while DestroyWindow is on the stack.
+    // The object keeps its memory after the destructor. Then a use after delete does not damage the heap of the test host.
+    template <class TWindow>
+    struct DestroyReentryWindow : TWindow
+    {
+        DestroyReentryState& state;
+        template <class... TArgs>
+        DestroyReentryWindow(DestroyReentryState& s, TArgs... args) : TWindow(args...), state(s) {}
+        ~DestroyReentryWindow() { state.windowDeleted = true; }
+        static void operator delete(void*) {}
+        LRESULT CALLBACK _WindowProcCallback(_In_ HWND wndHandle, UINT uMsg, _In_ WPARAM wParam, _In_ LPARAM lParam) override
+        {
+            if (uMsg != WM_NCDESTROY)
+                return DefWindowProc(wndHandle, uMsg, wParam, lParam);
+            // The callback can delete this object. Do not use the members after the call.
+            DestroyReentryState& s = state;
+            ++s.calls;
+            s.disconnect();
+            s.windowDeletedInside = s.windowDeleted;
+            s.presenterDeletedInside = s.presenterDeleted;
+            return 0;
+        }
+    };
+
     TEST_CLASS(TSFCoreLogicIntegrationTest)
     {
     public:
@@ -225,6 +258,70 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(0UL, sink->Release());
             Assert::IsNull(ui->_GetContextDocument());
             Assert::AreEqual(0UL, ui->Release());
+        }
+
+        // DestroyWindow can re-enter CDIME::Deactivate through the TSF hook.
+        // Notepad then stopped with heap corruption (0xc0000374) after it lost the focus.
+        // The test window disconnects the UI inside DestroyWindow, as the nested Deactivate does.
+        TEST_METHOD(Lifetime_DisconnectInsideWindowDestroyKeepsObjectsAlive)
+        {
+            struct Presenter : CUIPresenter
+            {
+                DestroyReentryState& state;
+                Presenter(CDIME* ime, DestroyReentryState& s) : CUIPresenter(ime, nullptr), state(s) {}
+                ~Presenter() { state.presenterDeleted = true; }
+                static void operator delete(void*) {}
+                void SetNotify(std::unique_ptr<CNotifyWindow> window)
+                {
+                    _pNotifyWnds[static_cast<size_t>(NOTIFY_TYPE::NOTIFY_CHN_ENG)] = std::move(window);
+                }
+                void SetCandidate(std::unique_ptr<CCandidateWindow> window) { _pCandidateWnd = std::move(window); }
+            };
+            ATOM atom = 0;
+            Assert::IsTrue(!!CBaseWindow::_InitWindowClass(L"DIME.Test.DestroyReentry", &atom));
+            for (const bool candidate : { false, true })
+            {
+                DestroyReentryState state;
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                auto* ui = new Presenter(ime, state);
+                ime->_pUIPresenter = ui;
+                CDIME* service = ime;
+                state.disconnect = [service] { service->_DisconnectUI(); };
+                CBaseWindow* window = nullptr;
+                void* windowMemory = nullptr;
+                if (candidate)
+                {
+                    auto owned = std::make_unique<DestroyReentryWindow<CCandidateWindow>>(state, nullptr, nullptr, nullptr, FALSE);
+                    window = owned.get();
+                    windowMemory = owned.get();
+                    ui->SetCandidate(std::move(owned));
+                }
+                else
+                {
+                    auto owned = std::make_unique<DestroyReentryWindow<CNotifyWindow>>(state, nullptr, nullptr, NOTIFY_TYPE::NOTIFY_CHN_ENG);
+                    window = owned.get();
+                    windowMemory = owned.get();
+                    ui->SetNotify(std::move(owned));
+                }
+                window->_SetUIWnd(window);
+                Assert::IsTrue(!!window->CBaseWindow::_Create(atom, WS_EX_TOOLWINDOW, WS_POPUP, nullptr, 10, 10));
+
+                if (candidate)
+                    ui->_EndCandidateList();
+                else
+                    ui->OnKillThreadFocus();
+
+                Assert::IsFalse(state.windowDeletedInside, L"The window was deleted inside DestroyWindow");
+                Assert::IsFalse(state.presenterDeletedInside, L"The presenter was deleted inside its own call");
+                Assert::AreEqual(1u, state.calls);
+                Assert::IsTrue(state.windowDeleted);
+                Assert::IsTrue(state.presenterDeleted);
+                Assert::IsNull(ime->_pUIPresenter);
+                ::operator delete(windowMemory);
+                ::operator delete(static_cast<void*>(ui));
+            }
+            CBaseWindow::_UninitWindowClass(atom);
         }
 
         TEST_METHOD(Lifetime_ReverseConversionRetainsCallerReference)
