@@ -238,6 +238,7 @@ HRESULT CUIPresenter::ToShowUIWindows()
 
 HRESULT CUIPresenter::ToHideUIWindows()
 {
+    CKeepAlive keepAlive(this);
     _candidateHiddenByLayout = false;
 	debugPrint(L"CUIPresenter::ToHideUIWindows()");
 	if (_pCandidateWnd)	_pCandidateWnd->_Show(FALSE);
@@ -614,6 +615,7 @@ RECT CUIPresenter::WorksheetAnchor::Resolve(const RECT& text)
 HRESULT CUIPresenter::_StartCandidateList(TfClientId tfClientId, _In_ ITfDocumentMgr *pDocumentMgr, _In_ ITfContext *pContextDocument, TfEditCookie ec, _In_opt_ ITfRange *pRangeComposition, UINT wndWidth)
 {
 	debugPrint(L"\nCUIPresenter::_StartCandidateList()");
+    CKeepAlive keepAlive(this);
 	pDocumentMgr;tfClientId;
     HRESULT hr = E_FAIL;
 	CStringRange notify;
@@ -679,6 +681,7 @@ void CUIPresenter::_EndCandidateList()
 	debugPrint(L"CUIPresenter::_EndCandidateList()");
     if (_endingCandidates)
         return;
+    CKeepAlive keepAlive(this);
     _endingCandidates = true;
     _inlinePreview = false;
     _worksheet = {};
@@ -1408,6 +1411,7 @@ void CUIPresenter::OnDocumentFocusLost()
 
 HRESULT CUIPresenter::OnKillThreadFocus()
 {
+    CKeepAlive keepAlive(this);
     _worksheet = {};
     _CancelLayoutRead();
 	debugPrint(L"CUIPresenter::OnKillThreadFocus()");
@@ -1628,6 +1632,7 @@ void CUIPresenter::ShowNotify(_In_ BOOL showMode,  _In_opt_ UINT delayShow, _In_
 void CUIPresenter::ClearAll()
 {
 	debugPrint(L"CUIPresenter::ClearAll()");
+    CKeepAlive keepAlive(this);
 	ClearNotify();
 	if(_pCandidateWnd)
 		_EndCandidateList();
@@ -1746,6 +1751,7 @@ void CUIPresenter::ResetCompRange()
 void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT delayShow, _In_opt_ UINT timeToHide, _In_opt_ NOTIFY_TYPE notifyType)
 {
 	//if(pNotifyText) debugPrint(L"CUIPresenter::ShowNotifyText(): text = %s, delayShow = %d, timeTimeHide = %d, notifyType= %d, _inFocus = %d, ", pNotifyText->Get(), delayShow, timeToHide, notifyType, _inFocus);
+    CKeepAlive keepAlive(this);
     Microsoft::WRL::ComPtr<ITfContext> pContext(_GetContextDocument());
     ITfThreadMgr* pThreadMgr = nullptr;
     Microsoft::WRL::ComPtr<ITfDocumentMgr> pDocumentMgr;
@@ -1761,6 +1767,8 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 
 	// Replace-in-place for the SAME slot; leave OTHER slots untouched (was: ClearNotify all).
 	DisposeNotifyWindow(notifyType);
+    // The disposal can re-enter CDIME::Deactivate. Do not make a window for a presenter that is shut down.
+    if (_shutdown) return;
 
 	if(pContext == nullptr && _pTextService)
 	{
@@ -1979,34 +1987,32 @@ Exit:
 void CUIPresenter::DisposeCandidateWindow()
 {
     _candidateHiddenByLayout = false;
-    if (_pCandidateWnd)
-    {
-        _pCandidateWnd->_Destroy();
-        _pCandidateWnd.reset(); // Automatically deletes the object
-    }
+    // DestroyWindow can re-enter CDIME::Deactivate, which disposes the windows again.
+    // Detach the window first. Then the nested call cannot delete the object that _Destroy() still uses.
+    auto window = std::move(_pCandidateWnd);
+    if (window)
+        window->_Destroy();
 }
 
 void CUIPresenter::DisposeNotifyWindow(_In_opt_ NOTIFY_TYPE notifyType)
 {
+    // DestroyWindow can re-enter CDIME::Deactivate, which disposes the windows again.
+    // Detach each window first. Then the nested call cannot delete the object that _Destroy() still uses.
+    CKeepAlive keepAlive(this);
     if (notifyType == NOTIFY_TYPE::NOTIFY_COUNT)
     {
         // Sentinel: dispose every slot.
         for (auto& w : _pNotifyWnds)
         {
-            if (w)
-            {
-                w->_Destroy();
-                w.reset();
-            }
+            auto window = std::move(w);
+            if (window)
+                window->_Destroy();
         }
         return;
     }
     size_t idx = (size_t)notifyType;
     if (idx >= _pNotifyWnds.size()) return;
-    auto& slot = _pNotifyWnds[idx];
-    if (slot)
-    {
-        slot->_Destroy();
-        slot.reset();
-    }
+    auto window = std::move(_pNotifyWnds[idx]);
+    if (window)
+        window->_Destroy();
 }
