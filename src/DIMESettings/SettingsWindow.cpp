@@ -407,7 +407,8 @@ static std::wstring AskBackupFile(HWND hWnd, bool save)
     ofn.hwndOwner = hWnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"DIME 備份檔 (*.limedb)\0*.limedb\0";
+    ofn.lpstrFilter = save ? L"DIME 備份檔 (*.limedb)\0*.limedb\0"
+        : L"DIME 或 LIME 的備份檔 (*.limedb;*.zip)\0*.limedb;*.zip\0";
     ofn.lpstrDefExt = L"limedb";
     ofn.lpstrTitle = save ? L"儲存備份檔" : L"選擇備份檔";
     ofn.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
@@ -446,14 +447,14 @@ static bool RestoreUserData(HWND hWnd)
         RunBackupTask(hWnd, [&] { code = package.apply(entries); });
     }
     if (code != Backup::Code::Ok) {
-        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code) +
+        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code, content) +
             Backup::safetyText(entries, false)).c_str(),
             L"DIME 還原", MB_ICONERROR);
         return false;
     }
-    const bool complete = Backup::complete(entries);
-    ThemedMessageBox(hWnd, ((complete ? L"還原完成。\n\n" : L"部分檔案沒有還原。\n\n") + Backup::resultText(entries)).c_str(),
-        L"DIME 還原", complete ? MB_ICONINFORMATION : MB_ICONWARNING);
+    const bool complete = Backup::complete(entries), partial = Backup::partial(entries);
+    ThemedMessageBox(hWnd, ((!complete ? L"部分資料沒有還原。\n\n" : partial ? L"還原完成，但有部分資料需要留意。\n\n" : L"還原完成。\n\n") +
+        Backup::resultText(entries)).c_str(), L"DIME 還原", complete && !partial ? MB_ICONINFORMATION : MB_ICONWARNING);
     return true;
 }
 #endif

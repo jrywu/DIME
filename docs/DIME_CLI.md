@@ -169,6 +169,8 @@ The file is not encrypted. It contains words that the user typed. The backup doe
 ### `--restore <file>`
 Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data and restores the database, the tables, and the settings. No `--mode` is required.
 
+The file can also be a full backup of LIME for Android or iOS (`.zip` or `.limedb`). The command then merges the learning and the tables of LIME into the database. The current data stays. The command does not restore the settings of LIME. A second restore of the same file changes no row.
+
 Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
 
 If Windows stops during a restore, a table can stay next to its old place with the name `<table>.dime-old`. The next backup or restore brings it back. If a new table with different content exists, DIME keeps the old one as `<table>.dime-old-1`.
@@ -179,7 +181,7 @@ Close the DIME settings window before this command. An open window can write its
 DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 ```
 
-`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`.
+`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`. The JSON output of `--restore` also has `message`, the text that the settings window shows. Some errors occur before the check of the file, for example `settings-open`. They have no `message`.
 
 ```
 safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
@@ -198,17 +200,39 @@ result=ok
 | `ignored` | This version does not know the file in the backup. |
 | `supplied` | DIME supplies this table. It is not in the backup. |
 | `absent` | The computer has no data for a safety backup. |
+| `partial` | Only for `rows`: some rows of the LIME backup did not get into the table. The text in parentheses has the reasons. |
+
+After the restore of a LIME backup, each table has a line that starts with `rows`. The item `ngram` is the learning.
+
+```
+rows=done ngram (merged phrases=1 pairs=1 characters=4 long=0 signs=0)
+rows=done lime_cj (added unused)
+rows=partial custom (partial other-table=2)
+```
+
+The word `unused` means that DIME only keeps the table for LIME. A detail `<reason>=<number>` in a line with the status `done` is information. In a line with the status `partial`, these reasons are warnings:
+
+| Reason | Meaning |
+|--------|---------|
+| `other-table` | The backup has a different table for this input method. These rows are only in the backup. |
+| `old-table` | DIME took the new table. These rows were only in the old table. The safety backup has them. |
+| `unknown-scores` | DIME does not know the supplied scores, so the current scores stay. |
+| `only-in-tables` | This learning is only in the tables of LIME, and not in its learning file. |
+| `unknown-mark` | A later version gave these phrases a mark that this version does not know. |
+| `not-usable`, `wrong-type` | The rows have incorrect data. |
+
+LIME can write a backup during a change. The line of the journal file then has the detail `repaired` or `interrupted-change`. After `repaired`, the data is complete. After `interrupted-change`, check the result.
 
 The detail `damaged` after a safety backup means that the live database was damaged. The file keeps the bytes of the damaged database, but `--restore` refuses it.
 
 | Result | Exit code |
 |--------|-----------|
-| `ok` | 0 |
+| `ok`, `partial` | 0 |
 | `live-file` | 1 |
-| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `settings-open`, `internal-error` | 2 |
+| `incomplete` (one or more files or tables failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `read-only`, `settings-open`, `internal-error` | 2 |
 | `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
 
-`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up.
+`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up. `partial` means that the restore of a LIME backup is successful, but some rows stayed out. `read-only` means that Windows does not permit a change of the live database.
 
 Except for `incomplete`, an error means that the live database, tables, and settings did not change.
 

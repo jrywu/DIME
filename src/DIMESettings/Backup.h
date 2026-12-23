@@ -39,11 +39,13 @@ private:
 
 // 畫面文字
 std::wstring errorText(Code code);
+std::wstring errorText(Code code, const Entries& entries); // 另外說明 LIME 建立備份時中斷的變更
 std::wstring label(const Entry& entry);          // 例如「大易主碼表」
 std::wstring createdText(const Entries& entries);
 std::wstring confirmText(const Entries& entries);
 std::wstring resultText(const Entries& entries);
 std::wstring safetyText(const Entries& entries, bool restored); // 還原前備份的位置。沒有備份時是空字串
-bool complete(const Entries& entries);           // 沒有還原失敗的檔案
+bool complete(const Entries& entries);           // 沒有還原失敗的檔案或資料表
+bool partial(const Entries& entries);            // LIME 的部分資料沒有還原
 }
 #endif

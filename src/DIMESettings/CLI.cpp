@@ -514,7 +514,8 @@ static int HandleHelp(FILE* out)
         L"                                            ext-efg, array40, phrase\n"
         L"  --backup <file>                   Back up the phrase database, tables, and\n"
         L"                                    settings of the user. No --mode.\n"
-        L"  --restore <file>                  Restore a backup without a question. The\n"
+        L"  --restore <file>                  Restore a backup of DIME, or merge a backup\n"
+        L"                                    of LIME, without a question. The\n"
         L"                                    current data goes to a safety backup first.\n"
         L"                                    Close the settings window before.\n"
         L"\n"
@@ -1002,7 +1003,7 @@ static const wchar_t* BackupCodeName(Backup::Code code)
 {
     static const wchar_t* const names[] = { L"ok", L"busy", L"no-database", L"io-error", L"disk-full",
         L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
-        L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database" };
+        L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database", L"read-only" };
     const auto index = static_cast<size_t>(code);
     return index < _countof(names) ? names[index] : L"internal-error";
 }
@@ -1049,11 +1050,14 @@ static void WriteText(FILE* out, const std::wstring& text)
 }
 
 // One line for each item. The text output and the JSON output have the same content.
-static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err)
+// The JSON output of a restore also has the text of the settings window.
+static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err,
+    const std::wstring& message = {})
 {
-    static const wchar_t* const parts[] = { L"database", L"table", L"settings", L"safety-backup", L"package" };
-    static const wchar_t* const states[] = { L"done", L"failed", L"kept", L"ignored", L"supplied", L"absent" };
-    const wchar_t* result = code == Backup::Code::Ok && !Backup::complete(entries) ? L"incomplete" : BackupCodeName(code);
+    static const wchar_t* const parts[] = { L"database", L"table", L"settings", L"safety-backup", L"package", L"rows" };
+    static const wchar_t* const states[] = { L"done", L"failed", L"kept", L"ignored", L"supplied", L"absent", L"partial" };
+    const wchar_t* result = code != Backup::Code::Ok ? BackupCodeName(code) : !Backup::complete(entries) ? L"incomplete" :
+        Backup::partial(entries) ? L"partial" : L"ok";
     std::wstring text;
     if (args.jsonOutput) text = std::wstring(L"{\"result\":\"") + result + L"\",\"items\":[";
     bool first = true;
@@ -1069,7 +1073,8 @@ static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backu
                 (entry.detail.empty() ? L"" : L" (" + entry.detail + L")") + L"\n";
         first = false;
     }
-    WriteText(out, text + (args.jsonOutput ? L"]}\n" : std::wstring(L"result=") + result + L"\n"));
+    WriteText(out, text + (!args.jsonOutput ? std::wstring(L"result=") + result + L"\n" :
+        message.empty() ? L"]}\n" : L"],\"message\":\"" + JsonText(message) + L"\"}\n"));
     if (code != Backup::Code::Ok) fwprintf_s(err, L"Error: %s.\n", result);
     return code == Backup::Code::Ok && !Backup::complete(entries) ? 2 : BackupExitCode(code);
 }
@@ -1099,7 +1104,8 @@ static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
     const bool opened = code == Backup::Code::Ok;
     if (opened) code = package.apply(entries);
     CloseHandle(window);
-    return PrintBackupResult(args, code, opened ? entries : content, out, err);
+    return PrintBackupResult(args, code, opened ? entries : content, out, err,
+        code == Backup::Code::Ok ? Backup::resultText(entries) : Backup::errorText(code, content));
 }
 #else
 static int BackupMissing(FILE* err)
