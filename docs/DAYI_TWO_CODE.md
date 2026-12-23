@@ -42,7 +42,7 @@ The mode reads the settings before the first key of a text. A change of the sett
 ## 5. Decisions of the host
 
 - The mode never reads a `Dayi.cin`. Characters that exist only in that file are not available.
-- The candidates have the learning keys `#e/` and the two-key code. The learned choices of the full-code mode stay separate.
+- The candidates have the learning keys `#e/` and the two-key code. The learned choices of the full-code mode stay separate. A selected phrase is for all modes. See section 6.
 - A selection does not move the insertion point. A selected phrase of two or more characters gets a phrase boundary on each side. A phrase that starts the text gets no boundary.
 - The list starts on its first page after each change of the text or the cursor.
 - A mark has no list. So the ten single keys give their marks when the character at the cursor is a mark.
@@ -64,7 +64,15 @@ The mode reads the settings before the first key of a text. A change of the sett
 
 ## 6. Learning
 
-The modes are separate. All learned rows of 二碼模式 have the keys `#e/`. The other modes do not read them. So 二碼模式 cannot change a result of 智慧選字 or of the full-code mode. 二碼模式 reads the rows of 智慧選字.
+A phrase of two or more characters that the user selects is the same for all modes. 二碼模式 writes it as 智慧選字 does: in the empty context, without the keys `#e/`, when the user sends the text. This includes characters that the user selected one after the other. The same applies to a pair of words if the user selected both words. 智慧選字 and 二碼模式 read these shared rows.
+
+These rows stay separate and have the keys `#e/`:
+
+- The choice of a character or a phrase for a two-key code.
+- A selected character with a neighbor that the user did not select.
+- All text that the user sent without a selection.
+
+The other modes do not read the rows with `#e/`. So the choice of one character and sent text do not change 智慧選字.
 
 智慧選字 learns when it sends the text, and only from selected candidates. 二碼模式 adds two rules:
 
@@ -75,14 +83,26 @@ The table `ngram` holds these rows:
 
 | Context | Word | Written by |
 |---|---|---|
+| Empty | The selected phrase | Enter. All modes read this row. |
+| The previous word | The selected word, if the user also selected the previous word | Enter. All modes read this row. |
 | `@#e/at` | The selected character or phrase | A selection |
 | The previous word | `@#e/at:` and the selection | Enter |
-| `*#e/at #e/lg` | The selected phrase, or the selected character with its neighbor | Enter. 智慧選字 writes such a phrase in the empty context. |
+| `*#e/at #e/lg` | The selected character with its neighbor | Enter. Earlier trial versions also wrote a selected phrase here. The core still reads these rows. |
+| `!#e/at #e/lg` | A shared phrase that the user replaced in 二碼模式, with the number of its uses at that time | A selection |
 | `+#e/at` | A phrase without a selected character | Enter |
+
+One selection counts one time. A shared row and a tagged row for the same phrase do not add up. The core uses the row with the larger effect. The row `@#e/at #e/lg` only makes the phrase the choice for this code. 智慧選字 also writes such a row, with the full codes.
+
+A later correction in 二碼模式 replaces an earlier choice, also a shared phrase:
+
+- Example: the user selects 甲丙. Later, the user changes 甲 to 乙 in 二碼模式. Without a rule, the shared 甲丙 wins again.
+- 二碼模式 then writes a row with `!`. It ignores the earlier uses of 甲丙 for this code. The shared row does not change, so 智慧選字 still gives 甲丙.
+- A later selection of 甲丙 in any mode counts again. But if the user selected a different phrase for the code in 二碼模式, that phrase stays the choice until a new selection in 二碼模式.
+- A learned choice for the keys after the previous word has priority over a shared pair. This rule applies to 二碼模式 and to 智慧選字, so each mode can correct a shared pair.
 
 A row with `+` has a smaller effect than a selection:
 
-- One use adds 0.30 to the logarithmic score of the phrase. Four or more uses add 0.70. One row with `*` adds 1.49, the same as a corrected phrase in 智慧選字.
+- One use adds 0.30 to the logarithmic score of the phrase. Four or more uses add 0.70. One shared use or one use in a row with `*` adds 1.49.
 - The core ignores the `+` rows of a code if the user made a selection for the same code.
 - A selection removes the learned rows of the same codes that have a different character at the selected position. So sent text with a wrong guess does not prevent a later correction.
 
@@ -108,7 +128,7 @@ A backup contains both settings of this mode and all learned rows. `scripts/test
 | 2.2 Long text | `LongTextSendsTheFirstPart` |
 | 2.3 Visible list and selection | `ListIsVisibleAndSelects`, `MouseSelects`, `SelectedCandidateStaysFixed` |
 | 2.3 Insertion point and boundaries of a selection | `SelectionKeepsTheInsertionPoint` |
-| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `OtherModesDoNotChange`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `PasswordFieldGetsTheKeys`, `PasswordFieldWithItsOwnClassNameGetsTheKeys`, `ShiftSpaceInAPasswordFieldGoesToTheApplication`, `RefusedPasswordCheckDoesNotStopTheInput`, `PrivateFieldConvertsWithoutLearning`, `SentTextIsOnlyForThisMode` |
+| 2.3 Learning | `SelectionIsLearnedAtOnce`, `RestoreStopsLearningOfTheOpenText`, `OtherModesDoNotChange`, `EnterLearnsTheTextWithoutASelection`, `OneSelectionCorrectsSentText`, `PasswordFieldGetsTheKeys`, `PasswordFieldWithItsOwnClassNameGetsTheKeys`, `ShiftSpaceInAPasswordFieldGoesToTheApplication`, `RefusedPasswordCheckDoesNotStopTheInput`, `PrivateFieldConvertsWithoutLearning`, `SentTextIsOnlyForThisMode`, `SelectedPhraseIsForAllModes` |
 | 2.3 Pages | `DownAndUpChangeThePage`, `LastPageHasOnlyItsOwnKeys` |
 | 2.3 即時選字 off | `HiddenListOpensWithDown` |
 | 2.4 Marks and symbols | `MarksByCodeAndByKey`, `SymbolsMatchTheFullCodeMode`, `AddressKeySettingHasNoEffect` |

@@ -30,7 +30,7 @@ TEST_INSTANCE = INSTANCE.replace("{B", "{1")
 MODES = ("dayi", "array", "phonetic", "generic")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
 # Learned rows of the two-key mode of Dayi: a selection, a corrected phrase, a phrase in sent text, and a word after a context.
-TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("*#e/at #e/lg", "\ue010\ue013"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"))
+TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("*#e/at #e/lg", "\ue010\ue013"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"), ("!#e/at #e/lg", "\ue010\ue014"))
 TWO_KEY_SETTINGS = ("DayiTwoCode", "DayiTwoCodeLiveList")
 failures = 0
 
@@ -167,14 +167,14 @@ def test(root, exe, seed):
     code, report = a.json("--backup", package)
     check("backup", code == 0 and report["result"] == "ok", report)
     check("a backup changes no file of the profile", a.files() == before, "")
-    expected = ["databases/dime.db", "manifest.json", "preferences/windows/ArrayConfig.ini",
+    expected = ["databases/dime.sqlite", "manifest.json", "preferences/windows/ArrayConfig.ini",
                 "preferences/windows/DayiConfig.ini", "preferences/windows/GenericConfig.ini",
                 "preferences/windows/PhoneConfig.ini", "tables/Array-special.cin",
                 "tables/DAYI-CUSTOM.txt", "tables/Generic.cin"]
     with zipfile.ZipFile(package) as file:
         names, manifest = sorted(file.namelist()), file.read("manifest.json").decode()
         copy = root / "copy.db"
-        copy.write_bytes(file.read("databases/dime.db"))
+        copy.write_bytes(file.read("databases/dime.sqlite"))
     check("the package has only user data", names == expected, names)
     check("supplied tables are in the report", items(report, "table", "supplied") ==
           ["tables/Array-Ext-B.cin", "tables/Array.cin"], report)
@@ -187,6 +187,8 @@ def test(root, exe, seed):
     # Android accepts a ZIP file with a name that ends in lime.db. The table import accepts one file.
     check("a released LIME version refuses the package",
           len(names) > 1 and not any(n.endswith("lime.db") for n in names), names)
+    # The table import of LIME for iOS takes the first entry with one of these endings.
+    check("no entry looks like a table of LIME", not any(n.lower().endswith((".db", ".limedb")) for n in names), names)
 
     # Computer B: different data, and one table that the package does not have.
     b.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue003',3)")
@@ -290,7 +292,17 @@ def test(root, exe, seed):
     check("a restore repairs the damaged database", code == 0 and b.database() == a.database()
           and entry["detail"] == "damaged", report)
     with zipfile.ZipFile(entry["name"]) as file:
-        check("the safety backup has the damaged bytes", file.read("databases/dime.db") == damaged)
+        check("the safety backup has the damaged bytes", file.read("databases/dime.sqlite") == damaged)
+
+    # A backup of trial 2.0.804 has the old name of the database.
+    def old_name(content):
+        content["databases/dime.db"] = content.pop("databases/dime.sqlite")
+        content["manifest.json"] = content["manifest.json"].replace(b"databases/dime.sqlite", b"databases/dime.db")
+
+    rewrite(package, refused, old_name)
+    d = Computer(root, "電腦 D", exe)
+    code, report = d.json("--restore", refused)
+    check("a restore accepts the old name of the database", code == 0 and d.database() == a.database(), report)
 
     # A new computer without a database.
     c = Computer(root, "電腦 C", exe)

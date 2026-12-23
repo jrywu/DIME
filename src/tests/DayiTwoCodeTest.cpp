@@ -1149,7 +1149,7 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(host.Composing());
         }
 
-        // The modes are separate. Each learned row of 二碼模式 has its own keys.
+        // A selected character has its own keys, so the other modes do not change. A selected phrase is for all modes.
         TEST_METHOD(OtherModesDoNotChange)
         {
             Host host;
@@ -1175,14 +1175,18 @@ namespace DIMEIntegratedTests
                 host.Clear();
                 host.Type(L"atlg");
                 host.Press(VK_HOME);
-                if (slot >= host.Page().size()) break;
+                const auto page = host.Page();
+                if (slot >= page.size()) break;
+                const bool phrase = Smart::tail(page[slot], 1) != page[slot];
                 const wchar_t key[] = {keys[slot], 0};
                 host.Type(key);
                 host.Press(VK_RETURN);
                 const auto rows = Rows();
                 Assert::IsFalse(rows.empty());
-                for (const auto& row : rows) Assert::AreNotEqual(Text::npos, row.find(L"#e/"), row.c_str());
-                Same(smart.c_str(), full(2), key);
+                const Text shared = L"=" + page[slot] + L":1";
+                Assert::AreEqual(phrase ? 1 : 0, int(std::count(rows.begin(), rows.end(), shared)), key);
+                for (const auto& row : rows) Assert::IsTrue(row == shared || row.find(L"#e/") != Text::npos, row.c_str());
+                if (!phrase) Same(smart.c_str(), full(2), key);
                 Same(plain.c_str(), full(0), key);
                 Rows(true);
             }
@@ -1888,6 +1892,96 @@ namespace DIMEIntegratedTests
                 host.Type(L"atlg");
                 Same(wanted.c_str(), host.Value(), std::to_wstring(sent).c_str());
             }
+        }
+
+        // 智慧選字 uses a phrase that the user selected in 二碼模式. It does not use sent text.
+        TEST_METHOD(SelectedPhraseIsForAllModes)
+        {
+            Host host;
+            Words first;
+            Text code;
+            const auto full = [&](const Text& a) {
+                host.Clear();
+                CConfig::SetDayiTwoCode(FALSE);
+                CConfig::SetPreselectCandidate(2);
+                host.Type((a + L" lg ").c_str());
+                const auto result = host.Value();
+                first = host.ime->_smart.units.empty() ? Words() : host.ime->_smart.units[0].words;
+                host.Clear();
+                host.Mode(true);
+                return result;
+            };
+            // Find a full code with two characters that 二碼模式 also gives for these keys.
+            Text before, phrase;
+            for (wchar_t a = L'a'; a <= L'z' && phrase.empty(); ++a)
+                for (wchar_t b = L'a'; b <= L'z' && phrase.empty(); ++b)
+                {
+                    code = {a, b};
+                    before = full(code);
+                    if (before.size() != 2) continue;
+                    const auto words = host.engine->TwoCode().Find(code);
+                    for (const auto& word : first)
+                        if (word.size() == 1 && Smart::tail(word, 1) == word && word[0] != before[0] &&
+                            std::find(words.begin(), words.end(), word) != words.end()) { phrase = word + before[1]; break; }
+                }
+            Assert::IsFalse(phrase.empty());
+            const Text typed = code + L"lg";
+            // One selection must be sufficient: use the highest score that does not change the result.
+            const auto score = [&](double value) {
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                const auto sql = "INSERT INTO ngram(context,word,basescore) VALUES('','" + fs::path(phrase).u8string() + "'," +
+                    std::to_string(value) + ") ON CONFLICT(context,word) DO UPDATE SET basescore=excluded.basescore";
+                Assert::AreEqual(SQLITE_OK, api.exec(db, sql.c_str(), nullptr, nullptr, nullptr));
+                api.close(db);
+            };
+            double value = -9.5;
+            for (score(value); full(code) == before && value < 0; score(value)) value += 0.5;
+            value -= 0.5;
+            score(value);
+            Same(before.c_str(), full(code));
+            Rows(true);
+
+            // Text without a selection
+            for (int i = 0; i < 5; ++i) { host.Clear(); host.Type(typed.c_str()); host.Press(VK_RETURN); }
+            for (const auto& row : Rows()) Assert::AreEqual(size_t(0), row.find(L"+#e/"), row.c_str());
+            Same(before.c_str(), full(code));
+            Rows(true);
+
+            // One selection of the phrase
+            const auto select = [&](const Text& wanted) {
+                host.Clear();
+                host.Type(typed.c_str());
+                host.Press(VK_HOME);
+                int index = host.Find(wanted.c_str());
+                for (int page = 0; index < 0 && page < 30; ++page)
+                {
+                    host.Press(VK_NEXT);
+                    index = host.Find(wanted.c_str());
+                }
+                Assert::IsTrue(index >= 0, wanted.c_str());
+                const wchar_t key[] = {keys[index], 0};
+                host.Type(key);
+                host.Press(VK_RETURN);
+            };
+            select(phrase);
+            const Text own = L"#e/" + code + L" #e/lg=";
+            SameRows({L"=" + phrase + L":1", L"@" + own + phrase + L":1"});
+            Same(phrase.c_str(), full(code));
+            host.Clear();
+            host.Type(typed.c_str());
+            Same(phrase.c_str(), host.Value());
+
+            // A correction of one character replaces the phrase in 二碼模式. 智慧選字 keeps it.
+            select({before[0]});
+            const auto rows = Rows();
+            Assert::AreEqual(1, int(std::count(rows.begin(), rows.end(), L"!" + own + phrase + L":1")));
+            Assert::AreEqual(1, int(std::count(rows.begin(), rows.end(), L"=" + phrase + L":1")));
+            host.Clear();
+            host.Type(typed.c_str());
+            Assert::AreEqual(before[0], host.Value()[0]);
+            Same(phrase.c_str(), full(code));
         }
 
         // The rows of Enter have no effect on the full-code mode with 智慧選字, and it adds none.

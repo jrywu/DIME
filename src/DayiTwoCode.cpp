@@ -443,6 +443,7 @@ HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)
     auto composition = _pComposition;
     const size_t start = _smart.menu.empty() ? _smart.target() :
         size_t(selected) < _smart.menu.size() ? _smart.menu[selected].start : 0;
+    const auto before = _smart.graph;
     HRESULT result;
     {
         Smart::PreviewEdit guard(_smart);
@@ -457,7 +458,7 @@ HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)
     {
         try
         {
-            auto pairs = Smart::contextChoices(_smart, Smart::Learning::Selection, start);
+            auto pairs = Smart::contextChoices(_smart, Smart::Learning::Selection, start, before.get());
             if (!pairs.empty()) Smart::remember({}, std::move(pairs), _smart.dataGeneration);
         }
         catch (...) {}

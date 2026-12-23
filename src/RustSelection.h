@@ -197,14 +197,17 @@ inline Words corrections(const Buffer& buffer)
 
 // 二碼模式另有兩種學習。Selection 是從 start 開始的一次選字，Sent 是送出時沒有選字的部分。
 enum class Learning { Context = 1, Selection = 2, Sent = 3 };
-inline Pairs contextChoices(const Buffer& buffer, Learning kind = Learning::Context, size_t start = 0)
+// Selection 的 before 是選字前的 graph，核心用它找出被取代的詞。
+inline Pairs contextChoices(const Buffer& buffer, Learning kind = Learning::Context, size_t start = 0,
+    const Graph* before = nullptr)
 {
     Pairs pairs;
     if (buffer.learningBlocked) return pairs;
     Bridge::Input input(buffer,true);
     auto view = input.borrow(buffer);
     if (kind==Learning::Selection) view.cursor = start;
-    if (!lime_graph_learning(buffer.graph ? buffer.graph->handle : nullptr,view,static_cast<int>(kind),&pairs,
+    const Graph* graph = kind==Learning::Selection ? before : buffer.graph.get();
+    if (!lime_graph_learning(graph ? graph->handle : nullptr,view,static_cast<int>(kind),&pairs,
         [](void* data,LimeStore::Text key,LimeStore::Text word) -> int {
             try { static_cast<Pairs*>(data)->emplace_back(Bridge::copy(key),Bridge::copy(word)); return 1; }
             catch (...) { return 0; }

@@ -183,7 +183,7 @@ DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 
 ```
 safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
-database=done databases/dime.db
+database=done databases/dime.sqlite
 table=done tables/Generic.cin
 settings=done preferences/windows/DayiConfig.ini
 table=kept tables/Phone.cin
