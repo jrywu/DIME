@@ -2,6 +2,8 @@
 
 ## Result
 
+**This section describes the first model without GSD (commit `cd11bdf`). A newer model replaced it. See the next section.**
+
 The new model is ready for a release. It has no data from UD Chinese-GSD and no share-alike data.
 
 - File: `installer/lime.db`, commit `cd11bdf`. `build/lime.db` has the same bytes.
@@ -14,39 +16,64 @@ The new model is ready for a release. It has no data from UD Chinese-GSD and no 
 
 Build it again with `python scripts/build_phrase_db.py`.
 
+## The shipped model and its tests
+
+`installer/lime.db` is now the version without our own words (commit `70d21b9`). It has 19,255,296 bytes and the SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67`. The same commit has the notices.
+
+All tests ran in the VM DIME-backup-test with the Release files of this PC.
+
+| Test | x64 | Win32 |
+|---|---|---|
+| Full suite, C++ core | 817 of 817 | 817 of 817 |
+| Full suite, Rust core | 851 of 851 | 851 of 851 |
+| COM, TSF and table file tests again, C++ core, DIME.dll registered | 79 of 79 | 79 of 79 |
+| COM, TSF and table file tests again, Rust core, DIME.dll registered | 79 of 79 | 79 of 79 |
+| Rust unit tests, all features | 89 passed, 1 ignored | 89 passed, 1 ignored |
+| Rust unit tests, release | 52 of 52 | 52 of 52 |
+| Interface test | passed | passed |
+| C++ and Rust, model entries | 603,371 equal | 603,371 equal |
+| C++ and Rust, selection trace | 952 lines equal | 952 lines equal |
+
+- **No test failed, and no expected value changed.**
+- `SmartPhoneticPassage` gives 93 of 95 in all four suites. It needs 91.
+- Some COM and TSF tests skip themselves in the full suites, because DIME is not installed in the VM. In the run with the registered DLLs, no test skipped itself. The registration is removed again.
+- `RowLabels_Dpi200` failed one time in the test of the model before this one. No suite had this failure now.
+- The ignored Rust test needs its own seed file. Debug files were not tested.
+
 ## The last build: two versions
 
-The candidate is now the version without the stories. The owner accepted the loss of 0.09 points for 注音 on News. `installer/lime.db` did not change, and the VM test did not run.
+The candidate is now the version without the stories. The owner accepted the loss of 0.09 points for 注音 on News. The version without the words is now in `installer/lime.db`. The version with the words did not have a VM test.
 
 | Version | Command | Bytes | SHA-256 |
 |---|---|---:|---|
-| Without the 13 words (default) | `python scripts/build_phrase_db.py build/lime.db` | 19,255,296 | `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
-| With the 13 words | `python scripts/build_phrase_db.py build/lime.db --own-words` | 19,263,488 | `37ef31309c22661972c7c6cfb55a88f35020ae9f221403b94374bf3b9321609e` |
+| Without our own words (default) | `python scripts/build_phrase_db.py build/lime.db` | 19,255,296 | `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
+| With the 12 words | `python scripts/build_phrase_db.py build/lime.db --own-words` | 19,263,488 | `d7508fe4343d5503ece7ac9e2d8c96d89ed1626c060ada11b033ac34b97e5bad` |
 
 I built each version two times, and the bytes were the same. The files are `build/lime-candidate-1.db` and `-2.db`, and `build/lime-candidate-own-words-1.db` and `-2.db`. The version without the words has the same bytes as the file in the section "The candidate without the stories".
 
-**The words.** They are in `scripts/own_words.txt`, with their readings. The switch adds 13 words and 11 readings. 甲乙丙丁 and 對等關係 already had a reading. No other row changes.
+**The words.** They are in `scripts/own_words.txt`, with their readings. The switch adds 12 words and 11 readings. 對等關係 already had a reading. No other row changes.
 
-**Difference in the tests.** There is none. All 20 pairs of a text and a method have the same number of correct characters and sentences, and the next-word lists have the same hit rates. The number of correct characters did not change in any test text.
+甲乙丙丁 was the 13th word. I removed it, because in 二碼 it changed 甲乙丙可以參加 to 甲乙丙丁以參加. Without it, this text is correct.
 
-**Same reading or same keys.** No other word in the model has the same reading as one of the 13, or can have the same keys in 大易, 二碼 or 行列. I also converted each word alone:
+**Difference in the tests.** I measured this with 13 words, before I removed 甲乙丙丁. There is none. All 20 pairs of a text and a method have the same number of correct characters and sentences, and the next-word lists have the same hit rates. The number of correct characters did not change in any test text.
+
+**Same reading or same keys.** No other word in the model has the same reading as one of the words, or can have the same keys in 大易, 二碼 or 行列. I also converted each word alone:
 
 | Method | Without the words | With the words |
 |---|---:|---:|
-| 注音 | 12 of 13 | 13 of 13 |
-| 大易 | 13 of 13 | 13 of 13 |
-| 二碼 | 9 of 13 | 11 of 13 |
-| 行列 | 13 of 13 | 13 of 13 |
+| 注音 | 11 of 12 | 12 of 12 |
+| 大易 | 12 of 12 | 12 of 12 |
+| 二碼 | 9 of 12 | 10 of 12 |
+| 行列 | 12 of 12 | 12 of 12 |
 
-- So most of the words already convert correctly. The switch repairs 洗臉巾 (before: 洗臉今 and 洗臉需) and, in 二碼, 甲乙丙丁.
+- So most of the words already convert correctly. The switch repairs 洗臉巾 (before: 洗臉今 and 洗臉需).
 - In 二碼, 好運來 still gives 好過來, and 對等關係 gives 對的關係. These texts are more common, so this is correct.
-- **One side effect in 二碼:** 甲乙丙可以參加 becomes 甲乙丙丁以參加. 可 and 丁 have the same keys. I tried six scores from -7 to -8.5, and none prevents it. Remove 甲乙丙丁 from the file if this is a concern.
 - The score is -7.5, the lowest score of the McBopomofo phrases. I first used -7, but then 好運來 replaced 好過來 in 二碼.
 
-**The switch.** After the decision, do these steps:
+**The switch.** If the owner wants the words later, do these steps:
 
-1. Build with or without `--own-words`, and compare the SHA-256.
-2. Copy the file to `installer/lime.db`. In the same commit, apply `txt/language-model-everyday-notices.patch`, or `txt/language-model-everyday-notices-own-words.patch` for the version with the words. Use `git apply --ignore-whitespace`.
+1. Build with `--own-words`, and compare the SHA-256.
+2. Copy the file to `installer/lime.db`. In the same commit, apply `txt/language-model-everyday-notices-own-words.patch` with `git apply --ignore-whitespace`. It changes only the counts and one row in `docs/SMART_SELECTION.md`.
 3. Run the full test in the VM.
 
 **The stories.** They are not in the builder, the source list or the notices. The two PDF files and their two text files are in `build/model-sources-not-used`. That is four files. `build/model-sources` also has the file `insure`, which is not in the list and which the builder does not read.
