@@ -113,9 +113,7 @@ def collected(options, skip):
     """Read and divide the texts only one time in each process."""
     key = options["limit"], options["once"], skip.__name__
     if key not in COLLECTED:
-        words = {w: log10(v[0] / 1e6) for w, v in builder.load_naer(read("naer")).items()
-                 if v[0] > 0 and builder.HAN.fullmatch(w)}
-        COLLECTED[key] = builder.collect(words, options, skip)
+        COLLECTED[key] = builder.collect(builder.base_words(), options, skip)
     return COLLECTED[key]
 
 

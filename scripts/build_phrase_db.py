@@ -31,6 +31,17 @@ OPTIONS = {
     "surnames": True,      # 補充字對的第一個字是姓時，也只保留 MozTW 有的字對
 }
 
+# 簡體、日本或舊印刷字形，以及臺灣通用的字形。每組兩個字，前者換成後者，次數因此合併。
+# 只列 Big5（cp950）沒有的字。臺灣人名、地名和專有名詞使用的字不列入，例如「堃、峯、舘、温、酶」。
+FORMS = str.maketrans(dict(
+    "内內 麽麼 啓啟 脚腳 値值 説說 诗詩 会會 条條 爲為 靭韌 别別 没沒 衆眾 鎭鎮 綫線 滙匯 着著 册冊 却卻 号號 响響 够夠 奬獎 寛寬 "
+    "强強 抛拋 撃擊 敍敘 来來 様樣 歳歲 毎每 楽樂 沢澤 産產 絶絕 綉繡 葱蔥 蔵藏 衞衛 鈎鉤 鑛礦 顔顏 駅驛 駡罵 鷄雞 黄黃 个個 医醫 "
+    "塩鹽 螨蟎 岀出 抺抹 鬪鬥 劵券 猫貓".split()))
+
+# 這些簡體字在 Big5 也有，而且在「皇后、制度、系統」中是正確的字。所以要比較整個詞。
+# 換成右邊的字後，若得到的詞常見至少 10 倍，就不收原來的詞，例如「關系」和「關係」。
+WORD_FORMS = {"于": "於", "后": "後", "制": "製", "系": "係繫", "干": "乾幹", "体": "體", "征": "徵", "余": "餘"}
+
 # 臺灣常見的姓。只用來找出新聞中的人名，不寫入詞庫。
 SURNAMES = set("陳林黃張李王吳劉蔡楊許鄭謝洪郭邱曾廖賴徐周葉蘇莊呂江何蕭羅高潘簡朱鍾游彭詹胡施沈余盧梁趙顏柯翁魏孫戴"
                "范方宋鄧杜傅侯曹薛丁卓阮馬董温溫唐藍蔣石古紀姚連馮歐程湯黎田康姜白汪尤鄒巫鐘涂龔嚴韓袁金童陸夏柳凃邵錢伍倪于譚駱熊任甘"
@@ -115,13 +126,13 @@ def contact_line(line):
 def collect(lexicon, options, skip=lambda text: False):
     """依來源統計詞、詞對與相鄰字。skip 供評估程式保留測試語料。"""
     counts = {}
-    texts = {"moztw": [line for line in moztw() if not skip(line)]}
+    texts = {"moztw": [line.translate(FORMS) for line in moztw() if not skip(line)]}
     for name in news():
         size, texts[name] = 0, []
         for article in articles(name):
             if size >= options["limit"]:
                 break
-            article = "\n".join(line for line in article.splitlines() if not contact_line(line))
+            article = "\n".join(line for line in article.translate(FORMS).splitlines() if not contact_line(line))
             size += len(han(article))
             texts[name].append(article)
     names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
@@ -183,8 +194,10 @@ def new_words(counts, lexicon, names=()):
 
 def phrase_scores(lexicon, deduction):
     # 小麥注音的詞頻換算成詞庫的分數。以兩份資料都有的詞計算換算式。國教院詞頻未收錄這些詞，所以再扣分。
-    counts = {f[0]: float(f[-1]) for line in read("mcbopomofo_counts").decode("utf-8").splitlines()
-              if len(f := line.split()) > 1}
+    counts = Counter()
+    for line in read("mcbopomofo_counts").decode("utf-8").splitlines():
+        if len(f := line.split()) > 1:
+            counts[f[0].translate(FORMS)] += float(f[-1])
     shared = sorted(w for w in counts if len(w) > 1 and counts[w] > 0 and w in lexicon)
     slope, start = linear_regression([log10(counts[w]) for w in shared], [lexicon[w] for w in shared])
     return {w: max(-7.5, start - deduction + slope * log10(n)) for w, n in counts.items()
@@ -198,6 +211,16 @@ def like_name(word, lexicon):
                                and all(len(w) == 1 for w in segment(word, lexicon)))
 
 
+def wrong_words(rows):
+    # 找出簡體寫法的詞。沒有單詞分數的詞使用讀音資料的最低分數。
+    score = {word: value for (context, word), value in rows.items() if not context}
+    words = score.keys() | {word for context, word in rows if context.startswith("@")}
+    return {word for word in words if len(word) > 1
+            if any(score.get(other, -7.5) - score.get(word, -7.5) >= 1
+                   for i, char in enumerate(word) for new in WORD_FORMS.get(char, "")
+                   if (other := word[:i] + new + word[i + 1:]) in words)}
+
+
 def reading_rows(lexicon, scores):
     data = read("mcbopomofo_readings")
     table = (ROOT / "installer/bpmf-ext.cin").read_text("utf-16")
@@ -208,6 +231,7 @@ def reading_rows(lexicon, scores):
         if not fields or not HAN.fullmatch(fields[0]):
             continue
         word, *sounds = fields
+        word = word.translate(FORMS)
         if len(word) != len(sounds) or any(c not in keys for sound in sounds for c in sound):
             continue
         query = "@" + " ".join("".join(keys[c] for c in sound) for sound in sounds)
@@ -222,8 +246,17 @@ def count_neighbors(tokens, neighbors):
         neighbors.update(zip(group, group[1:]))
 
 
+def base_words():
+    # 國教院詞頻。同一個詞的不同字形合併次數。
+    total = Counter()
+    for word, values in load_naer(read("naer")).items():
+        if values[0] > 0 and HAN.fullmatch(word):
+            total[word.translate(FORMS)] += values[0]
+    return {w: log10(n / 1e6) for w, n in total.items()}
+
+
 def model_rows(options, skip=lambda text: False, collected=None):
-    base = {w: log10(v[0] / 1e6) for w, v in load_naer(read("naer")).items() if v[0] > 0 and HAN.fullmatch(w)}
+    base = base_words()
     counts, names = collected or collect(base, options, skip)
     lexicon = dict(base)
     # 以國教院詞頻為主。其他語料補足未收錄的詞，降低低頻詞對的權重。
@@ -262,7 +295,8 @@ def model_rows(options, skip=lambda text: False, collected=None):
     extra = {("~" + a, b): score - 1 for (a, b), score in kept[2].items() if (a, b) not in kept[1]}
     rows.update(extra)
     rows.update(readings)
-    return rows
+    wrong = wrong_words(rows)
+    return {(a, b): score for (a, b), score in rows.items() if a not in wrong and b not in wrong}
 
 
 def write(rows, path):
