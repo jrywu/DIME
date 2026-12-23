@@ -255,6 +255,90 @@ namespace DIMEUnitTests
                 }
         }
 
+        // The mark of an added phrase is not a use. The Enter that sends the text counts one use, as after a selection.
+        TEST_METHOD(AddedPhraseCountsOneUseWhenTheTextIsSent)
+        {
+            Profile profile;
+            { Smart::Model first({}, {}, false); Assert::IsTrue(bool(first)); }
+            Connection db(profile.lime());
+            const Text word = L"甲乙";
+            const auto clear = [&] { db.run(u8"DELETE FROM ngram WHERE word='甲乙' OR word LIKE '%:甲乙'"); };
+            const auto make = [](const Text& prefix)
+            {
+                Smart::Buffer text;
+                text.phonetic = prefix.empty();
+                text.model = std::make_shared<Smart::Model>();
+                text.append({ {L"甲"} });
+                text.current().key = prefix + L"ru83";
+                text.append({ {L"乙"} });
+                text.current().key = prefix + L"u3";
+                return text;
+            };
+            // The number of uses for the text and for its keys
+            const auto uses = [&](const Text& prefix)
+            {
+                Smart::Model model;
+                return std::make_pair(model.lookup(L"", word).uses, model.lookup(L"@" + prefix + L"ru83 " + prefix + L"u3", word).uses);
+            };
+            const auto send = [](Smart::Buffer& text)
+            {
+                Assert::IsTrue(text.model->learnChoices(Smart::corrections(text), Smart::contextChoices(text)));
+            };
+            const auto check = [&](double expected, const Text& prefix, const wchar_t* name)
+            {
+                Smart::Buffer text = make(prefix);
+                double score = -999;
+#ifdef DIME_RUST_SELECTION
+                // The list has the score of the first path. A row with uses for the text comes before the row for the keys.
+                Assert::IsTrue(text.model->beginRead());
+                {
+                    Smart::Model::Read scope{ *text.model };
+                    Smart::options(text, *text.model);
+                }
+                for (const auto& item : text.menu) if (item.word == word) score = item.score;
+                if (expected == -0.6) expected = -4.509;
+#else
+                Smart::reconsider(text);
+                for (const auto& path : text.graph->layers.back().paths)
+                    if (path.word == word && path.start == 0 && path.score > score) score = path.score;
+#endif
+                Assert::AreEqual(expected, score, 0.001, (prefix + L" " + name).c_str());
+            };
+            const auto pair = [](int text, int keys) { return std::make_pair(text, keys); };
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/" })
+            {
+                const Text other = prefix.empty() ? L"#d/" : L"";
+                clear();
+                check(-999, prefix, L"no phrase");
+                for (int n = 0; n < 2; ++n)     // The second add without a sent text counts nothing.
+                {
+                    Smart::Buffer text = make(prefix);
+                    Assert::IsTrue(text.mark(false) && text.model->addPhrase(text));
+                    Assert::IsTrue(uses(prefix) == pair(0, 0), prefix.c_str());
+                    check(-1.5, prefix, L"added");
+                    check(-999, other, L"added, another input method");
+                    if (n) send(text);
+                }
+                Assert::IsTrue(uses(prefix) == pair(1, 1), prefix.c_str());
+                check(-0.6, prefix, L"added and sent");
+                check(-4.509, other, L"added and sent, another input method");
+
+                // A selection of the same text has the same effect.
+                clear();
+                Smart::Buffer text = make(prefix);
+                text.units[0].locked = text.units[1].locked = true;
+                text.units[0].span = 2;
+                text.units[1].span = 0;
+                send(text);
+                Assert::IsTrue(uses(prefix) == pair(1, 1), prefix.c_str());
+                check(-0.6, prefix, L"selected and sent");
+
+                clear();
+                db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('','甲乙',1)");
+                check(-4.509, prefix, L"used one time as text");
+            }
+        }
+
         TEST_METHOD(LateLearningWaitsForTheDatabase)
         {
             Profile profile;

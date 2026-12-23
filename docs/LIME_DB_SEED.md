@@ -47,17 +47,34 @@ DIME uses `ngram` only. It keeps the other rows for LIME.
    git -C src/rust fetch origin
    ```
 
-2. Make the file. Give the language model and the `lime.db` of LIME:
+2. Make the file. This one command also changes the numbers and the SHA-256 values in this document. Give the language model and the `lime.db` of LIME:
 
    ```powershell
    python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db
    ```
 
 3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
-4. Change the tables in this document and the notices in `installer/Phrase-LICENSE.txt`.
-5. Run `scripts/test_common_database.py` and the DIME tests.
+4. If the sources of the model changed, change the notices in `installer/Phrase-LICENSE.txt`.
+5. Run the tests again. See [Tests after a new language model](#tests-after-a-new-language-model).
 
 `--tables <commit>` selects the commit of lime-core with the scripts for `cj` and `related`. A release with different model rows needs a larger `--ngram-data`. Give the last released file with `--previous`. The script then checks this number.
+
+Before the first release with this format, the number stays 1. But a test profile that already has the number 1 does not get the new rows. Delete the `lime.db` of such a profile, or start from the `lime.db` of an earlier DIME.
+
+## Tests after a new language model
+
+The programs read `lime.db` from the installation folder, so you do not need to build them again. The tests of the settings window, the MSI actions, and the other parts of the program do not use the model.
+
+Run these tests in a test VM. The groups in one row can run at the same time.
+
+| Group | Command | Reason |
+|---|---|---|
+| DIME tests that read the model, both cores, x64 and Win32 | `vstest.console.exe DIMETests.dll "/TestCaseFilter:FullyQualifiedName~CommonDatabaseTest\|FullyQualifiedName~DayiTwoCode\|Name~Smart"` | Selection, learning, and the content of the file |
+| Upgrade and backup | `test_common_database.py --only upgrade restore trip states`, `test_backup_commands.py` | The candidates before and after, and the exchange with LIME |
+| Replacement of the old model | `test_common_database.py --only renew --old-seed <released lime.db>` | The new rows and the data of the user |
+| Comparison of the cores | `test_rust_model.ps1` | Equal rows and equal selections in C++ and Rust |
+| Times, alone | `test_common_database.py --only measure --old-seed <released lime.db>` | The number of rows changes the time |
+| Real keys, alone | `Test-RenewalTyping.ps1` | The text of the test sentences and the replacement during typing |
 
 The present file has these inputs:
 

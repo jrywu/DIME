@@ -2,13 +2,15 @@
 #   LIME: the language model, the related rows, the table cj, and the keyboard rows.
 # Use: python scripts/build_lime_db.py --model <file> --keyboards <Database/lime.db of LIME>
 #        [--output installer/lime.db] [--tables <commit>] [--ngram-data <number>] [--previous <file>]
-#        [--date YYYY-MM-DD] [--related-sha256 <value>]
+#        [--date YYYY-MM-DD] [--related-sha256 <value>] [--document <file>]
 #   --model      A database of scripts/build_phrase_db.py, without learning
 #   --tables     The commit of lime-core with data/ and the scripts for cj and related. The default is TABLES below.
 #   --ngram-data The version of the supplied model rows. The default is the number in the model, or 1. A release with
 #                other rows needs a larger number than the last release. --previous checks this against the last seed.
 #   --date       The date in the im rows. The default is the date of the commit in --tables.
 #   --related-sha256  Stop if the related rows have a different SHA-256 value.
+#   --document   Write the numbers and the SHA-256 values into this copy of docs/LIME_DB_SEED.md. Without --output, the
+#                script changes docs/LIME_DB_SEED.md itself.
 # Before the start: git submodule update --init, and git -C src/rust fetch origin. The submodule has the builder and the
 # schema (scripts/build_common_seed.py). The script changes no input. The same inputs and the same SQLite version give
 # the same file. docs/LIME_DB_SEED.md lists the content, the sources, and the licenses.
@@ -16,6 +18,7 @@ import argparse
 import contextlib
 import hashlib
 import io
+import re
 import sqlite3
 import subprocess
 import sys
@@ -66,17 +69,34 @@ def check(path):
     return {n: counts[n] for n in sorted(filled)}
 
 
+def update_document(path, counts, metadata, inputs):
+    """Replace the numbers in docs/LIME_DB_SEED.md. Each line must exist one time."""
+    text = path.read_bytes().decode('utf-8')
+    changes = [(rf'(\| `{name}` \| )[\d,]+( \|)', f'{counts[name]:,}') for name in ('ngram', 'related', 'cj', 'im', 'keyboard')]
+    changes.append((r'(\| `metadata`, `android_metadata` \| )\d+, \d+( \|)', f"{counts['metadata']}, {counts['android_metadata']}"))
+    changes += [(rf'(\| `{name}` in `metadata` \| )\d+(, )', metadata[name]) for name in ('ngram_data', 'related_rows')]
+    changes += [(rf'(\| {re.escape(name)} \| )[^|]+?( \|)', value) for name, value in inputs.items()]
+    for pattern, value in changes:
+        text, count = re.subn(pattern, lambda match: match[1] + value + match[2], text)
+        if count != 1:
+            raise SystemExit(f'{path.name}: {count} lines match {pattern}')
+    path.write_bytes(text.encode('utf-8'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Make installer/lime.db.')
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--keyboards', type=Path, required=True)
-    parser.add_argument('--output', type=Path, default=ROOT / 'installer' / 'lime.db')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--document', type=Path)
     parser.add_argument('--tables', default=TABLES)
     parser.add_argument('--ngram-data', type=int)
     parser.add_argument('--previous', type=Path)
     parser.add_argument('--date')
     parser.add_argument('--related-sha256')
     args = parser.parse_args()
+    document = args.document or (None if args.output else ROOT / 'docs' / 'LIME_DB_SEED.md')
+    args.output = args.output or ROOT / 'installer' / 'lime.db'
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
     commit = git('rev-parse', f'{args.tables}^{{commit}}').decode().strip()
     date = args.date or git('show', '-s', '--format=%cs', commit).decode().strip()
@@ -96,11 +116,22 @@ def main():
         run(CORE / 'scripts/build_common_seed.py', args.output.resolve(), '--model', model, '--keyboards',
             args.keyboards.resolve(), '--cangjie', folder / 'cj', '--related', related, '--date', date,
             '--ngram-data', args.ngram_data or number or 1, *previous)
-        print(f'related.tsv: {sha256(related)}')
+        related = sha256(related)
+        print(f'related.tsv: {related}')
     counts = check(args.output)
     print(f'model: {sha256(args.model)}\nkeyboards: {sha256(args.keyboards)}\ntables: {commit}\ndate: {date}')
     print(f'{args.output.name}: {sha256(args.output)}')
     print('\n'.join(f'  {name}: {count:,}' for name, count in counts.items()))
+    if document:
+        with contextlib.closing(sqlite3.connect(f'{args.output.resolve().as_uri()}?mode=ro', uri=True)) as db:
+            metadata = dict(db.execute('SELECT key,value FROM metadata'))
+        update_document(document, counts, metadata, {
+            'Language model': f'`{args.model.name}`, SHA-256 `{sha256(args.model)}`',
+            'Scripts and data for `cj` and `related`': f'lime-core `{commit[:7]}`',
+            '`related.tsv`': f'SHA-256 `{related}`',
+            '`lime.db` of LIME': f'SHA-256 `{sha256(args.keyboards)}`',
+            'Result': f'SHA-256 `{sha256(args.output)}`'})
+        print(f'updated: {document}')
 
 
 if __name__ == '__main__':
