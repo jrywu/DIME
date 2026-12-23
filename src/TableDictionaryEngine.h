@@ -71,7 +71,8 @@ public:
     VOID CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings);
     VOID CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
 
-    VOID CollectWordForWildcard(_In_ CStringRange *psrgKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine = nullptr);
+    // commonFirst 只影響 lime.db 的倉頡碼表：true 依常用程度排序，false 依字碼排序。
+    VOID CollectWordForWildcard(_In_ CStringRange *psrgKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine = nullptr, bool commonFirst = false);
 
 	VOID CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
     VOID CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
@@ -83,7 +84,7 @@ public:
     // 已有碼表時只讀取版本，不讀取 Windows 碼表。installed 是 Windows 提供的檔案，source 是個人目錄的副本。
     static void BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale);
     // 關閉 lime.db，並釋放查詢過的對應。
-    void ReleaseDayiTable() { _dayiModel.reset(); _dayiPages.clear(); _dayiText.clear(); }
+    void ReleaseDayiTable() { _dayiModel.reset(); _personal.reset(); _dayiPages.clear(); _dayiText.clear(); }
     // Big5 引擎使用主引擎的碼表，並篩選查詢結果。
     void ShareDayiTable(CTableDictionaryEngine& main);
 #ifdef DIME_RUST_STORE
@@ -93,6 +94,15 @@ public:
     LimeStore::DayiTwoKeyTable* BuildDayiTwoKeys();
 #endif
     bool HasDayiTable() const { return (_dayiMain ? _dayiMain : this)->_dayiModel != nullptr; }
+    // 內建的倉頡碼表沒有檔案。這個內容只有字根名稱和選字鍵，對應由 lime.db 提供。呼叫端負責釋放。
+    static CFile* CreateCangjieFile();
+    // 開啟倉頡碼表。個人詞庫沒有碼表，或程序不能讀取個人詞庫時，讀取安裝資料夾的詞庫。
+    // active 為 false 時只讀取現有的檔案，供反查使用。
+    bool PrepareCangjieTable(bool active);
+    // 碼表已有常用順序，不需要再依字頻排序。
+    bool IsCangjieTable() const { return (_dayiMain ? _dayiMain : this)->_cangjie; }
+    // 選字次數寫入個人詞庫時使用的資料世代。不能記錄次數時回傳 -1。
+    int CangjieGeneration() const;
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
@@ -116,6 +126,8 @@ public:
 
 private:
     bool _hasDayiShortcuts = false;
+    bool _cangjie = false;                   // 使用 lime.db 的倉頡碼表。
+    std::shared_ptr<Smart::Model> _personal; // 個人詞庫。升級加入倉頡碼表後，由安裝資料夾的詞庫改用這個詞庫。
     std::shared_ptr<Smart::Model> _dayiModel;
     std::wstring _dayiVersion;
     __time64_t _dayiModified = 0;
@@ -128,7 +140,8 @@ private:
     std::set<std::wstring> _dayiText;
     struct DayiRow { CStringRange code, word; };
     enum class DayiSearch { Exact, Shortcut, Pattern, Word };
-    bool FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows);
+    bool FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst = false);
+    void FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst);
     DayiRow KeepDayiRow(int id, const WCHAR* code, size_t codeLength, const WCHAR* word, size_t wordLength);
     bool DayiCurrent() const;
     // 掃描檔案前呼叫。[Text] 可能已經從記憶體移除。

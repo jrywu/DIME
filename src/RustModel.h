@@ -31,7 +31,8 @@ class Model
         using LimeStore::PhraseState;
         const Text keys = reading.substr(1), prefix = keys.substr(0,3);
         const auto method = prefix == L"#d/" ? PhraseMethod::Dayi : prefix == L"#a/" ? PhraseMethod::Array :
-            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other : PhraseMethod::Phonetic;
+            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other :
+            prefix == L"#c/" ? PhraseMethod::Cangjie : PhraseMethod::Phonetic;
         const LimeStore::Pair unit{view(keys), view(word)};
         const auto state = lime_model_phrase_state(store, method, &unit, 1);
         return state != PhraseState::None && state != PhraseState::Added;
@@ -141,6 +142,21 @@ public:
             catch (...) { state.failed = true; }
         };
         return lime_model_dayi_rows(store, view(version), int(search), view(text), call, &state) != 0 && !state.failed;
+    }
+
+    // lime.db 的倉頡碼表。字碼使用小寫。
+    bool cjReady() { return lime_model_cj_ready(store) == 1; }
+    // 無法讀取時回傳 false，此時不得使用已列出的對應。
+    template<class Visit>
+    bool cjRows(LimeStore::CangjieSearch search, const Text& text, Visit visit)
+    {
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        auto call = [](void* context, int id, LimeStore::Text code, LimeStore::Text word) {
+            auto& state = *static_cast<State*>(context);
+            try { if (!state.failed) state.visit(id, code, word); }
+            catch (...) { state.failed = true; }
+        };
+        return lime_model_cj_rows(store, search, view(text), call, &state) != 0 && !state.failed;
     }
 
     // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。
