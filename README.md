@@ -886,6 +886,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Array-special.cin` | 行列特別碼表 |
 | `lime.db` | 智慧選字的初始詞庫，以及與 LIME 共用的資料表 |
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
+| `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |

@@ -53,7 +53,7 @@
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowDowngrades="yes" />
 
-    <MediaTemplate EmbedCab="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- Native processor architecture detection.
          MsiAMD64/MsiARM64 reflect the package architecture (x64) rather than the
@@ -593,6 +593,9 @@
         <Component Id="CmpPhraseLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
         </Component>
+        <Component Id="CmpGplLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\GPL-3.0.txt" KeyPath="yes" />
+        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
@@ -680,6 +683,7 @@
       <ComponentRef Id="CmpLimeDb" />
       <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
+      <ComponentRef Id="CmpGplLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

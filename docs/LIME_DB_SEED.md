@@ -23,7 +23,7 @@ DIME needs the first two values to accept the file.
 | `related` | 93,301 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
 | `cj` | 117,944 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0. | MIT. The table of libcangjie is in the public domain. |
 | `im` | 6 | The name, the version, and the number of rows of `cj` | The same as `cj` |
-| `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3 |
+| `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3. The installer supplies the text of this license as [GPL-3.0.txt](../installer/GPL-3.0.txt). |
 | `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
 
 These data sets help to select the codes and the order of `cj`:

@@ -82,7 +82,7 @@ https://www.babelstone.co.uk/CJK/IDS.TXT
 候選字順序使用 McBopomofo 的 phrase.occ，MIT 授權。
 
 鍵盤配置的名稱與設定（資料表 keyboard，22 筆）
-LIME IME，GNU General Public License version 3
+LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
 https://github.com/lime-ime/limeime
 
 lime.db 不含大易碼表。
