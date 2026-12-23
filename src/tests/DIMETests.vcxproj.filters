@@ -224,6 +224,9 @@
     <ClCompile Include="TSFCoreLogicIntegrationTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
+    <ClCompile Include="CangjieTableTest.cpp">
+      <Filter>Source Files\Integration Tests</Filter>
+    </ClCompile>
     <ClCompile Include="DayiTableTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>

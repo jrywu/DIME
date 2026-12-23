@@ -726,7 +726,8 @@ namespace DIMEIntegratedTests
                 IME_MODE::IME_MODE_ARRAY,
                 IME_MODE::IME_MODE_DAYI,
                 IME_MODE::IME_MODE_PHONETIC,
-                IME_MODE::IME_MODE_GENERIC
+                IME_MODE::IME_MODE_GENERIC,
+                IME_MODE::IME_MODE_CANGJIE
             };
 
             const wchar_t* validLine = L"ab 詞彙";
@@ -742,7 +743,7 @@ namespace DIMEIntegratedTests
         }
 
         // ------------------------------------------------------------------
-        // IT-CV-08: All 4 IME modes reject line without separator
+        // IT-CV-08: All IME modes reject line without separator
         // ------------------------------------------------------------------
         TEST_METHOD(IT_CV_08_AllIMEModes_NoSeparator_AllFail)
         {
@@ -753,7 +754,8 @@ namespace DIMEIntegratedTests
                 IME_MODE::IME_MODE_ARRAY,
                 IME_MODE::IME_MODE_DAYI,
                 IME_MODE::IME_MODE_PHONETIC,
-                IME_MODE::IME_MODE_GENERIC
+                IME_MODE::IME_MODE_GENERIC,
+                IME_MODE::IME_MODE_CANGJIE
             };
 
             const wchar_t* badLine = L"ab詞彙"; // no space

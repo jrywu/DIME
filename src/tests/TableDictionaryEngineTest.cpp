@@ -464,7 +464,7 @@ namespace DIMEUnitTests
             CFile file;
             const auto path = testDir + L"exact.cin";
             Assert::IsTrue(file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
-            for (auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_ARRAY })
+            for (auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_CANGJIE })
             {
                 Global::imeMode = mode;
                 CTableDictionaryEngine table(0x0404, &file, DICTIONARY_TYPE::CIN_DICTIONARY);

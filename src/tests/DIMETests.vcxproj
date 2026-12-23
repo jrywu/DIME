@@ -363,6 +363,7 @@
     <ClCompile Include="TSFIntegrationTest.cpp" />
     <ClCompile Include="TSFIntegrationTest_Simple.cpp" />
     <ClCompile Include="TSFCoreLogicIntegrationTest.cpp" />
+    <ClCompile Include="CangjieTableTest.cpp" />
     <ClCompile Include="DayiTableTest.cpp" />
     <ClCompile Include="CommonDatabaseTest.cpp" />
     <ClCompile Include="DayiTwoCodeTest.cpp" />

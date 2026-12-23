@@ -409,6 +409,9 @@ def group_restore(root, options):
         check(f"{name}: the tables of LIME stay under their own names",
               all(rows(live, f"SELECT code,word,score FROM {new} ORDER BY _id") == rows(source, f"SELECT code,word,score FROM {old} ORDER BY _id")
                   for old, new in KEPT.items() if old != "cj5") and rows(live, "SELECT code,word FROM custom") == [("q", "自建")])
+        # 倉頡 reads the table cj. It gets the selections of the user, and the table of LIME stays separate.
+        check(f"{name}: 倉頡 has the selections of LIME", rows(live, "SELECT code,word,score FROM cj WHERE score>0 ORDER BY code") ==
+              [("a", "日", 4), ("xx", "日", 2)] and one(live, "SELECT count(*) FROM cj") > 100000)
         check(f"{name}: the Dayi table of DIME is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")])
         check(f"{name}: the supplied rows are the same",
               supplied == (one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")))

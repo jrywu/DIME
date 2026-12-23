@@ -28,6 +28,7 @@ static std::wstring GetConfigFilePath(IME_MODE mode)
     case IME_MODE::IME_MODE_DAYI:     name = L"DayiConfig.ini";    break;
     case IME_MODE::IME_MODE_ARRAY:    name = L"ArrayConfig.ini";   break;
     case IME_MODE::IME_MODE_PHONETIC: name = L"PhoneConfig.ini";   break;
+    case IME_MODE::IME_MODE_CANGJIE:  name = L"CangjieConfig.ini"; break;
     default: break;
     }
     WCHAR path[MAX_PATH];
@@ -973,6 +974,7 @@ public:
             { L"array",    L"Array.cin"   },
             { L"phonetic", L"Phone.cin"   },
             { L"generic",  L"Generic.cin" },
+            { L"cangjie",  L"Cangjie.cin" },
         };
 
         FILE* nul = OpenNullOut();

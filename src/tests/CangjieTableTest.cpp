@@ -1,0 +1,415 @@
+﻿// CangjieTableTest.cpp - the 倉頡 table cj in lime.db
+//
+// Each test sets LOCALAPPDATA and ProgramW6432 to its own folder in %TEMP%.
+// A C++ core build has no database table. There, 倉頡 needs the Cangjie.cin file of the user.
+
+#include "pch.h"
+#include "CppUnitTest.h"
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+
+#ifndef DIME_UNIT_TESTING
+#define DIME_UNIT_TESTING
+#endif
+#include "../File.h"
+#include "../TableDictionaryEngine.h"
+#include "../CompositionProcessorEngine.h"
+#include <ShlObj.h>
+#include "../SmartSelection.h"
+
+using namespace Microsoft::VisualStudio::CppUnitTestFramework;
+namespace fs = std::filesystem;
+
+namespace DIMEUnitTests
+{
+    TEST_CLASS(CangjieTableTest)
+    {
+        using Text = std::wstring;
+        static constexpr IME_MODE cangjie = IME_MODE::IME_MODE_CANGJIE;
+
+        struct Environment
+        {
+            const wchar_t* name;
+            Text saved;
+            Environment(const wchar_t* variable, const Text& value) : name(variable)
+            {
+                wchar_t old[MAX_PATH * 2] = {};
+                GetEnvironmentVariableW(variable, old, ARRAYSIZE(old));
+                saved = old;
+                Assert::IsTrue(SetEnvironmentVariableW(variable, value.c_str()) != 0);
+            }
+            ~Environment() { SetEnvironmentVariableW(name, saved.empty() ? nullptr : saved.c_str()); }
+        };
+
+        struct Connection
+        {
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            Connection(const fs::path& file, bool create = false)
+            {
+                Assert::IsTrue(api.available());
+                Assert::AreEqual(SQLITE_OK, api.open_v2(file.u8string().c_str(), &db,
+                    SQLITE_OPEN_READWRITE | (create ? SQLITE_OPEN_CREATE : 0), nullptr));
+            }
+            ~Connection() { api.close(db); }
+            void run(const char* sql) { Assert::AreEqual(SQLITE_OK, api.exec(db, sql, nullptr, nullptr, nullptr)); }
+            Text text(const char* sql)
+            {
+                sqlite3_stmt* stmt = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.prepare_v2(db, sql, -1, &stmt, nullptr));
+                Text value;
+                if (api.step(stmt) == SQLITE_ROW)
+                    if (auto data = static_cast<const wchar_t*>(api.column_text16(stmt, 0))) value = data;
+                api.finalize(stmt);
+                return value;
+            }
+        };
+
+        static fs::path installer()
+        {
+            wchar_t directory[MAX_PATH] = {};
+            GetEnvironmentVariableW(L"DIME_TEST_INSTALLER_DIR", directory, MAX_PATH);
+            return *directory ? fs::path(directory) : fs::path(_CRT_WIDE(__FILE__)).parent_path() / L"..\\..\\installer";
+        }
+
+        // The rows are not in code order and not in score order. 𩩪 and 𪂇 are outside of Big5.
+        static constexpr const char* rows =
+            "CREATE TABLE [cj](_id INTEGER PRIMARY KEY AUTOINCREMENT, code text, code3r text, word text, related text, score integer, basescore integer);"
+            "CREATE INDEX [cj_idx_code] ON [cj](code);"
+            u8"INSERT INTO cj(code,word,score,basescore) VALUES('abc','晶',0,40),('a','曰',0,30),('a','日',0,90),"
+            u8"('ab','明',0,80),('aabbb','𩩪',0,1),('aahaf','𪂇',0,2),('mk','天',0,95),('am','旦',0,50),('am','日',0,5);";
+
+        // A temporary profile and an installed seed. The user files of the test process are set aside.
+        struct Profile
+        {
+            fs::path root;
+            std::unique_ptr<Environment> local, programs;
+            IME_MODE mode = Global::imeMode;
+            int selection = CConfig::GetPreselectCandidate();
+            BOOL filter = CConfig::GetBig5Filter();
+            UINT codes = CConfig::GetMaxCodes();
+            fs::path cin, kept;
+            explicit Profile(bool real = false)
+            {
+                static int count = 0;
+                root = fs::temp_directory_path() / (L"DimeCangjie-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
+                fs::create_directories(root / L"programs\\DIME");
+                fs::create_directories(root / L"local\\DIME");
+                if (real) fs::copy_file(installer() / L"lime.db", seed());
+                else
+                {
+                    Connection db(seed(), true);
+                    base(db);
+                    db.run(rows);
+                }
+                local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
+                wchar_t roaming[MAX_PATH] = {};
+                Assert::IsTrue(SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, TRUE) != 0);
+                fs::create_directories(fs::path(roaming) / L"DIME");
+                cin = fs::path(roaming) / L"DIME\\Cangjie.cin";
+                kept = cin.wstring() + L".cangjie-test";
+                if (fs::exists(cin)) fs::rename(cin, kept);
+                Global::imeMode = cangjie;
+                CConfig::SetPreselectCandidate(0);
+                CConfig::SetBig5Filter(FALSE);
+                CConfig::SetMaxCodes(5); // The default of the settings file.
+            }
+            ~Profile()
+            {
+                std::error_code error;
+                fs::remove(cin, error);
+                if (fs::exists(kept, error)) fs::rename(kept, cin, error);
+                fs::remove_all(root, error);
+                Global::imeMode = mode;
+                CConfig::SetPreselectCandidate(selection);
+                CConfig::SetBig5Filter(filter);
+                CConfig::SetMaxCodes(codes);
+            }
+            static void base(Connection& db)
+            {
+                db.run("CREATE TABLE ngram(context TEXT NOT NULL,word TEXT NOT NULL,basescore REAL,userscore INTEGER NOT NULL DEFAULT 0,"
+                    "customorder INTEGER,PRIMARY KEY(context,word)) WITHOUT ROWID;"
+                    "CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT);INSERT INTO metadata VALUES('model','3');"
+                    "INSERT INTO ngram VALUES('','ab',-2.5,0,NULL);PRAGMA user_version=3");
+            }
+            fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            void userTable(const Text& mappings) const
+            {
+                std::ofstream file(cin, std::ios::binary);
+                const Text content = L"\xfeff%keyname begin\r\na\t日\r\nb\t月\r\n%keyname end\r\n%chardef begin\r\n" + mappings + L"%chardef end\r\n";
+                file.write(reinterpret_cast<const char*>(content.data()), content.size() * sizeof(wchar_t));
+            }
+        };
+
+        static Text list(CDIMEArray<CCandidateListItem>& items, bool codes = true)
+        {
+            Text result;
+            for (UINT i = 0; i < items.Count(); ++i)
+            {
+                const auto& item = *items.GetAt(i);
+                result.append(item._ItemString.Get(), item._ItemString.GetLength());
+                if (codes) result += L":" + Text(item._FindKeyCode.Get(), item._FindKeyCode.GetLength()) + L" ";
+            }
+            return result;
+        }
+
+        struct Input
+        {
+            CCompositionProcessorEngine engine{nullptr};
+            Input() { setup(); }
+            void setup()
+            {
+                engine.SetImeMode(cangjie);
+                engine.SetupDictionaryFile(cangjie);
+                engine.SetupConfiguration(cangjie);
+            }
+            void keys(const wchar_t* text)
+            {
+                engine.PurgeVirtualKey();
+                for (; *text; ++text) Assert::IsTrue(!!engine.AddVirtualKey(*text));
+            }
+            // The candidates of a complete code, or of a code with a wildcard.
+            Text words(const wchar_t* text)
+            {
+                keys(text);
+                CDIMEArray<CCandidateListItem> items;
+                engine.GetCandidateList(&items, FALSE, wcspbrk(text, L"*?") != nullptr);
+                return list(items, false);
+            }
+            // The live list. It shows the keys that are not typed.
+            Text live(const wchar_t* text)
+            {
+                keys(text);
+                CDIMEArray<CCandidateListItem> items;
+                engine.GetCandidateList(&items, TRUE, FALSE);
+                return list(items);
+            }
+            Text codes(const wchar_t* word)
+            {
+                CDIMEArray<CCandidateListItem> items;
+                engine.GetReverseConversionResults(cangjie, word, &items);
+                return list(items);
+            }
+        };
+
+        static void same(const wchar_t* wanted, const Text& value, const wchar_t* message = nullptr) { Assert::AreEqual(wanted, value.c_str(), message); }
+
+        static std::string bytes(const fs::path& path)
+        {
+            std::ifstream file(path, std::ios::binary);
+            return { std::istreambuf_iterator<char>(file), {} };
+        }
+
+    public:
+#ifdef DIME_RUST_STORE
+        TEST_METHOD(CodesPatternsAndWords)
+        {
+            Profile profile;
+            Input input;
+            same(L"日曰", input.words(L"a"));
+            same(L"日曰", input.words(L"A"), L"A capital letter is the same key");
+            same(L"明", input.words(L"ab"));
+            same(L"", input.words(L"zz"));
+            // A wildcard list starts with the common characters.
+            same(L"日明旦晶曰𪂇𩩪", input.words(L"a*"));
+            same(L"𩩪", input.words(L"aa?bb"));
+            same(L"天", input.words(L"?k"));
+            // A live list starts with the short codes.
+            same(L"日: 曰: 𩩪:ABBB 𪂇:AHAF 明:B 晶:BC 旦:M ", input.live(L"a"));
+            same(L"日:A 日:AM ", input.codes(L"日"));
+            same(L"𪂇:AAHAF ", input.codes(L"𪂇"));
+            same(L"", input.codes(L"龘"));
+        }
+
+        TEST_METHOD(SelectionsChangeOnlyTheList)
+        {
+            Profile profile;
+            { Input first; same(L"日曰", first.words(L"a")); }
+            Connection(profile.lime()).run(u8"UPDATE cj SET score=2 WHERE word='曰'");
+            Input input;
+            same(L"曰日", input.words(L"a"));
+            CConfig::SetPreselectCandidate(1);
+            same(L"曰日", input.words(L"a"));
+            // 智慧選字 has its own learning, so the supplied order stays.
+            CConfig::SetPreselectCandidate(2);
+            same(L"日曰", input.words(L"a"));
+        }
+
+        TEST_METHOD(Big5SettingFiltersTheCandidates)
+        {
+            Profile profile;
+            CConfig::SetBig5Filter(TRUE);
+            Input input;
+            same(L"日曰", input.words(L"a"));
+            same(L"", input.words(L"aabbb"));
+            same(L"", input.words(L"aa*"));
+            CConfig::SetBig5Filter(FALSE);
+            input.setup();
+            same(L"𩩪", input.words(L"aabbb"));
+        }
+
+        TEST_METHOD(RadicalNamesAreComplete)
+        {
+            Profile profile;
+            Input input;
+            Text names;
+            for (wchar_t key = L'a'; key <= L'z'; ++key)
+            {
+                input.keys(Text(1, key).c_str());
+                CStringRange reading;
+                BOOL wildcard = FALSE;
+                input.engine.GetReadingString(&reading, &wildcard);
+                names.append(reading.Get(), reading.GetLength());
+                delete[] reading.Get();
+            }
+            same(L"日月金木水火土竹戈十大中一弓人心手口尸廿山女田難卜重", names);
+        }
+
+        // An older personal database gets the table in the background. The seed supplies the rows until then.
+        TEST_METHOD(OlderDatabaseReadsTheSeedFirst)
+        {
+            Profile profile;
+            {
+                Connection old(profile.lime(), true);
+                Profile::base(old);
+                old.run("UPDATE ngram SET userscore=40");
+            }
+            Input input;
+            same(L"日曰", input.words(L"a"));
+            Assert::AreEqual(-1, input.engine.CangjieGeneration(), L"The seed takes no selections");
+            {
+                Connection db(profile.lime());
+                Assert::AreEqual(L"0", db.text("SELECT count(*) FROM sqlite_master WHERE name='cj'").c_str());
+                Assert::AreEqual(L"40", db.text("SELECT userscore FROM ngram").c_str());
+                db.run(rows);
+                db.run(u8"UPDATE cj SET score=1 WHERE word='曰'");
+            }
+            input.setup();
+            same(L"曰日", input.words(L"a"));
+            Assert::IsTrue(input.engine.CangjieGeneration() >= 0);
+        }
+
+        // A restore can change the rows while the table is open. An old candidate must not get the new text.
+        TEST_METHOD(ChangedRowKeepsTheOldCandidate)
+        {
+            Profile profile;
+            Input input;
+            input.keys(L"ab");
+            CDIMEArray<CCandidateListItem> before;
+            input.engine.GetCandidateList(&before, FALSE, FALSE);
+            Connection(profile.lime()).run(u8"UPDATE cj SET word='朋' WHERE code='ab'");
+            same(L"朋", input.words(L"ab"));
+            same(L"明", list(before, false));
+        }
+
+        TEST_METHOD(ReverseLookupDoesNotCreateTheDatabase)
+        {
+            Profile profile;
+            Global::imeMode = IME_MODE::IME_MODE_PHONETIC;
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetupDictionaryFile(cangjie);
+            CDIMEArray<CCandidateListItem> items;
+            engine.GetReverseConversionResults(cangjie, L"天", &items);
+            same(L"天:MK ", list(items));
+            Assert::IsFalse(fs::exists(profile.lime()));
+        }
+
+        TEST_METHOD(MissingDatabaseGivesNoCandidates)
+        {
+            Profile profile;
+            fs::remove(profile.seed());
+            Input input;
+            same(L"", input.words(L"a"));
+            same(L"", input.words(L"a*"));
+            same(L"", input.live(L"a"));
+            same(L"", input.codes(L"日"));
+            Assert::AreEqual(-1, input.engine.CangjieGeneration());
+        }
+
+        TEST_METHOD(BusyDatabaseRecovers)
+        {
+            Profile profile;
+            Input input;
+            same(L"明", input.words(L"ab"));
+            Connection writer(profile.lime());
+            writer.run("BEGIN EXCLUSIVE");
+            same(L"", input.words(L"ab"));
+            writer.run("ROLLBACK");
+            input.setup();
+            same(L"明", input.words(L"ab"));
+        }
+
+        TEST_METHOD(PickRaisesTheScoreOfOneRow)
+        {
+            Profile profile;
+            Input input;
+            same(L"日曰", input.words(L"a"));
+            const int generation = input.engine.CangjieGeneration();
+            Assert::IsTrue(generation >= 0);
+            Smart::remember({}, {{L"^#c/a", L"曰"}}, generation);
+            Smart::remember({}, {{L"^#c/am", L"日"}}, generation);
+            Smart::remember({}, {{L"^#c/a", L"龘"}}, generation);
+            Smart::LearningQueue::get().wait();
+            same(L"曰日", input.words(L"a"));
+            same(L"日旦", input.words(L"am"));
+            Connection db(profile.lime());
+            same(L"a曰1,am日1", db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY code)"));
+            same(L"0", db.text("SELECT count(*) FROM ngram WHERE userscore<>0"), L"A pick is not a word of the model");
+        }
+
+        // Facts of the supplied table. See data/README.md of lime-core for its sources.
+        TEST_METHOD(InstalledTableHasTheCommonAndExtendedCharacters)
+        {
+            Profile profile(true);
+            Input input;
+            const wchar_t* first[][2] = { {L"a", L"日"}, {L"ab", L"明"}, {L"mk", L"天"}, {L"l", L"中"}, {L"k", L"大"}, {L"hqi", L"我"},
+                {L"hapi", L"的"}, {L"yrmmr", L"語"}, {L"ymmr", L"言"}, {L"egi", L"法"}, {L"grbg", L"臺"}, {L"amyo", L"是"}, {L"oan", L"們"} };
+            for (const auto& row : first) same(row[1], input.words(row[0]).substr(0, 1), row[0]);
+            const wchar_t* extended[][2] = { {L"aabbb", L"𩩪"}, {L"aabrs", L"𰖦"}, {L"aadhe", L"𰤮"}, {L"aagtj", L"𰖹"}, {L"aahaf", L"𪂇"} };
+            for (const auto& row : extended)
+            {
+                Assert::IsTrue(input.words(row[0]).find(row[1]) != Text::npos, row[0]);
+                Text code = row[0];
+                for (auto& ch : code) ch = towupper(ch);
+                Assert::IsTrue(input.codes(row[1]).find(L":" + code + L" ") != Text::npos, row[0]);
+            }
+            Assert::IsTrue(input.words(L"*b").substr(0, 8).find(L"明") != Text::npos);
+            Connection db(profile.seed());
+            same(L"0", db.text("SELECT count(*) FROM cj WHERE coalesce(score,0)<>0"));
+            same(L"0", db.text("SELECT count(*) FROM cj WHERE code='' OR length(code)>5 OR code GLOB '*[^a-z]*'"));
+        }
+#else
+        TEST_METHOD(CppCoreNeedsTheTableOfTheUser)
+        {
+            Profile profile;
+            Input input;
+            Assert::IsNull(CTableDictionaryEngine::CreateCangjieFile());
+            Assert::AreEqual(-1, input.engine.CangjieGeneration());
+        }
+#endif
+
+        TEST_METHOD(UserTableReplacesTheBuiltInTable)
+        {
+            Profile profile;
+            profile.userTable(L"a\t甲\r\nab\t乙\r\n");
+            Input input;
+            same(L"甲", input.words(L"a"));
+            same(L"甲:a 乙:ab ", input.codes(L"甲") + input.codes(L"乙"));
+            Assert::AreEqual(-1, input.engine.CangjieGeneration(), L"The scores belong to the built-in table");
+#ifdef DIME_RUST_STORE
+            Assert::IsFalse(fs::exists(profile.lime()));
+            // The next setup follows the file.
+            fs::remove(profile.cin);
+            input.setup();
+            same(L"日曰", input.words(L"a"));
+            profile.userTable(L"a\t丙\r\n");
+            input.setup();
+            same(L"丙", input.words(L"a"));
+#endif
+        }
+    };
+}

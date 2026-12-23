@@ -58,6 +58,20 @@ public:
         Assert::AreEqual((int)IME_MODE::IME_MODE_GENERIC, (int)args.mode);
     }
 
+    TEST_METHOD(ParseMode_Cangjie)
+    {
+        CLIArgs args{};
+        FILE* nul = nullptr; _wfopen_s(&nul, L"NUL", L"w");
+        bool ok = ParseCLIArgs(L"--mode cangjie --list-keys", args, nul);
+        fclose(nul);
+        Assert::IsTrue(ok);
+        Assert::AreEqual((int)IME_MODE::IME_MODE_CANGJIE, (int)args.mode);
+        Assert::IsTrue(CLI_KeyApplicableToMode(CLI_FindKey(L"MaxCodes"), args.mode));
+        Assert::IsFalse(CLI_KeyApplicableToMode(CLI_FindKey(L"ArrayScope"), args.mode));
+        Assert::IsFalse(CLI_KeyApplicableToMode(CLI_FindKey(L"DayiArticleMode"), args.mode));
+        Assert::IsFalse(CLI_KeyApplicableToMode(CLI_FindKey(L"FullCodeAutoCommit"), args.mode));
+    }
+
     TEST_METHOD(ParseMode_Invalid_ReturnsFalse)
     {
         CLIArgs args{};
@@ -572,7 +586,7 @@ public:
 TEST_CLASS(RunCLI_ListModesUnitTest)
 {
 public:
-    TEST_METHOD(ListModes_Plain_OutputsFourModes)
+    TEST_METHOD(ListModes_Plain_OutputsFiveModes)
     {
         // Write to a temp file, then verify content
         WCHAR tmp[MAX_PATH];
@@ -594,6 +608,7 @@ public:
 
         Assert::AreEqual(0, rc);
         Assert::IsNotNull(wcsstr(buf, L"dayi"));
+        Assert::IsNotNull(wcsstr(buf, L"cangjie"));
         Assert::IsNotNull(wcsstr(buf, L"array"));
         Assert::IsNotNull(wcsstr(buf, L"phonetic"));
         Assert::IsNotNull(wcsstr(buf, L"generic"));
@@ -620,6 +635,7 @@ public:
         Assert::AreEqual(0, rc);
         Assert::IsNotNull(wcsstr(buf, L"["));
         Assert::IsNotNull(wcsstr(buf, L"dayi"));
+        Assert::IsNotNull(wcsstr(buf, L"cangjie"));
     }
 };
 

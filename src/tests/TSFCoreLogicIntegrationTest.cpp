@@ -1027,7 +1027,7 @@ namespace DIMEIntegratedTests
             };
             const auto originalMode = Global::imeMode;
             for (auto mode : {IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
-                              IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_PHONETIC})
+                              IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE})
             {
                 Global::imeMode = mode;
                 const auto hidden = action(VK_DELETE,true);
@@ -1460,7 +1460,7 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(model.clearLearning());
             // The mark of an added phrase is -1 in the Rust core and 1 in the C++ core. Both have the same effect.
             Assert::AreEqual(1,std::abs(model.lookup(L"@ru83 u3",L"甲乙").order));
-            for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/"})
+            for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/", L"#c/"})
             {
                 Smart::Buffer learned;
                 learned.append({{L"帶"}});

@@ -229,7 +229,7 @@ namespace DIMEUnitTests
         {
             Profile profile;
             profile.version3();
-            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/" })
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/", L"#c/" })
                 for (const int mark : { 0, 1, -1, -2, -3, -9 })
                 {
                     const Text keys = L"@" + prefix + L"ru83 " + prefix + L"u3";
@@ -305,7 +305,7 @@ namespace DIMEUnitTests
                 Assert::AreEqual(expected, score, 0.001, (prefix + L" " + name).c_str());
             };
             const auto pair = [](int text, int keys) { return std::make_pair(text, keys); };
-            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/" })
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/", L"#c/" })
             {
                 const Text other = prefix.empty() ? L"#d/" : L"";
                 clear();
