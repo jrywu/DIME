@@ -40,6 +40,99 @@ All tests ran in the VM DIME-backup-test with the Release files of this PC.
 - `RowLabels_Dpi200` failed one time in the test of the model before this one. No suite had this failure now.
 - The ignored Rust test needs its own seed file. Debug files were not tested.
 
+## Rare readings of phrases in 注音: cause and proposal
+
+**Recommendation: correct the engine in this release, if the full VM test runs again after the change.** The correction is about 25 lines in each core. It needs no change of the data. On all three neutral texts, 注音 gets 0.37 to 0.45 points better, outside the range of chance. The other input methods do not change, because DIME gives reading shares only in 注音. lime-core and DIME are not changed now. The prototype is in `txt/lime-core-phrase-readings.patch`.
+
+### Cause
+
+DIME gives each single character a share for its reading. For example, 他 has two readings in `installer/bpmf-ext.cin`: ㄊㄚ (share 0.88) and ㄊㄨㄛ (0.12). 的 has ㄉㄜ˙ (0.47), ㄉㄧˊ (0.47) and ㄉㄧˋ (0.07). The share comes from the place of the character in the list of each reading. Two paths in the engine lose this share:
+
+1. **Phrases of the empty context.** `Graph::extend` in `src/rust/src/selection.rs` and `extend` in `src/SmartSelection.h` accept a phrase if each character is in the list of its key. They do not look at the reading. The phrase gets its full score.
+2. **Pairs.** `Graph::add` replaces the score of the second word with the score of the pair. The share of the second word is then lost.
+
+The model has the correct readings: 他的 has only the row ㄊㄚ ㄉㄜ˙, and 拖地 has ㄊㄨㄛ ㄉㄧˋ. But a reading row only adds a path with a bonus of 0.75. It does not stop the path without a reading.
+
+**The trial (DIME 38de728) has the fault too.** Its engine has the same code. In its `lime.db`, 他的 has no row in the empty context, so there the pair 他 → 的 causes the error. In the new model, the phrase and the pair both cause it.
+
+### How often
+
+I typed each key sequence of a listed word alone (133,847 sequences). "Lost" means: the result is a phrase of the empty context with a rare reading, and the word list does not have it for these keys.
+
+| Words with a score of | New model: words | Lost | Trial: words | Lost |
+|---|---:|---:|---:|---:|
+| -5 or more (10 in a million) | 7,048 | 24 | 6,846 | 22 |
+| -6 or more (1 in a million) | 33,777 | **276** | 31,286 | **221** |
+| All | 133,847 | 2,640 | 133,847 | 2,535 |
+
+The pairs cause 43 more losses at -6 or more in the new model, and 46 in the trial.
+
+The 30 most common in the new model (一向 has two key sequences):
+
+實踐 → 時間, 有些 → 那些, 近日 → 進入, 大地 → 大的, 一向 → 一樣 (two times), 適用 → 使用, 到的 → 到底, 義務 → 食物, 快要 → 快樂, 報到 → 報導, 意象 → 一樣, 移植 → 一直, 十七 → 時期, 座位 → 作為, 魔法 → 無法, 低聲 → 提升, 公公 → 公共, 常態 → 長大, 負債 → 負責, 熱血 → 熱解, 預言 → 語言, 計時 → 其實, 攻勢 → 共識, 福氣 → 夫妻, 不盡 → 不僅, 一篇 → 一片, 小弟 → 小的, 領到 → 領導, 視障 → 市長.
+
+The proposal corrects all of them except 熱血.
+
+### Solutions
+
+Change of the correct characters in points, new model, 36,731 + 40,054 + 32,392 characters. "Wrong words" are words with a score of -6 or more that give a result outside the word list.
+
+| Solution | MozTW | News | Tatoeba | Wrong words | Change |
+|---|---:|---:|---:|---:|---|
+| Now | 94.81 % | 94.87 % | 95.48 % | 501 | |
+| Only phrases with a reading row | -0.31 ± 0.15 | -0.42 ± 0.17 | -0.05 ± 0.12 | 236 | engine |
+| The same, but only if the word has a reading row | +0.35 ± 0.08 | +0.35 ± 0.10 | +0.23 ± 0.08 | 242 | engine and data |
+| Data only: higher reading rows for the correct words | +0.16 ± 0.06 | +0.06 ± 0.07 | +0.06 ± 0.05 | 230 | data |
+| Deduction for phrases | +0.31 ± 0.08 | +0.28 ± 0.09 | +0.21 ± 0.07 | 289 | engine |
+| **Deduction for phrases and pairs** | **+0.45 ± 0.10** | **+0.41 ± 0.09** | **+0.37 ± 0.10** | **203** | engine |
+
+- **Only reading rows is worse.** 15,102 phrases with a score of -6.5 or more have no reading row. Only 5,984 of them stay correct. Now it is 12,445, and with the proposal 12,728.
+- **Data only is weak.** It also gives wrong scores to the reading rows of rare words. The scores of the empty context cannot change for this, because 大易, 二碼 and 行列 use them. To remove rare readings from the table is not possible, because then the user cannot type the character.
+- With the plain tones of 一 and 不 the proposal gains the same: +0.45, +0.40 and +0.36.
+- In the trial model the proposal gains +0.48 ± 0.10, +0.44 ± 0.11 and +0.32 ± 0.10. In the candidate with the joined scores I tested an almost equal form, and it gained the same.
+- Of 541 changed places in the texts, 373 are better, 68 are worse and 100 are equal. Some of the worse ones are only 台 and 臺.
+
+**Phrases with a real second reading still work.** They have a reading row, and a reading row gets no deduction. 重慶, 音樂, 銀行, 目的 and 似的 are correct before and after. So are 睡覺, 會計, 歸還, 愛好, 參加, 處長 and 傳記. I tested 1,273 key sequences of common words with a second reading: 1,177 are correct now and 1,188 with the proposal. One is new wrong: 看得 gives 看的. Of all listed words, 6 rare ones are new wrong and 2,063 are repaired. 人參 gives 人身 before and after.
+
+### Real engine and time
+
+I put the proposal into a temporary copy of lime-core 7c7c569. The accuracy is the same as in the Python copy: 95.26, 95.28 and 95.85 percent. All unit tests of the core pass (52, and 89 with all features, 1 ignored).
+
+Time for each key, with the full table and 5,395 keys, six alternating runs of each program:
+
+| Program | Median of a run, lowest to highest | Lowest mean |
+|---|---|---:|
+| Now | 0.74 to 1.87 ms | 0.93 ms |
+| Proposal | 0.73 to 2.03 ms | 0.90 ms |
+| Only reading rows | 0.72 to 1.16 ms | 0.94 ms |
+
+The PC had other work, so the runs differ much. I see no difference between the programs. The data solution uses the present engine. I did not measure the time of the solution that needs a list of the words with a reading row.
+
+### The rule of the proposal
+
+- A phrase of the empty context gets the sum of the reading shares (as logarithms) of its characters.
+- A pair gets the shares of its second word.
+- There is no deduction for reading rows, for phrases that the user imported, for words and pairs that the user taught, and for a character that the user selected.
+
+### The shares of LIME
+
+LIME calculates the shares from the phrases with a known reading. I did the same with this model, with six rounds, 1/1000 as the minimum, and the five characters 的, 個, 了, 一 and 不.
+
+- **The shares alone do not correct 拖地 in the new model.** The phrase 他的 does not use them. They correct it in the trial, because there only the pair causes it. On the texts they do not help: -0.08 ± 0.08, -0.02 ± 0.07 and -0.17 ± 0.10.
+- **With the proposal they also correct 拖地, but the texts do not get better.** The changes against the proposal with the shares of the table are -0.04 ± 0.09, +0.06 ± 0.08 and -0.23 ± 0.13. The loss on Tatoeba is outside the range of chance. For words typed alone they are better: 149 wrong words and not 203.
+- **One table can serve both, but it is not necessary now.** The model can store a share as a reading row of one character, for example `@2u4` with 的. The present engine ignores such a row if the user did not teach it. Before 智慧選字 uses it, the minimum needs new measurements. Full shares for one reading are a risk for 一 and 不, because many people type them with the changed tone. With these tones, the shares lose 0.38 ± 0.13 points on Tatoeba against the proposal.
+
+### Work and risk
+
+1. Make the same change in lime-core and in `src/SmartSelection.h`. The parity tests compare them.
+2. Add tests: 拖地, 義務, 適用, 重慶, a taught pair, an imported phrase and a selected character.
+3. Run the full VM test. `SmartPhoneticPassage` can give a different number.
+4. LIME uses the same core. It gets the correction only if it gives the reading shares to the core.
+
+I did not test the C++ core. The order of the menu can change too, and I did not measure this.
+
+Repeat: `python scripts/evaluate_rare_readings.py`, and `--model A` for the trial.
+
 ## Joined scores of common phrases: a candidate for a later release
 
 國家教育研究院 counts 不 + 是 as two words. So the phrase 不是 had the score -7.22, but the word 不 and the pair 不 → 是 together have -2.91. The new switch `--joined` corrects such scores.
@@ -138,6 +231,8 @@ How often does the text continue with one of the first items of the list for the
 All nine changes are better, outside the range of chance.
 
 ### A fault of the engine that remains
+
+The section "Rare readings of phrases in 注音" has the full analysis and a proposal.
 
 In 注音, a phrase in the empty context matches also the rare readings of its characters, and the engine does not deduct for this. So the keys of 拖地 (ㄊㄨㄛ ㄉㄧˋ) give 他的, in the present model too. A correction in the engine can make rule 6 unnecessary. Then 這個 and 那個 can get their full scores. I did not test this.
 

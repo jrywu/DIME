@@ -82,8 +82,12 @@ class Model:
                 self.pairs[b][a] = score - value
 
 
-def decode(model, method, table, codes, keys, bonus=0.75):
-    """Convert one run of keys. The rules are the same as in Graph of src/SmartSelection.h."""
+def decode(model, method, table, codes, keys, bonus=0.75, phrase=None, link=None):
+    """Convert one run of keys. The rules are the same as in Graph of src/SmartSelection.h.
+
+    phrase(word, keys) can give another score for a phrase of the empty context. None removes the phrase.
+    link(word, keys) can give a deduction for a pair, if no reading row has the word for these keys.
+    """
     phonetic = method == "phonetic"
     scores, fallback, evidence, partial = [{}], [(0, "")], [False], []
     lists = [table[k] for k in keys]
@@ -102,11 +106,13 @@ def decode(model, method, table, codes, keys, bonus=0.75):
             for a in lists[i - 1]:
                 for b in lists[i]:
                     longer += [(w, 2) for w in model.heads.get(a + b, ())]
-        partial = []
+        partial, listed = [], set()
         for word, n in longer:
             if len(word) == n:
-                layer[word] = model.base[word]
-                found = True
+                value = phrase(word, keys[i + 1 - n:i + 1]) if phrase else model.base[word]
+                if value is not None:
+                    layer[word] = value
+                    found = True
             else:
                 partial.append((word, n))
         if phonetic:
@@ -114,6 +120,7 @@ def decode(model, method, table, codes, keys, bonus=0.75):
                 for word, score in model.sounds.get(" ".join(keys[start:i + 1]), {}).items():
                     if all(c in sets[start + n] for n, c in enumerate(word)):
                         layer[word] = max(layer.get(word, -100), score + bonus)
+                        listed.add(word)
                         found = True
         current = {}
         for word, score in layer.items():
@@ -122,11 +129,12 @@ def decode(model, method, table, codes, keys, bonus=0.75):
             top, linked = prior + score, False
             if start:
                 pairs, history = model.pairs.get(word, {}), scores[start]
+                cost = link(word, keys[start:i + 1]) if link and word not in listed else 0
                 small, other = (pairs, history) if len(pairs) < len(history) else (history, pairs)
                 for left in small:
                     if left in other:
                         found = True
-                        value = history[left][0] + pairs[left]
+                        value = history[left][0] + pairs[left] + cost
                         if value > top:
                             top, prev, linked = value, left, True
             current[word] = top, prev, linked
