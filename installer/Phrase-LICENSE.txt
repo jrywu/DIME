@@ -79,6 +79,7 @@ https://data.gov.tw/dataset/5961
 部分字碼依維基教科書「倉頡輸入法」說明的規則推導，字的部件取自 BabelStone 的 IDS.TXT（Andrew West，Unicode 16.0，2025-06-27）。該檔案允許任何人自由使用。
 https://www.babelstone.co.uk/CJK/IDS.TXT
 候選字順序使用 McBopomofo 的 phrase.occ，MIT 授權。
+字頻分數（basescore）由「DIME 智慧選字詞庫」計算而得，已換算為整數並依字碼調整。授權與語言模型相同，為 CC BY 4.0。
 
 鍵盤配置的名稱與設定（資料表 keyboard，22 筆）
 LIME IME，GNU General Public License version 3

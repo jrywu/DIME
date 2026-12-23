@@ -21,7 +21,7 @@ DIME needs the first two values to accept the file.
 |---|---:|---|---|
 | `ngram` | 603,371 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
 | `related` | 93,301 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
-| `cj` | 117,944 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0. | MIT. The table of libcangjie is in the public domain. |
+| `cj` | 117,944 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0. | MIT. The table of libcangjie is in the public domain. The `basescore` values are CC BY 4.0, the same as the model. |
 | `im` | 6 | The name, the version, and the number of rows of `cj` | The same as `cj` |
 | `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3 |
 | `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
@@ -32,13 +32,17 @@ These data sets help to select the codes and the order of `cj`:
 - `IDS.TXT` of BabelStone (free use)
 - `phrase.occ` of McBopomofo (MIT)
 
+lime-core calculates the `basescore` values of `cj` from the language model of DIME (CC BY 4.0). The values follow the supplied order in each code.
+
 All other tables are empty. The empty tables let DIME keep the data of a LIME user.
 
 The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a different table has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
 
 DIME uses `ngram` for 智慧選字 and `cj` for the 倉頡 input method. It keeps the other rows for LIME.
 
-The column `basescore` of `cj` holds the supplied order. The column `score` counts the characters that the user selects from a list. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table. It does not replace a table that is already there.
+The column `basescore` of `cj` holds the supplied order. The column `score` counts the characters that the user selects from a list. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table.
+
+If a personal database already has `cj`, DIME compares the `version` of `cj` in the table `im` with the version in the installed file. If the versions are different, DIME takes the new `basescore` values and the new pairs. It keeps each `score`. It removes an old pair only if the new file does not have this pair and its `score` is 0. This step does not depend on `ngram_data`.
 
 ## Make the file again
 
@@ -49,15 +53,17 @@ The column `basescore` of `cj` holds the supplied order. The column `score` coun
    git -C src/rust fetch origin
    ```
 
-2. Make the file. This one command also changes the numbers and the SHA-256 values in this document. Give the language model and the `lime.db` of LIME:
+2. Make the file. This one command also changes the numbers and the SHA-256 values in this document. Give the language model, the `lime.db` of LIME, and `cj.tsv`:
 
    ```powershell
-   python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db
+   python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db --cj <cj.tsv>
    ```
 
 3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
 4. If the sources of the model changed, change the notices in `installer/Phrase-LICENSE.txt`.
 5. Run the tests again. See [Tests after a new language model](#tests-after-a-new-language-model).
+
+`cj.tsv` comes from `scripts/pack_lime_tables.py` of lime-core. That script needs the present table packages of LIME, so this repository cannot make the file. `data/README.md` of lime-core explains the values. The seed script adds the start of the SHA-256 value of `cj.tsv` to the `version` of `cj`.
 
 `--tables <commit>` selects the commit of lime-core with the scripts for `cj` and `related`. A release with different model rows needs a larger `--ngram-data`. Give the last released file with `--previous`. The script then checks this number.
 
@@ -72,7 +78,7 @@ Run these tests in a test VM. The groups in one row can run at the same time.
 | Group | Command | Reason |
 |---|---|---|
 | DIME tests that read the model, both cores, x64 and Win32 | `vstest.console.exe DIMETests.dll "/TestCaseFilter:FullyQualifiedName~CommonDatabaseTest\|FullyQualifiedName~DayiTwoCode\|Name~Smart"` | Selection, learning, and the content of the file |
-| Upgrade and backup | `test_common_database.py --only upgrade restore trip states`, `test_backup_commands.py` | The candidates before and after, and the exchange with LIME |
+| Upgrade and backup | `test_common_database.py --only upgrade table restore trip states`, `test_backup_commands.py` | The candidates before and after, and the exchange with LIME |
 | Replacement of the old model | `test_common_database.py --only renew --old-seed <released lime.db>` | The new rows and the data of the user |
 | Comparison of the cores | `test_rust_model.ps1` | Equal rows and equal selections in C++ and Rust |
 | Times, alone | `test_common_database.py --only measure --old-seed <released lime.db>` | The number of rows changes the time |
@@ -83,7 +89,8 @@ The present file has these inputs:
 | Input | Value |
 |---|---|
 | Language model | `lime-candidate-1.db`, SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
-| Scripts and data for `cj` and `related` | lime-core `d9466e7` |
+| Scripts and data for `cj` and `related` | lime-core `259a265` |
+| `cj.tsv` | SHA-256 `98cd283f88b496f46fc77bd9cafc8939bc1be84050748a84f9d3f54ea4aeebe9` |
 | `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `6defb09da6e8786971d0b204580c488d0bd56492da96b9f98defefaeb2851e80` |
+| Result | SHA-256 `68d3cf8ebf2e722286c0aa99a6f2b7c8861428b375637a97c7fa584dadb8c874` |
