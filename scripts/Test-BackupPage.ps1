@@ -160,7 +160,7 @@ try {
     $content = [BackupWin]::GetDlgItem($main, 2000)
     $scale = [BackupWin]::GetDpiForWindow($main) / 96.0
     [void][BackupWin]::SetWindowPos($main, $zero, 40, 20, [int](900 * $scale), [int](620 * $scale), 0x0014)
-    Open-Page 6
+    Open-Page 7
     Save-Picture $main '1-page.png'
 
     Push-Button 400
@@ -217,7 +217,7 @@ try {
     Assert-That ((Get-Item "$roaming\DayiConfig.ini").LastWriteTimeUtc -gt $written) 'a later change writes the settings'
     Assert-That ((Get-Value dayi FontSize) -eq '22') 'a later change keeps the restored settings'
 
-    Open-Page 6
+    Open-Page 7
     $number = 0
     foreach ($file in $Lime) {
         $number++
