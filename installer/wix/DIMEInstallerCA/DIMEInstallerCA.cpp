@@ -441,7 +441,7 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
 //     1. Rename to unique bak  (old inode; running processes keep their ref)
 //     2. CopyFileW(bak -> dll) (fresh unlocked inode; NSIS can delete it)
 //     3. WriteInstallerState("nsis_bak_N", bak)
-//   Launch uninst.exe /S and wait up to 2 minutes.
+//   Launch uninst.exe /S in place, wait up to 2 minutes, and delete uninst.exe.
 //
 // Returns ERROR_SUCCESS always -- never aborts install.
 // ============================================================================
@@ -493,11 +493,16 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
         WriteInstallerStateEntry(valName, dll, bak);
     }
 
-    // Launch NSIS uninstaller silently
-    wchar_t cmdLine[MAX_PATH + 16] = {};
+    // Launch NSIS uninstaller silently. Without "_?=", it starts a copy of itself and exits at once.
+    // The copy then deletes the new files of this install. "_?=" must be the last parameter, without quotes.
+    wchar_t dir[MAX_PATH] = {};
+    lstrcpynW(dir, uninstPath, MAX_PATH);
+    if (wchar_t* slash = wcsrchr(dir, L'\\')) *slash = L'\0';
+    wchar_t cmdLine[2 * MAX_PATH + 16] = {};
     lstrcatW(cmdLine, L"\"");
     lstrcatW(cmdLine, uninstPath);
-    lstrcatW(cmdLine, L"\" /S");
+    lstrcatW(cmdLine, L"\" /S _?=");
+    lstrcatW(cmdLine, dir);
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -505,7 +510,9 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
     if (CreateProcessW(nullptr, cmdLine, nullptr, nullptr,
                        FALSE, 0, nullptr, nullptr, &si, &pi))
     {
-        WaitForSingleObject(pi.hProcess, 120000);
+        // The uninstaller cannot delete its own file.
+        if (WaitForSingleObject(pi.hProcess, 120000) == WAIT_OBJECT_0)
+            DeleteFileW(uninstPath);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
