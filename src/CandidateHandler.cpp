@@ -206,6 +206,39 @@ bool CDIME::_ReadAgain()
     return _smart.text() != text;
 }
 
+// 使用者在 ↓ 清單單獨選出的字，提高它在倉頡碼表的次數。選出整個詞時，不改變單字的次數。
+void CDIME::_AddCangjiePicks(const Smart::Buffer& buffer, Smart::Pairs& pairs)
+{
+    if (buffer.learningBlocked || !_pCompositionProcessorEngine || _pCompositionProcessorEngine->CangjieGeneration() < 0) return;
+    for (const auto& unit : buffer.units)
+        if (unit.locked && unit.span == 1 && unit.key.size() > 3 && unit.key.compare(0, 3, L"#c/") == 0)
+            pairs.emplace_back(L"^" + unit.key, unit.value());
+}
+
+std::wstring CDIME::_PickedCangjieCode(TfEditCookie ec, ITfContext* context)
+{
+    UINT count = 0;
+    if (Global::imeMode != IME_MODE::IME_MODE_CANGJIE || _isGameMode || !_pComposition || !_pUIPresenter ||
+        _pUIPresenter->InlinePreview() || FAILED(_pUIPresenter->GetCount(&count)) || count < 2 ||
+        (_candidateMode != CANDIDATE_MODE::CANDIDATE_ORIGINAL && _candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL)) return {};
+    // 即時清單只保留還沒有輸入的字碼。
+    const WCHAR* rest = nullptr;
+    const DWORD_PTR length = _pUIPresenter->_GetSelectedCandidateKeyCode(&rest);
+    std::wstring code;
+    if (_candidateMode == CANDIDATE_MODE::CANDIDATE_INCREMENTAL)
+        for (DWORD_PTR i = 0; i < _pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
+            code.push_back(_pCompositionProcessorEngine->GetVirtualKey(i));
+    if (rest) code.append(rest, length);
+    // 即時清單含有萬用字元時，不知道完整的字碼。
+    if (code.empty() || code.find_first_of(L"*?") != std::wstring::npos) return {};
+    for (auto& ch : code) ch = towlower(ch);
+    ITfRange* range = nullptr;
+    if (FAILED(_pComposition->GetRange(&range)) || !range) return {};
+    const bool allowed = _PreselectionAllowed(ec, context, range);
+    range->Release();
+    return allowed ? L"^#c/" + code : std::wstring();
+}
+
 HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
 {
     if (_smart.empty() || !_pComposition) return S_FALSE;
@@ -236,6 +269,7 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     {
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
+        _AddCangjiePicks(_smart,pairs);
 #ifdef DIME_TWO_CODE
         if (_smart.twoKey && _smart.sent)
             for (auto& pair : Smart::contextChoices(_smart,Smart::Learning::Sent)) pairs.push_back(std::move(pair));
@@ -339,6 +373,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         {
             auto pairs = Smart::contextChoices(prefix);
             auto words = Smart::corrections(prefix);
+            _AddCangjiePicks(prefix,pairs);
             if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs),prefix.dataGeneration);
         }
         catch (...) {}
@@ -407,7 +442,7 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
     }
     if (continuing) _ForgetPreviousCommit();
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
-	return _HandleCandidateWorker(ec, pContext);
+	return _HandleCandidateWorker(ec, pContext, false, !continuing);
 }
 
 //+---------------------------------------------------------------------------
@@ -446,7 +481,7 @@ HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContex
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic)
+HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic, bool picked)
 {
 
 	debugPrint(L"CDIME::_HandleCandidateWorker() _IsComposing()= %d", _IsComposing());
@@ -575,6 +610,8 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	else
 	{
+		std::wstring pickedCode;
+		if (picked && !automatic) pickedCode = _PickedCangjieCode(ec, pContext);
 		if (_isGameMode)
 		{
 			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
@@ -589,6 +626,12 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
         _RememberCandidate(ec, pContext, convertedString);
 		_HandleComplete(ec,pContext);
+		if (!pickedCode.empty() && _pCompositionProcessorEngine)
+		{
+			const int generation = _pCompositionProcessorEngine->CangjieGeneration();
+			try { Smart::remember({}, {{pickedCode, std::wstring(_commitString, candidateLen)}}, generation); }
+			catch (...) {}
+		}
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.
