@@ -129,6 +129,7 @@ DIMESettings.exe --mode array --export-custom C:\backup\array_phrases.txt
 
 ### `--load-main <file>` / `--load-phrase <file>`
 Replace the main or phrase dictionary with the given file (Generic mode and modes with `_loadTableMode`).
+The command refuses a file without codes in its `%chardef` section. Then the exit code is 2, and the present table does not change.
 
 ```
 DIMESettings.exe --mode generic --load-main C:\tables\custom.cin

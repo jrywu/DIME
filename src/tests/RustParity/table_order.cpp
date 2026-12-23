@@ -51,6 +51,7 @@ int wmain(int argc, wchar_t** argv)
     Global::imeMode = mode;
     CConfig::SetIMEMode(mode);
     CConfig::SetArrayScope(table == L"array40" ? ARRAY_SCOPE::ARRAY40_BIG5 : ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J);
+    CConfig::SetCharsetScope(table == L"phonetic" ? 2 : 0);
     CConfig::SetPreselectCandidate(_wtoi(argv[2]));
     CCompositionProcessorEngine engine(nullptr);
     engine.SetImeMode(mode);

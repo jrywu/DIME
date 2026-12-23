@@ -1912,7 +1912,9 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				}
 				else
 				{
-					if (parseCINFile(pathToLoad, pathToWrite))
+					if (!TableHasCodes(pathToLoad))
+						MessageBox(GetFocus(), L"這個檔案沒有字碼，或無法讀取。DIME 沒有變更目前的碼表。", L"DIME 自訂碼表", MB_ICONERROR);
+					else if (parseCINFile(pathToLoad, pathToWrite))
 						MessageBox(GetFocus(), L"自訂碼表載入完成。", L"DIME 自訂碼表", MB_ICONINFORMATION);
 					else
 						MessageBox(GetFocus(), L"自訂碼表載入發生錯誤 !!", L"DIME 自訂碼表", MB_ICONERROR);

@@ -84,7 +84,7 @@ public:
     // 已有碼表時只讀取版本，不讀取 Windows 碼表。installed 是 Windows 提供的檔案，source 是個人目錄的副本。
     static void BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale);
     // 關閉 lime.db，並釋放查詢過的對應。
-    void ReleaseDayiTable() { _dayiModel.reset(); _personal.reset(); _dayiPages.clear(); _dayiText.clear(); }
+    void ReleaseDayiTable() { _dayiModel.reset(); _personal.reset(); _installed.reset(); _dayiPages.clear(); _dayiText.clear(); }
     // Big5 引擎使用主引擎的碼表，並篩選查詢結果。
     void ShareDayiTable(CTableDictionaryEngine& main);
 #ifdef DIME_RUST_STORE
@@ -128,6 +128,7 @@ private:
     bool _hasDayiShortcuts = false;
     bool _cangjie = false;                   // 使用 lime.db 的倉頡碼表。
     std::shared_ptr<Smart::Model> _personal; // 個人詞庫。升級加入倉頡碼表後，由安裝資料夾的詞庫改用這個詞庫。
+    std::shared_ptr<Smart::Model> _installed; // 安裝資料夾的詞庫，包含倉頡碼表。DIME 不寫入這個檔案，所以不會鎖定。
     std::shared_ptr<Smart::Model> _dayiModel;
     std::wstring _dayiVersion;
     __time64_t _dayiModified = 0;
@@ -141,6 +142,7 @@ private:
     struct DayiRow { CStringRange code, word; };
     enum class DayiSearch { Exact, Shortcut, Pattern, Word };
     bool FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst = false);
+    std::shared_ptr<Smart::Model> InstalledCangjie();
     void FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst);
     DayiRow KeepDayiRow(int id, const WCHAR* code, size_t codeLength, const WCHAR* word, size_t wordLength);
     bool DayiCurrent() const;

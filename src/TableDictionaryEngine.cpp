@@ -603,18 +603,27 @@ bool CTableDictionaryEngine::PrepareCangjieTable(bool active)
             return true;
         }
         if (_dayiModel) return true;
-        const std::wstring seed = Smart::installedDatabase();
-        if (seed.empty()) return false;
-        auto model = std::make_shared<Smart::Model>(seed, std::wstring(), true);
-        if (!*model || !model->cjReady()) return false;
-        _dayiModel = std::move(model);
-        return true;
+        _dayiModel = InstalledCangjie();
+        return _dayiModel != nullptr;
     }
     catch (...) {}
 #else
     UNREFERENCED_PARAMETER(active);
 #endif
     return false;
+}
+
+std::shared_ptr<Smart::Model> CTableDictionaryEngine::InstalledCangjie()
+{
+#ifdef DIME_RUST_STORE
+    if (_installed && *_installed) return _installed;
+    _installed.reset();
+    const std::wstring seed = Smart::installedDatabase();
+    if (seed.empty()) return nullptr;
+    auto model = std::make_shared<Smart::Model>(seed, std::wstring(), true);
+    if (*model && model->cjReady()) _installed = std::move(model);
+#endif
+    return _installed;
 }
 
 int CTableDictionaryEngine::CangjieGeneration() const
@@ -737,10 +746,17 @@ void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRan
         const auto kind = search == DayiSearch::Word ? CangjieSearch::Word :
             search == DayiSearch::Pattern ? (commonFirst ? CangjieSearch::Pattern : CangjieSearch::Codes) :
             CConfig::GetPreselectCandidate() == 2 ? CangjieSearch::Supplied : CangjieSearch::Exact;
-        if (_dayiModel->cjRows(kind, key, [&](int id, LimeStore::Text code, LimeStore::Text word) {
-            rows.push_back(KeepDayiRow(id, code.data, code.size, word.data, word.size));
-        })) return;
+        const auto read = [&](Smart::Model& model) {
+            rows.clear();
+            return model.cjRows(kind, key, [&](int id, LimeStore::Text code, LimeStore::Text word) {
+                rows.push_back(KeepDayiRow(id, code.data, code.size, word.data, word.size));
+            });
+        };
+        // 選字後，DIME 在背景寫入次數，此時其他讀取必須等待。等待太久時，改讀安裝資料夾的碼表，才不會遺失字碼。
+        if (Smart::retryRead(*_dayiModel, [&] { return read(*_dayiModel); })) return;
         _dayiFailed = true;
+        const auto installed = InstalledCangjie();
+        if (installed && installed != _dayiModel && read(*installed)) return;
     }
     catch (...) {}
     rows.clear();
@@ -866,6 +882,7 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
     _dayiVersion.clear();
     _dayiModel.reset();
     _personal.reset();
+    _installed.reset();
     _cangjie = false;
     _dayiMain = nullptr;
     _hasDayiShortcuts = imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY;

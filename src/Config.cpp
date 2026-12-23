@@ -960,6 +960,22 @@ void CConfig::SetReverseConversionSelection(UINT sel)
 }
 
 
+BOOL CConfig::TableHasCodes(_In_ LPCWSTR path)
+{
+	FILE* file = nullptr;
+	if (_wfopen_s(&file, path, L"r, ccs=UTF-8") != 0) return FALSE;
+	WCHAR line[MAX_TABLE_LINE_LENGTH] = { 0 }, key[MAX_TABLE_LINE_LENGTH] = { 0 }, value[MAX_TABLE_LINE_LENGTH] = { 0 };
+	BOOL codes = FALSE, found = FALSE;
+	while (!found && fgetws(line, _countof(line), file) != NULL)
+	{
+		if (swscanf_s(line, L"%[^ \t\r\n]%*[ \t]%[^\r\n]", key, (unsigned)_countof(key), value, (unsigned)_countof(value)) != 2) continue;
+		if (_wcsicmp(key, L"%chardef") == 0) codes = _wcsnicmp(value, L"begin", 5) == 0;
+		else found = codes;
+	}
+	fclose(file);
+	return found;
+}
+
 BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode, _In_ BOOL suppressUI)
 {
 	FILE *fpr, *fpw;

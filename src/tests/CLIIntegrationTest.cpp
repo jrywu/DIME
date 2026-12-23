@@ -993,6 +993,32 @@ public:
         DeleteFileW(src.c_str());
     }
 
+    // A table without codes must not replace a good table.
+    TEST_METHOD(LoadMain_TableWithoutCodes_KeepsTheOldTable)
+    {
+        const std::wstring good = MakeTempCIN(L"loadmain_good", "%chardef begin\na 0x4E00\n%chardef end\n");
+        const char* const contents[] = { "", "\n\n", "%ename x\n%keyname begin\na A\n%keyname end\n", "%chardef begin\n%chardef end\na 0x4E00\n" };
+        FILE* nul = OpenNullOut();
+        for (const wchar_t* mode : { L"generic", L"cangjie" })
+        {
+            const std::wstring dest = GetDimeFilePath(mode[0] == L'c' ? L"Cangjie.cin" : L"Generic.cin");
+            Assert::AreEqual(0, RunCLI((std::wstring(L"--mode ") + mode + L" --load-main " + good).c_str(), nul));
+            const auto size = [&] { WIN32_FILE_ATTRIBUTE_DATA data{}; GetFileAttributesExW(dest.c_str(), GetFileExInfoStandard, &data); return data.nFileSizeLow; };
+            const DWORD before = size();
+            Assert::IsTrue(before > 0);
+            for (const char* content : contents)
+            {
+                const std::wstring empty = MakeTempCIN(L"loadmain_empty", content);
+                Assert::AreEqual(2, RunCLI((std::wstring(L"--mode ") + mode + L" --load-main " + empty).c_str(), nul), mode);
+                Assert::AreEqual(before, size(), mode);
+                DeleteFileW(empty.c_str());
+            }
+            DeleteFileW(dest.c_str());
+        }
+        fclose(nul);
+        DeleteFileW(good.c_str());
+    }
+
     TEST_METHOD(LoadMain_LockedFile_ReturnsExitCode2)
     {
         std::wstring src = MakeTempCIN(L"loadmain_locked", "a 0x4E00\n");

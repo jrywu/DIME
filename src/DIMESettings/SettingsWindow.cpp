@@ -3853,7 +3853,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                 SHGetSpecialFolderPathW(nullptr, wszAppData, CSIDL_APPDATA, TRUE);
                                 WCHAR pathToWrite[MAX_PATH] = {};
                                 StringCchPrintfW(pathToWrite, MAX_PATH, L"%s%s", wszAppData, targetSuffix);
-                                if (CConfig::parseCINFile(pathToLoad, pathToWrite))
+                                if (!CConfig::TableHasCodes(pathToLoad))
+                                    ThemedMessageBox(GetParent(hWnd), L"這個檔案沒有字碼，或無法讀取。DIME 沒有變更目前的碼表。", L"DIME 自訂碼表", MB_ICONERROR);
+                                else if (CConfig::parseCINFile(pathToLoad, pathToWrite))
                                     ThemedMessageBox(GetParent(hWnd), L"自訂碼表載入完成。", L"DIME 自訂碼表", MB_ICONINFORMATION);
                                 else
                                     ThemedMessageBox(GetParent(hWnd), L"自訂碼表載入發生錯誤 !!", L"DIME 自訂碼表", MB_ICONERROR);

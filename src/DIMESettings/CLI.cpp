@@ -925,6 +925,12 @@ static int HandleLoadMain(const CLIArgs& args, FILE* out, FILE* err)
         return 1;
     }
 
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
+        return 2;
+    }
+
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load main table from %s\n", args.filePath);
@@ -948,6 +954,12 @@ static int HandleLoadPhrase(const CLIArgs& args, FILE* out, FILE* err)
     GetDimePath(dimePath, MAX_PATH);
     WCHAR destPath[MAX_PATH];
     StringCchPrintfW(destPath, MAX_PATH, L"%s\\Phrase.cin", dimePath);
+
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
+        return 2;
+    }
 
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
@@ -991,6 +1003,12 @@ static int HandleLoadArray(const CLIArgs& args, FILE* out, FILE* err)
     if (!PathFileExistsW(args.filePath))
     {
         fwprintf_s(err, L"Error: file not found: %s\n", args.filePath);
+        return 2;
+    }
+
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
         return 2;
     }
 

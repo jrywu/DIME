@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <thread>
 
 #ifndef DIME_UNIT_TESTING
 #define DIME_UNIT_TESTING
@@ -220,6 +221,8 @@ namespace DIMEUnitTests
             same(L"天", input.words(L"?k"));
             // A live list starts with the short codes.
             same(L"日: 曰: 𩩪:ABBB 𪂇:AHAF 明:B 晶:BC 旦:M ", input.live(L"a"));
+            // A live list with a wildcard starts with the common characters, as the list after Space.
+            same(L"明: 旦: 日: ", input.live(L"a?"));
             same(L"日:A 日:AM ", input.codes(L"日"));
             same(L"𪂇:AAHAF ", input.codes(L"𪂇"));
             same(L"", input.codes(L"龘"));
@@ -337,10 +340,52 @@ namespace DIMEUnitTests
             same(L"明", input.words(L"ab"));
             Connection writer(profile.lime());
             writer.run("BEGIN EXCLUSIVE");
-            same(L"", input.words(L"ab"));
+            same(L"明", input.words(L"ab"), L"The installed table gives the characters");
             writer.run("ROLLBACK");
             input.setup();
             same(L"明", input.words(L"ab"));
+        }
+
+        // A selection writes its count in the background. The next code must not be lost.
+        TEST_METHOD(LockedDatabaseKeepsTheNextCode)
+        {
+            Profile profile;
+            { Input first; same(L"日曰", first.words(L"a")); }
+            Connection writer(profile.lime());
+            writer.run(u8"UPDATE cj SET score=2 WHERE word='曰'");
+            Input input;
+            for (int length : { 20, 100, 200, 300, 600 })
+            {
+                Smart::patience() = Smart::lastPatience() = true;
+                writer.run("BEGIN EXCLUSIVE");
+                std::thread end([&] { Sleep(length); writer.run("ROLLBACK"); });
+                const Text found = input.words(L"a"), next = input.words(L"ab");
+                end.join();
+                // A short lock keeps the order of the user. After a long lock, the installed table gives the characters.
+                if (length <= 100) same(L"曰日", found);
+                else Assert::AreEqual(size_t(2), found.size());
+                same(L"明", next);
+            }
+            Smart::patience() = Smart::lastPatience() = true;
+        }
+
+        // An upgrade still fills the table. The installed table is complete, and a selection must not go into the unfinished one.
+        TEST_METHOD(UnfinishedTableIsNotUsed)
+        {
+            Profile profile;
+            { Input first; same(L"日曰", first.words(L"a")); }
+            Connection writer(profile.lime());
+            writer.run(u8"DELETE FROM cj WHERE word='日';INSERT OR REPLACE INTO metadata(key,value) VALUES('unfinished_tables','cj,cj5')");
+            {
+                Input input;
+                same(L"日曰", input.words(L"a"));
+                Smart::Model model;
+                Assert::IsTrue(model.learnChoices({}, { { L"^#c/a", L"曰" } }));
+                same(L"0", writer.text(u8"SELECT coalesce(score,0) FROM cj WHERE word='曰'"));
+            }
+            writer.run("DELETE FROM metadata WHERE key='unfinished_tables'");
+            Input input;
+            same(L"曰", input.words(L"a"));
         }
 
         TEST_METHOD(PickRaisesTheScoreOfOneRow)

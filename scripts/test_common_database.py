@@ -241,18 +241,21 @@ def group_table(root, options):
     computer = Computer(root, "電腦", options.exe)
     live = computer.local / "lime.db"
     shutil.copyfile(options.seed, live)
-    # Other values in a third of the rows, one pair less, and one old pair
-    sql(live, "UPDATE cj SET basescore=basescore*2+1 WHERE _id%3=0", "DELETE FROM cj WHERE code='a' AND word='曰'",
+    # Other values in a third of the rows, another place for a fifth of the rows, one pair less, and one old pair
+    sql(live, "UPDATE cj SET _id=_id+1000000 WHERE _id%5=0", "UPDATE cj SET basescore=basescore*2+1 WHERE _id%3=0", "DELETE FROM cj WHERE code='a' AND word='曰'",
         "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7),('a','學',2,0)",
         "UPDATE cj SET score=5 WHERE code='ab' AND _id%2=0", "UPDATE cj SET score=3 WHERE code='a' AND word='日'",
         "UPDATE im SET desc='lime-core-cj-4-test' WHERE code='cj' AND title='version'")
     learned, model = rows(live, learning), rows(live, LEARNED)
     start = root / "earlier.db"
     shutil.copyfile(live, start)
+    # DIME shows the characters of a code in this order. 學 of the user comes after the characters of the seed.
+    order = "SELECT code,word FROM cj WHERE NOT (code='a' AND word='學') ORDER BY code,basescore DESC,_id"
     expected = sorted(rows(options.seed, values) + [("a", None, "學", None, 0)], key=lambda row: (row[0].encode(), row[2].encode()))
 
     def same(name):
         check(f"{name}: the values and the pairs are those of the seed", rows(live, values) == expected)
+        check(f"{name}: the order of the characters is that of the seed", rows(live, order) == rows(options.seed, order))
         check(f"{name}: the learned scores stay", len(learned) > 2 and rows(live, learning) == learned, learned)
         check(f"{name}: the version is new", rows(live, information) == rows(options.seed, information))
         check(f"{name}: the database has no damage", one(live, "PRAGMA quick_check") == "ok")

@@ -6,13 +6,15 @@
 #        This step also works in a VM. Use the output of scripts/build_cangjie_tables.py in lime-core for --cangjie.
 #        This file has the order of the table before it had values from the language model.
 # Each code runs with the candidate list and with 智慧選字. The profile is temporary. A character counts at its first place.
-# A difference is a character that is missing, or a character that is not in its place. The exit code is 1 for a difference.
+# The check fails for two characters in the wrong order, and for a character of the table that is missing.
+# An additional character, such as a character of the shortcut rows of 大易, is only counted. The exit code is 1 for a failure.
 import argparse
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as tree
 from pathlib import Path
 
@@ -68,7 +70,8 @@ def group(parts):
 
 
 def check(folder, installer, cangjie):
-    windows = Path(os.environ['SystemDrive'] + '/Program Files/Windows NT/TableTextService/TableTextServiceDaYi.txt')
+    system = Path(os.environ['SystemDrive'] + '/Program Files/Windows NT/TableTextService')
+    windows = system / 'TableTextServiceDaYi.txt'
     read = lambda *names: [row for name in names for row in rows(installer / name)]
     tables = {'array': read('Array.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin'), 'array40': read('Array40.cin'),
               'phrase': read('Array-Phrase.cin'), 'shortcode': [row for row in read('Array-shortcode.cin') if len(row[0]) < 3],
@@ -83,9 +86,10 @@ def check(folder, installer, cangjie):
     with tempfile.TemporaryDirectory(prefix='dime-order-') as name:
         root = Path(name)
         shutil.copytree(installer, root / 'programs/DIME', ignore=lambda _, names: [n for n in names if not n.endswith(('.cin', 'lime.db'))])
-        if windows.exists():
-            (root / 'programs/Windows NT/TableTextService').mkdir(parents=True)
-            shutil.copy(windows, root / 'programs/Windows NT/TableTextService')
+        # 行列 opens the table of Windows as its phrase table before it loads the other tables of 行列.
+        (root / 'programs/Windows NT/TableTextService').mkdir(parents=True)
+        for table in system.glob('TableTextService*.txt'):
+            shutil.copy(table, root / 'programs/Windows NT/TableTextService')
         jobs = []
         for table, content in tables.items():
             expected = group(content)
@@ -100,6 +104,8 @@ def check(folder, installer, cangjie):
                                             'LOCALAPPDATA': str(profile / 'AppData/Local'), 'ProgramW6432': str(root / 'programs'),
                                             'ProgramFiles': str(root / 'programs')}
                 output = root / f'{table}{preselect}.txt'
+                while sum(job[3].poll() is None for job in jobs) >= 4:
+                    time.sleep(0.1)
                 process = subprocess.Popen([str(folder / 'table_order.exe'), table, str(preselect), str(root / f'{table}.txt'), str(output)],
                                            env=environment, cwd=root)
                 jobs.append((table, preselect, expected, process, output))
@@ -110,12 +116,20 @@ def check(folder, installer, cangjie):
                 for line in output.read_bytes().decode().splitlines():
                     parts = line.split('\t')
                     lists[parts[0]] = list(dict.fromkeys(parts[1:]))
-            wrong = [(key, words, lists.get(key)) for key, words in expected.items() if lists.get(key) != words]
+            wrong, missing, more = [], [], 0
+            for key, words in expected.items():
+                shown = lists.get(key, [])
+                if [word for word in shown if word in words] != [word for word in words if word in shown]:
+                    wrong.append((key, words, shown))
+                if not set(words) <= set(shown):
+                    missing.append((key, [word for word in words if word not in shown]))
+                more += any(word not in words for word in shown)
             many = sum(len(words) > 1 for words in expected.values())
-            print(f'{table}, preselect {preselect}: exit {code}, codes {len(expected)}, with two or more {many}, different {len(wrong)}')
-            for item in wrong[:8]:
-                print('   ', *item)
-            failed += bool(code or wrong)
+            print(f'{table}, preselect {preselect}: exit {code}, codes {len(expected)}, with two or more {many}, '
+                  f'wrong order {len(wrong)}, missing {len(missing)}, with more characters {more}')
+            for item in wrong[:3] + missing[:3]:
+                print('   ', *(ascii(part)[:200] for part in item))
+            failed += bool(code or wrong or missing)
     return failed
 
 

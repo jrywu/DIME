@@ -1,7 +1,7 @@
-﻿// Type with real keys through the installed DIME 倉頡 and compare the text with the expected text.
+﻿// Type with real keys through one input method of the installed DIME and compare the text with the expected text.
 // scripts/Test-CangjieTyping.ps1 compiles and starts this program in a test VM.
-// Use: CangjieTyping.exe <case file> <output file> [<seconds to wait after each case> [generic]]
-// With generic, the keys go to DIME 自建.
+// Use: CangjieTyping.exe <case file> <output file> [<seconds to wait after each case> [<input method> [<milliseconds between keys>]]]
+// The input method is cangjie, generic, array, dayi, or phonetic. The defaults are cangjie and 40 milliseconds.
 // A line of the case file has a name, the keys, and the expected text, with a tab between them. An empty text field means
 // that the program only records the text. Names in braces are keys: {enter} {down} {up} {esc} {back} {shift} {home}.
 // An upper-case letter in braces with a plus sign is a key with Shift: {+A}.
@@ -53,6 +53,10 @@ class CangjieTyping
     static readonly List<double> Times = new List<double>();
     static TaskCompletionSource<double> released;
     static IntPtr layout;
+    static int pause = 40;
+    static readonly Dictionary<string, string> Methods = new Dictionary<string, string> {
+        {"cangjie", "6C2D1C12-2A5E-46D5-98EE-12C217A827C7"}, {"generic", "061BEEA7-FFF9-420C-B3F6-A9047AFD0877"},
+        {"array", "5DFC1743-638C-4F61-9E76-FCFA9707F450"}, {"dayi", "36851834-92AD-4397-9F50-800384D5C24C"}, {"phonetic", "26892981-14E3-447B-AF2C-9067CD4A4A8A"} };
 
     // The message of the key release comes after the complete work for the key press.
     static async Task Key(byte key, bool shift)
@@ -67,7 +71,7 @@ class CangjieTyping
         if (await Task.WhenAny(released.Task, Task.Delay(10000)) != released.Task) throw new InvalidOperationException("The key did not arrive.");
         Times.Add(released.Task.Result - start);
         if (shift) keybd_event(0x10, 0x2A, 2, UIntPtr.Zero);
-        await Task.Delay(40);
+        await Task.Delay(pause);
     }
 
     static async Task Keys(string keys)
@@ -91,7 +95,7 @@ class CangjieTyping
         }
     }
 
-    static async Task<int> Run(string cases, string output, double wait, bool generic)
+    static async Task<int> Run(string cases, string output, double wait, string method)
     {
         Forget();
         layout = LoadKeyboardLayout("00000409", 0x80);
@@ -107,7 +111,7 @@ class CangjieTyping
             await Task.Delay(400);
         }
         var profiles = (IProfiles)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("33C53A50-F456-4884-B049-85FD643ECFED")));
-        Guid service = new Guid("1DE68A87-FF3B-46A0-8F80-46730B2491B1"), profile = new Guid(generic ? "061BEEA7-FFF9-420C-B3F6-A9047AFD0877" : "6C2D1C12-2A5E-46D5-98EE-12C217A827C7");
+        Guid service = new Guid("1DE68A87-FF3B-46A0-8F80-46730B2491B1"), profile = new Guid(Methods[method]);
         profiles.ActivateProfile(1, 0x0404, ref service, ref profile, IntPtr.Zero, 0x10000005);
         await Task.Delay(1500);
         var lines = new List<string>();
@@ -141,7 +145,11 @@ class CangjieTyping
             if ((message.message == 0x0101 || message.message == 0x0105) && released != null) released.TrySetResult(Clock.Elapsed.TotalMilliseconds);
         };
         Host.ContentRendered += async delegate {
-            try { result = await Run(arguments[0], arguments[1], arguments.Length > 2 ? Double.Parse(arguments[2], CultureInfo.InvariantCulture) : 0, arguments.Length > 3); }
+            try
+            {
+                if (arguments.Length > 4) pause = Int32.Parse(arguments[4], CultureInfo.InvariantCulture);
+                result = await Run(arguments[0], arguments[1], arguments.Length > 2 ? Double.Parse(arguments[2], CultureInfo.InvariantCulture) : 0, arguments.Length > 3 ? arguments[3] : "cangjie");
+            }
             catch (Exception error) { File.WriteAllText(arguments[1], error.ToString()); }
             finally { Host.Close(); }
         };

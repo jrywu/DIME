@@ -389,7 +389,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 			_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&wildcardSearch, pCandidateList);
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
         const UINT firstMain = pCandidateList->Count();
-		pMainEngine->CollectWordForWildcard(&wildcardSearch, pCandidateList);
+		pMainEngine->CollectWordForWildcard(&wildcardSearch, pCandidateList, nullptr, isFindWildcard);
         if (!isFindWildcard && Global::imeMode == IME_MODE::IME_MODE_DAYI)
             pMainEngine->AppendDayiShortcuts(_keystrokeBuffer, pCandidateList, firstMain);
 		//search custom table without priority

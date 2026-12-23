@@ -344,6 +344,8 @@ public:
 	static VOID WriteConfig(IME_MODE imeMode, BOOL silent = FALSE);
 	static BOOL LoadConfig(IME_MODE imeMode);
 	static struct _stat GetInitTimeStamp() { return _initTimeStamp; }
+	// The file has at least one code in its %chardef section. A table without codes would replace a good table.
+	static BOOL TableHasCodes(_In_ LPCWSTR path);
 	static BOOL parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode = FALSE, _In_ BOOL suppressUI = FALSE);
 	static void SetIMEModeDefaults(IME_MODE imeMode);
 	static void ResetAllDefaults(IME_MODE imeMode);
