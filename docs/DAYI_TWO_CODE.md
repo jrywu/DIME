@@ -98,7 +98,14 @@ A later correction in 二碼模式 replaces an earlier choice, also a shared phr
 - Example: the user selects 甲丙. Later, the user changes 甲 to 乙 in 二碼模式. Without a rule, the shared 甲丙 wins again.
 - 二碼模式 then writes a row with `!`. It ignores the earlier uses of 甲丙 for this code. The shared row does not change, so 智慧選字 still gives 甲丙.
 - A later selection of 甲丙 in any mode counts again. But if the user selected a different phrase for the code in 二碼模式, that phrase stays the choice until a new selection in 二碼模式.
-- A learned choice for the keys after the previous word has priority over a shared pair. This rule applies to 二碼模式 and to 智慧選字, so each mode can correct a shared pair.
+- After the same previous word, a learned choice of 二碼模式 for the same keys has priority over a shared pair. The rule applies only if the learned word is a possible choice at this place. So a correction in 二碼模式 replaces a shared pair with the same number of characters.
+
+智慧選字 does not have this priority, because its results must not change for a user who never uses 二碼模式. 簡碼 selections of 行列 write the same type of pair. After a pair from 二碼模式, 智慧選字 uses the pair as if it came from a 簡碼 selection. A later choice with the full code wins when it has more uses than the pair. With the same number of uses, the first candidate wins. The C++ core gives the same result. The installers contain only the Rust core, because `deploy-wix-installer.ps1` always sets `DimeRustSession=true`.
+
+Known limits of the learning:
+
+- A correction of one character does not replace a shared pair of phrases. Example: the user selects 天氣 and then 很好 in 二碼模式. A later change of only 很 or only 好 does not change the next text 天氣很好. A selection of a different phrase for both codes replaces it.
+- A correction before a learned phrase is complete has no effect on this phrase. Example: 天氣很 is a learned phrase. The user types two codes, changes 天, and then types the third code. The next text is 天氣很 again. A correction after the third code works.
 
 A row with `+` has a smaller effect than a selection:
 
