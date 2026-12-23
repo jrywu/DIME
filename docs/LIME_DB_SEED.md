@@ -44,6 +44,8 @@ The column `basescore` of `cj` holds the supplied order. The column `score` coun
 
 If a personal database already has `cj`, DIME compares the `version` of `cj` in the table `im` with the version in the installed file. If the versions are different, DIME takes the new `basescore` values and the new pairs. It keeps each `score`. It removes an old pair only if the new file does not have this pair and its `score` is 0. This step does not depend on `ngram_data`.
 
+DIME does this only for a table that DIME supplied. The version of such a table starts with `lime-core-cj-`, and it does not end with `-lime`, the mark of the download files of LIME. Any other `cj` stays as it is. The tables `cj5`, `lime_cj`, and `lime_cj5` also stay as they are.
+
 ## Make the file again
 
 1. Get the Rust core and its branches:
@@ -78,7 +80,7 @@ Run these tests in a test VM. The groups in one row can run at the same time.
 | Group | Command | Reason |
 |---|---|---|
 | DIME tests that read the model, both cores, x64 and Win32 | `vstest.console.exe DIMETests.dll "/TestCaseFilter:FullyQualifiedName~CommonDatabaseTest\|FullyQualifiedName~DayiTwoCode\|Name~Smart"` | Selection, learning, and the content of the file |
-| Upgrade and backup | `test_common_database.py --only upgrade table restore trip states`, `test_backup_commands.py` | The candidates before and after, and the exchange with LIME |
+| Upgrade and backup | `test_common_database.py --only upgrade table lime-table restore trip states`, `test_backup_commands.py` | The candidates before and after, and the exchange with LIME |
 | Replacement of the old model | `test_common_database.py --only renew --old-seed <released lime.db>` | The new rows and the data of the user |
 | Comparison of the cores | `test_rust_model.ps1` | Equal rows and equal selections in C++ and Rust |
 | Times, alone | `test_common_database.py --only measure --old-seed <released lime.db>` | The number of rows changes the time |

@@ -377,7 +377,9 @@ namespace DIMEUnitTests
                 for (auto& ch : code) ch = towupper(ch);
                 Assert::IsTrue(input.codes(row[1]).find(L":" + code + L" ") != Text::npos, row[0]);
             }
-            Assert::IsTrue(input.words(L"*b").substr(0, 8).find(L"明") != Text::npos);
+            // The most common character is the first one in a list of many codes.
+            same(L"有", input.words(L"*b").substr(0, 1));
+            Assert::IsTrue(input.words(L"*b").substr(0, 20).find(L"明") != Text::npos);
             Connection db(profile.seed());
             same(L"0", db.text("SELECT count(*) FROM cj WHERE coalesce(score,0)<>0"));
             same(L"0", db.text("SELECT count(*) FROM cj WHERE code='' OR length(code)>5 OR code GLOB '*[^a-z]*'"));
