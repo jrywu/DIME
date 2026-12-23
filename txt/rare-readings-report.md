@@ -134,6 +134,8 @@ The differences between the versions are not larger than the differences between
 | DIME with the Rust core, in the VM | 867 of 867, on x64 and on Win32 |
 | Registered DLLs, both cores | 79 of 79, on x64 and on Win32 |
 
+The table gives the last runs. Under a high load of the PC, some tests failed one time and passed when they were repeated without a change: four upgrade tests and `SelectionKeepsTheInsertionPoint` (Rust core, Win32), and `stops_at_random_times_and_two_processes` (lime-core, x86). They do not use the changed rules. Alone, `SelectionKeepsTheInsertionPoint` passed 10 of 10 runs.
+
 New tests: `SmartPhoneticRareReadings` in DIME, nine groups of choices of the user in the comparison of the cores, and six tests in lime-core. They check the four words, the five words with a second reading, a taught pair, a hidden taught pair, a selection with the usual keys, a listed word with a rare reading, the place of an imported or learned phrase in the list, an added phrase and a selected character.
 
 One old test had to change. `AddedPhraseCountsOneUseWhenTheTextIsSent` expected the first score of a phrase in the list. In 注音, the list now has the best score, so a phrase that the user sent one time has -0.6 there, not -4.51. The other input methods keep -4.51. A phrase that only another input method learned now has -3.76 in the 注音 list, because of the added 0.75.
