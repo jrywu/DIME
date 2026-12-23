@@ -204,7 +204,8 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
         '{36851834-92AD-4397-9F50-800384D5C24C}',   # Dayi
         '{5DFC1743-638C-4F61-9E76-FCFA9707F450}',   # Array
         '{26892981-14E3-447B-AF2C-9067CD4A4A8A}',   # Phonetic
-        '{061BEEA7-FFF9-420C-B3F6-A9047AFD0877}'    # Generic
+        '{061BEEA7-FFF9-420C-B3F6-A9047AFD0877}',   # Generic
+        '{6C2D1C12-2A5E-46D5-98EE-12C217A827C7}'    # Cangjie
     )
 
     # 1. DLL file presence (arch-conditional)
@@ -229,13 +230,13 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     Assert-True ($comVal32 -eq $expectedDll32) "$ctx -- 32-bit COM InProcServer32" `
         "got '$comVal32', expected '$expectedDll32'"
 
-    # 4. 64-bit TSF TIP registration x4 profiles
+    # 4. 64-bit TSF TIP registration x5 profiles
     foreach ($pguid in $profileGuids) {
         $tsfKey = "SOFTWARE\Microsoft\CTF\TIP\$clsid\LanguageProfile\0x00000404\$pguid"
         Assert-True (Test-RegKey64 LocalMachine $tsfKey) "$ctx -- TSF 64-bit profile $pguid" "key missing"
     }
 
-    # 5. 32-bit TSF TIP registration x4 profiles (WOW6432Node, Registry32 view)
+    # 5. 32-bit TSF TIP registration x5 profiles (WOW6432Node, Registry32 view)
     foreach ($pguid in $profileGuids) {
         $tsfKey = "SOFTWARE\Microsoft\CTF\TIP\$clsid\LanguageProfile\0x00000404\$pguid"
         Assert-True (Test-RegKey32 LocalMachine $tsfKey) "$ctx -- TSF 32-bit profile $pguid" "key missing"
