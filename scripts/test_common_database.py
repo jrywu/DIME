@@ -764,7 +764,9 @@ def group_measure(root, options):
         print(f"{name:34}{value[0]:11.2f}{value[1]:8.2f}{value[2]:11.2f}{value[3]:8.3f}{value[4]:8.3f}{value[5]:9.2f}{value[6]:9.1f}")
     print("INFO upgrade", variants["this DIME, after the upgrade"][1])
     traces = [v[4] for v in variants.values()]
-    check("the candidates are the same before the upgrade", traces[0] == traces[1] and len(traces[0]) > 800)
+    # This version gives phrases with keys a larger score, so compare only the text and the candidates.
+    old, new = ([[item.split("/")[0] for item in line.split(" ")] for line in trace.splitlines()] for trace in traces[:2])
+    check("the candidates are the same before the upgrade", old == new and len(traces[0]) > 800)
     check("an existing profile without learning has the candidates of a new user after the upgrade", traces[2] == traces[3] and len(traces[2]) > 800)
     old = table["earlier DIME"]
     for name in names[1:]:
