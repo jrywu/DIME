@@ -1,7 +1,10 @@
 ﻿DIME 智慧選字詞庫
 
-lime.db 依 CC BY-SA 4.0 授權。https://creativecommons.org/licenses/by-sa/4.0/
-DIME 依下列資料篩選漢字詞、斷詞、統計相鄰詞次數，並換算單詞及雙詞分數。
+lime.db 由 DIME 專案製作，依 CC BY 4.0 授權。https://creativecommons.org/licenses/by/4.0/
+使用或散布 lime.db 時，請標示「DIME 智慧選字詞庫」、上述授權，以及是否修改。
+下列資料仍適用各自的授權。散布 lime.db 時，請一併保留本文件的來源與授權聲明。
+DIME 依下列資料篩選漢字詞、斷詞、找出新詞、統計相鄰詞次數，並換算單詞及雙詞分數。
+各提供者未認可或推薦 DIME，也不為本詞庫擔保。
 
 國家教育研究院「通用詞頻表」（定稿 1141208），CC BY 4.0
 https://coct.naer.edu.tw/page.jsp?ID=41
@@ -11,8 +14,78 @@ MozTW 及貢獻者，繁體中文例句，CC0 1.0
 https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW
 https://creativecommons.org/publicdomain/zero/1.0/
 
-Universal Dependencies Chinese-GSD r2.17，Google 及貢獻者，CC BY-SA 4.0
-https://github.com/UniversalDependencies/UD_Chinese-GSD/tree/r2.17
+Tatoeba 及貢獻者，華語例句，CC BY 2.0 FR
+https://tatoeba.org/zh-tw/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+例句作者名單：https://github.com/jrywu/DIME/blob/master/docs/TATOEBA_CONTRIBUTORS.txt
+DIME 只取用繁體例句的一部分，斷詞後統計相鄰詞次數。詞庫不含完整例句。
+
+下列數位發展部資料，CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+數位發展部，2026，數位發展部新聞發布
+https://data.gov.tw/dataset/163760
+數位發展部，2026，數位發展部常見問題澄清
+https://data.gov.tw/dataset/163762
+數位發展部，2026，數位發展部資通安全署新聞稿
+https://data.gov.tw/dataset/175337
+
+下列政府開放資料，提供機關、年份及資料名稱如下：
+衛生福利部食品藥物管理署，2026，本署新聞公告資料集
+https://data.gov.tw/dataset/11060
+衛生福利部食品藥物管理署，2026，食藥闢謠專區資料集
+https://data.gov.tw/dataset/17148
+環境部，2026，環保新聞
+https://data.gov.tw/dataset/6298
+內政部警政署，2026，各警察機關新聞發布
+https://data.gov.tw/dataset/7505
+內政部警政署，2026，165反詐騙諮詢專線－詐騙闢謠專區
+https://data.gov.tw/dataset/38262
+國家發展委員會，2026，國家發展委員會新聞稿
+https://data.gov.tw/dataset/22927
+國家科學及技術委員會，2026，科技大觀園新知專欄
+https://data.gov.tw/dataset/41257
+客家委員會，2026，客家委員會新聞稿(語料庫)
+https://data.gov.tw/dataset/178226
+勞動部勞動力發展署，2026，勞動力發展署─新聞稿
+https://data.gov.tw/dataset/11205
+國立科學工藝博物館，2026，國立科學工藝博物館即時新聞
+https://data.gov.tw/dataset/173797
+經濟部智慧財產局，2026，專利問答集
+https://data.gov.tw/dataset/16414
+新竹科學園區管理局，2026，新竹科學園區管理局常見問答
+https://data.gov.tw/dataset/41245
+金融監督管理委員會，2026，金管會民意信箱FAQ
+https://data.gov.tw/dataset/11024
+此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+政府資料開放授權條款：https://data.gov.tw/license
+
+McBopomofo 的 BPMFMappings.txt（讀音）及 phrase.occ（詞頻），MIT 授權。著作權聲明及授權全文見下方。
+https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2/Source/Data
+
+lime.db 是 DIME 和 LIME 共用的資料庫，另含下列資料：
+
+聯想詞（資料表 related）
+由上述語言模型產生。DIME 選出詞對，將機率換算成整數，並調低部分數值。授權與語言模型相同，為 CC BY 4.0。
+
+倉頡三代碼表（資料表 cj）
+DIME 將原始資料轉為資料表、重新排列候選字、移除符號和重複的字碼，並加入部分字碼。這些專案的作者未製作、審查或認可本產品。
+Cangjie3-Plus，MIT 授權，授權全文見下方。
+https://github.com/Arthurmcarthur/Cangjie3-Plus/tree/41ff4f3dcd44d286052ee2c7fde569af54be0182
+Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂）
+libcangjie 1.4.0 的 data/table.txt（部分字碼），公眾領域。
+https://gitlab.freedesktop.org/cangjie/libcangjie
+作者聲明：The data in the table.txt file is hereby placed under the Public Domain
+常用字清單用於挑選字碼：數位發展部 2026 CNS11643中文標準交換碼全字庫，政府資料開放授權條款。
+https://data.gov.tw/dataset/5961
+部分字碼依維基教科書「倉頡輸入法」說明的規則推導，字的部件取自 BabelStone 的 IDS.TXT（Andrew West，Unicode 16.0，2025-06-27）。該檔案允許任何人自由使用。
+https://www.babelstone.co.uk/CJK/IDS.TXT
+候選字順序使用 McBopomofo 的 phrase.occ，MIT 授權。
+
+鍵盤配置的名稱與設定（資料表 keyboard，22 筆）
+LIME IME，GNU General Public License version 3
+https://github.com/lime-ime/limeime
+
+lime.db 不含大易碼表。
 
 智慧選字程式改寫自 Yahoo! KeyKey 的 Manjusri，未使用其詞庫。
 https://github.com/YahooArchive/KeyKey/tree/81e05f070c070af65cac21e8da28ca4ff2d58905

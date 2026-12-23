@@ -1,0 +1,70 @@
+﻿# Content of `installer/lime.db`
+
+`installer/lime.db` is the database that the DIME installer supplies. DIME and LIME use the same format. A new user gets a copy of this file. An earlier personal database gets the missing tables from it.
+
+The language model is not final. Make this file again when an input changes. See [Make the file again](#make-the-file-again).
+
+## Format
+
+| Value | Number |
+|---|---|
+| `user_version` | 105, the version of the LIME tables |
+| `ngram_schema` in `metadata` | 3, the version of `ngram` |
+| `ngram_data` in `metadata` | 1, the version of the supplied model rows |
+| `related_rows` in `metadata` | 93301, the number of supplied rows in `related` |
+
+DIME needs the first two values to accept the file.
+
+## Content, sources, and licenses
+
+| Table | Rows | Source | License |
+|---|---:|---|---|
+| `ngram` | 603,371 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
+| `related` | 93,301 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
+| `cj` | 117,944 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0. | MIT. The table of libcangjie is in the public domain. |
+| `im` | 6 | The name, the version, and the number of rows of `cj` | The same as `cj` |
+| `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3 |
+| `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
+
+These data sets help to select the codes and the order of `cj`:
+
+- The list of characters in CNS11643 of 數位發展部 (Open Government Data License, version 1.0)
+- `IDS.TXT` of BabelStone (free use)
+- `phrase.occ` of McBopomofo (MIT)
+
+All other tables are empty. The empty tables let DIME keep the data of a LIME user.
+
+The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a different table has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
+
+DIME uses `ngram` only. It keeps the other rows for LIME.
+
+## Make the file again
+
+1. Get the Rust core and its branches:
+
+   ```powershell
+   git submodule update --init
+   git -C src/rust fetch origin
+   ```
+
+2. Make the file. Give the language model and the `lime.db` of LIME:
+
+   ```powershell
+   python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db
+   ```
+
+3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
+4. Change the tables in this document and the notices in `installer/Phrase-LICENSE.txt`.
+5. Run `scripts/test_common_database.py` and the DIME tests.
+
+`--tables <commit>` selects the commit of lime-core with the scripts for `cj` and `related`. A release with different model rows needs a larger `--ngram-data`. Give the last released file with `--previous`. The script then checks this number.
+
+The present file has these inputs:
+
+| Input | Value |
+|---|---|
+| Language model | `lime-candidate-1.db`, SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
+| Scripts and data for `cj` and `related` | lime-core `d9466e7` |
+| `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
+| `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
+| Result | SHA-256 `6defb09da6e8786971d0b204580c488d0bd56492da96b9f98defefaeb2851e80` |

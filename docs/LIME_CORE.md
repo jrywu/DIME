@@ -24,9 +24,9 @@ DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) parsing, CIN lo
 
 ### DIME 2.0 release
 
-The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session still uses the v3 model schema.
+The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session uses the [common database](#step-2-common-schema) of DIME and LIME. The model tables in it keep the v3 format.
 
-The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The rest of the common LIME schema and [backup and restore](#backup-and-restore) are planned. The common schema must pass its own checks after the Windows replacement passes the v3 compatibility checks.
+The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The [common schema](#step-2-common-schema) and the restore of LIME backups are complete on the branch `jrywu/connect-common-db`.
 
 ### Open checks
 
@@ -216,13 +216,21 @@ DIME uses `Phrase.db` until the rename succeeds. When both files exist, DIME use
 
 #### Step 2: common schema
 
-The common LIME schema is planned. Use the database format to identify a v3 file. The file name alone cannot identify the schema. The owner still needs to decide whether to keep or reset learned counts, corrections, and custom order from a v3 profile.
+A common database has `user_version` 105 and the value 3 for `ngram_schema` in `metadata`. The file name alone cannot identify the format. The C++ core and the Rust core use a v3 database and a common database. Only the Rust core changes a v3 database into a common database.
 
-1. Verify compatibility with the v3 schema before changing the format.
-2. Under the profile lock, open the existing database or resume the pending change.
-3. If there is no personal database, validate the seed in staging before publication.
-4. Preserve settings, external CIN files, and custom `Phrase.cin` synchronization.
-5. Preserve learning in later upgrades of the common schema.
+1. The installer supplies a common database. A new user gets a copy of it. [LIME_DB_SEED.md](LIME_DB_SEED.md) lists its content.
+2. When the user activates DIME, `Smart::upgradeDatabase` starts `lime_model_upgrade` on a thread of the thread pool. This occurs one time in each process, after the import of the Dayi table. The key thread does not wait.
+3. The upgrade adds the LIME tables in one transaction. It keeps the model rows, the learning, the phrases of the user, and the Dayi table. Thus the candidates and their order stay the same.
+4. If the upgrade fails, the v3 database does not change and stays usable. The next process tries again.
+5. A process with an open database can continue to read and to learn during the upgrade.
+
+DIME does not upgrade a database in an AppContainer process or with the name `Phrase.db`.
+
+The upgrade does not replace the supplied model rows. An existing user keeps the earlier language model until a later version adds this change.
+
+**Marks of a later version.** `customorder` can have a value that this version does not know, for example -2 for a phrase that is not active. When the user adds the same phrase, DIME makes the warning sound and does not change the row.
+
+**Learning during a restore.** A restore can lock the database when DIME writes a selection. `Smart::store` tries again on the background thread for approximately three seconds. If the generation changed, it stops, because the selection belongs to the earlier data.
 
 Step 1 always leaves an unused `Phrase.db` in place. If step 2 adds cleanup, wait until the new database opens and all legacy connections close.
 

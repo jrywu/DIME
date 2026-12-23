@@ -618,7 +618,7 @@ usa 美國
 
 ### 備份與還原
 
-「備份與還原」頁面可將個人資料存成一個 `.limedb` 檔案，並在同一部或另一部 Windows 電腦還原：
+「備份與還原」頁面可將個人資料存成一個 `.limedb` 檔案，並在同一部或另一部 Windows 電腦還原。這個頁面也可還原 LIME 的備份檔：
 
 ![備份與還原頁面](docs/NewSettings_Backup.png)
 
@@ -639,6 +639,16 @@ usa 美國
 若目前的個人詞庫已嚴重損壞，仍可還原備份檔。這時的自動備份會保留損壞檔案的原始內容，只供救援資料使用，DIME 不能還原它。
 
 還原期間可以繼續輸入文字。還原前尚未寫入的學習紀錄會捨棄。新版 DIME 建立的備份檔不能用舊版 DIME 還原。
+
+#### 還原 LIME 的備份檔
+
+請在 Android 或 iOS 的 LIME 建立完整備份，將備份檔（`.zip` 或 `.limedb`）複製到電腦，再用「還原」選擇這個檔案。DIME 會將 LIME 的資料併入個人詞庫，不會取代目前的資料：
+
+- 詞和相鄰詞的學習紀錄用於智慧選字。同一個詞在兩邊都有紀錄時，使用較大的次數，所以重複還原不會累加。
+- DIME 不使用的 LIME 碼表和紀錄會保留在個人詞庫和之後的備份檔中，供日後還原到 LIME。
+- LIME 的設定不會還原。備份後在 LIME 刪除的詞會再次出現。
+
+還原後，DIME 會列出每一類資料的結果。若有資料沒有併入，會列出數量和原因。還原到 LIME 需要支援新格式的 LIME 版本。
 
 ### 深色模式
 
@@ -831,7 +841,17 @@ c	3v
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
 
-智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表、MozTW 繁體中文例句及 UD Chinese-GSD 訓練集。注音讀音和標點符號取自 McBopomofo 的 BPMFMappings.txt 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY-SA 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
+智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
+
+`lime.db` 是 DIME 和 [LIME](https://github.com/lime-ime/limeime) 共用的格式，另含下列資料。DIME 目前不使用這些資料，只供備份檔在兩個產品間還原：
+
+| 內容 | 來源與授權 |
+|------|------------|
+| 倉頡三代碼表 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權），以及 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 的部分字碼（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權）。 |
+| 聯想詞 | 由上述詞庫產生，授權與詞庫相同。 |
+| 鍵盤配置的名稱與設定 | 取自 LIME 的 `lime.db`（GPL v3）。 |
+
+`lime.db` 不含大易碼表。DIME 會用 Windows 內建的檔案，在您的電腦上建立大易碼表。完整清單見 [LIME_DB_SEED.md](docs/LIME_DB_SEED.md)。
 
 DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。本專案修改了這張照片：調整硬幣的色調與光影、重製硬幣邊緣，並加上印有 DIME 的藍色鍵帽。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
 
@@ -864,7 +884,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Array-Phrase.cin` | 行列詞庫 |
 | `Array-shortcode.cin` | 行列簡碼表 |
 | `Array-special.cin` | 行列特別碼表 |
-| `lime.db` | 智慧選字的初始詞庫 |
+| `lime.db` | 智慧選字的初始詞庫，以及與 LIME 共用的資料表 |
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
@@ -877,6 +897,8 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](#備份與還原)。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
 
 v1.3.730 及更早版本的檔名是 `Phrase.db`。升級後，安裝程式將個人詞庫改名為 `lime.db`，內容和學習紀錄不變。安裝時已登入的使用者，在下次登入 Windows 時完成改名。改名完成前，DIME 沿用 `Phrase.db`。若 `lime.db` 已存在，安裝程式不覆寫它。
+
+2.0 版的 `lime.db` 增加了與 LIME 共用的資料表。升級後首次啟用 DIME 時，DIME 在背景將這些資料表加入個人詞庫。輸入不需要等候，學習紀錄和候選字順序不變。若這個步驟失敗，個人詞庫仍可使用，下次啟動應用程式時再試。
 
 若 DIME 在 Windows 的 AppContainer 沙箱內執行，只會以唯讀方式開啟安裝目錄的初始詞庫。此時仍可使用內建詞頻選字，但無法使用個人詞庫、記住選字結果或新增詞語。能否讀取初始詞庫仍受應用程式的檔案權限限制。
 
