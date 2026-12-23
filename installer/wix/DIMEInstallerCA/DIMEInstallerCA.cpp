@@ -433,6 +433,17 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
     return ERROR_SUCCESS;
 }
 
+// Writes one line to the MSI log.
+static void WriteMsiLog(MSIHANDLE hInstall, const wchar_t* text)
+{
+    if (MSIHANDLE hRec = MsiCreateRecord(0))
+    {
+        MsiRecordSetStringW(hRec, 0, text);
+        MsiProcessMessage(hInstall, INSTALLMESSAGE_INFO, hRec);
+        MsiCloseHandle(hRec);
+    }
+}
+
 // ============================================================================
 // ConfirmAndRemoveNsisInstall  Execute="immediate"  Impersonate="yes" (user)
 //
@@ -441,7 +452,8 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
 //     1. Rename to unique bak  (old inode; running processes keep their ref)
 //     2. CopyFileW(bak -> dll) (fresh unlocked inode; NSIS can delete it)
 //     3. WriteInstallerState("nsis_bak_N", bak)
-//   Launch uninst.exe /S in place, wait up to 2 minutes, and delete uninst.exe.
+//   Launch uninst.exe /S in place and wait up to 2 minutes. If the old registry
+//   key is gone, delete uninst.exe. Otherwise keep it and write to the MSI log.
 //
 // Returns ERROR_SUCCESS always -- never aborts install.
 // ============================================================================
@@ -510,8 +522,14 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
     if (CreateProcessW(nullptr, cmdLine, nullptr, nullptr,
                        FALSE, 0, nullptr, nullptr, &si, &pi))
     {
-        // The uninstaller cannot delete its own file.
-        if (WaitForSingleObject(pi.hProcess, 120000) == WAIT_OBJECT_0)
+        // The uninstaller cannot delete its own file. It deletes the registry key as its last step.
+        // If it stopped early, its entry in the list of programs stays and still needs this file.
+        wchar_t key[MAX_PATH] = {};
+        if (WaitForSingleObject(pi.hProcess, 120000) != WAIT_OBJECT_0)
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller still runs after 2 minutes. The installation continues.");
+        else if (GetNsisUninstallString(key, MAX_PATH))
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller did not finish. Its files and its entry in the list of programs stay.");
+        else
             DeleteFileW(uninstPath);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);

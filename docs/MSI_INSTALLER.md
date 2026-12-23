@@ -147,6 +147,9 @@ For each of System32\DIME.dll and SysWOW64\DIME.dll that exists:
   3. WriteInstallerState("nsis_bak_N", bak_unique)
 
 4. Launch uninst.exe /S and wait (up to 2 minutes)
+        If the registry key is gone, delete uninst.exe.
+        If the uninstaller stopped early or still runs, keep uninst.exe
+        and write one line to the MSI log. Do not stop the process.
 ```
 
 NSIS then:
