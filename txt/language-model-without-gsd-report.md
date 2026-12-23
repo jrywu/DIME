@@ -231,4 +231,4 @@ python scripts/report_model_source_differences.py
 python scripts/report_model_source_differences.py --examples
 ```
 
-The models and the downloaded files go to `%TEMP%/dime-model-sources`. You can delete this folder after the test. All results of section 3 and section 6 are in `txt/language-model-without-gsd-results.json`.
+The models and the downloaded files go to `%TEMP%/language-model-comparison`. You can delete this folder after the test. All results of section 3 and section 6 are in `txt/language-model-without-gsd-results.json`.
