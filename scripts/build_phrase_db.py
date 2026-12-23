@@ -1,22 +1,61 @@
-# 產生 DIME 初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py。
-# 只下載公開語料，使用訓練集計算雙詞機率，保留測試集供驗證。
-from collections import Counter
-from io import BytesIO
+# 產生 DIME 與 LIME 的初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py [輸出檔案]。
+# 語料是 build/model-sources 的固定副本，來源與授權列在 scripts/model_sources.json。建立詞庫時不使用網路。
+# 沒有指定輸出檔案時，寫入 build/lime.db，不改動 installer/lime.db。
+from collections import Counter, defaultdict
 from math import log10
 from pathlib import Path
-import hashlib
+from statistics import linear_regression
 import re
 import sqlite3
-from urllib.request import urlopen
-from zipfile import ZipFile
+import sys
 
-from compare_phrase_frequency import download, load_naer
+from compare_phrase_frequency import load_naer
+from model_sources import MANIFEST, RUN, articles, han, moztw, news, read
 
 ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")
-MOZ = "https://codeload.github.com/moztw/cc0-sentences/zip/b473f2a3ee52"
-UD = "https://raw.githubusercontent.com/UniversalDependencies/UD_Chinese-GSD/r2.17/zh_gsd-ud-train.conllu"
 
+# 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 LIME_CORE_LD_QP.md 第 14 節。
+DATA_VERSION = 1
+# 以下數值以調整用的語料選出，沒有使用測試語料。見 txt/language-model-release-report.md。
+OPTIONS = {
+    "limit": 250_000,      # 每個新聞來源最多取用的漢字數
+    "sources": 3,          # 新聞的詞對至少要出現在幾個來源
+    "once": True,          # 同一篇文章的相同詞對只計一次
+    "phrases": 0.5,        # 小麥注音詞頻換算後的扣分。None 表示不加入這些詞
+    "words": True,         # 從語料找出新詞
+    "rare": False,         # 是否也讓其他輸入法查到分數最低（-7.5）的小麥注音詞
+    "moztw": 1,            # 只在 MozTW 出現的詞對至少要有幾次
+    "characters": 2,       # 補充字對至少要出現在幾個來源
+    "single": 1,           # 只在 MozTW 出現的補充字對至少要有幾次
+    "surnames": True,      # 補充字對的第一個字是姓時，也只保留 MozTW 有的字對
+}
+
+# 臺灣常見的姓。只用來找出新聞中的人名，不寫入詞庫。
+SURNAMES = set("陳林黃張李王吳劉蔡楊許鄭謝洪郭邱曾廖賴徐周葉蘇莊呂江何蕭羅高潘簡朱鍾游彭詹胡施沈余盧梁趙顏柯翁魏孫戴"
+               "范方宋鄧杜傅侯曹薛丁卓阮馬董温溫唐藍蔣石古紀姚連馮歐程湯黎田康姜白汪尤鄒巫鐘涂龔嚴韓袁金童陸夏柳凃邵錢伍倪于譚駱熊任甘"
+               "秦顧毛章史官萬俞雷粘饒張闕凌崔尹孔辛武辜陶段龍韋葛池孟褚殷麥賀賈莫文管關包丘梅華裴樊房全佘左花魯安鮑郝穆塗邢蒲成谷常閻練盛鄔耿聶")
+# 這些字在三字詞的開頭時，幾乎都是姓。
+CLEAR_SURNAMES = set("陳林黃張李王吳劉蔡楊鄭謝郭邱廖賴徐蘇莊呂羅潘朱彭詹沈盧梁趙柯翁魏孫戴宋鄧侯曹薛蔣姚馮倪")
+TITLES = ("先生 女士 小姐 男子 女子 主任 科長 組長 局長 副局長 署長 副署長 處長 副處長 司長 副司長 部長 次長 政務次長 常務次長 主委 副主委 主任委員 副主任委員 委員 "
+          "校長 教授 副教授 助理教授 博士 醫師 老師 所長 副所長 隊長 副隊長 分隊長 小隊長 大隊長 分局長 警員 巡佐 巡官 警務員 偵查佐 專員 秘書 主秘 主任秘書 專門委員 簡任技正 技正 技士 "
+          "科員 課長 股長 經理 總經理 副總經理 董事長 執行長 理事長 會長 館長 副館長 院長 副院長 縣長 市長 鄉長 鎮長 區長 里長 村長 議員 立委 立法委員 總統 副總統 老闆 導演 "
+          "研究員 副研究員 助理研究員 組員 同學 選手 藝師 薪傳師 團長 召集人 發言人 代表 律師 檢察官 警官 警長 員警 民眾 女 男 嫌 婦 翁 童").split()
+# 這些字常與單字姓連用，但不是人名的一部分。
+# 新詞的第一個或最後一個詞不能是這些詞。
+STOP = set("的 是 在 有 和 與 及 等 也 都 不 了 為 於 以 將 並 而 或 到 由 就 之 其 會 可 要 再 更 最 很 被 把 從 向 對 此 該 這 那 各 每 無 未 已 又 則 且 如 若 因 所 自 至 "
+           "他 她 它 我 你 您 們 我們 他們 你們 這個 一個 以及 因此 但 但是 如果 可以 個 年 月 日 時 元 名 位 件 項 次 人 等等 並且 因為 所以 今 今天 請 後 前 中 內 外 上 下 "
+           "一 二 三 四 五 六 七 八 九 十 兩 第 約 共 近 達 逾 含 依 經 於是 持續 進行 表示 指出 說明 提供 透過 相關 包括 包含 可能 已經 還 還是 沒有 沒 讓 給 用 做 去 來 說 看 "
+           "句 篇 層 條 張 屆 場 家 間 隻 支 份 組 站 級 號 款 種 位於 立 赴 涉 型 著 偵辦 總隊 大隊 再次 務必 即將".split())
+# 兩個單字的詞可以包含上列的字，例如「此次」。但量詞和「第、許、止」的組合不是詞。
+UNITS = re.compile("^[之句層字圖項件時]|[第許止]$")
+# 地方行政區與機關、颱風與「姓名＋職稱」不當成新詞。
+OFFICES = "(?:副?(?:總統|院長|部長|署長|主委|市長|縣長|局長|處長|司長)|[政常]?務?次長)"
+SURNAME = "[" + "".join(sorted(SURNAMES)) + "]"
+EVENT = re.compile("颱風|[縣市](?:政府|警察局)|[縣市].*[鄉鎮市區村里]$|^.{1,3}[縣鄉鎮]$|(?<!園)(?<!地)(?<!社)區$"
+                   f"|^{SURNAME}.{{0,2}}{OFFICES}$|^{OFFICES}{SURNAME}.{{0,2}}$")
+COMMON = set("的是在有和與及等也都不了為於以將並而或到由就之其會可能要再更最很被把從向對此該這那各每無未已又則且如若因所自至"
+             "上下中大小人年月日時分多少一二三四五六七八九十百千萬")
 
 def segment(text, lexicon):
     # 每個位置只保留累計對數機率最高的斷詞結果。
@@ -34,27 +73,133 @@ def segment(text, lexicon):
     return words[::-1]
 
 
-def sentences(lexicon):
-    raw = download("MozTW", MOZ, "1ee335636a3b598554ff64900ac9b66d1567004b866118306e79f96fecbb44a8")
-    with ZipFile(BytesIO(raw)) as archive:
-        lines = {line.strip() for name in archive.namelist()
-                 if "/zh-TW/" in name and name.endswith(".txt")
-                 for line in archive.read(name).decode("utf-8-sig", errors="ignore").splitlines()}
-    for line in sorted(lines):
-        for part in re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]+", line):
-            yield segment(part, lexicon)
-    with urlopen(UD, timeout=120) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != "de36e605a4786edb00097165cfc0ee425ab668a2dfc1da7ce4652ba4d2585b1e":
-        raise ValueError("UD training data changed")
-    for sentence in data.decode().strip().split("\n\n"):
-        yield [p[1] for line in sentence.splitlines()
-               if (p := line.split("\t"))[0].isdigit()]
+def find_names(texts):
+    # 名字旁邊有職稱或稱謂時，把姓名收入名單。之後在所有新聞中移除名單上的姓名。
+    titles = "|".join(sorted(TITLES, key=lambda t: (-len(t), t)))
+    before = re.compile(rf"(?:聯絡人|連絡人|發言人|承辦人|{titles})[\s:：]*({SURNAME}[\u4e00-\u9fff]{{2}})(?![\u4e00-\u9fff])")
+    after = re.compile(rf"(?<![\u4e00-\u9fff])({SURNAME}[\u4e00-\u9fff]{{2}}|{SURNAME}[\u4e00-\u9fff])[\s]*(?:{titles})")
+    names = Counter()
+    for text in texts:
+        for pattern in (before, after):
+            names.update(n for n in pattern.findall(text) if not COMMON & set(n[1:]))
+    return names
 
 
-def add_readings(db, lexicon):
-    url = "https://raw.githubusercontent.com/openvanilla/McBopomofo/154a5537b6e2/Source/Data/BPMFMappings.txt"
-    data = download("McBopomofo", url, "ce9336fa2a7ecc766ce294752c3843639b293be183f443f25a1ad0ea2ad6fea9")
+def hide_names(words, names):
+    # 斷詞後連續單字若是「姓＋名」，把該處當成句子的邊界。名單上的姓名也一樣處理。
+    parts, part, i = [], [], 0
+    while i < len(words):
+        size = 0
+        if words[i][0] in SURNAMES:
+            for n in (3, 2):
+                if "".join(words[i:i+n]) in names:
+                    size = n
+                    break
+            if not size and words[i] in SURNAMES and i + 2 < len(words) and \
+                    all(len(w) == 1 and w not in COMMON for w in words[i+1:i+3]):
+                size = 3
+        if size:
+            parts.append(part)
+            part = []
+            i += size
+        else:
+            part.append(words[i])
+            i += 1
+    return [p for p in parts + [part] if p]
+
+
+def contact_line(line):
+    return re.search(r"聯絡|連絡|電話|分機|傳真|[Ee]-?mail|信箱|撰稿|供稿|攝影|發稿|\d{2,4}-\d{3,4}", line) and len(han(line)) < 80
+
+
+def collect(lexicon, options, skip=lambda text: False):
+    """依來源統計詞、詞對與相鄰字。skip 供評估程式保留測試語料。"""
+    counts = {}
+    texts = {"moztw": [line for line in moztw() if not skip(line)]}
+    for name in news():
+        size, texts[name] = 0, []
+        for article in articles(name):
+            if size >= options["limit"]:
+                break
+            article = "\n".join(line for line in article.splitlines() if not contact_line(line))
+            size += len(han(article))
+            texts[name].append(article)
+    names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
+    for name, items in texts.items():
+        words, pairs, neighbors, runs = Counter(), Counter(), Counter(), []
+        for item in items:
+            parts = [segment(run, lexicon) for run in RUN.findall(item)]
+            if name != "moztw":
+                parts = [p for words_ in parts for p in hide_names(words_, names)]
+            here, near = Counter(), Counter()
+            for part in parts:
+                words.update(w for w in part if HAN.fullmatch(w))
+                here.update((a, b) for a, b in zip(part, part[1:]) if HAN.fullmatch(a) and HAN.fullmatch(b))
+                count_neighbors(part, near)
+            once = options["once"] and name != "moztw"
+            pairs.update(set(here) if once else here)
+            neighbors.update(set(near) if once else near)
+            runs += parts
+        counts[name] = words, pairs, neighbors, runs
+    return counts, names
+
+
+def new_words(counts, lexicon, names=()):
+    """找出相鄰的詞合成的新詞。條件是次數、來源數、結合程度，以及前後接續的字夠多樣。"""
+    single, found = Counter(), defaultdict(lambda: [0, set(), Counter(), Counter()])
+    for name, (_, _, _, runs) in counts.items():
+        for part in runs:
+            single.update(part)
+            for i in range(len(part)):
+                for n in (2, 3):
+                    word = "".join(part[i:i+n])
+                    if i + n > len(part) or not 2 <= len(word) <= 6 or word in lexicon:
+                        continue
+                    if (part[i] in STOP or part[i+n-1] in STOP) and (len(word) > 2 or UNITS.search(word)):
+                        continue
+                    item = found[tuple(part[i:i+n])]
+                    item[0] += 1
+                    item[1].add(name)
+                    if i:
+                        item[2][part[i-1]] += 1
+                    if i + n < len(part):
+                        item[3][part[i+n]] += 1
+    total = single.total()
+    result = {}
+    for parts, (n, sources, left, right) in found.items():
+        if n < 12 or len(sources) < 3:
+            continue
+        # 每增加一個詞，詞語出現的次數至少是隨機相鄰的 100 倍。次數和來源夠多時，至少是 30 倍。
+        chance = sum(log10(single[p] / total) for p in parts)
+        cohesion = (log10(n / total) - chance) / (len(parts) - 1)
+        # 句子的邊界也算是不同的接續。
+        varied = min(1 - max(side.values(), default=0) / n for side in (left, right))
+        if cohesion >= (1.5 if n >= 50 and len(sources) >= 6 else 2) and varied >= 0.5:
+            word = "".join(parts)
+            if not EVENT.search(word) and not any(word[i:i+3] in names for i in range(len(word) - 2)):
+                result[word] = result.get(word, 0) + n
+    return {w: log10(n / total) - 1 for w, n in result.items()}
+
+
+def phrase_scores(lexicon, deduction):
+    # 小麥注音的詞頻換算成詞庫的分數。以兩份資料都有的詞計算換算式。國教院詞頻未收錄這些詞，所以再扣分。
+    counts = {f[0]: float(f[-1]) for line in read("mcbopomofo_counts").decode("utf-8").splitlines()
+              if len(f := line.split()) > 1}
+    shared = sorted(w for w in counts if len(w) > 1 and counts[w] > 0 and w in lexicon)
+    slope, start = linear_regression([log10(counts[w]) for w in shared], [lexicon[w] for w in shared])
+    return {w: max(-7.5, start - deduction + slope * log10(n)) for w, n in counts.items()
+            if n > 0 and w not in lexicon and not like_name(w, lexicon)}
+
+
+def like_name(word, lexicon):
+    # 三個字、以姓開頭，而且國教院詞頻沒有其中任何兩字詞。這些詞幾乎都是人名，所以只保留讀音。
+    # 常見的姓開頭時，後兩字是詞也算，例如「明哲」。少數一般詞也因此只能用注音查到。
+    return len(word) == 3 and (word[0] in CLEAR_SURNAMES or word[0] in SURNAMES and not COMMON & set(word[1:])
+                               and all(len(w) == 1 for w in segment(word, lexicon)))
+
+
+def reading_rows(lexicon, scores):
+    data = read("mcbopomofo_readings")
     table = (ROOT / "installer/bpmf-ext.cin").read_text("utf-16")
     keys = {v: k for k, v in re.findall(r'^"([^"]+)"\s+"(.)"', table.split("%keyname end")[0], re.M)}
     rows = {}
@@ -66,12 +211,10 @@ def add_readings(db, lexicon):
         if len(word) != len(sounds) or any(c not in keys for sound in sounds for c in sound):
             continue
         query = "@" + " ".join("".join(keys[c] for c in sound) for sound in sounds)
-        rows[query, word] = lexicon.get(word, -7.5)
+        rows[query, word] = lexicon.get(word, scores.get(word, -7.5))
     if len(rows) < 50000:
         raise ValueError("注音對照表不完整")
-    db.executemany("INSERT INTO ngram(context,word,basescore) VALUES(?,?,?)",
-                   ((a, b, rows[a, b]) for a, b in sorted(rows)))
-    print("readings", len(rows))
+    return rows
 
 
 def count_neighbors(tokens, neighbors):
@@ -79,37 +222,50 @@ def count_neighbors(tokens, neighbors):
         neighbors.update(zip(group, group[1:]))
 
 
-def neighbor_scores(neighbors, known):
-    totals = Counter()
-    for (a, b), n in neighbors.items():
-        totals[a] += n
-    return {(a, b): log10((n - 0.75) / (totals[a] + 20))
-            for (a, b), n in neighbors.items() if (a, b) not in known}
-
-
-def build(path):
-    lexicon = {w: log10(v[0] / 1e6) for w, v in load_naer().items()
-               if v[0] > 0 and HAN.fullmatch(w)}
-    pairs = Counter()
-    counts = Counter()
-    neighbors = Counter()
-    for words in sentences(lexicon):
-        count_neighbors(words, neighbors)
-        counts.update(w for w in words if HAN.fullmatch(w))
-        pairs.update((a, b) for a, b in zip(words, words[1:])
-                     if HAN.fullmatch(a) and HAN.fullmatch(b))
+def model_rows(options, skip=lambda text: False, collected=None):
+    base = {w: log10(v[0] / 1e6) for w, v in load_naer(read("naer")).items() if v[0] > 0 and HAN.fullmatch(w)}
+    counts, names = collected or collect(base, options, skip)
+    lexicon = dict(base)
     # 以國教院詞頻為主。其他語料補足未收錄的詞，降低低頻詞對的權重。
-    for word, n in counts.items():
-        lexicon.setdefault(word, log10(n / counts.total()) - 1)
-    totals = Counter()
-    for (a, b), n in pairs.items():
-        totals[a] += n
+    words = sum((c[0] for c in counts.values()), Counter())
+    for word, n in words.items():
+        if word in counts["moztw"][0] or n >= 3:
+            lexicon.setdefault(word, log10(n / words.total()) - 1)
+    # 詞頻換算的分數優先，因為資料較多。
+    scores = phrase_scores(lexicon, options["phrases"]) if options["phrases"] is not None else {}
+    if options["words"]:
+        for word, score in new_words(counts, base, names).items():
+            if word not in scores:
+                lexicon.setdefault(word, score)
+    readings = reading_rows(lexicon, scores)
     rows = {("", word): score for word, score in lexicon.items()}
-    for (a, b), n in pairs.items():
-        rows[a, b] = log10((n - 0.75) / (totals[a] + 20))
-    extra = neighbor_scores(neighbors, pairs)
-    rows.update({("~"+a, b): score-1 for (a, b), score in extra.items()})
-    print("character pairs", len(extra))
+    if options["phrases"] is not None:
+        # 只有讀音的詞也要有空白前文的資料列。其他輸入法依第一個字查詞，沒有注音。
+        rows.update({("", word): score for (_, word), score in readings.items()
+                     if word not in lexicon and (options["rare"] or score > -7.5)})
+    # 姓後面的詞可能是名字，例如「林」接「俊秀」。新聞的這種詞對全部不用。
+    person = lambda a: a in SURNAMES and a not in COMMON
+    kept = {}
+    for index, sources, least in ((1, options["sources"], options["moztw"]), (2, options["characters"], options["single"])):
+        merged = sum((c[index] for c in counts.values()), Counter())
+        support = Counter(p for c in counts.values() for p in c[index])
+        totals = Counter()
+        for (a, _), n in merged.items():
+            totals[a] += n
+        # 前詞的總次數包含未收錄的詞對，因此回退權重不變。
+        own = counts["moztw"][index]
+        kept[index] = {(a, b): log10((n - 0.75) / (totals[a] + 20)) for (a, b), n in merged.items()
+                       if own[a, b] >= least or support[a, b] >= sources and
+                       (own[a, b] or not person(a) or index == 2 and not options["surnames"])}
+    rows.update(kept[1])
+    # 補充資料的查詢鍵以「~」開頭。
+    extra = {("~" + a, b): score - 1 for (a, b), score in kept[2].items() if (a, b) not in kept[1]}
+    rows.update(extra)
+    rows.update(readings)
+    return rows
+
+
+def write(rows, path):
     tmp = path.with_suffix(".building")
     if tmp.exists():
         raise FileExistsError(tmp)
@@ -126,17 +282,22 @@ def build(path):
             CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT);
             INSERT INTO metadata VALUES('model','3');
         """)
+        db.execute("INSERT INTO metadata VALUES('ngram_data',?)", (str(DATA_VERSION),))
         db.executemany("INSERT INTO ngram(context,word,basescore) VALUES(?,?,?)",
                        ((a, b, rows[a, b]) for a, b in sorted(rows)))
-        add_readings(db, lexicon)
         db.commit()
         if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ValueError("詞庫檢查失敗")
-        print("unigrams", len(lexicon), "bigrams", len(pairs), "entries", len(rows))
+        kinds = Counter({"@": "readings", "~": "characters", "": "words"}.get(a[:1], "pairs") for a, _ in rows)
+        print(dict(kinds), "entries", len(rows))
     finally:
         db.close()
     tmp.replace(path)
 
 
+def build(path, options=OPTIONS):
+    write(model_rows(options), path)
+
+
 if __name__ == "__main__":
-    build(ROOT / "installer" / "lime.db")
+    build(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "lime.db")

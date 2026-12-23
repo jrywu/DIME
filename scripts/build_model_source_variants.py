@@ -2,7 +2,8 @@
 
 Purpose: the script uses the steps of build_phrase_db.py and changes only the source texts.
 Use: python scripts/build_model_source_variants.py [names]
-The models and the downloaded sources go to %TEMP%/dime-model-sources. The script never writes installer/lime.db.
+The models and the sources are in build/model-tests, which is not in git. The script never writes installer/lime.db.
+The script uses build_phrase_db.py of commit 056a58e, because the present builder does not use GSD.
 
   A   NAER, MozTW and GSD. This is the shipped model.
   B   NAER and MozTW.
@@ -21,12 +22,16 @@ import json
 import os
 import re
 import sys
-import tempfile
+import subprocess
+import types
 from urllib.request import urlopen
 
-import build_phrase_db as base
-
-WORK = Path(tempfile.gettempdir()) / "dime-model-sources"
+ROOT = Path(__file__).resolve().parent.parent
+WORK = ROOT / "build/model-tests"
+OLD = subprocess.run(["git", "show", "056a58e:scripts/build_phrase_db.py"], cwd=ROOT, capture_output=True, check=True).stdout
+base = types.ModuleType("old_build_phrase_db")
+base.__file__ = str(ROOT / "scripts/build_phrase_db.py")
+exec(OLD.decode(), base.__dict__)
 RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
 UD = base.UD
 # The agencies update these files. The report gives the hashes of the measured copies.
@@ -42,7 +47,7 @@ NTPC_CHARACTERS = 2_000_000
 
 
 def fetch(name, url, checksum=None):
-    WORK.mkdir(exist_ok=True)
+    WORK.mkdir(parents=True, exist_ok=True)
     path = WORK / name
     if not path.exists():
         with urlopen(url, timeout=300) as response:

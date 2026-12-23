@@ -1,0 +1,310 @@
+{
+ "note": "Fixed copies for scripts/build_phrase_db.py. See scripts/model_sources.py.",
+ "sources": [
+  {
+   "name": "naer",
+   "agency": "國家教育研究院",
+   "title": "通用詞頻表（定稿1141208）",
+   "page": "https://coct.naer.edu.tw/page.jsp?ID=41",
+   "link": "https://coct.naer.edu.tw/file/files/%E9%80%9A%E7%94%A8%E8%A9%9E%E9%A0%BB%E8%A1%A8%20-%20%E5%AE%9A%E7%A8%BF1141208.xlsx?download=true",
+   "license": "CC BY 4.0",
+   "license_link": "https://creativecommons.org/licenses/by/4.0/",
+   "date": "2026-12-23",
+   "sha256": "bfd3b73938e115ae39a44c5e11c97135c09939cf598157cb2fe0b33c4302de75",
+   "bytes": 17303267
+  },
+  {
+   "name": "moztw",
+   "agency": "MozTW 及貢獻者",
+   "title": "繁體中文 CC0 句庫",
+   "page": "https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW",
+   "link": "https://codeload.github.com/moztw/cc0-sentences/zip/b473f2a3ee52",
+   "license": "CC0 1.0",
+   "license_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "date": "2026-12-23",
+   "sha256": "1ee335636a3b598554ff64900ac9b66d1567004b866118306e79f96fecbb44a8",
+   "bytes": 1140501
+  },
+  {
+   "name": "mcbopomofo_readings",
+   "agency": "McBopomofo",
+   "title": "BPMFMappings.txt",
+   "page": "https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2",
+   "link": "https://raw.githubusercontent.com/openvanilla/McBopomofo/154a5537b6e2/Source/Data/BPMFMappings.txt",
+   "license": "MIT",
+   "license_link": "https://opensource.org/license/mit",
+   "date": "2026-12-23",
+   "sha256": "ce9336fa2a7ecc766ce294752c3843639b293be183f443f25a1ad0ea2ad6fea9",
+   "bytes": 5086202
+  },
+  {
+   "name": "mcbopomofo_counts",
+   "agency": "McBopomofo",
+   "title": "phrase.occ",
+   "page": "https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2",
+   "link": "https://raw.githubusercontent.com/openvanilla/McBopomofo/154a5537b6e2/Source/Data/phrase.occ",
+   "license": "MIT",
+   "license_link": "https://opensource.org/license/mit",
+   "date": "2026-12-23",
+   "sha256": "a16fb2136770b8430d338573b528c63c8798bbf21373dfd6c8f9ea88ad6d0ca3",
+   "bytes": 1789224
+  },
+  {
+   "name": "moda",
+   "agency": "數位發展部",
+   "title": "數位發展部新聞發布",
+   "page": "https://data.gov.tw/dataset/163760",
+   "link": "https://www-api.moda.gov.tw/OpenData/json/9",
+   "license": "CC0 1.0",
+   "license_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "date": "2026-12-23",
+   "sha256": "4432241a05f71f97bcba400ee166929ff7b2ca6324084b38be4f20b81c023435",
+   "bytes": 1180776,
+   "fields": [
+    "標題",
+    "網頁內容"
+   ]
+  },
+  {
+   "name": "moda_faq",
+   "agency": "數位發展部",
+   "title": "數位發展部常見問題澄清",
+   "page": "https://data.gov.tw/dataset/163762",
+   "link": "https://www-api.moda.gov.tw/OpenData/json/11",
+   "license": "CC0 1.0",
+   "license_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "date": "2026-12-23",
+   "sha256": "af8f81602060d86d3fb9658d594d4b71d08b67cb4acc37e28a14d30da5489b3a",
+   "bytes": 85844,
+   "fields": [
+    "標題",
+    "網頁內容"
+   ]
+  },
+  {
+   "name": "moda_acs",
+   "agency": "數位發展部",
+   "title": "數位發展部資通安全署新聞稿",
+   "page": "https://data.gov.tw/dataset/175337",
+   "link": "https://www-api.moda.gov.tw/OpenData/json/23",
+   "license": "CC0 1.0",
+   "license_link": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "date": "2026-12-23",
+   "sha256": "f3c76dc2da35d597f0bd7ce35769339e5833e5b39de73e1db17ef1bd04a09298",
+   "bytes": 282781,
+   "fields": [
+    "標題",
+    "網頁內容"
+   ]
+  },
+  {
+   "name": "fda_news",
+   "agency": "衛生福利部食品藥物管理署",
+   "title": "本署新聞公告資料集",
+   "page": "https://data.gov.tw/dataset/11060",
+   "link": "https://data.fda.gov.tw/data/opendata/export/120/csv",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "ab713e29ff539b5cc9ba911a89be0d84eb3f40a2b6c0eb84d778eb3186cd9e44",
+   "bytes": 12352581,
+   "fields": [
+    "標題",
+    "內容"
+   ]
+  },
+  {
+   "name": "fda_rumor",
+   "agency": "衛生福利部食品藥物管理署",
+   "title": "食藥闢謠專區資料集",
+   "page": "https://data.gov.tw/dataset/17148",
+   "link": "https://data.fda.gov.tw/data/opendata/export/159/csv",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "3ad3862f8f2f10a5b7e0fd16469e2fafa68323b276a3aa2b808a8d71d1eee79f",
+   "bytes": 1335012,
+   "fields": [
+    "標題",
+    "內容"
+   ]
+  },
+  {
+   "name": "moenv",
+   "agency": "環境部",
+   "title": "環保新聞",
+   "page": "https://data.gov.tw/dataset/6298",
+   "link": "https://data.moenv.gov.tw/api/v2/mnews_p_01?api_key=b7df779e-71a6-4148-8379-5afbd441d803&limit=1000&sort=ImportDate%20desc&format=JSON",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "ec919a698bbbe0f66514191aa10e13ab8ffbb6b7981ad0b771cf3b357d51d6b1",
+   "bytes": 3744471,
+   "fields": [
+    "newstitle",
+    "newscontent"
+   ]
+  },
+  {
+   "name": "police",
+   "agency": "內政部警政署",
+   "title": "各警察機關新聞發布",
+   "page": "https://data.gov.tw/dataset/7505",
+   "link": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/00F7F1C4-2AC0-461C-B060-A6FCD3FF6E45/resource/6661F787-C65A-42D1-B6C3-D35749D4D034/download",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "c61f8f8c3a3ed36102035bbdb5ce060061d7ab26695fae2791f9ce210c3e7f6a",
+   "bytes": 2041711,
+   "fields": [
+    "stitle",
+    "content"
+   ]
+  },
+  {
+   "name": "fraud",
+   "agency": "內政部警政署",
+   "title": "165反詐騙諮詢專線－詐騙闢謠專區",
+   "page": "https://data.gov.tw/dataset/38262",
+   "link": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/4F4DF9A5-DF4C-4EE8-A50D-869347D38D9E/resource/0D600BDA-AB32-4A1D-8B85-16C18255B2E4/download",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "03d1cc63b1704fad9535493f2340f249e96851e42e14db49812112c9aab5e8d2",
+   "bytes": 71298,
+   "fields": [
+    "標題",
+    "發佈內容"
+   ]
+  },
+  {
+   "name": "ndc",
+   "agency": "國家發展委員會",
+   "title": "國家發展委員會新聞稿",
+   "page": "https://data.gov.tw/dataset/22927",
+   "link": "https://www.ndc.gov.tw/OpenData.aspx?SN=99606AC2FCD53A3A",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "0c20935c738637e59109652c620d96bbf9a28f94f318672e587adbea19794588",
+   "bytes": 359241,
+   "fields": [
+    "主題",
+    "內容"
+   ]
+  },
+  {
+   "name": "nstc",
+   "agency": "國家科學及技術委員會",
+   "title": "科技大觀園新知專欄",
+   "page": "https://data.gov.tw/dataset/41257",
+   "link": "https://mas.nstc.gov.tw/OPENDATA/GetFile?format=csv&serialno=327&fileodr=0",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "c69731ad81b80ccfd91e95e3f9ff0e0621e009b15e499dfb53f4209990b25d7a",
+   "bytes": 1004048,
+   "fields": [
+    "標題",
+    "摘要"
+   ]
+  },
+  {
+   "name": "hakka",
+   "agency": "客家委員會",
+   "title": "客家委員會新聞稿(語料庫)",
+   "page": "https://data.gov.tw/dataset/178226",
+   "link": "https://cloud.hakka.gov.tw/Pub/Opendata/DTST20260700004.csv",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "f4dba52ab18d5ebc7ce34d8a80e77ccf8ac43d4bafe963ddc4ea801146ea05ad",
+   "bytes": 5477496,
+   "fields": [
+    "name",
+    "description"
+   ]
+  },
+  {
+   "name": "wda",
+   "agency": "勞動部勞動力發展署",
+   "title": "勞動力發展署─新聞稿",
+   "page": "https://data.gov.tw/dataset/11205",
+   "link": "https://apiservice.mol.gov.tw/OdService/download/A17040000J-000001-qEL",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "2011574f5912a4fb9892cd91e926e1e99ef7572a8c06a52d2a5f64aef04ed38b",
+   "bytes": 146216,
+   "fields": [
+    "title（標題）",
+    "description（描述）"
+   ]
+  },
+  {
+   "name": "museum",
+   "agency": "國立科學工藝博物館",
+   "title": "國立科學工藝博物館即時新聞",
+   "page": "https://data.gov.tw/dataset/173797",
+   "link": "https://websrv.nstm.gov.tw/otherinfo/opendata/NewsOpenData.ashx",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "983c0ea5ee8781d2221ba942fca565fcb18548a66f26664435b5b2b86a4e36a6",
+   "bytes": 921077,
+   "fields": [
+    "標題",
+    "內容說明"
+   ]
+  },
+  {
+   "name": "patent",
+   "agency": "經濟部智慧財產局",
+   "title": "專利問答集",
+   "page": "https://data.gov.tw/dataset/16414",
+   "link": "https://tiponet.tipo.gov.tw/datagov/pt/050-104-001.csv",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "32914f8466f17656eaa5ce3920adbd03a11cbf95a64131a9a2468cf5af7f86e1",
+   "bytes": 397728,
+   "fields": [
+    "題目",
+    "解答"
+   ]
+  },
+  {
+   "name": "sipa",
+   "agency": "新竹科學園區管理局",
+   "title": "新竹科學園區管理局常見問答",
+   "page": "https://data.gov.tw/dataset/41245",
+   "link": "https://w3.sipa.gov.tw/OPENDATA/download.jsp?FileName=faq.csv",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "2b00ef0e19425549ba48b0d670ca2936ff593ef92bb979ab81a19ccf17913355",
+   "bytes": 172706,
+   "fields": [
+    "問題",
+    "答覆"
+   ]
+  },
+  {
+   "name": "fsc",
+   "agency": "金融監督管理委員會",
+   "title": "金管會民意信箱FAQ",
+   "page": "https://data.gov.tw/dataset/11024",
+   "link": "https://stat.fsc.gov.tw/api/v1/public/datasets/11024/export",
+   "license": "政府資料開放授權條款-第1版",
+   "license_link": "https://data.gov.tw/license",
+   "date": "2026-12-23",
+   "sha256": "992d71ac283e40305a5d9a2ab9776635048c18a1905f05422d2f489445312b8f",
+   "bytes": 273070,
+   "fields": [
+    "問題主旨",
+    "問題內容",
+    "答覆"
+   ]
+  }
+ ]
+}

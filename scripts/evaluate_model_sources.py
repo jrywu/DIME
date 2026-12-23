@@ -5,7 +5,7 @@ Use: first run build_model_source_variants.py. Then run python scripts/evaluate_
   --check      repeat the documented test of evaluate_phonetic.py (4,752 and 4,412 correct characters)
   --tune       compare the reading bonus and the pair discount on held-out MozTW text, without GSD
   --size N     number of Chinese characters of each text (default 20000)
-The results go to txt/language-model-without-gsd-results.json. The converted text goes to the temporary folder for the examples.
+The results go to txt/language-model-without-gsd-results.json. The converted text goes to build/model-tests for the examples.
 Dayi needs TableTextServiceDaYi.txt of Windows. The script only reads it.
 """
 from collections import defaultdict

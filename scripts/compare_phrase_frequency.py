@@ -32,9 +32,9 @@ def download(name, url, checksum):
     return data
 
 
-def load_naer():
+def load_naer(data=None):
     url = "https://coct.naer.edu.tw/file/files/" + quote("通用詞頻表 - 定稿1141208.xlsx") + "?download=true"
-    data = download("naer-1141208.xlsx", url, "bfd3b73938e115ae39a44c5e11c97135c09939cf598157cb2fe0b33c4302de75")
+    data = data or download("naer-1141208.xlsx", url, "bfd3b73938e115ae39a44c5e11c97135c09939cf598157cb2fe0b33c4302de75")
     values = {}
     with ZipFile(BytesIO(data)) as z:
         strings = ["".join(s.itertext()) for s in ET.fromstring(z.read("xl/sharedStrings.xml"))]

@@ -10,8 +10,7 @@ import json
 import sqlite3
 import sys
 
-import build_phrase_db as base
-from build_model_source_variants import RUN, WORK, digest, fetch, gsd, han, sentences
+from build_model_source_variants import WORK, base, digest, han, sentences
 from compare_phrase_frequency import load_naer
 
 
