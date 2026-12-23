@@ -7,6 +7,8 @@ Notes:   Build DIMESettings with DimeRustSession=true.
          The script tests a temporary copy with a different single-instance name. Thus an open settings window stays as it is.
          -Lime takes backup files of LIME. The script restores each one and captures the question and the result.
          Do not use the keyboard or the mouse in the test window.
+         Use a computer without an installed DIME. An installed DIME.dll loads in the window and keeps lime.db open.
+         The last part of the test then cannot damage the database.
 #>
 param(
     [Parameter(Mandatory)][string]$Exe,
