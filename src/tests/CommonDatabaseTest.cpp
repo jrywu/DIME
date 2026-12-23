@@ -290,7 +290,8 @@ namespace DIMEUnitTests
                 double score = -999;
 #ifdef DIME_RUST_SELECTION
                 // In 注音, the list has the best score of a phrase. In the other input methods, it has the score of the
-                // first path. There, a row with uses for the text comes before the row for the keys.
+                // first path. There, a row with uses for the text comes before the row for the keys. In 注音, a phrase
+                // with uses for the text gets 0.75 in the list.
                 Assert::IsTrue(text.model->beginRead());
                 {
                     Smart::Model::Read scope{ *text.model };
@@ -298,6 +299,7 @@ namespace DIMEUnitTests
                 }
                 for (const auto& item : text.menu) if (item.word == word) score = item.score;
                 if (expected == -0.6 && !text.phonetic) expected = -4.509;
+                else if (expected == -4.509 && text.phonetic) expected += 0.75;
 #else
                 Smart::reconsider(text);
                 for (const auto& path : text.graph->layers.back().paths)

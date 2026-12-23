@@ -223,8 +223,9 @@ static bool readingCases(Model& model, bool learned)
 static bool learnedCases(const Text& seed)
 {
     const Text he = L"\u4ed6", of = L"\u7684";
-    // A pair, a phrase, an imported phrase, and a phrase for the keys.
-    for (unsigned kind=0; kind<4; ++kind)
+    // A pair, a phrase, an imported phrase, a phrase for the keys, a phrase and a character with their usual keys,
+    // a pair that an untaught pair can hide, a phrase that is not in the model, and a listed phrase with a rare reading.
+    for (unsigned kind=0; kind<9; ++kind)
     {
         const Text file = seed+L".learned";
         struct Cleanup { const Text& file; ~Cleanup() { for (auto end : {L"",L"-wal",L"-shm",L"-journal"}) DeleteFileW((file+end).c_str()); } } cleanup{file};
@@ -232,7 +233,9 @@ static bool learnedCases(const Text& seed)
         Model model(file);
         if (!model) return false;
         const bool saved = kind==0 ? model.learnChoices({},{{he,of}}) : kind==1 ? model.learnChoices({he+of})
-            : kind==2 ? model.sync(he,{of}) : model.learnChoices({},{{L"@wji 2u4",he+of}});
+            : kind==2 ? model.sync(he,{of}) : kind==3 ? model.learnChoices({},{{L"@wji 2u4",he+of}})
+            : kind==4 ? model.learnChoices({he+of},{{L"@w8 2k7",he+of}}) : kind==5 ? model.learnChoices({of},{{L"@2k7",of}})
+            : kind==6 ? model.learnChoices({},{{L"易",of}}) : model.learnChoices({kind==7 ? Text(L"託弟") : Text(L"看得")});
         if (!saved || !model.beginRead()) return false;
         Model::Read scope{model};
         std::printf("choice of the user=%u\n",kind);

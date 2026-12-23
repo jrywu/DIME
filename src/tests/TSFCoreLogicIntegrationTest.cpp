@@ -1378,10 +1378,59 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(model.learnChoices({},{{L"他",L"的"}}));
             Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
             Assert::IsTrue(model.clearLearning() && isDefault());
-            // 使用者教過的詞。
-            Assert::IsTrue(model.learnChoices({L"他的"}));
-            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            // 用常用讀音選過的詞或字，只影響這個讀音。
+            for (const auto& choice : {Smart::Text(L"他的"),Smart::Text(L"的")})
+            {
+                Smart::Buffer usual = type(L"w8",L"2k7");
+                choose(usual,choice);
+                Assert::IsTrue(model.learnChoices(Smart::corrections(usual),Smart::contextChoices(usual)));
+                Assert::AreEqual(1,model.lookup(L"",choice).uses);
+                Assert::AreEqual(L"他的",type(L"w8",L"2k7").text().c_str());
+                Assert::IsTrue(isDefault());
+                Assert::IsTrue(model.clearLearning());
+            }
+            // 用罕用讀音選過的詞。
+            {
+                Smart::Buffer rare = type(L"wji",L"2u4");
+                choose(rare,L"他的");
+                Assert::IsTrue(model.learnChoices(Smart::corrections(rare),Smart::contextChoices(rare)));
+                Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+                Assert::IsTrue(model.clearLearning() && isDefault());
+            }
+            // 在其他輸入法學過，而且詞庫沒有原始分數的詞。
+            Assert::IsTrue(model.learnChoices({L"託弟"}));
+            Assert::AreEqual(L"託弟",type(L"wji",L"2u4").text().c_str());
             Assert::IsTrue(model.clearLearning() && isDefault());
+            // 「杷」在這裡是罕用讀音，但是讀音對照有「枇杷」。其他輸入法的學習紀錄仍然有效。
+            Assert::AreEqual(L"琵琶",type(L"qu6",L"q86").text().c_str());
+            Assert::IsTrue(model.learnChoices({L"枇杷"}));
+            Assert::AreEqual(L"枇杷",type(L"qu6",L"q86").text().c_str());
+            Assert::IsTrue(model.clearLearning());
+            // 教過的雙詞沒有扣分，不會被沒有教過的雙詞遮住。
+            {
+                auto text = [&] {
+                    Smart::Buffer buffer = type(L"5j/",L"eji6");
+                    add(buffer,L"m6");
+                    return buffer.text();
+                };
+                Assert::AreEqual(L"中國於",text().c_str());
+                Assert::IsTrue(model.learnChoices({},{{L"國",L"與"}}));
+                Assert::AreEqual(L"中國與",text().c_str());
+                Assert::IsTrue(model.clearLearning());
+            }
+            // 讀音對照中的詞有加分。匯入或學過的詞在清單中不會因此下降。
+            {
+                auto isFirst = [&] {
+                    Smart::Buffer buffer = type(L"aj3",L"u;6");
+                    Smart::options(buffer,model);
+                    return !buffer.menu.empty() && buffer.menu.front().word==L"母羊";
+                };
+                Assert::IsFalse(isFirst());
+                Assert::IsTrue(model.sync(L"母",{L"羊"}) && isFirst());
+                Assert::IsTrue(model.sync(L"母",{}) && !isFirst());
+                Assert::IsTrue(model.learnChoices({L"母羊"}) && isFirst());
+                Assert::IsTrue(model.clearLearning() && !isFirst());
+            }
             // 自訂詞庫的詞。
             Assert::IsTrue(model.sync(L"他",{L"的"}));
             Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
