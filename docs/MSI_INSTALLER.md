@@ -554,8 +554,8 @@ After every successful install, `Assert-InstalledClean` verifies:
 1. Arch-correct DLL files present under `%ProgramFiles%\DIME\amd64\` (AMD64) or `arm64\` (ARM64), plus `x86\` always
 2. 64-bit COM `InProcServer32` points to the arch-correct DLL (`Registry64` view)
 3. 32-bit COM `InProcServer32` points to `x86\DIME.dll` (`Registry32`/WOW6432Node view)
-4. Four 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic)
-5. Four 32-bit TSF TIP language profiles present (WOW6432Node view)
+4. Five 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic, Cangjie)
+5. Five 32-bit TSF TIP language profiles present (WOW6432Node view)
 6. MSI ARP entry — exactly one, no `BundleVersion` (Burn ARP absent)
 7. Burn ARP absent (skipped for Burn-to-Burn upgrade — Burn re-registers post-CA by design)
 8. Package Cache absent (skipped for Burn-to-Burn upgrade)

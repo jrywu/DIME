@@ -12,7 +12,7 @@
 - **Headless.** When CLI arguments are detected, the process runs without any window, then exits with a status code.
 - **Case-insensitive.** All command switches (`--mode`, `--get`, `--set`, etc.), mode values (`dayi`, `ARRAY`, etc.), setting key names (`FontSize`, `fontsize`, etc.), and array table names (`ext-b`, `EXT-B`, etc.) are case-insensitive.
 - **Machine-readable output.** Every read/query command outputs plain `key=value` lines (or JSON with `--json`) to stdout for easy AI consumption.
-- **One INI file per IME mode.** The `--mode` flag is required for all read/write operations because each mode has its own config file (`DayiConfig.ini`, `ArrayConfig.ini`, `PhoneConfig.ini`, `GenericConfig.ini`).
+- **One INI file per IME mode.** The `--mode` flag is required for all read/write operations because each mode has its own config file (`DayiConfig.ini`, `ArrayConfig.ini`, `PhoneConfig.ini`, `GenericConfig.ini`, `CangjieConfig.ini`).
 
 ---
 
@@ -30,6 +30,7 @@ DIMESettings.exe [--mode <mode>] <command> [options]
 | `array`   | 行列 (`IME_MODE_ARRAY`) |
 | `phonetic`| 注音 (`IME_MODE_PHONETIC`) |
 | `generic` | 自建 (`IME_MODE_GENERIC`) |
+| `cangjie` | 倉頡 (`IME_MODE_CANGJIE`) |
 
 `--mode` is **required** for all commands that read or write a config file.
 
@@ -241,7 +242,7 @@ A build without the Rust core has no backup and restore. The two commands then r
 ---
 
 ### `--list-modes`
-Print the four available IME modes. No `--mode` needed.
+Print the five available IME modes. No `--mode` needed.
 
 ```
 DIMESettings.exe --list-modes
@@ -249,6 +250,7 @@ dayi
 array
 phonetic
 generic
+cangjie
 ```
 
 ---
@@ -324,8 +326,8 @@ The command shows no window and writes no output. It does not replace an existin
 
 | Key | 設定介面 | Default | Accepted values |
 |-----|---------|---------|----------------|
-| `Big5Filter` | 字集查詢範圍 | 0 | 注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易和自建使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
-| `MaxCodes` | 組字區最大長度 | 4 (Array: 5) | 1–20 |
+| `Big5Filter` | 字集查詢範圍 | 0 | 注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易、自建和倉頡使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
+| `MaxCodes` | 組字區最大長度 | 4 (Array, Cangjie: 5) | 1–20 |
 | `FontSize` | 字型大小 | 12 | 8–72 |
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
 | `IMEShiftMode` | 中英切換熱鍵 | 0 | 0=左右Shift, 1=右Shift, 2=左Shift, 3=僅Ctrl+Space |

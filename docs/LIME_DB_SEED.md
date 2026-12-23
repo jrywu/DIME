@@ -36,7 +36,9 @@ All other tables are empty. The empty tables let DIME keep the data of a LIME us
 
 The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a different table has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
 
-DIME uses `ngram` only. It keeps the other rows for LIME.
+DIME uses `ngram` for 智慧選字 and `cj` for the 倉頡 input method. It keeps the other rows for LIME.
+
+The column `basescore` of `cj` holds the supplied order. The column `score` counts the characters that the user selects from a list. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table. It does not replace a table that is already there.
 
 ## Make the file again
 
