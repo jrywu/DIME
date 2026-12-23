@@ -1316,6 +1316,92 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(correct>=91);
         }
 
+        // 他也讀ㄊㄨㄛ，的也讀ㄉㄧˋ。罕用讀音的詞不能取代常用讀音的詞，但是使用者的選擇優先。
+        TEST_METHOD(SmartPhoneticRareReadings)
+        {
+            const auto path = InstallerDirectory();
+            wchar_t dir[MAX_PATH] = {}, copy[MAX_PATH] = {};
+            Assert::IsTrue(GetTempPathW(MAX_PATH,dir) > 0 && GetTempFileNameW(dir,L"ime",0,copy) != 0);
+            struct Cleanup { const wchar_t* path; ~Cleanup() { DeleteFileW(path); } } cleanup{copy};
+            Assert::IsTrue(CopyFileW((path+L"lime.db").c_str(),copy,FALSE) != 0);
+            CPhoneticFile file(0);
+            Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
+            CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            Smart::Model model(copy);
+            Assert::IsTrue(bool(model));
+            auto add = [&](Smart::Buffer& buffer,const Smart::Text& code) {
+                CStringRange key;
+                key.Set(code.c_str(),code.size());
+                CDIMEArray<CCandidateListItem> items;
+                engine.CollectWord(&key,&items);
+                Smart::Unit unit;
+                unit.key = code;
+                for (UINT i=0; i<items.Count(); ++i)
+                {
+                    const auto& word = items.GetAt(i)->_ItemString;
+                    unit.words.emplace_back(word.Get(),word.GetLength());
+                    unit.readingScores.push_back(log10(file.ReadingShare(word.Get(),word.GetLength(),code.c_str(),code.size())));
+                }
+                Assert::IsFalse(unit.words.empty(),code.c_str());
+                Assert::IsTrue(model.beginRead());
+                Smart::Model::Read transaction{model};
+                unit.selected = Smart::revise(model,buffer,unit.words,unit.readingScores,code);
+                buffer.append(std::move(unit));
+            };
+            auto choose = [&](Smart::Buffer& buffer,const Smart::Text& word) {
+                Smart::options(buffer,model);
+                const auto item = std::find_if(buffer.menu.begin(),buffer.menu.end(),[&](const Smart::Option& o){return o.word==word;});
+                Assert::IsTrue(item!=buffer.menu.end(),word.c_str());
+                buffer.choose(unsigned(item-buffer.menu.begin()));
+            };
+            auto type = [&](const Smart::Text& first,const Smart::Text& second) {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                add(buffer,first);
+                add(buffer,second);
+                return buffer;
+            };
+            const struct { const wchar_t *first, *second, *word; } cases[] = {
+                {L"wji",L"2u4",L"拖地"}, {L"u4",L"j4",L"義務"}, {L"g4",L"m/4",L"適用"}, {L"g6",L"ru04",L"實踐"},
+                {L"w8",L"2k7",L"他的"}, {L"tj/6",L"fu/4",L"重慶"}, {L"up",L"m,4",L"音樂"}, {L"up6",L"c;6",L"銀行"},
+                {L"aj4",L"2u4",L"目的"}, {L"n4",L"2k7",L"似的"}};
+            for (const auto& item : cases)
+            {
+                Smart::Buffer buffer = type(item.first,item.second);
+                Assert::AreEqual(item.word,buffer.text().c_str());
+                Smart::options(buffer,model);
+                Assert::IsTrue(!buffer.menu.empty() && buffer.menu.front().word==item.word,item.word);
+            }
+            auto isDefault = [&] { return type(L"wji",L"2u4").text()==L"拖地"; };
+            // 使用者教過的雙詞。
+            Assert::IsTrue(model.learnChoices({},{{L"他",L"的"}}));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.clearLearning() && isDefault());
+            // 使用者教過的詞。
+            Assert::IsTrue(model.learnChoices({L"他的"}));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.clearLearning() && isDefault());
+            // 自訂詞庫的詞。
+            Assert::IsTrue(model.sync(L"他",{L"的"}));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.sync(L"他",{}) && isDefault());
+            // 使用者選定的字。
+            {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                add(buffer,L"wji");
+                choose(buffer,L"他");
+                add(buffer,L"2u4");
+                Assert::AreEqual(L"他的",buffer.text().c_str());
+            }
+            // 使用者加入的詞。
+            Smart::Buffer phrase = type(L"wji",L"2u4");
+            choose(phrase,L"他的");
+            Assert::IsTrue(phrase.mark(false) && model.addPhrase(phrase));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+        }
+
         TEST_METHOD(SmartSelectionDatabase)
         {
             wchar_t source[MAX_PATH] = {}, dir[MAX_PATH] = {}, file[MAX_PATH] = {};
