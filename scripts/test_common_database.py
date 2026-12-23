@@ -7,16 +7,18 @@ and the phones. The script does not read or write the profile of the signed-in u
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Run scripts/build_common_database_test.ps1 for
 the two test programs. Then run
     python scripts/test_common_database.py --tools <folder> [--exe src/Release/DIMESettings.exe]
-        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade table lime-table renew restore trip states measure]
+        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade table lime-table renew restore trip pairs states measure]
 
 The group "table" checks that a profile with an earlier version of the table cj gets the new base scores and keeps the
-scores of the user. The group "lime-table" checks that the tables of a LIME user stay. The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
+scores of the user. The group "lime-table" checks that the tables of a LIME user stay. The group "pairs" checks that
+the word pairs of a LIME user from a text file stay. The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
 the data of the user. The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
 this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
 process. The script needs only the Python standard library. The exit code is the number of failed checks.
 """
 import argparse
 import ctypes
+import importlib.util
 import json
 import os
 import pathlib
@@ -511,6 +513,102 @@ def group_restore(root, options):
         check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.database() == a.database(), report)
 
 
+def group_pairs(root, options):
+    """A LIME user imported 5,000 own word pairs from a text file. All of them stay after a restore, a start, and a new model."""
+    installed = root / "programs/DIME/lime.db"
+    supplied = rows(options.seed, "SELECT pword,cword FROM related WHERE _id%37=0 ORDER BY _id LIMIT 2500")
+    own = supplied + [(f"自{i}", "己") for i in range(2500)]
+    # The model before the renewal also has 1,000 of the own pairs.
+    earlier = root / "earlier.db"
+    shutil.copyfile(options.seed, earlier)
+    db = sqlite3.connect(earlier)
+    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,?)", [(*pair, 1 + i % 2 * 500) for i, pair in enumerate(own[2500:3500])])
+    db.execute("UPDATE metadata SET value=(SELECT count(*) FROM related) WHERE key='related_rows'")
+    db.execute("UPDATE metadata SET value='0' WHERE key='ngram_data'")
+    db.commit()
+    db.close()
+
+    def lost(path):
+        found = set(rows(path, "SELECT pword,cword FROM related"))
+        return sum(pair not in found for pair in own)
+
+    def renewed(name, computer):
+        """Check the pairs after the next start, and after the renewal with the model of this version."""
+        live = computer.local / "lime.db"
+        client = Client(computer, options.tools)
+        client.json("start")
+        settings_window(computer, 0)
+        check(f"{name}: 0 own pairs are lost after the next start", lost(live) == 0, lost(live))
+        shutil.copyfile(options.seed, installed)
+        result = client.json("start")
+        settings_window(computer, 3)
+        number = "SELECT value FROM metadata WHERE key='ngram_data'"
+        check(f"{name}: the model is new", one(live, number) == one(options.seed, number) and one(live, "SELECT count(*) FROM metadata WHERE key='related_data'") == 0, result)
+        check(f"{name}: 0 own pairs are lost after the new model", lost(live) == 0, lost(live))
+        check(f"{name}: the new supplied pairs are there", one(live, "SELECT count(*) FROM related") >= one(options.seed, "SELECT count(*) FROM related") + 2500)
+        check(f"{name}: the database has no damage", one(live, "PRAGMA quick_check") == "ok")
+
+    for number in (0, 1):
+        name = f"pairs with the number {number}"
+        computer = Computer(root, name, options.exe)
+        phone, package = root / f"phone {number}.db", root / f"lime6 {number}.limedb"
+        lime(phone)
+        db = sqlite3.connect(phone)
+        db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,?)", [(*pair, number) for pair in own])
+        db.commit()
+        db.close()
+        write(package, ("databases/lime.db", phone.read_bytes()), ("shared_prefs.bak", b"x"))
+        shutil.copyfile(earlier, installed)
+        shutil.copyfile(earlier, computer.local / "lime.db")
+        code, report = computer.json("--restore", package)
+        check(f"{name}: DIME restores the package", code == 0, report)
+        check(f"{name}: 0 of {len(own)} own pairs are lost after the restore", lost(computer.local / "lime.db") == 0, lost(computer.local / "lime.db"))
+        renewed(name, computer)
+
+    # LIME 7 supplies a table with a list. The list has a start of 36 bytes, and other data begins at the part 1,000,000.
+    name = "the list of LIME 7"
+    phone = Phone(root, "LIME 7", options.tools)
+    old = [(f"舊{i}", "列", i % 900 + 2) for i in range(20000)]
+    db = sqlite3.connect(phone.database)
+    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,?)", old)
+    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,0)", own)
+    db.execute("UPDATE related SET score=5 WHERE pword='舊7'")
+    db.execute("CREATE TABLE lime_related_base(part INTEGER PRIMARY KEY, data BLOB NOT NULL)")
+    db.executemany("INSERT INTO lime_related_base VALUES(?,?)", [(0, b"LRB\x01" + bytes(32) + related_list(old)), (1000000, b"LRB\x01")])
+    db.commit()
+    db.close()
+    package = root / "lime7.limedb"
+    code, lines = phone.backup(package)
+    check(f"{name}: LIME writes the package", code == 0, lines)
+    computer = Computer(root, name, options.exe)
+    shutil.copyfile(earlier, installed)
+    shutil.copyfile(earlier, computer.local / "lime.db")
+    code, report = computer.json("--restore", package)
+    live = computer.local / "lime.db"
+    check(f"{name}: DIME restores the package", code == 0, report)
+    check(f"{name}: 0 own pairs are lost after the restore", lost(live) == 0, lost(live))
+    check(f"{name}: only the learned pair of the old supplied pairs comes", rows(live, "SELECT pword,score FROM related WHERE cword='列'") == [("舊7", 5)],
+          one(live, "SELECT count(*) FROM related WHERE cword='列'"))
+    renewed(name, computer)
+
+
+def related_list(pairs):
+    """The list of supplied pairs in the format of src/rust/scripts/build_related_base.py."""
+    path = ROOT / "src/rust/scripts/build_related_base.py"
+    module = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("build_related_base", path))
+    spec.loader.exec_module(module)
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="DIME list "))
+    try:
+        db = sqlite3.connect(folder / "list.db")
+        db.execute("CREATE TABLE related(pword,cword,basescore)")
+        db.executemany("INSERT INTO related VALUES(?,?,?)", pairs)
+        db.commit()
+        db.close()
+        return module.build(folder / "list.db")[1]
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def group_trip(root, options):
     """DIME, the next LIME, and DIME."""
     a, b = Computer(root, "電腦 A", options.exe), Computer(root, "電腦 B", options.exe)
@@ -678,13 +776,13 @@ def group_measure(root, options):
 
 
 def main():
-    groups = {"upgrade": group_upgrade, "table": group_table, "lime-table": group_lime_table, "renew": group_renew, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
+    groups = {"upgrade": group_upgrade, "table": group_table, "lime-table": group_lime_table, "renew": group_renew, "restore": group_restore, "trip": group_trip, "pairs": group_pairs, "states": group_states, "measure": group_measure}
     parser = argparse.ArgumentParser()
     parser.add_argument("--tools", type=pathlib.Path, required=True)
     parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
     parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
     parser.add_argument("--old-seed", type=pathlib.Path)
-    parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "table", "lime-table", "restore", "trip", "states"])
+    parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "table", "lime-table", "restore", "trip", "pairs", "states"])
     options = parser.parse_args()
     if {"measure", "renew"} & set(options.only) and not options.old_seed:
         parser.error("measure and renew need --old-seed")
