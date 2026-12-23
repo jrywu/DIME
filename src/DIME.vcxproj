@@ -207,6 +207,7 @@
     <Image Include="image\DIMESettings.ico" />
     <Image Include="image\TSFArray.ico" />
     <Image Include="image\TSFDayi.ico" />
+    <Image Include="image\TSFCangjie.ico" />
     <Image Include="image\TSFGeneric.ico" />
     <Image Include="image\TSFPhonetic.ico" />
   </ItemGroup>

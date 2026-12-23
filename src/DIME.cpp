@@ -775,6 +775,8 @@ HRESULT CDIME::GetDisplayName(_Out_ BSTR *pbstrDisplayName)
 		LoadString(Global::dllInstanceHandle, IDS_PHONETIC_DESCRIPTION, bstrName, 64);
 	if(Global::imeMode == IME_MODE::IME_MODE_GENERIC)
 		LoadString(Global::dllInstanceHandle, IDS_GENERIC_DESCRIPTION, bstrName, 64);
+	if(Global::imeMode == IME_MODE::IME_MODE_CANGJIE)
+		LoadString(Global::dllInstanceHandle, IDS_CANGJIE_DESCRIPTION, bstrName, 64);
 	
 	*pbstrDisplayName = SysAllocString(bstrName);
 	delete[] bstrName;

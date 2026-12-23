@@ -473,6 +473,9 @@
     <Image Include="image\TSFGeneric.ico">
       <Filter>Resource Files</Filter>
     </Image>
+    <Image Include="image\TSFCangjie.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
     <Image Include="image\TSFArray.ico">
       <Filter>Resource Files</Filter>
     </Image>

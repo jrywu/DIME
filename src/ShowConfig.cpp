@@ -65,6 +65,8 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 		settingsMode = IME_MODE::IME_MODE_ARRAY;
 	else if (inRefGuidProfile == Global::DIMEGenericGuidProfile)
 		settingsMode = IME_MODE::IME_MODE_GENERIC;
+	else if (inRefGuidProfile == Global::DIMECangjieGuidProfile)
+		settingsMode = IME_MODE::IME_MODE_CANGJIE;
 
 	if (_IsComposing() && _pContext) _EndComposition(_pContext);
 	_DeleteCandidateList(TRUE, _pContext);
@@ -80,6 +82,7 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 		case IME_MODE::IME_MODE_ARRAY:    modeName = L"array"; break;
 		case IME_MODE::IME_MODE_PHONETIC: modeName = L"phonetic"; break;
 		case IME_MODE::IME_MODE_GENERIC:  modeName = L"generic"; break;
+		case IME_MODE::IME_MODE_CANGJIE:  modeName = L"cangjie"; break;
 		default: break;
 		}
 
@@ -206,6 +209,8 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 		StringCchCat(dialogCaption, MAX_PATH, L"DIME 行列輸入法設定");
 	else if (CConfig::GetIMEMode() == IME_MODE::IME_MODE_GENERIC)
 		StringCchCat(dialogCaption, MAX_PATH, L"DIME 自建輸入法設定");
+	else if (CConfig::GetIMEMode() == IME_MODE::IME_MODE_CANGJIE)
+		StringCchCat(dialogCaption, MAX_PATH, L"DIME 倉頡輸入法設定");
 	else if (CConfig::GetIMEMode() == IME_MODE::IME_MODE_PHONETIC)
 		StringCchCat(dialogCaption, MAX_PATH, L"DIME 注音輸入法設定");
 

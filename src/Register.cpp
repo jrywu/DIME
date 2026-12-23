@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -161,6 +161,27 @@ BOOL RegisterProfiles()
     {
         goto Exit;
     }
+	//Cangjie profile registration
+	*serviceDescripion=L'\0';
+	LoadString(Global::dllInstanceHandle, IDS_CANGJIE_DESCRIPTION, serviceDescripion, 50);
+    hr = StringCchLength(serviceDescripion, STRSAFE_MAX_CCH, &lenOfDesc);
+    if (hr != S_OK)
+    {
+        goto Exit;
+    }
+	hr = pITfInputProcessorProfileMgr->RegisterProfile(Global::DIMECLSID,
+        TEXTSERVICE_LANGID,
+		Global::DIMECangjieGuidProfile,
+        serviceDescripion,
+        static_cast<ULONG>(lenOfDesc),
+        achIconFile,
+        cchA,
+		(UINT)TEXTSERVICE_CANGJIE_ICON_INDEX, NULL, 0, TRUE, 0);
+
+    if (FAILED(hr))
+    {
+        goto Exit;
+    }
 
 Exit:
     if (pITfInputProcessorProfileMgr)
@@ -194,6 +215,7 @@ void UnregisterProfiles()
         pITfInputProcessorProfileMgr->UnregisterProfile(Global::DIMECLSID, TEXTSERVICE_LANGID, Global::DIMEArrayGuidProfile, 0);
         pITfInputProcessorProfileMgr->UnregisterProfile(Global::DIMECLSID, TEXTSERVICE_LANGID, Global::DIMEPhoneticGuidProfile, 0);
         pITfInputProcessorProfileMgr->UnregisterProfile(Global::DIMECLSID, TEXTSERVICE_LANGID, Global::DIMEGenericGuidProfile, 0);
+        pITfInputProcessorProfileMgr->UnregisterProfile(Global::DIMECLSID, TEXTSERVICE_LANGID, Global::DIMECangjieGuidProfile, 0);
         pITfInputProcessorProfileMgr->Release();
     }
 
