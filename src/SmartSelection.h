@@ -535,11 +535,13 @@ struct Graph
     struct Layer
     {
         std::map<Text,unsigned> choices;
+        std::vector<double> readings; // 各候選字這個讀音的比重（對數）。使用者選定的字沒有比重。
         std::vector<Path> paths;
         std::vector<Partial> longer;
         size_t best = 0;
         bool evidence = false;
-        std::map<Text,std::pair<double,size_t>> transitions;
+        struct Transition { double score; size_t prior; bool learned; };
+        std::map<Text,Transition> transitions;
         bool ready = false;
         Text key;
         double fallback = 0;
@@ -551,10 +553,11 @@ struct Graph
     bool phonetic = false;
 
     // 沒有雙詞紀錄時，沿用前一層的最高分。只快取詞庫中實際出現的轉移。
+    // reading 是罕用讀音的扣分。使用者教過的雙詞不扣分。
     template<class Dictionary>
-    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e)
+    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e, double reading = 0)
     {
-        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score();
+        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score() + reading;
         Path path{word,base,start,0,false};
         if (start)
         {
@@ -568,9 +571,9 @@ struct Graph
                     auto transition = [&](const wchar_t* next, const Entry& pair) {
                         if (*next == L'@' && !pair.uses) return;
                         double score = node.score + (pair.uses ? learnedPairScore / pair.uses : pair.score());
-                        auto item = prev.transitions.emplace(next,std::make_pair(score,i));
-                        if (!item.second && score > item.first->second.first)
-                            item.first->second = {score,i};
+                        auto item = prev.transitions.emplace(next,Layer::Transition{score,i,pair.uses != 0});
+                        if (!item.second && score > item.first->second.score)
+                            item.first->second = {score,i,pair.uses != 0};
                     };
                     model.scan(node.word,L"",[&](const wchar_t* next, const Entry& pair) {
                         if (pair.base > -100) mass += pow(10.0,pair.base);
@@ -599,11 +602,12 @@ struct Graph
             if (hit != prev.transitions.end())
             {
                 out.evidence = true;
-                const double best = findHighestScorePair(path.score,hit->second.first,0.0);
+                const double best = findHighestScorePair(path.score,
+                    hit->second.learned ? hit->second.score : hit->second.score + reading,0.0);
                 if (best > path.score)
                 {
                     path.score = best;
-                    path.prior = hit->second.second;
+                    path.prior = hit->second.prior;
                     path.linked = true;
                 }
             }
@@ -619,16 +623,16 @@ struct Graph
     {
         Layer out;
         out.key = key;
+        if (!locked) out.readings = readingScores;
         const size_t end = layers.size();
         for (unsigned i = 0; i < words.size(); ++i)
         {
             const auto& c = words[i];
             if ((locked && i != selected) || c.empty() || tail(c,1) != c) continue;
             if (!out.choices.emplace(c,i).second) continue;
-            Entry single = model.lookup(L"",c);
-            if (!locked && i < readingScores.size() && single.base > -100 && !single.uses && !single.order)
-                single.base += readingScores[i];
-            add(model,out,end,c,single);
+            const Entry single = model.lookup(L"",c);
+            const bool known = single.base > -100 && !single.uses && !single.order;
+            add(model,out,end,c,single,known && i < out.readings.size() ? out.readings[i] : 0);
         }
         if (out.paths.empty()) return false;
         if (end)
@@ -639,7 +643,21 @@ struct Graph
                 const size_t width = IS_HIGH_SURROGATE(word[offset]) ? 2 : 1;
                 if (!out.choices.count(word.substr(offset,width))) return;
                 offset += width;
-                if (offset == word.size()) add(model,out,start,word,e);
+                if (offset == word.size())
+                {
+                    // 沒有前文的詞沒有讀音資料，所以加上各字的扣分。學過或匯入的詞不扣分。
+                    double reading = 0;
+                    if (!e.uses && !e.order)
+                        for (size_t j = start, at = 0; j <= end; ++j)
+                        {
+                            const Layer& layer = j==end ? out : layers[j];
+                            const size_t size = IS_HIGH_SURROGATE(word[at]) ? 2 : 1;
+                            const unsigned choice = layer.choices.at(word.substr(at,size));
+                            if (choice < layer.readings.size()) reading += layer.readings[choice];
+                            at += size;
+                        }
+                    add(model,out,start,word,e,reading);
+                }
                 else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
             };
             if (!phonetic || !layers.back().key.empty() || end <= fixed)
@@ -808,9 +826,17 @@ inline void options(Buffer& buffer, Model& model)
         {
             for (const auto& path : graph.layers[end].paths)
             {
-                if (path.start < graph.fixed || path.start > pos || path.start == end ||
-                    !seen.insert(path.word).second) continue;
-                Option item{path.word,graph.skipped+path.start-graph.fixed,{},path.score};
+                if (path.start < graph.fixed || path.start > pos || path.start == end) continue;
+                const size_t start = graph.skipped+path.start-graph.fixed;
+                if (!seen.insert(path.word).second)
+                {
+                    // 同一個詞可能另有讀音資料，清單採用較高的分數。
+                    if (buffer.phonetic)
+                        for (auto& item : buffer.menu)
+                            if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,path.score);
+                    continue;
+                }
+                Option item{path.word,start,{},path.score};
                 size_t offset = 0;
                 for (size_t i = path.start; i <= end; ++i)
                 {
