@@ -183,6 +183,46 @@ Sources that I did not use:
 
 Repeat the measurements with `scripts/evaluate_next_words.py` and `scripts/evaluate_release_model.py`.
 
+## The candidate without the stories
+
+**One neutral text becomes worse outside the range of chance: News with 注音, by 0.09 ± 0.07 points.** So I stopped here, as the task says. The stories are still in the source list, the notices and `build/model-sources`. The switch for the word list is not made.
+
+The file without the stories is `build/model-tests/model-F.db` (19,255,296 bytes). It is the same as `build/lime-everyday-1.db`, with the option `novels` set to 0.
+
+| Text | Method | With stories | Without stories | Change |
+|---|---|---:|---:|---:|
+| News | 注音 | 95.17 | 95.08 | -0.09 ± 0.07 |
+| News | 大易 | 99.88 | 99.88 | +0.00 ± 0.00 |
+| News | 二碼 | 96.49 | 96.50 | +0.01 ± 0.07 |
+| News | 行列 | 99.68 | 99.68 | +0.00 ± 0.01 |
+| MozTW | 注音 | 94.65 | 94.68 | +0.03 ± 0.09 |
+| MozTW | 大易 | 99.74 | 99.76 | +0.02 ± 0.03 |
+| MozTW | 二碼 | 95.65 | 95.70 | +0.05 ± 0.09 |
+| MozTW | 行列 | 99.66 | 99.66 | -0.01 ± 0.02 |
+| Tatoeba, test part | 注音 | 95.62 | 95.61 | -0.01 ± 0.11 |
+| Tatoeba, test part | 大易 | 99.81 | 99.80 | -0.01 ± 0.04 |
+| Tatoeba, test part | 二碼 | 97.08 | 97.06 | -0.02 ± 0.11 |
+| Tatoeba, test part | 行列 | 99.80 | 99.80 | +0.00 ± 0.02 |
+
+- The other 11 conversion results have no loss outside the range. One small result of this kind among 12 can also occur by chance. This test cannot decide that.
+- From the old model, the version without the stories still has no loss outside the range on neutral text. News with 注音 is 0.69 ± 0.23 points better.
+
+Next-word lists, next text in the first five, in percent:
+
+| Text | Position | With stories | Without stories | Change |
+|---|---|---:|---:|---:|
+| News | after a character | 3.98 | 4.08 | +0.10 ± 0.09 |
+| News | after a word | 16.99 | 16.76 | -0.23 ± 0.21 |
+| MozTW | after a character | 7.59 | 7.52 | -0.07 ± 0.14 |
+| MozTW | after a word | 23.61 | 22.95 | -0.67 ± 0.36 |
+| Tatoeba, test part | after a character | 13.47 | 13.02 | -0.45 ± 0.17 |
+| Tatoeba, test part | after a word | 26.71 | 26.35 | -0.36 ± 0.46 |
+
+- Three list results are worse outside the range: News after a word, MozTW after a word, and Tatoeba after a character. All are still better than the present new model.
+- DIME does not show these lists now. LIME uses them.
+
+**User names.** `docs/TATOEBA_CONTRIBUTORS.txt` has 202 names. Each one is exactly the user name in the author column of the Tatoeba export, and no name is missing. There is no e-mail address, telephone number or link to a person. The list has no other data of the persons, and its order shows only who wrote more sentences. Some persons chose a user name that looks like a real name.
+
 ## Accuracy
 
 The table shows the correct characters in percent. "Old" is `installer/lime.db`. "New" includes the phrase scores. The ranges are 95 percent ranges, in points.

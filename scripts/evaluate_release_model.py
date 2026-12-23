@@ -3,7 +3,7 @@
 Purpose: the selection uses only development texts. The test uses the texts of evaluate_model_sources.py.
 Use: python scripts/evaluate_release_model.py --develop   compare options on the development texts
      python scripts/evaluate_release_model.py --lists     compare the associated phrases, the lost words and Google Trends
-     python scripts/evaluate_release_model.py --test      compare the models A, N and E. Results go to txt/language-model-everyday-results.json
+     python scripts/evaluate_release_model.py --test      compare the models A, E and F. Results go to txt/language-model-without-stories-results.json
 The fixed test texts are in build/model-tests. First use --build. Model A with held-out MozTW text needs
 "python scripts/build_model_source_variants.py A-held" one time.
 
@@ -130,9 +130,10 @@ def develop(task):
 
 # A is the model before the government news (commit 5081d7b). N has only MozTW and the news (commit cd11bdf).
 # P is N without the scores of phrases. T is N and Tatoeba. S is T and the novels. E is S with less weight for the news.
+# F is E without the novels.
 # The "-held" models do not contain the MozTW lines of the test.
 BEFORE = {"tatoeba": 0, "novels": 0, "weight": 1, "single": 1}
-KINDS = {"N": BEFORE, "P": {**BEFORE, "phrases": None}, "T": {"novels": 0, "weight": 1}, "S": {"weight": 1}, "E": {}}
+KINDS = {"N": BEFORE, "P": {**BEFORE, "phrases": None}, "T": {"novels": 0, "weight": 1}, "S": {"weight": 1}, "E": {}, "F": {"novels": 0}}
 VARIANTS = {name + end: (changes, bool(end)) for name, changes in KINDS.items() for end in ("", "-held")}
 
 
@@ -157,26 +158,26 @@ def test(size):
         texts[name] = [(g, s) for g, s in rows if s not in set(same)]
         print(name, "sentences", len(rows), "removed because the news has them", len(same))
     with ProcessPoolExecutor(12) as pool:
-        for name, result in pool.map(old.check, "ANE"):
+        for name, result in pool.map(old.check, "AEF"):
             print(name, {split: r[:4] for split, r in result.items()})
         tasks = [(k + ("-held" if t == "moztw-held" else ""), m, t, rows)
-                 for m in old.METHODS for t, rows in texts.items() for k in "ANE"]
+                 for m in old.METHODS for t, rows in texts.items() for k in "AEF"]
         done = {(n[0], m, t): r for n, m, t, r in pool.map(old.measure, tasks)}
     saved = []
     for m in old.METHODS:
         for t in texts:
-            for k in "ANE":
+            for k in "AEF":
                 r = done[k, m, t]
                 truth, output = [["".join(x[i]) for x in r] for i in (1, 2)]
                 row = dict(method=m, text=t, model=k, characters=sum(map(len, truth)), correct=correct(r), sentences=len(r),
                            whole=sum(x == y for x, y in zip(truth, output)), from_a=old.compare(done["A", m, t], r),
-                           from_n=old.compare(done["N", m, t], r))
+                           from_e=old.compare(done["E", m, t], r))
                 saved.append(row)
                 print(f"{m:9}{t:11}{k}{row['characters']:7}{len(r):6}  char {100 * row['correct'] / row['characters']:6.2f}"
                       f"  sentence {100 * row['whole'] / len(r):6.2f}"
                       "  from A {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_a"])
-                      + "  from N {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_n"]), flush=True)
-    (ROOT / "txt/language-model-everyday-results.json").write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
+                      + "  from E {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_e"]), flush=True)
+    (ROOT / "txt/language-model-without-stories-results.json").write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
 
 
 def lists():
