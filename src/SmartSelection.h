@@ -341,8 +341,10 @@ public:
     bool beginRead()
     {
         if (!valid || !execute("BEGIN")) return false;
+        // BEGIN 不會鎖定資料庫。第一次讀取才會遇到其他程式的鎖定，失敗時結束交易，讓呼叫端再試一次。
         int current = number("PRAGMA data_version");
-        if (version != current || current < 0 || cache.size()>4096) cache.clear();
+        if (current < 0) { execute("ROLLBACK"); return false; }
+        if (version != current || cache.size()>4096) cache.clear();
         version = current;
         return true;
     }
@@ -884,6 +886,7 @@ inline bool beginRead(Buffer& buffer, Model& model)
 inline void reconsider(Buffer& buffer)
 {
     if (buffer.empty()) return;
+    buffer.unread = true;
     try
     {
         if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
@@ -902,6 +905,7 @@ inline void reconsider(Buffer& buffer)
 #endif
         graph->apply(buffer);
         buffer.graph = std::move(graph);
+        buffer.unread = false;
     }
     catch (...) { buffer.graph.reset(); }
 }
@@ -911,6 +915,7 @@ inline void reconsider(Buffer& buffer)
 inline void rescore(Buffer& buffer)
 {
     if (buffer.empty()) return;
+    buffer.unread = true;
     try
     {
         if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
@@ -923,6 +928,7 @@ inline void rescore(Buffer& buffer)
         if (buffer.dataGeneration < 0) buffer.dataGeneration = buffer.model->generation();
         graph->apply(buffer);
         buffer.graph = std::move(graph);
+        buffer.unread = false;
     }
     catch (...) { buffer.graph.reset(); }
 }

@@ -257,6 +257,18 @@ try {
         Close-Message $message 0
     } finally { $busy.Dispose() }
 
+    # DIME updates the word database in another process. The restore waits 5 seconds.
+    $update = [IO.File]::Open("$local\maintenance.lock", 'OpenOrCreate', 'Write', 'None')
+    try {
+        Push-Button 401
+        Select-File $package
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message '9-restore-during-update.png'
+        Close-Message $message 0
+    } finally { $update.Dispose(); Remove-Item "$local\maintenance.lock" -ErrorAction SilentlyContinue }
+
     # A damaged database and a table that another program holds.
     [IO.File]::WriteAllBytes("$local\lime.db", [byte[]]::new(8192))
     $held = [IO.File]::Open("$roaming\Generic.cin", 'Open', 'Read', 'Read')

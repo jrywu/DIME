@@ -713,10 +713,13 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                     if (Smart::beginRead(_smart,model))
                     {
                         Smart::Model::Read readScope{model};
-                        return Smart::revise(model,_smart,words,unit.readingScores,unit.key);
+                        const auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);
+                        _smart.unread = !model;
+                        return index;
                     }
+                    _smart.unread = true;
                 }
-                catch (...) { return 0; }
+                catch (...) { _smart.unread = true; return 0; }
             }
             if (!_smart.empty()) return 0;
             if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
@@ -778,11 +781,13 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                 auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);
                 if (model)
                 {
+                    _smart.unread = false;
                     return index;
                 }
             }
         }
         catch (...) {}
+        _smart.unread = true;
     }
     return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, smart ? candidates.Count() : _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
 }

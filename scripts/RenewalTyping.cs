@@ -1,6 +1,7 @@
 ﻿// Type with real keys through DIME 注音 and record the time and the text of each key.
 // scripts/Test-RenewalTyping.ps1 compiles and starts this program in a test VM.
-// Use: RenewalTyping.exe <seconds> <output file> [<milliseconds between keys>]
+// Use: RenewalTyping.exe <seconds> <output file> [<milliseconds between keys> [lock]]
+// With lock, another connection locks the database for the last key before each Enter, and unlocks it before Enter.
 // The output has one line for each key: time since the start, time for the key, sentence, key number, and text.
 using System;
 using System.Collections.Generic;
@@ -26,9 +27,18 @@ class RenewalTyping
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 
-    // 今天天氣很好、我們預備去學校、中文輸入法、他明天要到台北開會. A space is the first tone, and a new line is Enter.
+    [DllImport("winsqlite3.dll", CharSet = CharSet.Unicode)] static extern int sqlite3_open16(string file, out IntPtr db);
+    [DllImport("winsqlite3.dll", CharSet = CharSet.Ansi)] static extern int sqlite3_exec(IntPtr db, string sql, IntPtr call, IntPtr value, IntPtr error);
+
+    static void Sql(IntPtr db, string text)
+    {
+        int code = sqlite3_exec(db, text, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (code != 0) throw new InvalidOperationException(text + ": " + code);
+    }
+
+    // 今天天氣很好、我們預備去學校、中文輸入法、他明天要到台北開會、我們預備. A space is the first tone, and a new line is Enter.
     static readonly string[] Sentences = {
-        "rup wu0 wu0 fu4cp3cl3\n", "ji3ap6m41o4fm4vm,6vul4\n", "5j/ jp6gj bj4z83\n", "w8 au/6wu0 ul42l4w961o3d9 cjo4\n" };
+        "rup wu0 wu0 fu4cp3cl3\n", "ji3ap6m41o4fm4vm,6vul4\n", "5j/ jp6gj bj4z83\n", "w8 au/6wu0 ul42l4w961o3d9 cjo4\n", "ji3ap6m41o4\n" };
     static readonly TextBox Editor = new TextBox { FontSize = 32 };
     static readonly Window Host = new Window { Title = "DIME typing", Content = Editor, Width = 900, Height = 300, Topmost = true };
     static readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -59,7 +69,7 @@ class RenewalTyping
         return released.Task.Result - start;
     }
 
-    static async Task Run(double seconds, string output, int pause)
+    static async Task Run(double seconds, string output, int pause, bool block)
     {
         Host.Activate();
         Editor.Focus();
@@ -80,12 +90,22 @@ class RenewalTyping
         profiles.ActivateProfile(1, 0x0404, ref service, ref phonetic, IntPtr.Zero, 0x10000005);
         lines.Add(String.Format("activate\t{0:F1}", Clock.Elapsed.TotalMilliseconds - begin));
         await Task.Delay(300);
+        IntPtr db = IntPtr.Zero;
+        if (block)
+        {
+            string file = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "DIME", "lime.db");
+            if (sqlite3_open16(file, out db) != 0) throw new InvalidOperationException("The database did not open.");
+            Sql(db, "PRAGMA busy_timeout=2000");
+        }
         while (Clock.Elapsed.TotalMilliseconds - begin < seconds * 1000)
             for (int sentence = 0; sentence < Sentences.Length; ++sentence)
             {
                 for (int i = 0; i < Sentences[sentence].Length; ++i)
                 {
+                    bool last = block && i == Sentences[sentence].Length - 2;
+                    if (last) Sql(db, "BEGIN EXCLUSIVE");
                     double at = Clock.Elapsed.TotalMilliseconds - begin, time = await Key(Sentences[sentence][i]);
+                    if (last) Sql(db, "COMMIT");
                     await Task.Delay(pause);
                     lines.Add(String.Format("{0:F1}\t{1:F2}\t{2}\t{3}\t{4}", at, time, sentence, i, Editor.Text.Replace("\r\n", "")));
                 }
@@ -104,7 +124,7 @@ class RenewalTyping
             if (message.message == 0x0101 && released != null) released.TrySetResult(Clock.Elapsed.TotalMilliseconds);
         };
         Host.ContentRendered += async delegate {
-            try { await Run(Double.Parse(arguments[0]), arguments[1], arguments.Length > 2 ? Int32.Parse(arguments[2]) : 30); result = 0; }
+            try { await Run(Double.Parse(arguments[0]), arguments[1], arguments.Length > 2 ? Int32.Parse(arguments[2]) : 30, arguments.Length > 3 && arguments[3] == "lock"); result = 0; }
             catch (Exception error) { Console.Error.WriteLine(error); }
             finally { Host.Close(); }
         };

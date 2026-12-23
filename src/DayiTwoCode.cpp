@@ -415,22 +415,10 @@ void CDIME::_RescoreTwoKey(bool appended)
         Smart::reconsider(_smart);
         return;
     }
-    try
-    {
-        // 自訂詞庫的詞和智慧選字使用相同的同步方式。
-        const auto text = _smart.before + _smart.text(_smart.units.size() - 1);
-        const auto head = Smart::tail(text, 1);
-        if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-        if (!head.empty() && *_smart.model)
-        {
-            CStringRange key;
-            CDIMEArray<CCandidateListItem> phrases;
-            _pCompositionProcessorEngine->GetCandidateStringInConverted(key.Set(head.c_str(), head.size()), &phrases, true);
-            Smart::syncPhrases(*_smart.model, head, phrases, _pCompositionProcessorEngine->HasCustomPhrases());
-        }
-    }
-    catch (...) {}
+    // 自訂詞庫的詞和智慧選字使用相同的同步方式。
+    const bool synced = _SyncSmartPhrases();
     Smart::rescore(_smart);
+    if (!synced) _smart.unread = true;
 }
 
 HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)

@@ -232,7 +232,7 @@ The detail `damaged` after a safety backup means that the live database was dama
 | `incomplete` (one or more files or tables failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `read-only`, `settings-open`, `internal-error` | 2 |
 | `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
 
-`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up. `partial` means that the restore of a LIME backup is successful, but some rows stayed out. `read-only` means that Windows does not permit a change of the live database.
+`live-file` means that the output is a live file or is in a data folder of DIME. `busy` means that DIME updates the word database, or that another backup, restore, or table import is active. Try again after one minute. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up. `partial` means that the restore of a LIME backup is successful, but some rows stayed out. `read-only` means that Windows does not permit a change of the live database.
 
 Except for `incomplete`, an error means that the live database, tables, and settings did not change.
 

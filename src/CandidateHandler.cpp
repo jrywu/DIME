@@ -175,9 +175,41 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
     return _HandleCancel(ec,context);
 }
 
+// 把自訂詞庫中，可以接在最後一個字前面的詞寫入詞庫。
+bool CDIME::_SyncSmartPhrases()
+{
+    if (_smart.empty() || !_pCompositionProcessorEngine) return true;
+    try
+    {
+        const auto head = Smart::tail(_smart.before + _smart.text(_smart.units.size() - 1), 1);
+        if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
+        if (!*_smart.model) return false;
+        if (head.empty()) return true;
+        CStringRange key;
+        CDIMEArray<CCandidateListItem> phrases;
+        _pCompositionProcessorEngine->GetCandidateStringInConverted(key.Set(head.c_str(), head.size()), &phrases, true);
+        return Smart::syncPhrases(*_smart.model, head, phrases, _pCompositionProcessorEngine->HasCustomPhrases());
+    }
+    catch (...) { return false; }
+}
+
+// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。每個步驟只嘗試一次，避免使用者等待。
+// 傳回 true 表示文字已改變。
+bool CDIME::_ReadAgain()
+{
+    if (!_smart.unread || _smart.empty() || _IsSecureMode()) return false;
+    const auto text = _smart.text();
+    Smart::patience() = false;
+    if (!_SyncSmartPhrases()) return false;
+    Smart::patience() = false;
+    Smart::reconsider(_smart);
+    return _smart.text() != text;
+}
+
 HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
 {
     if (_smart.empty() || !_pComposition) return S_FALSE;
+    _ReadAgain();
     auto text = _smart.text();
     if (suffix) text.push_back(suffix);
     if (text.size() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
@@ -223,6 +255,8 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
 HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
     if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return S_FALSE;
+    // 這裡只能送出畫面上的文字。文字改變時，改為送出全部文字。
+    if (_ReadAgain()) return S_FALSE;
 #ifdef DIME_RUST_SESSION
     Smart::PrefixEdit action(_smart,Smart::firstSegment(_smart));
     const size_t count = action.count;

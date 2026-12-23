@@ -2,6 +2,7 @@
 #
 # Purpose: check that no key is lost during the renewal, that a fallback of one key ends with the next key, and
 # measure the time for each key before, during, and after the renewal. -Load also keeps the disk busy.
+# The last phase locks the database for the last key before each Enter. The text after Enter must be correct.
 #
 # Use, only in a disposable Windows VM with an interactive desktop, after an administrator registered the same DIME.dll:
 #   scripts\Test-RenewalTyping.ps1 -Dll <x64 DIME.dll> -OldSeed <lime.db of an earlier DIME> -Seed installer\lime.db
@@ -41,12 +42,12 @@ try {
             Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile', '-Command', "`$b=New-Object byte[] 4194304; for(;;){`$f=[IO.File]::Create('$root\load$_',4096,[IO.FileOptions]::WriteThrough); 1..16|%{`$f.Write(`$b,0,`$b.Length)}; `$f.Close()}"
         }
     }
-    foreach ($phase in 'before', 'during', 'after') {
+    foreach ($phase in 'before', 'during', 'after', 'locked') {
         # The installed database of the earlier DIME starts no renewal.
         Copy-Item -LiteralPath $(if ($phase -eq 'before') { $OldSeed } else { $Seed }) "$programs\lime.db" -Force
         # With a busy disk, the renewal can need more time than its phase. The last phase needs a complete database.
         if ($phase -eq 'after') { Copy-Item -LiteralPath $Seed "$local\lime.db" -Force; Remove-Item "$local\lime.db-journal" -ErrorAction SilentlyContinue }
-        & "$root\RenewalTyping.exe" $(if ($phase -eq 'during') { 14 } else { 8 }) "$OutDir\$phase.txt" $Pause | Out-Host
+        & "$root\RenewalTyping.exe" $(if ($phase -eq 'during') { 14 } else { 8 }) "$OutDir\$phase.txt" $Pause $(if ($phase -eq 'locked') { 'lock' }) | Out-Host
         if ($LASTEXITCODE) { throw "The phase $phase failed." }
         Copy-Item "$local\lime.db" "$OutDir\$phase.db" -Force
     }
@@ -59,7 +60,7 @@ finally {
 
 # Compare the text after each key with the text before and after the renewal.
 $table = @{}
-foreach ($phase in 'before', 'during', 'after') {
+foreach ($phase in 'before', 'during', 'after', 'locked') {
     $table[$phase] = @(Get-Content "$OutDir\$phase.txt" -Encoding UTF8 | Select-Object -Skip 1 | ForEach-Object {
         $f = $_.Split("`t"); [pscustomobject]@{ At = [double]$f[0]; Time = [double]$f[1]; Place = "$($f[2])-$($f[3])"; Text = $f[4] } })
     $times = @($table[$phase].Time | Sort-Object)
@@ -75,4 +76,14 @@ $length = @{}
 foreach ($row in $table.after) { $length[$row.Place] = $row.Text.Length }
 $lost = @($table.during | Where-Object { $_.Text.Length -ne $length[$_.Place] })
 "Keys during the renewal with another text length: $($lost.Count)"
-exit $lost.Count
+
+$right = @{}; $ends = @{}
+foreach ($row in $table.after) { $right[$row.Place] = $row.Text }
+foreach ($group in $table.after | Group-Object { $_.Place.Split('-')[0] }) { $ends[$group.Name] = ($group.Group | ForEach-Object { [int]$_.Place.Split('-')[1] } | Measure-Object -Maximum).Maximum }
+$last = @($table.locked | Where-Object { $p = $_.Place.Split('-'); [int]$p[1] -eq $ends[$p[0]] - 1 -and $_.Text -ne $right[$_.Place] })
+$sent = @($table.locked | Where-Object { $p = $_.Place.Split('-'); [int]$p[1] -eq $ends[$p[0]] })
+$wrong = @($sent | Where-Object { $_.Text -ne $right[$_.Place] })
+"Locked database: $($last.Count) wrong texts before Enter, $($wrong.Count) of $($sent.Count) wrong after Enter, longest Enter {0:F2} ms" -f ($sent.Time | Measure-Object -Maximum).Maximum
+$wrong | ForEach-Object { "  key $($_.Place): $($_.Text)" }
+if (!$last.Count) { 'The lock changed no text, so this phase did not test the correction.' }
+exit ($lost.Count + $wrong.Count + [int](!$last.Count))

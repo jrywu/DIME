@@ -2075,6 +2075,99 @@ namespace DIMEIntegratedTests
 #endif
         }
 
+        // Another process locks the database for the last key. DIME reads one more time before it sends the text.
+        TEST_METHOD(SmartReadsAgainBeforeTheTextIsSent)
+        {
+            struct Host : RangeInput
+            {
+                std::wstring text;
+                unsigned shifts = 0;
+                // The error ends the commit after the text arrived, so the test can read the buffer.
+                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR* value, LONG length) override
+                {
+                    text.assign(value, length);
+                    return E_FAIL;
+                }
+                STDMETHODIMP Clone(ITfRange** range) override { ++shifts; return GetRange(range); }
+            } host;
+            wchar_t folder[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, folder);
+            const auto file = Smart::Text(folder) + L"DimeReadAgain-" + std::to_wstring(GetCurrentProcessId()) + L".db";
+            Assert::IsTrue(CopyFileW((InstallerDirectory() + L"lime.db").c_str(), file.c_str(), FALSE) != 0);
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+            const BOOL convert = CConfig::GetDoHanConvert();
+            CConfig::SetDoHanConvert(FALSE);
+            std::wstring failures;
+            {
+                Smart::Sql api;
+                sqlite3* other = nullptr;
+                char path[MAX_PATH * 3] = {};
+                WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, path, sizeof(path), nullptr, nullptr);
+                Assert::AreEqual(SQLITE_OK, api.open_v2(path, &other, SQLITE_OPEN_READWRITE, nullptr));
+                const auto run = [&](const char* sql) { return api.exec(other, sql, nullptr, nullptr, nullptr) == SQLITE_OK; };
+                const auto check = [&](bool good, const wchar_t* name) { if (!good) failures += Smart::Text(name) + L"; "; };
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                ime->_pComposition = &host;
+                auto& buffer = ime->_smart;
+                const auto start = [&](bool locked) {
+                    buffer = {};
+                    host.text.clear();
+                    buffer.learningBlocked = true;
+                    buffer.model = std::make_shared<Smart::Model>(file);
+                    Smart::Unit first, second;
+                    first.words = { L"添", L"天" };
+                    first.key = L"#g/a";
+                    first.locked = locked;
+                    second.words = { L"器", L"氣" };
+                    second.key = L"#g/b";
+                    buffer.append(std::move(first));
+                    buffer.append(std::move(second));
+                    const bool lock = run("BEGIN EXCLUSIVE");
+                    Smart::reconsider(buffer);
+                    check(lock && buffer.unread && buffer.text() == L"添器", L"the read fails");
+                };
+                start(false);
+                check(run("COMMIT"), L"unlock");
+                ime->_CommitSmart(1, &host);
+                check(host.text == L"天氣" && !buffer.unread, L"the commit reads again");
+
+                // Without a failed read, the commit sends the visible text.
+                buffer.units[0].selected = 0;
+                ime->_CommitSmart(1, &host);
+                check(host.text == L"添氣", L"no more reads");
+
+                start(true);
+                check(run("COMMIT"), L"unlock");
+                ime->_CommitSmart(1, &host, L'！');
+                check(host.text.size() == 3 && host.text[0] == L'添' && host.text[2] == L'！', L"the choice of the user stays");
+
+                // The database stays locked. The commit makes one attempt and sends the visible text.
+                start(false);
+                Smart::patience() = true;
+                LARGE_INTEGER begin, end, frequency;
+                QueryPerformanceFrequency(&frequency);
+                QueryPerformanceCounter(&begin);
+                ime->_CommitSmart(1, &host);
+                QueryPerformanceCounter(&end);
+                const auto time = (end.QuadPart - begin.QuadPart) * 1000 / frequency.QuadPart;
+                check(host.text == L"添器" && buffer.unread, L"the visible text stays");
+                check(time < 350, (L"one attempt: " + std::to_wstring(time) + L" ms").c_str());
+                Logger::WriteMessage((L"locked commit ms=" + std::to_wstring(time) + L"\n").c_str());
+                check(run("COMMIT"), L"unlock");
+
+                // The release of the first segment needs the visible text. A changed text goes out completely.
+                check(ime->_ShiftSmart(1, &host) == S_FALSE && !host.shifts && buffer.text() == L"天氣", L"the complete text goes out");
+                ime->_pComposition = nullptr;
+                buffer = {};
+                api.close(other);
+            }
+            Smart::patience() = true;
+            CConfig::SetDoHanConvert(convert);
+            DeleteFileW(file.c_str());
+            Assert::IsTrue(failures.empty(), failures.c_str());
+        }
+
         TEST_METHOD(Issue129_SameKeyCommitRequiresEmptySelection)
         {
             RangeInput input;
