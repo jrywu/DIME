@@ -130,10 +130,10 @@ def develop(task):
 
 # A is the model before the government news (commit 5081d7b). N has only MozTW and the news (commit cd11bdf).
 # P is N without the scores of phrases. T is N and Tatoeba. F is T with less weight for the news. W is F with
-# scripts/own_words.txt. The models S and E had five stories, which we do not use now. Commit 10d35b2 made them.
+# scripts/own_words.txt. J is F with the joined scores of phrases (--joined). The models S and E had five stories, which we do not use now. Commit 10d35b2 made them.
 # The "-held" models do not contain the MozTW lines of the test.
 BEFORE = {"tatoeba": 0, "weight": 1, "single": 1}
-KINDS = {"N": BEFORE, "P": {**BEFORE, "phrases": None}, "T": {"weight": 1}, "F": {}, "W": {"own": True}}
+KINDS = {"N": BEFORE, "P": {**BEFORE, "phrases": None}, "T": {"weight": 1}, "F": {}, "W": {"own": True}, "J": {"joined": 0}}
 VARIANTS = {name + end: (changes, bool(end)) for name, changes in KINDS.items() for end in ("", "-held")}
 
 
@@ -148,7 +148,7 @@ def make(name):
     builder.write(builder.model_rows(options, skip, collected(options, skip)), TESTS / f"model-{name}.db")
 
 
-def test(size):
+def test(size, last="W", output_file="language-model-own-words-results.json"):
     from evaluate_next_words import apart
     texts = apart(old.load_texts(size), "tatoeba")
     # A test sentence of six or more characters must not occur in the training texts.
@@ -158,15 +158,15 @@ def test(size):
         texts[name] = [(g, s) for g, s in rows if s not in set(same)]
         print(name, "sentences", len(rows), "removed because the news has them", len(same))
     with ProcessPoolExecutor(12) as pool:
-        for name, result in pool.map(old.check, "AFW"):
+        for name, result in pool.map(old.check, "AF" + last):
             print(name, {split: r[:4] for split, r in result.items()})
         tasks = [(k + ("-held" if t == "moztw-held" else ""), m, t, rows)
-                 for m in old.METHODS for t, rows in texts.items() for k in "AFW"]
+                 for m in old.METHODS for t, rows in texts.items() for k in "AF" + last]
         done = {(n[0], m, t): r for n, m, t, r in pool.map(old.measure, tasks)}
     saved = []
     for m in old.METHODS:
         for t in texts:
-            for k in "AFW":
+            for k in "AF" + last:
                 r = done[k, m, t]
                 truth, output = [["".join(x[i]) for x in r] for i in (1, 2)]
                 row = dict(method=m, text=t, model=k, characters=sum(map(len, truth)), correct=correct(r), sentences=len(r),
@@ -177,7 +177,7 @@ def test(size):
                       f"  sentence {100 * row['whole'] / len(r):6.2f}"
                       "  from A {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_a"])
                       + "  from F {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_f"]), flush=True)
-    (ROOT / "txt/language-model-own-words-results.json").write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
+    (ROOT / "txt" / output_file).write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
 
 
 def lists():
@@ -250,6 +250,7 @@ if __name__ == "__main__":
     parser.add_argument("--develop", nargs="*", metavar="JSON")
     parser.add_argument("--build", nargs="*", metavar="NAME", help="make the models for --test and --lists (F, F-held, W and W-held)")
     parser.add_argument("--test", action="store_true")
+    parser.add_argument("--joined", action="store_true", help="--test compares J, and not W")
     parser.add_argument("--lists", action="store_true")
     parser.add_argument("--names", action="store_true", help="count names of persons in the new model")
     parser.add_argument("--size", type=int, default=12000, help="characters of each text (--test uses 20000 or more)")
@@ -258,7 +259,7 @@ if __name__ == "__main__":
         with ProcessPoolExecutor(4) as pool:
             list(pool.map(make, args.build or ["F", "F-held", "W", "W-held"]))
     if args.test:
-        test(max(args.size, 20000))
+        test(max(args.size, 20000), *(("J", "language-model-joined-results.json") if args.joined else ()))
     if args.lists:
         lists()
     if args.names:

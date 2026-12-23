@@ -40,6 +40,109 @@ All tests ran in the VM DIME-backup-test with the Release files of this PC.
 - `RowLabels_Dpi200` failed one time in the test of the model before this one. No suite had this failure now.
 - The ignored Rust test needs its own seed file. Debug files were not tested.
 
+## Joined scores of common phrases: a candidate for a later release
+
+國家教育研究院 counts 不 + 是 as two words. So the phrase 不是 had the score -7.22, but the word 不 and the pair 不 → 是 together have -2.91. The new switch `--joined` corrects such scores.
+
+**Recommendation: use it in a later release of DIME.** The conversion does not change in a measurable way. The gain is in the associated phrases, but DIME does not show that list from `lime.db` now. Only the tests call `complete` in `src/SmartSelection.h`. The change is ready for the version that shows the list. A release needs the full VM test. If the present model is released first, the new model also needs `ngram_data` 2.
+
+| Item | Value |
+|---|---|
+| File | `build/lime-candidate-joined-1.db` (`-2.db` is the second build, with the same bytes) |
+| Command | `python scripts/build_phrase_db.py build/lime.db --joined` |
+| Size | 19,255,296 bytes, the same as the present model |
+| SHA-256 | `b180eae5e572969d1dc5f20f0778e8b1eedaf09596bd4da1643bff98dc65bfd9` |
+| Changed rows | 926 of 603,371. All are phrases of 2 to 4 characters in the empty context. No score is lower. |
+| Not changed | Sources, pairs, reading rows, `ngram_data` 1 |
+
+Without the switch, the builder still makes the present model `36a4ebf5…`. `installer/lime.db` and `build/lime-candidate-1.db` are not changed.
+
+### The rule
+
+1. The phrase is a row, has 2 to 4 characters, and occurs 3 times or more in the texts as two or more words.
+2. It occurs at the start of 2 sentences or more and at the end of 2 sentences or more, and each number is 1 percent of all its places or more. 的人 never starts a sentence and 是不 never ends one. A place next to a number or a removed name does not count.
+3. It does not start with 的, 年, 月, 日 or 並 as a word. It does not end with a word such as 不, 於, 以 or 將.
+4. Each join has a pair in the model. The score is the best way to build the phrase, with the rule of the engine for a missing pair.
+5. The remaining mass of the last word is deducted. The engine deducts it after 是, but not after the phrase 不是. With this deduction, both ways cost the same before the next word, so the same evidence does not count two times.
+6. The score stays below a word that has the same keys, if the higher score causes a new error in 注音.
+
+Rule 5 also gives the correct scale. I compared the scores with the real number of places in the texts. The median difference is -0.41 for normal words, -1.00 for these phrases before, -0.39 with rule 5 and -0.18 without it. So 不是 gets -3.47 and not -2.91.
+
+### Variants that I did not use
+
+Development texts, change of correct characters in points for 注音. News has 116,000 characters.
+
+| Variant | News | Result |
+|---|---:|---|
+| No deduction | -0.022 ± 0.013 | worse |
+| Fixed deduction of 0.35 | -0.014 ± 0.011 | worse |
+| Fixed deduction of 0.5 | -0.011 ± 0.010 | worse |
+| Rule 5, without rule 6 | -0.012 ± 0.010 | worse: 有個 became 那個, 亦可 became 一顆 |
+| Without rule 2 (4,143 phrases, deduction 0.25, 45,000 characters) | -0.09 ± 0.04 | worse |
+| Also the reading rows (no deduction, 12,000 characters) | -0.05 ± 0.05 | worse on MozTW: -0.07 ± 0.06 |
+| **Rules 1 to 6** | -0.006 ± 0.008 | used |
+
+A minimum of 10 places gave the same result as 3. Phrases of up to 8 characters gave the same result as 4.
+
+### Conversion against the present model
+
+Test texts, change of correct characters in points. The numbers of characters are 36,731 (MozTW), 40,054 (news) and 32,392 (Tatoeba).
+
+| Method | MozTW | News | Tatoeba |
+|---|---:|---:|---:|
+| 注音 | -0.003 ± 0.005 | +0.005 ± 0.007 | +0.006 ± 0.012 |
+| 大易 | 0 | 0 | 0 |
+| 二碼 | 0 | 0 | 0 |
+| 行列 | 0 | 0 | 0 |
+
+- Only four places in these texts are different, all in 注音. Three are better (for example 不適感你說 → 不是和你說), and one is worse (有天 → 那天).
+- **The pair to the next word is safe.** The four characters after a changed phrase have 8,260 correct characters before and 8,261 after, of 8,584. In the other methods they are equal.
+- **Words typed alone in 注音.** I converted all 130,282 key sequences of listed words with 2 to 4 characters. Five results are different. One word is a new error: 不識時務 gives 不是食物, with two key sequences. The other three were wrong before or have the same keys (翌年 and 一年).
+- I looked at the test texts two times. The first version was also inside the range of chance, but it changed 打錯號碼了 to 打錯好嗎了. I corrected rule 6 with the development texts and the word list, and then repeated the test.
+- These numbers come from the Python copy of the conversion rules. The new file had no test in DIME.
+
+### Places of the phrases
+
+"Same start" is the place in the list of words with the same first character.
+
+| Phrase | Score before | Score after | Place in all words | Same start |
+|---|---:|---:|---|---|
+| 不是 | -7.22 | -3.47 | 139,773 → 158 | 923 → 6 |
+| 他的 | -4.35 | -3.56 | 1,764 → 198 | 3 → 2 |
+| 還有 | -5.36 | -3.66 | 14,057 → 284 | 18 → 2 |
+| 都會 | -5.13 | -3.97 | 9,008 → 741 | 13 → 2 |
+| 很好 | -7.74 | -4.17 | 178,476 → 1,274 | 95 → 6 |
+| 你好 | -5.68 | -5.21 | 24,219 → 10,863 | 15 → 11 |
+| 就是 | -3.64 | -3.64 | 255 → 261 | 2 → 2 |
+| 部長 | -4.55 | -4.55 | 2,701 → 2,861 | 6 → 6 |
+| 委員 | -4.22 | -4.22 | 1,320 → 1,401 | 2 → 2 |
+| 那麼 | -3.31 | -3.31 | 89 → 90 | 1 → 1 |
+| 表示 | -2.94 | -2.94 | 18 → 18 | 1 → 1 |
+| 不少 | -3.67 | -3.67 | 295 → 303 | 7 → 8 |
+
+- **Parts of sentences get no higher score.** 是不, 的問題, 我不, 天都 and 日至 keep their scores. 的人 is not a row. 是不 goes from place 2 to 5 after 是.
+- I read the 100 phrases with the largest change. No part of a sentence is in the list. The weakest ones are 自今, 下同 and 項次, which are formal words. The list starts with 不是, 很好, 兩年, 環境部, 一年, 極大, 正是, 少用, 跟風 and 本局.
+- Rule 6 holds back some common phrases: 這個 gets -3.75 (the full score is -3.13), 那個 -4.19 (-3.50) and 好嗎 -4.10 (-3.49).
+- Rule 2 is careful. For example, 這是 keeps -4.36, because only 4 of its 997 places are at the end of a sentence. This can be one reason for 926 phrases here and 1,173 in the count of the other worker. I did not compare the two lists.
+
+### Associated phrases
+
+How often does the text continue with one of the first items of the list for the last character? Percent, with the change in points.
+
+| Text | First item | First 5 | First 10 |
+|---|---:|---:|---:|
+| News | 16.66 (+0.08 ± 0.03) | 33.57 (+0.18 ± 0.09) | 39.35 (+0.12 ± 0.11) |
+| MozTW | 14.78 (+0.16 ± 0.07) | 30.51 (+0.34 ± 0.13) | 37.04 (+0.31 ± 0.12) |
+| Tatoeba | 15.82 (+0.36 ± 0.08) | 29.70 (+0.79 ± 0.17) | 35.86 (+0.68 ± 0.15) |
+
+All nine changes are better, outside the range of chance.
+
+### A fault of the engine that remains
+
+In 注音, a phrase in the empty context matches also the rare readings of its characters, and the engine does not deduct for this. So the keys of 拖地 (ㄊㄨㄛ ㄉㄧˋ) give 他的, in the present model too. A correction in the engine can make rule 6 unnecessary. Then 這個 and 那個 can get their full scores. I did not test this.
+
+Repeat: `python scripts/evaluate_release_model.py --build F F-held J J-held`, then `--test --joined --size 40000`, then `python scripts/evaluate_joined_phrases.py`. The results are in `txt/language-model-joined-results.json`.
+
 ## The last build: two versions
 
 The candidate is now the version without the stories. The owner accepted the loss of 0.09 points for 注音 on News. The version without the words is now in `installer/lime.db`. The version with the words did not have a VM test.
