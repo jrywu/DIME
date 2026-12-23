@@ -860,44 +860,73 @@ inline size_t firstSegment(const Buffer& buffer)
 // SQLite 每次嘗試的上限是 30 毫秒，但 Windows 的計時精度會使實際時間更長。
 // 等滿 longestRead 後，在下次讀取成功前，每次讀取只嘗試一次。
 constexpr ULONGLONG longestRead = 250;
+// 送出文字以前的最後一次讀取可以等更久。更新詞庫時，量到的鎖定最長約 1.5 秒。
+// 視窗停止處理訊息 5 秒後，Windows 才會顯示沒有回應。
+constexpr ULONGLONG longestLastRead = 3000;
 inline std::atomic<bool>& patience() { static std::atomic<bool> value{true}; return value; }
-template<class Read> bool retryRead(Model& model, Read read)
+// 最後一次讀取也等滿時間後，資料庫可能被其他程式長時間鎖定。在下次讀取成功前，最後一次讀取改用 longestRead。
+inline std::atomic<bool>& lastPatience() { static std::atomic<bool> value{true}; return value; }
+// deadline 是最後一次讀取的期限，以 GetTickCount64 表示。先前的讀取失敗不會縮短這個期限。
+template<class Read> bool retryRead(Model& model, Read read, ULONGLONG deadline = 0)
 {
     auto& patient = patience();
     const ULONGLONG start = GetTickCount64();
     while (!read())
     {
-        if (!model || !patient) return false;
-        if (GetTickCount64() - start >= longestRead) { patient = false; return false; }
+        if (!model || (!deadline && !patient)) return false;
+        if (GetTickCount64() >= (deadline ? deadline : start + longestRead)) { patient = false; return false; }
         Sleep(1);
     }
     patient = true;
+    lastPatience() = true;
+    return true;
+}
+
+// 個人詞庫的檔案存在。沙箱使用安裝目錄的詞庫。
+inline bool databaseExists()
+{
+    bool legacy = false;
+    const Text dir = directory(L"LOCALAPPDATA");
+    const Text file = inAppContainer() ? installedDatabase() : dir.empty() ? dir : profileDatabase(dir,legacy);
+    return !file.empty() && GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// 每次組字都會開啟詞庫。詞庫鎖定時無法開啟，所以最後一次讀取在期限以前重新開啟。
+inline bool openModel(std::shared_ptr<Model>& model, ULONGLONG deadline = 0)
+{
+    while (!model || !*model)
+    {
+        model = std::make_shared<Model>();
+        if (*model) break;
+        if (GetTickCount64() >= deadline || !databaseExists()) return false;
+        Sleep(1);
+    }
     return true;
 }
 
 // 開始讀取，並記住這次組字使用的資料世代。確認選字後，學習紀錄只能寫入相同世代的詞庫。
-inline bool beginRead(Buffer& buffer, Model& model)
+inline bool beginRead(Buffer& buffer, Model& model, ULONGLONG deadline = 0)
 {
-    if (!retryRead(model,[&] { return model.beginRead(); })) return false;
+    if (!retryRead(model,[&] { return model.beginRead(); },deadline)) return false;
     if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
     return true;
 }
 
-inline void reconsider(Buffer& buffer)
+inline void reconsider(Buffer& buffer, ULONGLONG deadline = 0)
 {
     if (buffer.empty()) return;
     buffer.unread = true;
     try
     {
-        if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
+        openModel(buffer.model,deadline);
         auto& model = *buffer.model;
 #ifdef DIME_RUST_SESSION
         auto graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; })) return;
+        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; },deadline)) return;
         if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
 #else
-        if (!beginRead(buffer,model)) return;
+        if (!beginRead(buffer,model,deadline)) return;
         Model::Read readScope{model};
         auto graph = std::make_shared<Graph>();
         graph->build(model,buffer);
@@ -935,7 +964,7 @@ inline void rescore(Buffer& buffer)
 #endif
 
 template<class List>
-bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
+bool syncPhrases(Model& model, const Text& head, const List& items, bool custom, ULONGLONG deadline = 0)
 {
     Words words;
     std::set<Text> seen;
@@ -949,7 +978,7 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
                 if (seen.insert(suffix).second) words.push_back(suffix);
             }
         }
-    return retryRead(model,[&] { return model.sync(head,words); });
+    return retryRead(model,[&] { return model.sync(head,words); },deadline);
 }
 
 #ifndef DIME_RUST_SELECTION

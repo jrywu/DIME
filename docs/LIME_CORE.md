@@ -220,8 +220,8 @@ A common database has `user_version` 105 and the value 3 for `ngram_schema` in `
 
 1. The installer supplies a common database. A new user gets a copy of it. [LIME_DB_SEED.md](LIME_DB_SEED.md) lists its content.
 2. When the user activates DIME, `Smart::upgradeDatabase` starts `lime_model_upgrade` on a thread of the thread pool. This occurs one time in each process, after the import of the Dayi table. The key thread does not wait.
-3. The upgrade adds the LIME tables in one transaction. It keeps the model rows, the learning, the phrases of the user, and the Dayi table. Thus the candidates and their order stay the same.
-4. If the upgrade fails, the v3 database does not change and stays usable. The next process tries again.
+3. The upgrade adds the LIME tables in many short transactions. The number in `user_version` stays 3 until the last one. After a stop, the next process continues. The upgrade keeps the model rows, the learning, the phrases of the user, and the Dayi table. Thus the candidates and their order stay the same.
+4. If the upgrade fails, the v3 database stays usable. The next process tries again.
 5. A process with an open database can continue to read and to learn during the upgrade.
 
 DIME does not upgrade a database in an AppContainer process or with the name `Phrase.db`.
@@ -230,7 +230,7 @@ DIME does not upgrade a database in an AppContainer process or with the name `Ph
 
 - The learned words, the phrases of the user, and the order of an import stay. The result is the same as a new database with the data of the user.
 - The work has many short transactions. It took 6 to 13 seconds in the test VM, and more time with a busy disk. DIME types and learns during this time. After a stop, the next process continues.
-- A commit can lock the database for a short time. `Smart::retryRead` then tries a read again for 250 ms, so the candidates keep their usual order. If the lock stays, DIME uses the order of the table for this key. The next successful read corrects the text. If the last read failed, DIME also reads one time more before it sends the text (Enter, punctuation, or a change of the focus).
+- A commit can lock the database for a short time. `Smart::retryRead` then tries a read again for 250 ms, so the candidates keep their usual order. If the lock stays, DIME uses the order of the table for this key. The next successful read corrects the text. If the last read failed, DIME reads again before it sends the text (Enter, punctuation, or a change of the focus). This read has its own limit of 3 seconds, also after earlier failures, because the sent text cannot change later. If the database is still locked after this time, DIME sends the visible text. Then the limit is 250 ms until the next successful read, so a program that keeps the lock cannot stop each Enter for 3 seconds. In the 二碼模式, DIME does not learn a text without a successful read.
 - A backup or a restore waits 20 seconds for a replacement in another process. Then it reports `updating`, and the user must try again after one minute.
 - SQLite writes zeros over the old supplied rows. A backup also has no old text, because `VACUUM` makes a new copy. A safety backup or a backup from before the replacement keeps the old model.
 - After each write, the pause is two times as long as the write. So the keys can read on a slow disk, but the work can need some minutes.

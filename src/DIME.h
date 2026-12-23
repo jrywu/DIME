@@ -190,7 +190,7 @@ public:
     HRESULT _HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing = false);
     HRESULT _RenderSmart(TfEditCookie ec, ITfContext* context, const CStringRange* reading = nullptr);
     HRESULT _RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal = false);
-    bool _SyncSmartPhrases();
+    bool _SyncSmartPhrases(ULONGLONG deadline = 0);
     bool _ReadAgain();
     HRESULT _ShiftSmart(TfEditCookie ec, ITfContext* context);
     HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);

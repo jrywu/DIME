@@ -176,33 +176,34 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
 }
 
 // 把自訂詞庫中，可以接在最後一個字前面的詞寫入詞庫。
-bool CDIME::_SyncSmartPhrases()
+bool CDIME::_SyncSmartPhrases(ULONGLONG deadline)
 {
     if (_smart.empty() || !_pCompositionProcessorEngine) return true;
     try
     {
         const auto head = Smart::tail(_smart.before + _smart.text(_smart.units.size() - 1), 1);
-        if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-        if (!*_smart.model) return false;
+        if (!Smart::openModel(_smart.model, deadline)) return false;
         if (head.empty()) return true;
         CStringRange key;
         CDIMEArray<CCandidateListItem> phrases;
         _pCompositionProcessorEngine->GetCandidateStringInConverted(key.Set(head.c_str(), head.size()), &phrases, true);
-        return Smart::syncPhrases(*_smart.model, head, phrases, _pCompositionProcessorEngine->HasCustomPhrases());
+        return Smart::syncPhrases(*_smart.model, head, phrases, _pCompositionProcessorEngine->HasCustomPhrases(), deadline);
     }
     catch (...) { return false; }
 }
 
-// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。每個步驟只嘗試一次，避免使用者等待。
+// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。所有步驟共用一個期限，比一般按鍵的期限長。
 // 傳回 true 表示文字已改變。
 bool CDIME::_ReadAgain()
 {
     if (!_smart.unread || _smart.empty() || _IsSecureMode()) return false;
     const auto text = _smart.text();
-    Smart::patience() = false;
-    if (!_SyncSmartPhrases()) return false;
-    Smart::patience() = false;
-    Smart::reconsider(_smart);
+    const ULONGLONG deadline = GetTickCount64() + (Smart::lastPatience() ? Smart::longestLastRead : Smart::longestRead);
+    const bool synced = _SyncSmartPhrases(deadline);
+    // 期限已過時，仍會再讀一次。其他程式正在寫入時，可以讀取，但不能同步自訂詞庫。
+    Smart::reconsider(_smart, deadline);
+    if (_smart.unread) Smart::lastPatience() = false;
+    if (!synced) _smart.unread = true;
     return _smart.text() != text;
 }
 
@@ -237,7 +238,8 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
 #ifdef DIME_TWO_CODE
-        if (_smart.twoKey && _smart.sent)
+        // 沒有讀到詞庫時，文字依碼表順序選字，不能當作使用者認可的結果。
+        if (_smart.twoKey && _smart.sent && !_smart.unread)
             for (auto& pair : Smart::contextChoices(_smart,Smart::Learning::Sent)) pairs.push_back(std::move(pair));
 #endif
     }

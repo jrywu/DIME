@@ -2142,19 +2142,35 @@ namespace DIMEIntegratedTests
                 ime->_CommitSmart(1, &host, L'！');
                 check(host.text.size() == 3 && host.text[0] == L'添' && host.text[2] == L'！', L"the choice of the user stays");
 
-                // The database stays locked. The commit makes one attempt and sends the visible text.
+                const auto commit = [&] {
+                    const ULONGLONG begin = GetTickCount64();
+                    ime->_CommitSmart(1, &host);
+                    const ULONGLONG time = GetTickCount64() - begin;
+                    Logger::WriteMessage((L"locked commit ms=" + std::to_wstring(time) + L"\n").c_str());
+                    return time;
+                };
+                // The replacement of the model can lock the database for longer than a key waits. The commit waits for
+                // the end of this lock, also after earlier failures.
                 start(false);
-                Smart::patience() = true;
-                LARGE_INTEGER begin, end, frequency;
-                QueryPerformanceFrequency(&frequency);
-                QueryPerformanceCounter(&begin);
-                ime->_CommitSmart(1, &host);
-                QueryPerformanceCounter(&end);
-                const auto time = (end.QuadPart - begin.QuadPart) * 1000 / frequency.QuadPart;
+                Smart::patience() = false;
+                bool unlocked = false;
+                std::thread other_process([&] { Sleep(1600); unlocked = run("COMMIT"); });
+                commit();
+                other_process.join();
+                check(unlocked && host.text == L"天氣" && !buffer.unread, L"the commit waits for the end of the lock");
+
+                // Another program keeps the lock. The commit has a limit, and the next commit has a shorter one.
+                start(false);
+                const ULONGLONG first = commit();
                 check(host.text == L"添器" && buffer.unread, L"the visible text stays");
-                check(time < 350, (L"one attempt: " + std::to_wstring(time) + L" ms").c_str());
-                Logger::WriteMessage((L"locked commit ms=" + std::to_wstring(time) + L"\n").c_str());
+                check(first >= Smart::longestLastRead && first < 5000, (L"the first limit: " + std::to_wstring(first) + L" ms").c_str());
+                const ULONGLONG second = commit();
+                check(host.text == L"添器" && buffer.unread && second < 1200, (L"the second limit: " + std::to_wstring(second) + L" ms").c_str());
                 check(run("COMMIT"), L"unlock");
+                ime->_ReadAgain();
+                check(!buffer.unread && Smart::lastPatience(), L"a successful read restores the limit");
+                buffer.unread = true;
+                buffer.units[0].selected = buffer.units[1].selected = 0;
 
                 // The release of the first segment needs the visible text. A changed text goes out completely.
                 check(ime->_ShiftSmart(1, &host) == S_FALSE && !host.shifts && buffer.text() == L"天氣", L"the complete text goes out");
@@ -2162,7 +2178,7 @@ namespace DIMEIntegratedTests
                 buffer = {};
                 api.close(other);
             }
-            Smart::patience() = true;
+            Smart::patience() = Smart::lastPatience() = true;
             CConfig::SetDoHanConvert(convert);
             DeleteFileW(file.c_str());
             Assert::IsTrue(failures.empty(), failures.c_str());

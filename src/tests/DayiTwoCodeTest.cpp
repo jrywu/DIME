@@ -1894,6 +1894,56 @@ namespace DIMEIntegratedTests
             }
         }
 
+        // Another process locks the database. The text has the order of the table, so DIME must not learn it.
+        TEST_METHOD(UnreadTextIsNotLearned)
+        {
+            Host host;
+            const auto lock = [](const char* sql) {
+                static Smart::Sql api;
+                static sqlite3* db = nullptr;
+                if (!db) Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                Assert::AreEqual(SQLITE_OK, api.exec(db, sql, nullptr, nullptr, nullptr));
+                if (strcmp(sql, "COMMIT") == 0) { api.close(db); db = nullptr; }
+            };
+            host.Type(L"at");
+            lock("BEGIN EXCLUSIVE");
+            host.Type(L"lg");
+            const bool unread = host.ime->_smart.unread;
+            host.Press(VK_RETURN);
+            lock("COMMIT");
+            const auto rows = Rows();
+            Smart::patience() = Smart::lastPatience() = true;
+            Assert::IsTrue(unread);
+            Assert::AreEqual(size_t(2), host.store.text.size());
+            Assert::IsTrue(rows.empty(), rows.empty() ? L"" : rows[0].c_str());
+            // The same text after a successful read
+            host.Clear();
+            host.Type(L"atlg");
+            host.Press(VK_RETURN);
+            Assert::IsFalse(Rows().empty());
+        }
+
+        // The user opens a composition while the database is locked. DIME opens the database again before it sends the text.
+        TEST_METHOD(LockedStartReadsBeforeTheTextIsSent)
+        {
+            Host host;
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+            const auto run = [&](const char* sql) { return api.exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK; };
+            const bool locked = run("BEGIN EXCLUSIVE");
+            host.Type(L"atlg");
+            const bool unread = host.ime->_smart.unread;
+            bool unlocked = false;
+            std::thread other([&] { Sleep(2000); unlocked = run("COMMIT"); });
+            host.Press(VK_RETURN);
+            other.join();
+            api.close(db);
+            Rows();
+            Assert::IsTrue(locked && unread && unlocked);
+            Same(L"你好", host.store.text);
+        }
+
         // 智慧選字 uses a phrase that the user selected in 二碼模式. It does not use sent text.
         TEST_METHOD(SelectedPhraseIsForAllModes)
         {
