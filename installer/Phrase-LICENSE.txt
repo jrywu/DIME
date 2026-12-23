@@ -14,6 +14,12 @@ MozTW 及貢獻者，繁體中文例句，CC0 1.0
 https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW
 https://creativecommons.org/publicdomain/zero/1.0/
 
+Tatoeba 及貢獻者，華語例句，CC BY 2.0 FR
+https://tatoeba.org/zh-tw/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+例句作者名單：https://github.com/jrywu/DIME/blob/master/docs/TATOEBA_CONTRIBUTORS.txt
+DIME 只取用繁體例句的一部分，斷詞後統計相鄰詞次數。詞庫不含完整例句。
+
 下列數位發展部資料，CC0 1.0
 https://creativecommons.org/publicdomain/zero/1.0/
 數位發展部，2026，數位發展部新聞發布

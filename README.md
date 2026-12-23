@@ -831,7 +831,7 @@ c	3v
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
 
-智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
+智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
 
 DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。本專案修改了這張照片：調整硬幣的色調與光影、重製硬幣邊緣，並加上印有 DIME 的藍色鍵帽。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
 
