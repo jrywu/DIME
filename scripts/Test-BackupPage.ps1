@@ -5,12 +5,14 @@ Notes:   Build DIMESettings with DimeRustSession=true.
          The program runs with a temporary USERPROFILE, so it does not read or write the real DIME profile.
          The script stops the process instead of closing it, so the saved window position does not change.
          The script tests a temporary copy with a different single-instance name. Thus an open settings window stays as it is.
+         -Lime takes backup files of LIME. The script restores each one and captures the question and the result.
          Do not use the keyboard or the mouse in the test window.
 #>
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Seed,
-    [Parameter(Mandatory)][string]$OutDir
+    [Parameter(Mandatory)][string]$OutDir,
+    [string[]]$Lime = @()
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -211,8 +213,23 @@ try {
     Assert-That ((Get-Item "$roaming\DayiConfig.ini").LastWriteTimeUtc -gt $written) 'a later change writes the settings'
     Assert-That ((Get-Value dayi FontSize) -eq '22') 'a later change keeps the restored settings'
 
-    # A file that is not a backup.
     Open-Page 6
+    $number = 0
+    foreach ($file in $Lime) {
+        $number++
+        Push-Button 401
+        Select-File (Resolve-Path $file).Path
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message "8-lime-$number-question.png"
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message "8-lime-$number-result.png"
+        Close-Message $message 0
+        Assert-That ((Get-Value dayi FontSize) -eq '22') 'the restore of a LIME backup keeps the settings'
+        Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+    }
+
+    # A file that is not a backup.
     $bad = "$profileDir\bad.limedb"; Set-Content $bad 'not a backup'
     Push-Button 401
     Select-File $bad

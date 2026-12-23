@@ -41,7 +41,10 @@ static bool key(const std::shared_ptr<Model>& model, Buffer& text, const Syllabl
     if (!model->beginRead()) return false;
     Model::Read scope{*model};
     if (text.dataGeneration < 0) text.dataGeneration = model->generation();
-    revise(*model,text,next.words,{},next.key);
+    Unit unit{next.words};
+    unit.key = next.key;
+    unit.selected = revise(*model,text,unit.words,{},unit.key);
+    text.append(std::move(unit));
     options(text,*model);
     return !text.empty() && bool(*model);
 }

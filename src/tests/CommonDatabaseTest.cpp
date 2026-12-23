@@ -119,7 +119,7 @@ namespace DIMEUnitTests
                     db.run("DROP TABLE [" + std::string(names.begin() + start, names.begin() + end) + "]");
                 db.run("DELETE FROM metadata WHERE key IN('ngram_schema','ngram_data','related_rows');"
                     "INSERT OR REPLACE INTO metadata VALUES('generation','4');"
-                    u8"INSERT INTO ngram VALUES('@#d/a #d/b','甲乙',NULL,3,1),('#d/a:甲','@#d/b:丙',NULL,2,NULL),"
+                    u8"INSERT OR REPLACE INTO ngram VALUES('@#d/a #d/b','甲乙',NULL,3,1),('#d/a:甲','@#d/b:丙',NULL,2,NULL),"
                     u8"('@ru83 u3','甲乙',NULL,0,-2),('','甲乙丙',NULL,5,NULL);"
                     u8"UPDATE ngram SET userscore=9 WHERE context='' AND word IN('天氣','世界');"
                     "PRAGMA user_version=3;COMMIT");
@@ -143,7 +143,14 @@ namespace DIMEUnitTests
             for (const auto& sentence : sentences)
             {
                 Smart::Buffer text;
-                for (const auto& words : sentence) { Smart::revise(model, text, words, {}, L"#d/x"); result += text.text() + L"\n"; }
+                for (const auto& words : sentence)
+                {
+                    Smart::Unit unit{ words };
+                    unit.key = L"#d/x";
+                    unit.selected = Smart::revise(model, text, words, {}, unit.key);
+                    text.append(std::move(unit));
+                    result += text.text() + L"\n";
+                }
                 for (text.cursor = 0; text.cursor < text.units.size(); ++text.cursor)
                 {
                     Smart::options(text, model);
@@ -270,6 +277,8 @@ namespace DIMEUnitTests
             profile.version3();
             Smart::Pending job;
             job.words = { L"延後學習" };
+#ifdef DIME_RUST_STORE
+            // The C++ core does not use generations.
             job.generation = 3;
             LARGE_INTEGER start;
             QueryPerformanceCounter(&start);
@@ -277,6 +286,7 @@ namespace DIMEUnitTests
             // A different generation needs no second try.
             const double time = milliseconds(start);
             Assert::IsTrue(time < 500, std::to_wstring(time).c_str());
+#endif
             job.generation = 4;
             Connection db(profile.lime());
             db.run("BEGIN EXCLUSIVE");

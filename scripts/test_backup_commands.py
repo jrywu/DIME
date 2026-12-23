@@ -5,6 +5,9 @@ stand for two computers. The script does not read or write the profile of the si
 
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Then run
     python scripts/test_backup_commands.py [--exe src/Release/DIMESettings.exe] [--seed installer/lime.db]
+        [--old-table <the first version of installer/Array-Ext-B.cin>]
+
+Without --old-table, the script gets this file from Git.
 
 The script tests a copy with a different single-instance name. Thus an open settings window of the
 user stays as it is. The script needs only the Python standard library. It takes some seconds. It deletes its
@@ -111,6 +114,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
     parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
+    parser.add_argument("--old-table", type=pathlib.Path)
     options = parser.parse_args()
     root = pathlib.Path(tempfile.mkdtemp(prefix="DIME 備份測試 "))
     try:
@@ -122,14 +126,23 @@ def main():
             check(f"the program shows: {text}", code.count(text.encode("utf-16-le")) == count, code.count(text.encode("utf-16-le")))
         exe = root / "DIMESettings.exe"
         exe.write_bytes(code.replace(name, TEST_INSTANCE.encode("utf-16-le")))
-        test(root, exe, options.seed)
+        test(root, exe, options.seed, options.old_table)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"Failures: {failures}")
     sys.exit(failures)
 
 
-def test(root, exe, seed):
+def first_table():
+    """The first version of installer/Array-Ext-B.cin."""
+    def git(*arguments):
+        return subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, check=True).stdout
+
+    first = git("log", "--format=%H", "--reverse", "--", "installer/Array-Ext-B.cin").decode().split()[0]
+    return git("show", f"{first}:installer/Array-Ext-B.cin")
+
+
+def test(root, exe, seed, old_table=None):
     a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
     for computer in (a, b):
         shutil.copy(seed, computer.local / "lime.db")
@@ -158,10 +171,7 @@ def test(root, exe, seed):
     (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
     shutil.copy(ROOT / "installer/Array.cin", a.roaming)
-    first = subprocess.run(["git", "-C", str(ROOT), "log", "--format=%H", "--reverse", "--", "installer/Array-Ext-B.cin"],
-                           capture_output=True, text=True, check=True).stdout.split()[0]
-    (a.roaming / "Array-Ext-B.cin").write_bytes(subprocess.run(
-        ["git", "-C", str(ROOT), "show", f"{first}:installer/Array-Ext-B.cin"], capture_output=True, check=True).stdout)
+    (a.roaming / "Array-Ext-B.cin").write_bytes(old_table.read_bytes() if old_table else first_table())
     (a.roaming / "TableTextServiceDaYi.txt").write_text("not a user file")
     (a.roaming / "Dayi-Big5.cin").write_text("not a user file")
     (a.roaming / "debug.log").write_text("not a user file")
