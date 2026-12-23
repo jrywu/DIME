@@ -1,0 +1,473 @@
+"""Test the common database of DIME and LIME with the programs of DIME.
+
+Purpose: check the start with the new lime.db, the upgrade of an earlier profile while other processes type, the
+restore of LIME backups, and the round trip from DIME to LIME and back. Temporary folders stand for the computers
+and the phones. The script does not read or write the profile of the signed-in user.
+
+Use: build DIMESettings Release|Win32 with DimeRustSession=true. Run scripts/build_common_database_test.ps1 for
+the two test programs. Then run
+    python scripts/test_common_database.py --tools <folder> [--exe src/Release/DIMESettings.exe]
+        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade restore trip states measure]
+
+The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
+this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
+process. The script needs only the Python standard library. The exit code is the number of failed checks.
+"""
+import argparse
+import ctypes
+import json
+import os
+import pathlib
+import shutil
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+import test_backup_commands as commands
+from test_backup_commands import ROOT, Computer, check, items
+
+# The LIME tables that DIME fills from its own source. The table of LIME gets the second name.
+KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi"}
+ANDROID = ("databases/lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
+OLD_ANDROID = ("/databases/lime.db", "/shared_prefs.bak", "preferences/lime_prefs.json")
+IOS = ("lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
+LEARNED = "SELECT context,word,basescore,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL OR basescore IS NULL ORDER BY 1,2"
+SCHEMA = ROOT / "src/rust/src/common/schema.sql"
+
+
+def sql(path, *statements):
+    db = sqlite3.connect(path)
+    for statement in statements:
+        db.execute(statement)
+    db.commit()
+    db.close()
+
+
+def rows(path, query):
+    db = sqlite3.connect(path)
+    result = db.execute(query).fetchall()
+    db.close()
+    return result
+
+
+def one(path, query):
+    return rows(path, query)[0][0]
+
+
+def version3(seed, target, learned=True):
+    """Write the database of an earlier DIME: the seed without the LIME tables, and data of the user."""
+    shutil.copyfile(seed, target)
+    db = sqlite3.connect(target)
+    db.execute("DROP TABLE IF EXISTS emoji_fts")
+    for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN('ngram','metadata') "
+                              "AND name NOT LIKE 'sqlite_%'").fetchall():
+        db.execute(f"DROP TABLE [{name}]")
+    db.execute("DELETE FROM metadata WHERE key IN('ngram_schema','ngram_data','related_rows')")
+    if learned:
+        db.execute("INSERT OR REPLACE INTO metadata VALUES('generation','4')")
+        db.executemany("INSERT INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?)", [
+            ("@#d/a #d/b", "甲乙", 3, 1), ("#d/a:甲", "@#d/b:丙", 2, None), ("@ru83 u3", "甲乙", 0, -2),
+            ("", "自訂的詞", 5, None), ("@wu0:天", "@fu4:器", 4, None)])
+        db.execute("UPDATE ngram SET userscore=9 WHERE context='' AND word IN('天氣','世界','輸入法')")
+        db.execute("CREATE TABLE dayi(_id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, word TEXT)")
+        db.executemany("INSERT INTO dayi(code,word) VALUES(?,?)", [("a", "日"), ("b", "月")])
+        db.execute("CREATE TABLE im(_id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT, title TEXT, desc TEXT)")
+        db.executemany("INSERT INTO im(code,title,desc) VALUES('dayi',?,?)",
+                       [("native", "2"), ("amount", "2"), ("version", "dime-dayi-2-test")])
+    db.execute("PRAGMA user_version=3")
+    db.commit()
+    db.execute("VACUUM")
+    db.close()
+
+
+def lime(path):
+    """Write the database of a released LIME with learning."""
+    db = sqlite3.connect(path)
+    db.executescript(SCHEMA.read_text(encoding="utf-8-sig"))
+    db.executescript("""PRAGMA user_version=105;
+        INSERT INTO phonetic(code,word,score) VALUES('su3cl3','你好',5),('su3','你',9);
+        INSERT INTO im(code,title,desc) VALUES('phonetic','version','p1'),('custom','name','我的碼表');
+        INSERT INTO cj(code,word,score) VALUES('a','日',4),('xx','日',2);
+        INSERT INTO dayi(code,word,score) VALUES('1f','詩',3);
+        INSERT INTO custom(code,word,score) VALUES('q','自建',1);
+        INSERT INTO related(pword,cword,score) VALUES('你','好',6);""")
+    db.close()
+
+
+def write(path, *entries):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as file:
+        for name, data in entries:
+            info = zipfile.ZipInfo("x", (2026, 1, 2, 3, 4, 6))
+            info.filename, info.compress_type = name, zipfile.ZIP_DEFLATED
+            file.writestr(info, data)
+
+
+class Text(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_char_p), ("size", ctypes.c_size_t)]
+
+
+class Result(ctypes.Structure):
+    _fields_ = [("code", ctypes.c_int32), ("sqlite", ctypes.c_int32)]
+
+
+REPORT = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, Text, ctypes.c_uint64,
+                          ctypes.c_uint64, ctypes.c_uint64, Text)
+
+
+class Phone:
+    """The next release of LIME. It calls the same functions as LIME on Android and iOS."""
+
+    def __init__(self, root, name, tools, database=None):
+        self.home = root / name
+        (self.home / "temp").mkdir(parents=True)
+        self.database, self.learning = self.home / "lime.db", self.home / "learning.sqlite"
+        if database:
+            shutil.copyfile(database, self.database)
+        else:
+            lime(self.database)
+        self.core = ctypes.CDLL(str(tools / "lime_core.dll"))
+
+    def call(self, name, *paths):
+        lines = []
+
+        def report(_, part, status, item, added, changed, skipped, detail):
+            text = [ctypes.string_at(t.data, t.size).decode() if t.size else "" for t in (item, detail)]
+            lines.append((part, status, text[0], text[1]))
+
+        def text(value):
+            data = str(value).encode()
+            return Text(data, len(data))
+
+        function = getattr(self.core, name)
+        function.restype = Result
+        function.argtypes = [Text] * len(paths) + [ctypes.c_void_p, REPORT, ctypes.c_void_p]
+        result = function(*map(text, paths), None, REPORT(report), None)
+        return result.code, lines
+
+    def convert(self):
+        return self.call("lime_convert_files", self.database, self.learning)
+
+    def merge(self, package):
+        return self.call("lime_merge_files", self.database, self.learning, package, self.home / "temp")
+
+    def backup(self, package):
+        settings = self.home / "lime_prefs.json"
+        settings.write_text("{}")
+        return self.call("lime_package_write", self.database, self.learning, settings, package)
+
+
+class Client:
+    """typing_client.exe with the folders of one computer."""
+
+    def __init__(self, computer, tools, name="typing_client.exe"):
+        self.path = tools / name
+        self.environment = dict(os.environ, LOCALAPPDATA=str(computer.local.parent),
+                                ProgramW6432=str(computer.programs), ProgramFiles=str(computer.programs))
+
+    def start(self, *arguments):
+        return subprocess.Popen([str(self.path), *map(str, arguments)], env=self.environment, stdout=subprocess.PIPE)
+
+    def json(self, *arguments):
+        return json.loads(self.start(*arguments).communicate(timeout=60)[0])
+
+    def trace(self):
+        return self.start("trace").communicate(timeout=60)[0].decode()
+
+
+def group_upgrade(root, options):
+    seed = options.seed
+    # The first start of a new user.
+    new = Computer(root, "新電腦", options.exe)
+    client = Client(new, options.tools)
+    first = client.json("start")
+    live = new.local / "lime.db"
+    check("the first start copies the new database", first["good"] == 1 and first["result"] in (-1, 1)
+          and one(live, "PRAGMA user_version") == 105 and one(live, "SELECT count(*) FROM cj") > 100000, first)
+    check("the first start has no Dayi rows", one(live, "SELECT count(*) FROM dayi") == 0)
+
+    # An earlier profile. Two processes type during the upgrade.
+    old = Computer(root, "舊電腦", options.exe)
+    live = old.local / "lime.db"
+    version3(seed, live)
+    client = Client(old, options.tools)
+    trace, learned = client.trace(), rows(live, LEARNED)
+    table = rows(live, "SELECT code,word FROM dayi ORDER BY _id")
+    check("the trace has candidates", len(trace) > 2000 and "天氣" in trace, trace[:200])
+    typing = [client.start("type", 4) for _ in range(2)]
+    time.sleep(1)
+    result = client.json("start")
+    done = [json.loads(process.communicate(timeout=60)[0]) for process in typing]
+    check("the upgrade is successful while two processes type", result["result"] == 2 and result["good"] == 1, result)
+    check("the start does not wait for the upgrade", result["call"] < 20 and result["key"] < 200, result)
+    check("no key failed during the upgrade", all(d["failed"] == 0 and d["keys"] > 500 for d in done), done)
+    print("INFO keys during the upgrade", json.dumps(done), "upgrade", json.dumps(result))
+    check("no learned word is lost", one(live, "SELECT userscore FROM ngram WHERE word='打字測試'") == sum(d["learned"] for d in done), done)
+    check("the database is a common database", one(live, "PRAGMA user_version") == 105
+          and one(live, "SELECT value FROM metadata WHERE key='ngram_schema'") == "3" and one(live, "PRAGMA quick_check") == "ok")
+    check("the learning and the phrases are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試"] == learned)
+    check("the Dayi table is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == table
+          and one(live, "SELECT desc FROM im WHERE code='dayi' AND title='version'") == "dime-dayi-2-test")
+    check("the candidates and their order are the same", client.trace() == trace)
+    check("the next start has nothing to do", client.json("start")["result"] == 1)
+
+    # A failure. The next start tries again.
+    version3(seed, live)
+    lock = sqlite3.connect(live)
+    lock.execute("BEGIN IMMEDIATE")
+    result = client.json("start")
+    lock.execute("ROLLBACK")
+    lock.close()
+    check("a locked database stops the upgrade only", result["result"] == 0 and result["good"] == 1 and result["key"] < 200, result)
+    check("the old database is the same and usable", one(live, "PRAGMA user_version") == 3
+          and rows(live, LEARNED) == learned and client.trace() == trace)
+    check("the next start tries again", client.json("start")["result"] == 2 and client.trace() == trace)
+
+
+def group_restore(root, options):
+    for number, (name, names) in enumerate((("Android", ANDROID), ("old Android", OLD_ANDROID), ("iOS", IOS))):
+        a = Computer(root, f"電腦 {number}", options.exe)
+        live = a.local / "lime.db"
+        # The first computer has an earlier profile. The restore upgrades it.
+        if number:
+            shutil.copyfile(options.seed, live)
+            sql(live, "INSERT INTO ngram(context,word,userscore) VALUES('','自訂的詞',5)",
+                "INSERT INTO dayi(code,word) VALUES('a','日'),('b','月')")
+        else:
+            version3(options.seed, live)
+        supplied = one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")
+        source = root / f"lime-{number}.db"
+        lime(source)
+        package = root / f"backup-{number}.zip"
+        write(package, (names[0], source.read_bytes()), (names[1], b"old settings"), (names[2], b"{}"))
+        a.run("--mode", "dayi", "--set", "FontSize", 33)
+        generation = a.generation()
+        code, report = a.json("--restore", package)
+        check(f"{name}: restore", code == 0 and report["result"] == "ok", report)
+        check(f"{name}: the learning of both is there",
+              rows(live, "SELECT word,userscore FROM ngram WHERE context='' AND word IN('自訂的詞','你好') ORDER BY 1") ==
+              [("你好", 5), ("自訂的詞", 5)] and rows(live, "SELECT userscore FROM ngram WHERE context='你' AND word='好'") == [(6,)])
+        check(f"{name}: the tables of LIME stay under their own names",
+              all(rows(live, f"SELECT code,word,score FROM {new} ORDER BY _id") == rows(source, f"SELECT code,word,score FROM {old} ORDER BY _id")
+                  for old, new in KEPT.items() if old != "cj5") and rows(live, "SELECT code,word FROM custom") == [("q", "自建")])
+        check(f"{name}: the Dayi table of DIME is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")])
+        check(f"{name}: the supplied rows are the same",
+              supplied == (one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")))
+        check(f"{name}: the settings stay", b"FontSize=33" in a.settings("dayi"))
+        check(f"{name}: the open applications keep their generation", a.generation() == generation)
+        check(f"{name}: the report has a line for each table", {"ngram", "cj", "dayi", "phonetic", "custom", "related"} <= set(items(report, "rows", "done")), report)
+        message = report["message"]
+        check(f"{name}: the message is a complete result", "已併入 LIME 的資料" in message and "只還原了一部分" not in message
+              and "=" not in message.replace("BeforeRestore", ""), message)
+        if not number:
+            print("INFO message:", message)
+        # A second restore changes nothing.
+        before = a.database()
+        code, report = a.json("--restore", package)
+        check(f"{name}: a second restore changes no row", code == 0 and a.database() == before, report)
+        # A backup of DIME has these tables too.
+        copy, b = root / f"dime-{number}.limedb", Computer(root, f"別的電腦 {number}", options.exe)
+        code, report = a.json("--backup", copy)
+        check(f"{name}: backup of DIME", code == 0, report)
+        code, report = b.json("--restore", copy)
+        check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.database() == a.database(), report)
+
+
+def group_trip(root, options):
+    """DIME, the next LIME, and DIME."""
+    a, b = Computer(root, "電腦 A", options.exe), Computer(root, "電腦 B", options.exe)
+    live = a.local / "lime.db"
+    shutil.copyfile(options.seed, live)
+    db = sqlite3.connect(live)
+    db.executemany("INSERT INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?)", [
+        ("", "往返的詞", 7, None), ("@ru83 u3", "甲乙", 0, 1), ("@#d/a #d/b", "丙丁", 2, -1), ("@#e/a #e/b", "二碼", 0, -3)])
+    db.executemany("INSERT INTO dayi(code,word) VALUES(?,?)", [("a", "日"), ("b", "月")])
+    db.executemany("INSERT INTO im(code,title,desc) VALUES('dayi',?,?)", [("native", "2"), ("amount", "2"), ("version", "dime-dayi-2-test")])
+    db.commit()
+    db.close()
+    first, second, third = (root / f"{n}.limedb" for n in ("from-dime", "from-lime", "again"))
+    code, report = a.json("--backup", first)
+    check("trip: backup of DIME", code == 0, report)
+    phone = Phone(root, "電話", options.tools)
+    code, lines = phone.merge(first)
+    check("trip: LIME merges the backup of DIME", code == 0 and not [l for l in lines if l[1] == 1], (code, lines))
+    print("INFO report of LIME:", lines)
+    wanted = [("", "你好", 5, None), ("", "往返的詞", 7, None), ("@#d/a #d/b", "丙丁", 2, -1), ("@#e/a #e/b", "二碼", 0, -3), ("@ru83 u3", "甲乙", 0, 1)]
+    query = "SELECT context,word,userscore,customorder FROM ngram WHERE (userscore>0 AND context='') OR customorder IS NOT NULL ORDER BY 1,2"
+
+    def same(path):
+        # The order number of an added phrase can change.
+        return [r[:3] + (r[3] and min(r[3], 1),) for r in rows(path, query)] == wanted
+
+    check("trip: LIME has the learning of both", same(phone.learning), rows(phone.learning, query))
+    check("trip: the Windows Dayi table does not go to LIME", rows(phone.database, "SELECT code,word FROM dayi") == [("1f", "詩")])
+    code, lines = phone.backup(second)
+    check("trip: backup of LIME", code == 0, (code, lines))
+    with zipfile.ZipFile(second) as file:
+        check("trip: the backup of LIME has its format", {"databases/lime.db", "databases/learning.sqlite", "manifest.json"} <= set(file.namelist()), file.namelist())
+    for name, computer in (("the first computer", a), ("a new computer", b)):
+        if computer is b:
+            shutil.copyfile(options.seed, b.local / "lime.db")
+        code, report = computer.json("--restore", second)
+        check(f"trip: {name} restores the backup of LIME", code == 0 and report["result"] in ("ok", "partial"), report)
+        print("INFO", name, json.dumps([i for i in report["items"] if i["part"] == "rows"], ensure_ascii=False))
+        check(f"trip: {name} has the learning of both", same(computer.local / "lime.db"), rows(computer.local / "lime.db", query))
+    check("trip: the first computer has its Dayi table", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")]
+          and rows(live, "SELECT code,word FROM lime_dayi") == [("1f", "詩")])
+    before = a.database()
+    a.json("--backup", third)
+    phone.merge(third)
+    phone.backup(second := root / "from-lime-2.limedb")
+    code, report = a.json("--restore", second)
+    check("trip: a second trip changes no row of DIME", code == 0 and a.database() == before, report)
+    check("trip: LIME still has the learning of both", same(phone.learning))
+
+
+def group_states(root, options):
+    """The states of the report: partial, repaired, interrupted, read-only, and refused files."""
+    a = Computer(root, "電腦", options.exe)
+    live = a.local / "lime.db"
+    shutil.copyfile(options.seed, live)
+    source, package = root / "lime.db", root / "backup.zip"
+    lime(source)
+    # This computer has a different table for 自建.
+    sql(live, "INSERT INTO custom(code,word,score) VALUES('w','別的',2)", "INSERT INTO im(code,title,desc) VALUES('custom','name','別的碼表')")
+    sql(source, "UPDATE custom SET score=0 WHERE code='q'", "INSERT INTO custom(code,word,score) VALUES('r','第二',0)")
+    write(package, (ANDROID[0], source.read_bytes()))
+    code, report = a.json("--restore", package)
+    check("a partial restore has the exit code 0", code == 0 and report["result"] in ("ok", "partial"), report)
+    print("INFO partial:", json.dumps(report, ensure_ascii=False))
+    partial = items(report, "rows", "partial")
+    check("the message names the partial table and the reason", report["result"] == "partial" and partial == ["custom"]
+          and "只還原了一部分" in report["message"] and "自建" in report["message"], report)
+
+    # LIME wrote its backup during a change. The journal repairs the copy.
+    source.unlink()
+    lime(source)
+    db = sqlite3.connect(source, isolation_level=None)
+    db.execute("WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<5000) INSERT INTO ez(code,word,score) SELECT 'c'||n,'字',1 FROM c")
+    db.execute("PRAGMA cache_size=1")
+    db.execute("BEGIN IMMEDIATE")
+    db.execute("UPDATE ez SET score=77")
+    data, journal = source.read_bytes(), pathlib.Path(f"{source}-journal").read_bytes()
+    db.execute("ROLLBACK")
+    db.close()
+    write(package, (ANDROID[0], data), (ANDROID[0] + "-journal", journal))
+    code, report = a.json("--restore", package)
+    check("a repaired backup is complete", code == 0 and "已修復" in report["message"]
+          and rows(live, "SELECT score,count(*) FROM ez GROUP BY 1") == [(1, 5000)], report["message"])
+    broken = bytes(512)
+    header = bytes.fromhex("d9d505f920a163d7")
+    write(package, (ANDROID[0], source.read_bytes()), (ANDROID[0] + "-journal", header + broken))
+    code, report = a.json("--restore", package)
+    check("an interrupted change is in the message", code == 0 and report["result"] == "partial" and "可能不完整" in report["message"], report)
+
+    # Refused files change nothing.
+    before = a.files()
+    newer = root / "newer.db"
+    shutil.copyfile(source, newer)
+    sql(newer, "PRAGMA user_version=106")
+    write(package, (ANDROID[0], newer.read_bytes()))
+    code, report = a.json("--restore", package)
+    check("a newer LIME is refused", code == 3 and report["result"] == "newer-version" and "請先更新 DIME" in report["message"], report)
+    write(package, (ANDROID[0], source.read_bytes()[:300]))
+    code, report = a.json("--restore", package)
+    check("a damaged LIME backup is refused", code == 3 and report["result"] == "damaged", report)
+    write(package, ("custom.db", source.read_bytes()))
+    code, report = a.json("--restore", package)
+    check("a table of LIME is not a backup", code == 3 and report["result"] == "not-a-backup" and "LIME" in report["message"], report)
+    check("a refused file changes nothing", a.files() == before)
+
+    write(package, (ANDROID[0], source.read_bytes()))
+    live.chmod(0o444)
+    code, report = a.json("--restore", package)
+    live.chmod(0o666)
+    check("a read-only database has its own result", code == 2 and report["result"] == "read-only" and "唯讀" in report["message"], report)
+    done = a.run("--restore", package)
+    check("the text output has the same lines", done.returncode == 0 and b"rows=done ngram" in done.stdout, done.stdout[:400])
+
+
+def group_measure(root, options):
+    """Compare the earlier DIME with this version."""
+    variants = {}
+    for name, program, seed, live, upgraded in (
+            ("earlier DIME", "typing_client_baseline.exe", options.old_seed, "old", False),
+            ("this DIME, before the upgrade", "typing_client.exe", options.old_seed, "old", False),
+            ("this DIME, after the upgrade", "typing_client.exe", options.seed, "old", True),
+            ("this DIME, new user", "typing_client.exe", options.seed, "new", True)):
+        base = root / name
+        base.mkdir()
+        (base / "programs/DIME").mkdir(parents=True)
+        shutil.copyfile(seed, base / "programs/DIME/lime.db")
+        computer = Computer(base, "電腦", options.exe)
+        target = computer.local / "lime.db"
+        client = Client(computer, options.tools, program)
+        if live == "old":
+            shutil.copyfile(options.old_seed, target)
+        first = client.json("start")
+        if name == "this DIME, before the upgrade":
+            # The installed database is from the earlier DIME, so the upgrade cannot start.
+            check("the database is not upgraded", one(target, "PRAGMA user_version") == 3)
+        elif upgraded:
+            check(f"{name}: the database is a common database", one(target, "PRAGMA user_version") == 105, first)
+        variants[name] = client, first, [], [], client.trace()
+    # The order changes in each round, so a change of the load has the same effect on each variant.
+    names = list(variants)
+    for turn in range(8):
+        for name in names[turn % 4:] + names[:turn % 4]:
+            client, _, starts, types, _ = variants[name]
+            starts.extend(client.json("start") for _ in range(5))
+            types.append(client.json("type", 1))
+    print(f"{'milliseconds (median)':34}{'first use':>11}{'open':>8}{'first key':>11}{'key':>8}{'p99':>8}{'longest':>9}{'size MB':>9}")
+    table = {}
+    for name, (client, first, starts, types, _) in variants.items():
+        middle = lambda values, key: statistics.median(v[key] for v in values)
+        size = (pathlib.Path(client.environment["LOCALAPPDATA"]) / "DIME/lime.db").stat().st_size / 1e6
+        value = [first["open"] + first["call"] + first["key"], middle(starts, "open"), middle(starts, "key"),
+                 middle(types, "median"), middle(types, "p99"), max(t["longest"] for t in types), size]
+        table[name] = value
+        print(f"{name:34}{value[0]:11.2f}{value[1]:8.2f}{value[2]:11.2f}{value[3]:8.3f}{value[4]:8.3f}{value[5]:9.2f}{value[6]:9.1f}")
+    print("INFO upgrade", variants["this DIME, after the upgrade"][1])
+    traces = [v[4] for v in variants.values()]
+    check("an existing profile has the same candidates in all three cases", traces[0] == traces[1] == traces[2] and len(traces[0]) > 2000)
+    old = table["earlier DIME"]
+    for name in names[1:]:
+        check(f"{name}: no clear slowdown", table[name][3] <= old[3] * 1.3 + 0.1 and table[name][1] + table[name][2] <= (old[1] + old[2]) * 1.3 + 1, table[name])
+
+
+def main():
+    groups = {"upgrade": group_upgrade, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tools", type=pathlib.Path, required=True)
+    parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
+    parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
+    parser.add_argument("--old-seed", type=pathlib.Path)
+    parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "restore", "trip", "states"])
+    options = parser.parse_args()
+    if "measure" in options.only and not options.old_seed:
+        parser.error("measure needs --old-seed")
+    options.tools = options.tools.resolve()
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="DIME 共用詞庫 "))
+    try:
+        # A copy with a different name for the single instance. An open settings window of the user has no effect.
+        exe = folder / "DIMESettings.exe"
+        exe.write_bytes(options.exe.read_bytes().replace(commands.INSTANCE.encode("utf-16-le"), commands.TEST_INSTANCE.encode("utf-16-le")))
+        options.exe = exe
+        for name in options.only:
+            root = folder / name
+            (root / "programs/DIME").mkdir(parents=True)
+            shutil.copyfile(options.seed, root / "programs/DIME/lime.db")
+            start = time.perf_counter()
+            groups[name](root, options)
+            print(f"INFO {name}: {time.perf_counter() - start:.1f} s")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    print(f"Failures: {commands.failures}")
+    sys.exit(commands.failures)
+
+
+if __name__ == "__main__":
+    main()

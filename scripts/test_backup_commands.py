@@ -45,6 +45,7 @@ class Computer:
     def __init__(self, root, name, exe):
         self.home = root / name
         self.exe = exe
+        self.programs = root / "programs"
         self.local = self.home / "AppData" / "Local" / "DIME"
         self.roaming = self.home / "AppData" / "Roaming" / "DIME"
         for folder in (self.local, self.roaming, self.home / "Temp"):
@@ -54,6 +55,9 @@ class Computer:
         environment = dict(os.environ, USERPROFILE=str(self.home),
                            APPDATA=str(self.roaming.parent), LOCALAPPDATA=str(self.local.parent),
                            TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"))
+        # The installed lime.db of these computers. Without it, DIMESettings uses the installed DIME.
+        if self.programs.exists():
+            environment.update(ProgramW6432=str(self.programs), ProgramFiles=str(self.programs))
         return subprocess.run([str(self.exe), *map(str, arguments)], env=environment,
                               capture_output=True, timeout=60)
 
@@ -310,4 +314,5 @@ def test(root, exe, seed):
     check("restore on a computer without DIME data", code == 0 and c.database() == a.database(), report)
 
 
-main()
+if __name__ == "__main__":
+    main()
