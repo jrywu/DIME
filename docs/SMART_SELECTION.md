@@ -5,7 +5,7 @@
 ## 測試版範圍
 
 - 四種輸入法都可在「輸入設定」選擇重碼選字方式。命令列沿用 `PreselectCandidate`。傳統設定對話框尚未加入這個選單。
-- `scripts/build_phrase_db.py` 建立初始詞庫，收錄 167,060 個單詞、106,796 組相鄰詞、147,275 筆讀音對照及 88,121 組補充相鄰字。在一般桌面程式首次使用智慧選字時，DIME 會在 `%LOCALAPPDATA%\DIME` 建立 `lime.db` 工作副本。
+- `scripts/build_phrase_db.py` 建立初始詞庫，收錄 188,395 個單詞、156,480 組相鄰詞、147,270 筆讀音對照及 111,226 組補充相鄰字。在一般桌面程式首次使用智慧選字時，DIME 會在 `%LOCALAPPDATA%\DIME` 建立 `lime.db` 工作副本。
 - 程式參考 Yahoo! KeyKey 的 Manjusri。DIME 對已上字的前文嘗試不同斷詞方式，再比較所有頁面的候選字分數。只有「聯想預選」限於第一頁。每個詞最多八個漢字。各輸入法都會依前詞估計回退權重。
 - DIME 依查詢的首字同步 `Phrase.cin`，不改寫原檔。智慧選字會參考自訂詞，但上字後不顯示聯想清單。
 - 大易、行列、注音和自建輸入法都支援整詞修改。按 ↓ 時，DIME 會先列出符合各字輸入碼的詞，再列出目前選取位置的單字。上字後，DIME 會記住使用者選定的字詞。DIME 也會依輸入法記住字碼與前詞。注音使用讀音作為字碼。直接接受自動建議、移動反白位置或取消組字都不計次。
@@ -20,7 +20,7 @@
 |---|---|
 | 讀音查詞 | 第二版詞庫加入 147,275 筆讀音與字詞的對照。查詢鍵以 `@` 開頭，各音節以空格分隔。詞必須符合所選字集的逐字候選。若詞庫缺少某種讀音，仍可依漢字和自訂詞查詢。單字的多音比例仍依碼表名次估計。 |
 | 候選圖 | 參考 [Graph.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/Frameworks/Manjusri/Headers/Graph.h)。每個詞最多八個音節。KeyKey 的 `fastWalk` 逐段搜尋。DIME 保留各詞的最佳前一條路徑，再回溯整段。 |
-| 詞頻與回退 | 參考 [Node.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/Frameworks/Manjusri/Headers/Node.h#L294-L333)。以前詞已知轉移機率的總和估計剩餘機率，下限為 0.001。比較回退後的單詞分數和雙詞分數。現有雙詞資料仍為 106,796 組。讀音表沒有提供詞頻。 |
+| 詞頻與回退 | 參考 [Node.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/Frameworks/Manjusri/Headers/Node.h#L294-L333)。以前詞已知轉移機率的總和估計剩餘機率，下限為 0.001。比較回退後的單詞分數和雙詞分數。現有雙詞資料為 156,480 組。讀音表沒有提供詞頻，因此另以 McBopomofo 的 phrase.occ 換算。 |
 | 手動修正 | 參考 [OVIMSmartMandarin.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/ModulePackages/OVIMMandarin/OVIMSmartMandarin.h)。按 ↓ 可選取涵蓋游標的詞或單字。選定整詞後，各字保持固定。按 Esc 關閉清單，再按一次取消組字。 |
 | 學習與快取 | 使用者確認上字後才寫入。讀音相同時保留最近的修正。前詞與讀音相同時也記住該次選擇。組字期間重用查詢連線和單詞快取。資料版本變更時清除快取。第一版或第二版升級至第三版時，程式匯入讀音與補充相鄰字，保留使用次數及自訂順序。 |
 | 游標與長句 | 參考 [OVIMSmartMandarin.cpp](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp)。DIME 預設保留 32 字，KeyKey 預設保留 10 字。DIME 的 SmartBufferMode 設為 0、1、2、3 時，分別保留 8、16、32、64 字。DIME 使用 TSF 移動組字起點。若程式不接受移動，或使用者開啟繁簡轉換，DIME 會送出整段。 |
@@ -28,6 +28,8 @@
 | 標記加詞 | 按 Shift 加方向鍵標記 2 至 8 個字，再按 Enter 把詞和讀音加入個人詞庫。程式在讀音紀錄中設定 customorder，與原有 Phrase.cin 的匯入順序分開。取消標記不寫入資料。 |
 
 ## 第三版詞庫與分數校準
+
+以下數字屬於使用 UD Chinese-GSD 訓練集的舊詞庫（ngram_data 0）。新詞庫（ngram_data 1）不含 UD Chinese-GSD，測試結果見[新詞庫報告](../txt/language-model-release-report.md)。
 
 使用 UD Chinese-GSD r2.17 的開發集選取權重，再用測試集比較。執行 Python 程式 <code>scripts/evaluate_phonetic.py</code> 比較讀音權重、整詞讀音加分和雙詞折扣。加上 <code>--pairs</code> 可比較補充相鄰字的折扣。程式只讀取初始詞庫，不使用個人紀錄。
 
@@ -39,7 +41,7 @@
 
 這項離線模擬只取標準字集中讀音唯一、連續至少三字的片段。測試集的正確率由 81.8% 提高到 82.6%。開發集上將單字讀音權重加倍，分數略高，但氣象短文的「北部和東部」變成「北部何東部」。因此保留原來的單字讀音權重。這項測試無法估計多音字在一般文章中的正確率。
 
-相鄰字取自原來的兩份訓練語料。程式在同一段連續漢字中統計相鄰字，排除已有雙詞紀錄的組合。補充資料的查詢鍵以「~」開頭。條件機率取常用對數後再減 1，供各輸入法的智慧選字使用。這些紀錄不代表詞界，也不計入原有的雙詞回退權重。
+相鄰字取自與相鄰詞相同的語料。程式在同一段連續漢字中統計相鄰字，排除已有雙詞紀錄的組合。補充資料的查詢鍵以「~」開頭。條件機率取常用對數後再減 1，供各輸入法的智慧選字使用。這些紀錄不代表詞界，也不計入原有的雙詞回退權重。
 
 ## 注音輸入實測
 
@@ -212,10 +214,15 @@ DIME 依載入它的程序判斷詞庫存取方式。若程序權杖的 `TokenIs
 |---|---|
 | [國教院《通用詞頻表》](https://coct.naer.edu.tw/page.jsp?ID=41) | 以單詞頻率協助斷詞。單憑詞頻表無法推算實際相鄰的詞。 |
 | [MozTW 繁體中文句庫](https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW) | 以臺灣繁體中文原句統計相鄰詞。 |
-| [UD Chinese-GSD](https://universaldependencies.org/treebanks/zh_gsd/index.html) | 使用已標記詞界的繁體中文訓練集，保留測試集供獨立評估。 |
+| [Tatoeba](https://tatoeba.org/zh-tw/downloads) 的繁體例句 | 以日常用語統計相鄰詞。依雜湊值保留十分之二的例句，只供評估。不轉換簡體例句。 |
+| 12 個中央機關（構）的新聞與問答 | 統計相鄰詞並找出新詞。每個來源最多取 250,000 個漢字。只在新聞出現的詞對至少要有三個來源，次數的權重是 0.5。清單、連結及 SHA-256 見 [model_sources.json](../scripts/model_sources.json)。 |
+| [McBopomofo](https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2/Source/Data) | 提供注音讀音，並以 phrase.occ 估計國教院詞頻未收錄詞語的分數。 |
+| [UD Chinese-GSD](https://universaldependencies.org/treebanks/zh_gsd/index.html) | 新詞庫不使用這份資料。開發集和測試集只供評估。 |
 | [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) | 後續評估是否用於補詞。未納入本次實驗。 |
 
-初步實驗以國教院平均詞頻估計 MozTW 詞界。每個詞最多八個漢字，保留未知單字，不跨標點或句界組合。UD Chinese-GSD 採用 r2.17 版原有詞界。只統計相鄰兩詞均為一至八個漢字的組合。
+整合後的詞庫採 CC BY 4.0 授權。各來源的署名見[資料來源與授權](../installer/Phrase-LICENSE.txt)。
+
+以下是舊詞庫的初步實驗。初步實驗以國教院平均詞頻估計 MozTW 詞界。每個詞最多八個漢字，保留未知單字，不跨標點或句界組合。UD Chinese-GSD 採用 r2.17 版原有詞界。只統計相鄰兩詞均為一至八個漢字的組合。
 
 | 資料 | 雙詞出現總次數 | 相異雙詞組合 | 出現至少三次的組合 |
 |---|---:|---:|---:|
