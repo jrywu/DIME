@@ -525,6 +525,7 @@ namespace DIMEUnitTests
             Assert::AreEqual(L"array", SettingsModel::ImeModeToString(IME_MODE::IME_MODE_ARRAY));
             Assert::AreEqual(L"phonetic", SettingsModel::ImeModeToString(IME_MODE::IME_MODE_PHONETIC));
             Assert::AreEqual(L"generic", SettingsModel::ImeModeToString(IME_MODE::IME_MODE_GENERIC));
+            Assert::AreEqual(L"cangjie", SettingsModel::ImeModeToString(IME_MODE::IME_MODE_CANGJIE));
             Assert::IsNull(SettingsModel::ImeModeToString(IME_MODE::IME_MODE_NONE));
         }
 
@@ -537,6 +538,7 @@ namespace DIMEUnitTests
             Assert::IsTrue(IME_MODE::IME_MODE_ARRAY == SettingsModel::StringToImeMode(L"array"));
             Assert::IsTrue(IME_MODE::IME_MODE_PHONETIC == SettingsModel::StringToImeMode(L"phonetic"));
             Assert::IsTrue(IME_MODE::IME_MODE_GENERIC == SettingsModel::StringToImeMode(L"generic"));
+            Assert::IsTrue(IME_MODE::IME_MODE_CANGJIE == SettingsModel::StringToImeMode(L"cangjie"));
             // Case insensitive
             Assert::IsTrue(IME_MODE::IME_MODE_DAYI == SettingsModel::StringToImeMode(L"DAYI"));
             Assert::IsTrue(IME_MODE::IME_MODE_ARRAY == SettingsModel::StringToImeMode(L"Array"));
@@ -553,7 +555,7 @@ namespace DIMEUnitTests
         {
             IME_MODE modes[] = {
                 IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
-                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC
+                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_CANGJIE
             };
             for (auto mode : modes) {
                 const wchar_t* str = SettingsModel::ImeModeToString(mode);
@@ -571,13 +573,13 @@ namespace DIMEUnitTests
         {
             // Simulate: DIMESettings.exe --mode dayi
             // The second instance extracts "dayi" and converts to IME_MODE
-            const wchar_t* cmdModes[] = { L"dayi", L"array", L"phonetic", L"generic" };
+            const wchar_t* cmdModes[] = { L"dayi", L"array", L"phonetic", L"generic", L"cangjie" };
             IME_MODE expected[] = {
                 IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
-                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC
+                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_CANGJIE
             };
 
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 5; i++) {
                 IME_MODE result = SettingsModel::StringToImeMode(cmdModes[i]);
                 Assert::IsTrue(expected[i] == result, L"Mode parsing from command string should match");
             }
@@ -603,8 +605,12 @@ namespace DIMEUnitTests
             const SidebarItemDef* items = GetSidebarItems(&count);
             Assert::IsTrue(count > 0);
             Assert::IsNotNull(items);
-            // Should have 6 items: 4 IME modes + separator + 載入碼表
-            Assert::AreEqual(6, count);
+            // Should have 7 items: 5 IME modes + separator + 載入碼表
+            Assert::AreEqual(7, count);
+            // 倉頡 is between 注音 and 自建.
+            Assert::AreEqual(L"倉頡輸入法", items[3].label);
+            Assert::IsTrue(IME_MODE::IME_MODE_CANGJIE == SettingsModel::IndexToMode(3));
+            Assert::IsTrue(IME_MODE::IME_MODE_GENERIC == SettingsModel::IndexToMode(4));
         }
 
         TEST_METHOD(BackupPageOnlyWithBackupFeature)
@@ -634,12 +640,13 @@ namespace DIMEUnitTests
                         Assert::IsFalse(IsRowVisible(row, SM_MODE_DAYI));
                         Assert::IsFalse(IsRowVisible(row, SM_MODE_ARRAY));
                         Assert::IsFalse(IsRowVisible(row, SM_MODE_PHONETIC));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_CANGJIE));
                     }
                     // 行列的四碼自動上字和重碼選字方式維持原有的顯示範圍。
                     if (row.id == CTRL_ARRAY_AUTO_COMMIT)
                         Assert::IsTrue(IsRowVisible(row, SM_MODE_ARRAY) && !IsRowVisible(row, SM_MODE_GENERIC));
                     if (row.id == CTRL_PRESELECT_CANDIDATE)
-                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC) && IsRowVisible(row, SM_MODE_ARRAY));
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC) && IsRowVisible(row, SM_MODE_ARRAY) && IsRowVisible(row, SM_MODE_CANGJIE));
                 }
             }
             Assert::AreEqual(1, found);
@@ -703,6 +710,7 @@ namespace DIMEUnitTests
             Assert::AreEqual(SM_MODE_ARRAY, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_ARRAY));
             Assert::AreEqual(SM_MODE_PHONETIC, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_PHONETIC));
             Assert::AreEqual(SM_MODE_GENERIC, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_GENERIC));
+            Assert::AreEqual(SM_MODE_CANGJIE, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_CANGJIE));
             Assert::AreEqual(0, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_NONE));
         }
 

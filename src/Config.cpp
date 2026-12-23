@@ -540,6 +540,11 @@ void CConfig::SetIMEMode(IME_MODE imeMode)
 			guidProfile = Global::DIMEGenericGuidProfile;
 			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\GenericConfig.ini", _pwzsDIMEProfile);
 		}
+		else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+		{
+			guidProfile = Global::DIMECangjieGuidProfile;
+			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\CangjieConfig.ini", _pwzsDIMEProfile);
+		}
 		else
 			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\config.ini", _pwzsDIMEProfile);
 
@@ -607,7 +612,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	else
 	{
 		_autoCompose = FALSE;
-		_maxCodes = 4;
+		_maxCodes = imeMode == IME_MODE::IME_MODE_CANGJIE ? 5 : 4;
 		_spaceAsPageDown = 0;
 		_spaceAsFirstCandSelkey = 0;
 		_charsetScope = 0;

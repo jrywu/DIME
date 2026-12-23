@@ -1670,6 +1670,8 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				StringCchPrintf(customTableName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\PHONETIC-Custom.txt");
 			else if (imeMode == IME_MODE::IME_MODE_GENERIC)
 				StringCchPrintf(customTableName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-Custom.txt");
+			else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+				StringCchPrintf(customTableName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-Custom.txt");
 			importCustomTableFile(hDlg, customTableName);
 			// Initialize smart validation tracking
 			if (pCtx)
@@ -1825,6 +1827,8 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\Phone.cin");
 			else if (imeMode == IME_MODE::IME_MODE_GENERIC)
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\Generic.cin");
+			else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\Cangjie.cin");
 			goto LoadFile;
 		case IDC_BUTTON_LOAD_PHRASE:
 			openFileType = LOAD_CIN_TABLE;
@@ -1871,6 +1875,8 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\ARRAY-CUSTOM.txt");
 			else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\PHONETIC-CUSTOM.txt");
+			else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\CANGJIE-CUSTOM.txt");
 			else
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\GENERIC-CUSTOM.txt");
 			goto LoadFile;
@@ -2104,6 +2110,11 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				{
 					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\PHONETIC-CUSTOM.txt");
 					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\PHONETIC-CUSTOM.cin");
+				}
+				else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+				{
+					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-CUSTOM.txt");
+					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-CUSTOM.cin");
 				}
 				else
 				{

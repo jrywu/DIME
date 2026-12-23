@@ -216,6 +216,10 @@ function Build-DimeTarget($Target, $Platform, $Configuration = 'Release') {
 
 若變更 `installer\` 的隨附碼表，請執行 `python scripts\list_supplied_table_hashes.py`。備份功能用這份清單分辨隨附碼表和使用者的碼表。
 
+倉頡碼表在 `lime.db` 中，只有 Rust 核心會讀取。使用 C++ 核心時，倉頡輸入法只能使用 `%APPDATA%\DIME\Cangjie.cin`。
+
+The 倉頡 table is in `lime.db`, and only the Rust core reads it. With the C++ core, the 倉頡 input method works only with `%APPDATA%\DIME\Cangjie.cin`.
+
 After you change a supplied table in `installer\`, run `python scripts\list_supplied_table_hashes.py`. The backup uses this list to find the tables that belong to the user.
 
 #### 編譯單一平台 / Build Single Platform

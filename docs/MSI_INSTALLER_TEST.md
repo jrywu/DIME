@@ -66,6 +66,7 @@ The test script calls `deploy-wix-installer.ps1` twice with version overrides `1
 - Array profile GUID: `{5DFC1743-638C-4F61-9E76-FCFA9707F450}`
 - Phonetic profile GUID: `{26892981-14E3-447B-AF2C-9067CD4A4A8A}`
 - Generic profile GUID: `{061BEEA7-FFF9-420C-B3F6-A9047AFD0877}`
+- Cangjie profile GUID: `{6C2D1C12-2A5E-46D5-98EE-12C217A827C7}`
 - Language ID: `0x00000404` (Traditional Chinese)
 
 ### Registry keys written by regsvr32

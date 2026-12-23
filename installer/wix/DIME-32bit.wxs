@@ -158,6 +158,14 @@
                   Return="ignore"
                   Impersonate="no" />
 
+    <!-- An upgrade skips the registration, so this action adds the profile that an earlier DIME does not have. -->
+    <CustomAction Id="AddCangjieProfile"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="AddCangjieProfile"
+                  Execute="commit"
+                  Return="ignore"
+                  Impersonate="no" />
+
     <!-- Rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for users who are not
          signed in.  The format and the contents do not change.  The CA never
          replaces an existing lime.db.  It is a commit action, so a rollback has
@@ -322,7 +330,7 @@
 
       <!-- Register DLL after InstallFiles.
            Skip on upgrade/downgrade (WIX_UPGRADE_DETECTED set for both directions):
-           升級時保留既有的 TSF 設定。RenamePhoneticProfile 只更新舊版注音名稱。
+           升級時保留既有的 TSF 設定。RenamePhoneticProfile 只更新舊版注音名稱，AddCangjieProfile 只新增缺少的倉頡。
            Repair (same-version reinstall) is NOT an upgrade so WIX_UPGRADE_DETECTED
            is not set and register CAs run, self-healing any broken registry state. -->
       <Custom Action="RollbackRegisterX86Dll" After="InstallFiles"
@@ -331,6 +339,8 @@
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
 
       <Custom Action="RenamePhoneticProfile" Before="CleanupDimeDllBakInstall"
+              Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
+      <Custom Action="AddCangjieProfile" Before="CleanupDimeDllBakInstall"
               Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
 
       <!-- Install, upgrade and repair.  Not on uninstall: user data stays as it is. -->

@@ -156,7 +156,7 @@ namespace DIMEUnitTests
         TEST_METHOD(Phonetic_Big5FilterIniValues)
         {
             const int previous = CConfig::GetCharsetScope();
-            for (auto mode : { IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC })
+            for (auto mode : { IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_CANGJIE })
             {
                 for (int value : { 0, 1, 2, 3 })
                 {

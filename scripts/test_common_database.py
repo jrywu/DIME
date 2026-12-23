@@ -7,9 +7,10 @@ and the phones. The script does not read or write the profile of the signed-in u
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Run scripts/build_common_database_test.ps1 for
 the two test programs. Then run
     python scripts/test_common_database.py --tools <folder> [--exe src/Release/DIMESettings.exe]
-        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade renew restore trip states measure]
+        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade table lime-table renew restore trip states measure]
 
-The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
+The group "table" checks that a profile with an earlier version of the table cj gets the new base scores and keeps the
+scores of the user. The group "lime-table" checks that the tables of a LIME user stay. The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
 the data of the user. The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
 this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
 process. The script needs only the Python standard library. The exit code is the number of failed checks.
@@ -232,6 +233,77 @@ def group_upgrade(root, options):
     check("the next start tries again", client.json("start")["result"] == 2 and client.trace() == trace)
 
 
+def group_table(root, options):
+    """A profile with another version of the table cj gets the values of the seed. The user keeps the learned scores."""
+    values = "SELECT code,code3r,word,related,basescore FROM cj ORDER BY 1,3"
+    learning = "SELECT code,word,score FROM cj WHERE score<>0 ORDER BY 1,2"
+    information = "SELECT title,desc,keyboard FROM im WHERE code='cj' ORDER BY 1"
+    computer = Computer(root, "電腦", options.exe)
+    live = computer.local / "lime.db"
+    shutil.copyfile(options.seed, live)
+    # Other values in a third of the rows, one pair less, and one old pair
+    sql(live, "UPDATE cj SET basescore=basescore*2+1 WHERE _id%3=0", "DELETE FROM cj WHERE code='a' AND word='曰'",
+        "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7),('a','學',2,0)",
+        "UPDATE cj SET score=5 WHERE code='ab' AND _id%2=0", "UPDATE cj SET score=3 WHERE code='a' AND word='日'",
+        "UPDATE im SET desc='lime-core-cj-4-test' WHERE code='cj' AND title='version'")
+    learned, model = rows(live, learning), rows(live, LEARNED)
+    start = root / "earlier.db"
+    shutil.copyfile(live, start)
+    expected = sorted(rows(options.seed, values) + [("a", None, "學", None, 0)], key=lambda row: (row[0].encode(), row[2].encode()))
+
+    def same(name):
+        check(f"{name}: the values and the pairs are those of the seed", rows(live, values) == expected)
+        check(f"{name}: the learned scores stay", len(learned) > 2 and rows(live, learning) == learned, learned)
+        check(f"{name}: the version is new", rows(live, information) == rows(options.seed, information))
+        check(f"{name}: the database has no damage", one(live, "PRAGMA quick_check") == "ok")
+        check(f"{name}: the next start has nothing to do", client.json("start")["result"] == 1)
+
+    client = Client(computer, options.tools)
+    typing = [client.start("type", 4) for _ in range(2)]
+    time.sleep(1)
+    result = client.json("start")
+    done = [json.loads(process.communicate(timeout=60)[0]) for process in typing]
+    print("INFO keys during the new table", json.dumps(done), "table", json.dumps(result))
+    check("the new table comes while two processes type", result["result"] == 2 and result["good"] == 1, result)
+    check("the start does not wait for the table", result["call"] < 20 and result["key"] < 200, result)
+    check("no key failed", all(d["failed"] == 0 and d["keys"] > 200 for d in done), done)
+    same("new table")
+    check("the model and its learning are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試"] == model)
+    for wait in (0.1, 0.3, 0.6):
+        shutil.copyfile(start, live)
+        process = client.start("start")
+        time.sleep(wait)
+        process.kill()
+        process.wait()
+        check(f"stop after {wait} s: the learned scores stay", rows(live, learning) == learned)
+        check(f"stop after {wait} s: the next start continues", client.json("start")["result"] in (1, 2))
+        same(f"stop after {wait} s")
+
+
+def group_lime_table(root, options):
+    """Tables that DIME did not supply: `cj` with another version, and the tables of LIME after a restore."""
+    state = lambda path, table: (rows(path, f"SELECT * FROM {table} ORDER BY _id"), rows(path, f"SELECT * FROM im WHERE code='{table}' ORDER BY _id"))
+    for number, version in enumerate(("cj.cin", "倉頡(香港字集)", "lime-core-cj-6-41ff4f3dcd-small-model-36a4ebf5-lime", None)):
+        computer = Computer(root, f"電腦 {number}", options.exe)
+        live = computer.local / "lime.db"
+        shutil.copyfile(options.seed, live)
+        sql(live, "DELETE FROM cj WHERE _id%2=0", "UPDATE cj SET basescore=basescore/2+_id%7", "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7)",
+            "INSERT INTO cj5(code,word,score,basescore) VALUES('a','曰',0,3),('a','日',2,1)",
+            f"UPDATE im SET desc={'NULL' if version is None else repr(version)} WHERE code='cj' AND title='version'",
+            "INSERT INTO im(code,title,desc) VALUES('cj5','version','cj5.cin')")
+        for table in ("cj", "cj5"):
+            sql(live, f"CREATE TABLE lime_{table} AS SELECT * FROM {table}", f"INSERT INTO im(code,title,desc) VALUES('lime_{table}','version','{table}.cin')")
+        before = [state(live, table) for table in ("cj", "cj5", "lime_cj", "lime_cj5")]
+        result = Client(computer, options.tools).json("start")
+        check(f"{version}: the start has nothing to do", result["result"] == 1 and result["good"] == 1, result)
+        check(f"{version}: the four tables and their information stay", [state(live, table) for table in ("cj", "cj5", "lime_cj", "lime_cj5")] == before)
+        # The supplied table is a different case: only `cj` changes.
+        sql(live, "UPDATE im SET desc='lime-core-cj-4-test' WHERE code='cj' AND title='version'")
+        result = Client(computer, options.tools).json("start")
+        check(f"{version}: a supplied table changes, and the tables of LIME stay", result["result"] == 2
+              and [state(live, table) for table in ("cj5", "lime_cj", "lime_cj5")] == before[1:])
+
+
 def group_renew(root, options):
     """An earlier profile gets the new model. The result is a new database and the data of the user."""
     learning = "SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY 1,2"
@@ -410,6 +482,9 @@ def group_restore(root, options):
         check(f"{name}: the tables of LIME stay under their own names",
               all(rows(live, f"SELECT code,word,score FROM {new} ORDER BY _id") == rows(source, f"SELECT code,word,score FROM {old} ORDER BY _id")
                   for old, new in KEPT.items() if old != "cj5") and rows(live, "SELECT code,word FROM custom") == [("q", "自建")])
+        # 倉頡 reads the table cj. It gets the selections of the user, and the table of LIME stays separate.
+        check(f"{name}: 倉頡 has the selections of LIME", rows(live, "SELECT code,word,score FROM cj WHERE score>0 ORDER BY code") ==
+              [("a", "日", 4), ("xx", "日", 2)] and one(live, "SELECT count(*) FROM cj") > 100000)
         check(f"{name}: the Dayi table of DIME is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")])
         check(f"{name}: the supplied rows are the same",
               supplied == (one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")))
@@ -600,13 +675,13 @@ def group_measure(root, options):
 
 
 def main():
-    groups = {"upgrade": group_upgrade, "renew": group_renew, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
+    groups = {"upgrade": group_upgrade, "table": group_table, "lime-table": group_lime_table, "renew": group_renew, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
     parser = argparse.ArgumentParser()
     parser.add_argument("--tools", type=pathlib.Path, required=True)
     parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
     parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
     parser.add_argument("--old-seed", type=pathlib.Path)
-    parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "restore", "trip", "states"])
+    parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "table", "lime-table", "restore", "trip", "states"])
     options = parser.parse_args()
     if {"measure", "renew"} & set(options.only) and not options.old_seed:
         parser.error("measure and renew need --old-seed")

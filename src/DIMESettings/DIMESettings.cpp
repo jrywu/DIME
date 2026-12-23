@@ -547,6 +547,11 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
         guidProfile = Global::DIMEGenericGuidProfile;
         StringCchCat(dialogCaption, MAX_PATH, L"DIME 自建輸入法設定");
     }
+    else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+    {
+        guidProfile = Global::DIMECangjieGuidProfile;
+        StringCchCat(dialogCaption, MAX_PATH, L"DIME 倉頡輸入法設定");
+    }
     else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
     {
         guidProfile = Global::DIMEPhoneticGuidProfile;
@@ -694,6 +699,9 @@ INT_PTR CALLBACK WndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
             break;
         case IDB_DIME_GENERIC_SETTINGS:
             showIMESettings(hDlg, IME_MODE::IME_MODE_GENERIC);
+            break;
+        case IDB_DIME_CANGJIE_SETTINGS:
+            showIMESettings(hDlg, IME_MODE::IME_MODE_CANGJIE);
             break;
         case IDOK:
         case IDCANCEL:

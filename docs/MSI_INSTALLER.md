@@ -290,6 +290,7 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `RollbackMoveLockedDimeDll` | rollback | no (SYSTEM) | Restore baks to original paths on failure |
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
 | `CleanupDimeDllBakUninstall` | commit | no (SYSTEM) | Removal only: do `CleanupDimeDllBak`, then let Windows delete the baks in use at the next restart |
+| `AddCangjieProfile` | commit | no (SYSTEM) | Add the TSF profile of 倉頡 if it is missing. An upgrade does not register the DLL again, and an earlier DIME does not have this profile. The action changes no other profile and no setting of a user. Condition: `NOT REMOVE AND WIX_UPGRADE_DETECTED` |
 | `RenameUserDatabases` | commit | no (SYSTEM) | Rename the personal `Phrase.db` of each signed-out user to `lime.db`. See [Database rename](#database-rename-phrasedb-to-limedb). Condition: `NOT REMOVE` |
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
@@ -554,8 +555,8 @@ After every successful install, `Assert-InstalledClean` verifies:
 1. Arch-correct DLL files present under `%ProgramFiles%\DIME\amd64\` (AMD64) or `arm64\` (ARM64), plus `x86\` always
 2. 64-bit COM `InProcServer32` points to the arch-correct DLL (`Registry64` view)
 3. 32-bit COM `InProcServer32` points to `x86\DIME.dll` (`Registry32`/WOW6432Node view)
-4. Four 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic)
-5. Four 32-bit TSF TIP language profiles present (WOW6432Node view)
+4. Five 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic, Cangjie)
+5. Five 32-bit TSF TIP language profiles present (WOW6432Node view)
 6. MSI ARP entry — exactly one, no `BundleVersion` (Burn ARP absent)
 7. Burn ARP absent (skipped for Burn-to-Burn upgrade — Burn re-registers post-CA by design)
 8. Package Cache absent (skipped for Burn-to-Burn upgrade)

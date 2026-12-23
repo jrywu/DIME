@@ -409,7 +409,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                 _isCandidateWithWildcard = FALSE;
                 if (smartRow) _SetSmartArrayInput(candidateList, Smart::ArrayInput::ShortCode);
                 const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
-                    Global::imeMode == IME_MODE::IME_MODE_GENERIC ||
+                    Global::imeMode == IME_MODE::IME_MODE_GENERIC || Global::imeMode == IME_MODE::IME_MODE_CANGJIE ||
                     (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
                 if (live && !_isGameMode && CConfig::GetPreselectCandidate() == 1 &&
                     !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
@@ -685,7 +685,8 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
         {
             // 各輸入法的字碼分開儲存，避免同一組按鍵與注音讀音混用。
             unit.key = Global::imeMode == IME_MODE::IME_MODE_DAYI ? L"#d/" :
-                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" : L"#g/";
+                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" :
+                Global::imeMode == IME_MODE::IME_MODE_CANGJIE ? L"#c/" : L"#g/";
             for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
                 unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
         }

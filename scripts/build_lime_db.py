@@ -1,9 +1,11 @@
 # Purpose: make installer/lime.db, the database that the DIME installer supplies. It is the common database of DIME and
 #   LIME: the language model, the related rows, the table cj, and the keyboard rows.
-# Use: python scripts/build_lime_db.py --model <file> --keyboards <Database/lime.db of LIME>
+# Use: python scripts/build_lime_db.py --model <file> --keyboards <Database/lime.db of LIME> --cj <cj.tsv>
 #        [--output installer/lime.db] [--tables <commit>] [--ngram-data <number>] [--previous <file>]
 #        [--date YYYY-MM-DD] [--related-sha256 <value>] [--document <file>]
 #   --model      A database of scripts/build_phrase_db.py, without learning
+#   --cj         The file cj.tsv of scripts/pack_lime_tables.py in lime-core: the rows of the table cj with the base scores
+#                from the language model. The script stops if its pairs are not the pairs of the commit in --tables.
 #   --tables     The commit of lime-core with data/ and the scripts for cj and related. The default is TABLES below.
 #   --ngram-data The version of the supplied model rows. The default is the number in the model, or 1. A release with
 #                other rows needs a larger number than the last release. --previous checks this against the last seed.
@@ -29,7 +31,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / 'src' / 'rust'
 # The data for cj and the scripts are on the branch jrywu/cangjie-tables of lime-core.
-TABLES = 'd9466e7'
+TABLES = '259a265'
+CJ_SOURCE = '; basescore: DIME 智慧選字詞庫 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/'
 # Only these tables can have rows. The Windows table dayi must never be in this file.
 FILLED = {'android_metadata', 'cj', 'im', 'keyboard', 'metadata', 'ngram', 'related'}
 
@@ -51,6 +54,25 @@ def plain_model(source, target):
         copy.execute("DELETE FROM metadata WHERE key='ngram_data'")
         copy.commit()
         return row[0] if row else None
+
+
+def take_values(folder, file):
+    """Replace cj.tsv in the folder with the file, and give the im rows another version. DIME replaces the values in a
+    personal database only if this version changes."""
+    def rows(path):
+        lines = path.read_text('utf-8-sig').splitlines()
+        return lines[0], sorted((*fields[:4], fields[4]) for fields in (line.split('\t') for line in lines[1:]))
+
+    if rows(folder / 'cj.tsv') != rows(file):
+        raise SystemExit(f'{file.name} has other pairs than the table cj of the commit in --tables')
+    (folder / 'cj.tsv').write_bytes(file.read_bytes())
+    path = folder / 'im.tsv'
+    text = path.read_bytes().decode('utf-8-sig')
+    for title, addition in (('version', f'-{sha256(file)[:8]}'), ('source', CJ_SOURCE)):
+        text, count = re.subn(rf'(?m)^(cj\t{title}\t[^\t\r\n]+)', lambda match: match[1] + addition, text)
+        if count != 1:
+            raise SystemExit(f'im.tsv has {count} rows for {title}')
+    path.write_bytes(text.encode('utf-8'))
 
 
 def run(script, *arguments):
@@ -87,6 +109,7 @@ def main():
     parser = argparse.ArgumentParser(description='Make installer/lime.db.')
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--keyboards', type=Path, required=True)
+    parser.add_argument('--cj', type=Path, required=True)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--document', type=Path)
     parser.add_argument('--tables', default=TABLES)
@@ -108,6 +131,7 @@ def main():
         number = plain_model(args.model, model)
         # The related rows depend on the content of the model only.
         run(folder / 'core/scripts/build_cangjie_tables.py', folder / 'cj')
+        take_values(folder / 'cj', args.cj)
         run(folder / 'core/scripts/build_related_table.py', args.model.resolve(), folder / 'related')
         related = folder / 'related' / 'related.tsv'
         if args.related_sha256 and sha256(related) != args.related_sha256.lower():
@@ -128,6 +152,7 @@ def main():
         update_document(document, counts, metadata, {
             'Language model': f'`{args.model.name}`, SHA-256 `{sha256(args.model)}`',
             'Scripts and data for `cj` and `related`': f'lime-core `{commit[:7]}`',
+            '`cj.tsv`': f'SHA-256 `{sha256(args.cj)}`',
             '`related.tsv`': f'SHA-256 `{related}`',
             '`lime.db` of LIME': f'SHA-256 `{sha256(args.keyboards)}`',
             'Result': f'SHA-256 `{sha256(args.output)}`'})

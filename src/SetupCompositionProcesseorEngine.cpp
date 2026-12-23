@@ -68,6 +68,11 @@ void CCompositionProcessorEngine::SetupConfiguration(IME_MODE imeMode)
 	{
 		CConfig::SetSpaceAsFirstCaniSelkey(FALSE);
 	}
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+	{
+		// 空白鍵結束字碼，數字鍵選字。
+		CConfig::SetSpaceAsFirstCaniSelkey(FALSE);
+	}
 	if (_pTableDictionaryEngine[(UINT)imeMode])
 		_pEndkey = _pTableDictionaryEngine[(UINT)imeMode]->GetEndkey();
 
@@ -111,8 +116,9 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 		: imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter();
 	if (!needsBig5) return;
 
-	// lime.db 提供大易的對應時，不建立篩選後的內容。符號查詢需要時才建立。
-	const bool database = _pTableDictionaryEngine[slot] && _pTableDictionaryEngine[slot]->HasDayiTable();
+	// lime.db 提供大易或倉頡的對應時，不建立篩選後的內容。符號查詢需要時才建立。
+	const bool database = _pTableDictionaryEngine[slot] &&
+		(_pTableDictionaryEngine[slot]->HasDayiTable() || _pTableDictionaryEngine[slot]->IsCangjieTable());
 	if (!_pTableDictionaryEngine[slot] || !_pTableDictionaryFile[slot] ||
 		(!database && !_pTableDictionaryFile[slot]->GetReadBufferPointer())) return;
 
@@ -276,6 +282,33 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	{
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Generic.cin");
 		// we don't provide preload Generic.cin in program files
+	}
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+	{
+		const UINT slot = (UINT)imeMode;
+		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Cangjie.cin", pwszAppData);
+		// 使用者的 Cangjie.cin 優先。加入或移除這個檔案後，改用另一個碼表。內建碼表沒有檔案名稱。
+		const bool custom = PathFileExists(pwszCINFileName) != FALSE;
+		if (_pTableDictionaryFile[slot] && custom == (_pTableDictionaryFile[slot]->GetFileName() == nullptr))
+		{
+			delete _pBig5TableDictionaryEngine[slot];
+			_pBig5TableDictionaryEngine[slot] = nullptr;
+			delete _pBig5TableDictionaryFile[slot];
+			_pBig5TableDictionaryFile[slot] = nullptr;
+			delete _pTableDictionaryEngine[slot];
+			_pTableDictionaryEngine[slot] = nullptr;
+			delete _pTableDictionaryFile[slot];
+			_pTableDictionaryFile[slot] = nullptr;
+		}
+		if (!custom && !_pTableDictionaryFile[slot])
+		{
+			_pTableDictionaryFile[slot] = CTableDictionaryEngine::CreateCangjieFile();
+			if (_pTableDictionaryFile[slot])
+				_pTableDictionaryEngine[slot] = new (std::nothrow) CTableDictionaryEngine(locale, _pTableDictionaryFile[slot], DICTIONARY_TYPE::CIN_DICTIONARY);
+			if (_pTableDictionaryEngine[slot]) _pTableDictionaryEngine[slot]->ParseConfig(imeMode);
+		}
+		if (!custom && _pTableDictionaryEngine[slot])
+			_pTableDictionaryEngine[slot]->PrepareCangjieTable(imeMode == Global::imeMode);
 	}
 
 	// Tracks whether SetupBig5Engine was called inside one of the loading branches
@@ -713,6 +746,8 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	// now load Dayi custom table
 	if (imeMode == IME_MODE::IME_MODE_DAYI)
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\DAYI-CUSTOM.cin");
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\CANGJIE-CUSTOM.cin");
 	else if (Global::imeMode == IME_MODE::IME_MODE_ARRAY)
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\ARRAY-CUSTOM.cin");
 	else if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)

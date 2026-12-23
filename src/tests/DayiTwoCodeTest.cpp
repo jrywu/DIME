@@ -235,7 +235,7 @@ namespace DIMEIntegratedTests
             const Text start = folder.wstring() + L"\\";
             return !folder.empty() && !_wcsnicmp(path.c_str(), start.c_str(), start.size());
         }
-        fs::path Settings() const { return root / L"DayiConfig.ini"; }
+        fs::path Settings(IME_MODE input) const { return root / (input == IME_MODE::IME_MODE_CANGJIE ? L"CangjieConfig.ini" : L"DayiConfig.ini"); }
         void Remove() { std::error_code error; fs::remove_all(root, error); }
         fs::path Installed() const { return root / L"programs\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt"; }
         fs::path Lime() const { return root / L"local\\DIME\\lime.db"; }
@@ -265,11 +265,11 @@ namespace DIMEIntegratedTests
         struct SettingsFile
         {
             wchar_t path[MAX_PATH] = {};
-            SettingsFile()
+            explicit SettingsFile(IME_MODE input)
             {
                 wcscpy_s(path, CConfig::_pwszINIFileName);
-                wcscpy_s(CConfig::_pwszINIFileName, profile->Settings().c_str());
-                CConfig::_imeMode = IME_MODE::IME_MODE_DAYI;
+                wcscpy_s(CConfig::_pwszINIFileName, profile->Settings(input).c_str());
+                CConfig::_imeMode = input;
             }
             ~SettingsFile()
             {
@@ -299,14 +299,18 @@ namespace DIMEIntegratedTests
             Text passed;              // The keys that the application receives.
             size_t before = 0;        // The length of the text before the open text.
 
-            explicit Host(bool live = true, const wchar_t* start = L"", bool password = false) : before(wcslen(start))
+            // The other input methods use the value of CConfig::GetPreselectCandidate() in selection.
+            explicit Host(bool live = true, const wchar_t* start = L"", bool password = false, IME_MODE input = IME_MODE::IME_MODE_DAYI, int selection = 2)
+                : settings(input), before(wcslen(start))
             {
                 // The learned rows of an earlier test have no effect.
                 Rows(true);
-                Global::imeMode = IME_MODE::IME_MODE_DAYI;
-                CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
-                CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
-                CConfig::SetDayiTwoCode(TRUE);
+                const bool dayi = input == IME_MODE::IME_MODE_DAYI;
+                Global::imeMode = input;
+                CConfig::LoadConfig(input);
+                CConfig::SetIMEModeDefaults(input);
+                CConfig::SetDayiTwoCode(dayi);
+                if (!dayi) CConfig::SetPreselectCandidate(selection);
                 CConfig::SetDayiTwoCodeLiveList(live);
 #ifndef DIME_TWO_CODE
                 CConfig::SetPreselectCandidate(2);
@@ -315,11 +319,11 @@ namespace DIMEIntegratedTests
                 CConfig::SetDoBeepNotify(FALSE);
                 CConfig::SetShowNotifyDesktop(FALSE);
                 // DIME reads the file again when it changes. So the file must contain the mode.
-                Assert::AreEqual(profile->Settings().c_str(), CConfig::_pwszINIFileName, L"The settings file is not in the temporary profile");
-                CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
-                CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+                Assert::AreEqual(profile->Settings(input).c_str(), CConfig::_pwszINIFileName, L"The settings file is not in the temporary profile");
+                CConfig::WriteConfig(input, FALSE);
+                CConfig::LoadConfig(input);
 #ifdef DIME_TWO_CODE
-                Assert::IsTrue(CConfig::DayiTwoCodeMode(IME_MODE::IME_MODE_DAYI));
+                Assert::AreEqual(dayi, CConfig::DayiTwoCodeMode(input));
 #endif
                 GetKeyboardState(keyboard);
                 window = CreateWindowExW(0, password ? L"EDIT" : L"STATIC", L"", WS_OVERLAPPED | (password ? ES_PASSWORD : 0), 0, 0, 100, 100, nullptr, nullptr, nullptr, nullptr);
@@ -333,11 +337,11 @@ namespace DIMEIntegratedTests
                 ime.Attach(new CDIME());
                 ime->_langid = MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL);
                 engine = std::make_unique<CCompositionProcessorEngine>(ime);
-                engine->SetImeMode(IME_MODE::IME_MODE_DAYI);
-                Assert::IsTrue(!!engine->SetupDictionaryFile(IME_MODE::IME_MODE_DAYI, 0x0404));
-                engine->SetupConfiguration(IME_MODE::IME_MODE_DAYI);
-                engine->SetupKeystroke(IME_MODE::IME_MODE_DAYI);
-                engine->SetupCandidateListRange(IME_MODE::IME_MODE_DAYI);
+                engine->SetImeMode(input);
+                Assert::IsTrue(!!engine->SetupDictionaryFile(input, 0x0404));
+                engine->SetupConfiguration(input);
+                engine->SetupKeystroke(input);
+                engine->SetupCandidateListRange(input);
                 Assert::AreEqual(S_OK, manager->CreateDocumentMgr(&document));
                 TfEditCookie cookie = 0;
                 Assert::AreEqual(S_OK, document->CreateContext(client, 0, static_cast<ITextStoreACP*>(&store), &context, &cookie));
@@ -582,7 +586,7 @@ namespace DIMEIntegratedTests
             { Host host; host.Type(L"at"); }
             Assert::AreEqual(existed, fs::exists(file));
             Assert::IsTrue(before == read());
-            Assert::IsTrue(fs::exists(profile->Settings()));
+            Assert::IsTrue(fs::exists(profile->Settings(IME_MODE::IME_MODE_DAYI)));
         }
 
         // An event outside DIME ends the composition. The converted text stays one time, and the open code goes.
@@ -2109,7 +2113,7 @@ namespace DIMEIntegratedTests
             host.ime->_isGameMode = FALSE;
             CConfig::SetDayiTwoCode(FALSE);
             Assert::IsFalse(host.ime->_UsesTwoKeys());
-            for (auto mode : {IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC})
+            for (auto mode : {IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_CANGJIE})
                 Assert::IsFalse(CConfig::DayiTwoCodeMode(mode));
         }
 
@@ -2175,6 +2179,172 @@ namespace DIMEIntegratedTests
             CConfig::SetPreselectCandidate(2);
             const auto full = measure(L"at lg at lg at lg at lg at lg at lg at lg at lg ");
             Logger::WriteMessage((L"two-key us: " + two + L"\nfull-code us: " + full + L"\n").c_str());
+        }
+
+        // 倉頡 with the installed table. The host is the same as for 大易.
+        static constexpr IME_MODE cangjie = IME_MODE::IME_MODE_CANGJIE;
+        struct CangjieHost : Host
+        {
+            explicit CangjieHost(int selection) : Host(true, L"", false, cangjie, selection) {}
+            ~CangjieHost() { Scores(true); }
+            // The rows that the user selected.
+            static Text Scores(bool clear = false)
+            {
+                Smart::LearningQueue::get().wait();
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                sqlite3_stmt* stmt = nullptr;
+                Text result;
+                if (api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK)
+                {
+                    if (clear) api.exec(db, "UPDATE cj SET score=0 WHERE score<>0", nullptr, nullptr, nullptr);
+                    if (api.prepare_v2(db, "SELECT code||word||score FROM cj WHERE score<>0 ORDER BY code,word", -1, &stmt, nullptr) == SQLITE_OK)
+                        while (api.step(stmt) == SQLITE_ROW) result += Text(static_cast<const wchar_t*>(api.column_text16(stmt, 0))) + L" ";
+                    api.finalize(stmt);
+                }
+                api.close(db);
+                return result;
+            }
+            // The character at one place of the open list.
+            Text At(UINT place)
+            {
+                CComBSTR word;
+                return ime->_pUIPresenter && SUCCEEDED(ime->_pUIPresenter->GetString(place, &word)) && word ? Text(word, word.Length()) : Text();
+            }
+            UINT Count()
+            {
+                UINT count = 0;
+                if (ime->_pUIPresenter) ime->_pUIPresenter->GetCount(&count);
+                return count;
+            }
+        };
+
+        TEST_METHOD(CangjieSpaceEndsTheCodeAndDigitsSelect)
+        {
+            CangjieHost host(0);
+            // One candidate is sent at once.
+            host.Type(L"yrmmr ");
+            Same(L"語", host.store.text);
+            Same(L"", CangjieHost::Scores(), L"The user did not select");
+            host.Clear();
+            host.Type(L"a ");
+            Same(L"日", host.At(0));
+            Same(L"曰", host.At(1));
+            host.Type(L"2");
+            Same(L"曰", host.store.text);
+            Same(L"a曰1 ", CangjieHost::Scores());
+            // The selected character is the first one from now on.
+            host.Clear();
+            host.Type(L"a ");
+            Same(L"曰", host.At(0));
+            host.Type(L"1");
+            Same(L"a曰2 ", CangjieHost::Scores());
+        }
+
+        TEST_METHOD(CangjieContinuedTypingIsNoSelection)
+        {
+            CangjieHost host(0);
+            host.Type(L"a ");
+            host.Type(L"ab ");
+            Same(L"日", host.store.text.substr(0, 1));
+            Same(L"", CangjieHost::Scores());
+        }
+
+        TEST_METHOD(CangjieWildcardListSelects)
+        {
+            CangjieHost host(0);
+            host.Type(L"yrmm? ");
+            const UINT count = host.Count();
+            Assert::IsTrue(count > 1);
+            UINT place = 0;
+            while (place < count && host.At(place) != L"語") ++place;
+            Assert::IsTrue(place < 10, L"語 is on the first page");
+            const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
+            host.Type(key);
+            Same(L"語", host.store.text);
+            Same(L"yrmmr語1 ", CangjieHost::Scores(), L"The list has the complete code");
+        }
+
+        TEST_METHOD(CangjieExtendedCharacters)
+        {
+            for (const auto& row : { std::pair{L"aabbb ", L"𩩪"}, {L"aabrs ", L"𰖦"}, {L"aahaf ", L"𪂇"} })
+            {
+                CangjieHost host(0);
+                host.Type(row.first);
+                UINT place = 0;
+                while (place < host.Count() && host.At(place) != row.second) ++place;
+                if (host.Count())
+                {
+                    Assert::IsTrue(place < 10, row.first);
+                    const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
+                    host.Type(key);
+                }
+                Same(row.second, host.store.text, row.first);
+            }
+        }
+
+        // 智慧選字: Space ends a code, ↓ corrects a character, and Enter sends the text.
+        TEST_METHOD(CangjieSmartSelection)
+        {
+            CangjieHost host(2);
+            host.Type(L"hqi oan ");
+            Same(L"我們", host.Value());
+            Assert::IsTrue(host.Composing());
+            host.Press(VK_RETURN);
+            Same(L"我們", host.store.text);
+            Same(L"", CangjieHost::Scores());
+            for (const auto& row : Rows()) Assert::IsTrue(row.find(L"#d/") == Text::npos && row.find(L"#g/") == Text::npos, row.c_str());
+
+            host.Clear();
+            host.Type(L"a ");
+            Same(L"日", host.Value());
+            host.Press(VK_DOWN);
+            UINT place = 0;
+            while (place < host.Count() && host.At(place) != L"曰") ++place;
+            Assert::IsTrue(place < host.Count(), L"The list has the other character");
+            const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
+            host.Type(key);
+            Same(L"曰", host.Value());
+            host.Press(VK_RETURN);
+            Same(L"曰", host.store.text);
+            Same(L"a曰1 ", CangjieHost::Scores());
+            const auto rows = Rows();
+            Assert::IsTrue(std::any_of(rows.begin(), rows.end(), [](const Text& row) { return row.find(L"#c/a") != Text::npos; }), L"The key has the prefix of 倉頡");
+        }
+
+        // A private field uses the table and keeps no selection.
+        TEST_METHOD(CangjiePrivateFieldDoesNotCount)
+        {
+            CangjieHost host(0);
+            host.store.scopes = {IS_PRIVATE};
+            host.Type(L"a 2");
+            Same(L"曰", host.store.text);
+            Same(L"", CangjieHost::Scores());
+        }
+
+        TEST_METHOD(CangjieKeyTime)
+        {
+            using Clock = std::chrono::steady_clock;
+            for (const auto& test : { std::pair{0, L"hqi "}, {1, L"hqi "}, {2, L"hqi oan jd yrmmr "}, {0, L"*b "}, {0, L"h* "} })
+            {
+                CangjieHost host(test.first);
+                std::vector<long long> times;
+                for (int round = 0; round < 8; ++round)
+                {
+                    for (const wchar_t* key = test.second; *key; ++key)
+                    {
+                        const wchar_t one[] = {*key, 0};
+                        const auto start = Clock::now();
+                        host.Type(one);
+                        times.push_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count());
+                    }
+                    host.Clear();
+                    host.ime->_DeleteCandidateList(TRUE, host.context);
+                }
+                std::sort(times.begin(), times.end());
+                Logger::WriteMessage((L"倉頡 us, mode " + std::to_wstring(test.first) + L", " + test.second + L": median=" + std::to_wstring(times[times.size() / 2]) +
+                    L" p95=" + std::to_wstring(times[times.size() * 95 / 100]) + L" max=" + std::to_wstring(times.back()) + L"\n").c_str());
+            }
         }
 #else
         TEST_METHOD(CppCoreHasNoTwoCodeMode)

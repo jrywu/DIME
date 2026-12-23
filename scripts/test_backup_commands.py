@@ -32,7 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 INSTANCE = "{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
 # Each run has its own name, so more than one test can run at the same time.
 TEST_INSTANCE = f"{{{os.getpid():08X}{INSTANCE[9:]}"
-MODES = ("dayi", "array", "phonetic", "generic")
+MODES = ("dayi", "array", "phonetic", "generic", "cangjie")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
 # Learned rows of the two-key mode of Dayi: a selection, a corrected phrase, a phrase in sent text, and a word after a context.
 TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("*#e/at #e/lg", "\ue010\ue013"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"), ("!#e/at #e/lg", "\ue010\ue014"))
@@ -173,6 +173,10 @@ def test(root, exe, seed, old_table=None):
     lines = [l for l in text.splitlines() if not l.startswith("FontFaceName")]
     ini.write_bytes(("\r\n".join(lines + ["FontFaceName = No Such Font", "FutureSetting = 5", ""])).encode("utf-16"))
     (a.roaming / "Generic.cin").write_bytes(SMALL_TABLE.format("人").encode("utf-16"))
+    (a.roaming / "Cangjie.cin").write_bytes(SMALL_TABLE.format("金").encode("utf-16"))
+    (a.roaming / "CANGJIE-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
+    (a.roaming / "CANGJIE-CUSTOM.cin").write_bytes(SMALL_TABLE.format("自訂").encode("utf-16"))
+    a.execute("UPDATE cj SET score=3 WHERE code='a' AND word='曰'")
     (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
     shutil.copy(ROOT / "installer/Array.cin", a.roaming)
@@ -187,8 +191,10 @@ def test(root, exe, seed, old_table=None):
     check("backup", code == 0 and report["result"] == "ok", report)
     check("a backup changes no file of the profile", a.files() == before, "")
     expected = ["databases/dime.sqlite", "manifest.json", "preferences/windows/ArrayConfig.ini",
+                "preferences/windows/CangjieConfig.ini",
                 "preferences/windows/DayiConfig.ini", "preferences/windows/GenericConfig.ini",
                 "preferences/windows/PhoneConfig.ini", "tables/Array-special.cin",
+                "tables/CANGJIE-CUSTOM.cin", "tables/CANGJIE-CUSTOM.txt", "tables/Cangjie.cin",
                 "tables/DAYI-CUSTOM.txt", "tables/Generic.cin"]
     with zipfile.ZipFile(package) as file:
         names, manifest = sorted(file.namelist()), file.read("manifest.json").decode()
@@ -201,7 +207,9 @@ def test(root, exe, seed, old_table=None):
     check("the manifest has no path and no name", not any(p in manifest for p in private), manifest)
     db = sqlite3.connect(copy)
     rows = db.execute("SELECT count(*) FROM ngram").fetchone()[0], db.execute("SELECT count(*) FROM dayi").fetchone()[0]
+    picked = db.execute("SELECT code,word,score FROM cj WHERE score>0").fetchall()
     db.close()
+    check("the package has the selections of 倉頡", picked == [("a", "曰", 3)], picked)
     check("the package has all rows", rows == tuple(len(a.database()[t]) for t in ("ngram", "dayi")), rows)
     # Android accepts a ZIP file with a name that ends in lime.db. The table import accepts one file.
     check("a released LIME version refuses the package",

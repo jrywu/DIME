@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -71,6 +71,7 @@ extern const GUID DIMEDayiGuidProfile;
 extern const GUID DIMEArrayGuidProfile;
 extern const GUID DIMEPhoneticGuidProfile;
 extern const GUID DIMEGenericGuidProfile;
+extern const GUID DIMECangjieGuidProfile;
 
 extern const GUID DIMEGuidImeModePreserveKey;
 extern const GUID DIMEGuidDoubleSingleBytePreserveKey;
@@ -194,6 +195,7 @@ extern const GUID DIMEDayiGuidProfile;
 extern const GUID DIMEArrayGuidProfile;
 extern const GUID DIMEPhoneticGuidProfile;
 extern const GUID DIMEGenericGuidProfile;
+extern const GUID DIMECangjieGuidProfile;
 
 extern const GUID DIMEGuidImeModePreserveKey;
 extern const GUID DIMEGuidDoubleSingleBytePreserveKey;

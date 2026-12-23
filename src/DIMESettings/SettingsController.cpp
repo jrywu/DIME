@@ -29,6 +29,7 @@ int SettingsModel::GetModeBitmask(IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    return SM_MODE_ARRAY;
     case IME_MODE::IME_MODE_PHONETIC: return SM_MODE_PHONETIC;
     case IME_MODE::IME_MODE_GENERIC:  return SM_MODE_GENERIC;
+    case IME_MODE::IME_MODE_CANGJIE:  return SM_MODE_CANGJIE;
     default: return 0;
     }
 }
@@ -74,6 +75,7 @@ const wchar_t* SettingsModel::ImeModeToString(IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    return ImeModeStrings::Array;
     case IME_MODE::IME_MODE_PHONETIC: return ImeModeStrings::Phonetic;
     case IME_MODE::IME_MODE_GENERIC:  return ImeModeStrings::Generic;
+    case IME_MODE::IME_MODE_CANGJIE:  return ImeModeStrings::Cangjie;
     default: return nullptr;
     }
 }
@@ -85,6 +87,7 @@ IME_MODE SettingsModel::StringToImeMode(const wchar_t* str)
     if (_wcsicmp(str, ImeModeStrings::Array) == 0)    return IME_MODE::IME_MODE_ARRAY;
     if (_wcsicmp(str, ImeModeStrings::Phonetic) == 0) return IME_MODE::IME_MODE_PHONETIC;
     if (_wcsicmp(str, ImeModeStrings::Generic) == 0)  return IME_MODE::IME_MODE_GENERIC;
+    if (_wcsicmp(str, ImeModeStrings::Cangjie) == 0)  return IME_MODE::IME_MODE_CANGJIE;
     return IME_MODE::IME_MODE_NONE;
 }
 
@@ -438,6 +441,7 @@ void SettingsModel::GetCustomTableTxtPath(IME_MODE mode, WCHAR* out, DWORD cch)
     case IME_MODE::IME_MODE_DAYI:     suffix = L"\\DIME\\DAYI-Custom.txt";     break;
     case IME_MODE::IME_MODE_ARRAY:    suffix = L"\\DIME\\ARRAY-Custom.txt";    break;
     case IME_MODE::IME_MODE_PHONETIC: suffix = L"\\DIME\\PHONETIC-Custom.txt"; break;
+    case IME_MODE::IME_MODE_CANGJIE:  suffix = L"\\DIME\\CANGJIE-Custom.txt";  break;
     default:                          suffix = L"\\DIME\\GENERIC-Custom.txt";  break;
     }
     StringCchPrintfW(out, cch, L"%s%s", appData, suffix);
@@ -452,6 +456,7 @@ void SettingsModel::GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch)
     case IME_MODE::IME_MODE_DAYI:     suffix = L"\\DIME\\DAYI-Custom.cin";     break;
     case IME_MODE::IME_MODE_ARRAY:    suffix = L"\\DIME\\ARRAY-Custom.cin";    break;
     case IME_MODE::IME_MODE_PHONETIC: suffix = L"\\DIME\\PHONETIC-Custom.cin"; break;
+    case IME_MODE::IME_MODE_CANGJIE:  suffix = L"\\DIME\\CANGJIE-Custom.cin";  break;
     default:                          suffix = L"\\DIME\\GENERIC-Custom.cin";  break;
     }
     StringCchPrintfW(out, cch, L"%s%s", appData, suffix);
@@ -572,7 +577,8 @@ IME_MODE SettingsModel::IndexToMode(int index)
     case 0: return IME_MODE::IME_MODE_DAYI;
     case 1: return IME_MODE::IME_MODE_ARRAY;
     case 2: return IME_MODE::IME_MODE_PHONETIC;
-    case 3: return IME_MODE::IME_MODE_GENERIC;
+    case 3: return IME_MODE::IME_MODE_CANGJIE;
+    case 4: return IME_MODE::IME_MODE_GENERIC;
     default: return IME_MODE::IME_MODE_DAYI;
     }
 }
@@ -583,7 +589,8 @@ int SettingsModel::ModeToIndex(IME_MODE mode)
     case IME_MODE::IME_MODE_DAYI:     return 0;
     case IME_MODE::IME_MODE_ARRAY:    return 1;
     case IME_MODE::IME_MODE_PHONETIC: return 2;
-    case IME_MODE::IME_MODE_GENERIC:  return 3;
+    case IME_MODE::IME_MODE_CANGJIE:  return 3;
+    case IME_MODE::IME_MODE_GENERIC:  return 4;
     default: return 0;
     }
 }
@@ -635,6 +642,7 @@ const wchar_t* SettingsModel::GetLoadTableSuffix(SettingsControlId id)
     case CTRL_LOAD_DAYI_MAIN:     return L"\\DIME\\Dayi.cin";
     case CTRL_LOAD_ARRAY_MAIN:    return L"\\DIME\\Array.cin";
     case CTRL_LOAD_PHONETIC_MAIN: return L"\\DIME\\Phone.cin";
+    case CTRL_LOAD_CANGJIE_MAIN:  return L"\\DIME\\Cangjie.cin";
     case CTRL_LOAD_GENERIC_MAIN:  return L"\\DIME\\Generic.cin";
     case CTRL_LOAD_ASSOC_PHRASE:   return L"\\DIME\\Phrase.cin";
     case CTRL_LOAD_ARRAY_SP:      return L"\\DIME\\Array-special.cin";
