@@ -119,8 +119,10 @@ namespace DIMEUnitTests
                     db.run("DROP TABLE [" + std::string(names.begin() + start, names.begin() + end) + "]");
                 db.run("DELETE FROM metadata WHERE key IN('ngram_schema','ngram_data','related_rows');"
                     "INSERT OR REPLACE INTO metadata VALUES('generation','4');"
-                    u8"INSERT OR REPLACE INTO ngram VALUES('@#d/a #d/b','甲乙',NULL,3,1),('#d/a:甲','@#d/b:丙',NULL,2,NULL),"
-                    u8"('@ru83 u3','甲乙',NULL,0,-2),('','甲乙丙',NULL,5,NULL);"
+                    u8"INSERT INTO ngram VALUES('@#d/a #d/b','甲乙',NULL,3,1),('#d/a:甲','@#d/b:丙',NULL,2,NULL),"
+                    u8"('@ru83 u3','甲乙',NULL,0,-2),('','甲乙丙',NULL,5,NULL)"
+                    // A supplied row keeps its score.
+                    " ON CONFLICT(context,word) DO UPDATE SET userscore=excluded.userscore,customorder=excluded.customorder;"
                     u8"UPDATE ngram SET userscore=9 WHERE context='' AND word IN('天氣','世界');"
                     "PRAGMA user_version=3;COMMIT");
             }

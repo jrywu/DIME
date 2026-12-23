@@ -1103,6 +1103,8 @@ static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
     auto code = package.open(args.filePath, content);
     const bool opened = code == Backup::Code::Ok;
     if (opened) code = package.apply(entries);
+    // An older backup brings its old model. A failure keeps the restored data usable, and DIME tries again.
+    if (opened && code == Backup::Code::Ok) Backup::upgrade();
     CloseHandle(window);
     return PrintBackupResult(args, code, opened ? entries : content, out, err,
         code == Backup::Code::Ok ? Backup::resultText(entries) : Backup::errorText(code, content));

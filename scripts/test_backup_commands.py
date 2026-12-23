@@ -29,7 +29,8 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INSTANCE = "{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
-TEST_INSTANCE = INSTANCE.replace("{B", "{1")
+# Each run has its own name, so more than one test can run at the same time.
+TEST_INSTANCE = f"{{{os.getpid():08X}{INSTANCE[9:]}"
 MODES = ("dayi", "array", "phonetic", "generic")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
 # Learned rows of the two-key mode of Dayi: a selection, a corrected phrase, a phrase in sent text, and a word after a context.
@@ -54,14 +55,17 @@ class Computer:
         for folder in (self.local, self.roaming, self.home / "Temp"):
             folder.mkdir(parents=True)
 
-    def run(self, *arguments):
+    def environment(self):
         environment = dict(os.environ, USERPROFILE=str(self.home),
                            APPDATA=str(self.roaming.parent), LOCALAPPDATA=str(self.local.parent),
                            TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"))
         # The installed lime.db of these computers. Without it, DIMESettings uses the installed DIME.
         if self.programs.exists():
             environment.update(ProgramW6432=str(self.programs), ProgramFiles=str(self.programs))
-        return subprocess.run([str(self.exe), *map(str, arguments)], env=environment,
+        return environment
+
+    def run(self, *arguments):
+        return subprocess.run([str(self.exe), *map(str, arguments)], env=self.environment(),
                               capture_output=True, timeout=60)
 
     def json(self, *arguments):

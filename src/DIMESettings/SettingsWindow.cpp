@@ -452,6 +452,8 @@ static bool RestoreUserData(HWND hWnd)
             L"DIME 還原", MB_ICONERROR);
         return false;
     }
+    // An older backup brings its old model.
+    Backup::startUpgrade();
     const bool complete = Backup::complete(entries), partial = Backup::partial(entries);
     ThemedMessageBox(hWnd, ((!complete ? L"部分資料沒有還原。\n\n" : partial ? L"還原完成，但有部分資料需要留意。\n\n" : L"還原完成。\n\n") +
         Backup::resultText(entries)).c_str(), L"DIME 還原", complete && !partial ? MB_ICONINFORMATION : MB_ICONWARNING);

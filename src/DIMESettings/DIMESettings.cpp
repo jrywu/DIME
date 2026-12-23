@@ -12,6 +12,7 @@
 #include "..\TfInputProcessorProfile.h"
 #include "SettingsWindow.h"
 #include "..\LimeDbRename.h"
+#include "Backup.h"
 
 #include <io.h>      // _open_osfhandle, _dup2, _fileno
 #include <fcntl.h>   // _O_WRONLY, _O_TEXT
@@ -133,6 +134,10 @@ class SettingsDatabaseRename
 public:
     ~SettingsDatabaseRename()
     {
+#ifdef DIME_BACKUP
+        // The window is closed. The process ends after the current step of the upgrade.
+        Backup::finishUpgrade();
+#endif
         if (thread)
         {
             WaitForSingleObject(thread, INFINITE);
@@ -144,6 +149,9 @@ private:
     static DWORD WINAPI Run(void*)
     {
         LimeDb::RenameCurrentUserDatabase(1);
+#ifdef DIME_BACKUP
+        Backup::keepUpgrading();
+#endif
         return 0;
     }
 

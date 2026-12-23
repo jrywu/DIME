@@ -5,7 +5,11 @@
 
 #ifdef DIME_BACKUP
 #include <shlobj.h>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <sstream>
+#include <thread>
 #include "../BuildInfo.h"
 #include "SuppliedTables.h"
 
@@ -270,8 +274,58 @@ std::wstring rowsText(const Entries& entries)
 }
 }
 
+namespace
+{
+// 備份、還原和更新依序執行。核心的維護鎖定會讓後來的工作失敗，因此先在這裡等候。
+std::mutex work;
+std::mutex closingGuard;
+std::condition_variable closingChanged;
+bool closing = false;
+std::thread upgrading;
+}
+
+int upgrade()
+{
+    std::lock_guard<std::mutex> lock(work);
+    const Profile profile;
+    // 還沒有個人詞庫時，DIME 會複製安裝的詞庫。
+    const auto exists = [](LimeStore::Text file) {
+        return GetFileAttributesW(copy(file).c_str()) != INVALID_FILE_ATTRIBUTES;
+    };
+    if (!profile.valid() || !exists(profile.value.database) || !exists(profile.value.seed)) return 1;
+    return LimeStore::lime_model_upgrade(profile.value.database, profile.value.seed);
+}
+
+void keepUpgrading()
+{
+    for (int wait = 500; !upgrade() && wait <= 8000; wait *= 2)
+    {
+        std::unique_lock<std::mutex> lock(closingGuard);
+        if (closingChanged.wait_for(lock, std::chrono::milliseconds(wait), [] { return closing; })) return;
+    }
+}
+
+void startUpgrade()
+{
+    if (upgrading.joinable()) upgrading.join();
+    // 無法建立執行緒時，由下次啟動的 DIME 更新。
+    try { upgrading = std::thread(keepUpgrading); }
+    catch (const std::system_error&) {}
+}
+
+void finishUpgrade()
+{
+    {
+        std::lock_guard<std::mutex> lock(closingGuard);
+        closing = true;
+    }
+    closingChanged.notify_all();
+    if (upgrading.joinable()) upgrading.join();
+}
+
 Code create(const std::wstring& file, Entries& entries)
 {
+    std::lock_guard<std::mutex> lock(work);
     const Profile profile;
     if (!profile.valid()) return Code::Io;
     return LimeStore::lime_backup_create(&profile.value, view(fullPath(file)), record, &entries);
@@ -279,6 +333,7 @@ Code create(const std::wstring& file, Entries& entries)
 
 Code Package::open(const std::wstring& file, Entries& entries)
 {
+    std::lock_guard<std::mutex> lock(work);
     const Profile profile;
     if (!profile.valid()) return Code::Io;
     LimeStore::lime_restore_close(handle);
@@ -289,6 +344,7 @@ Code Package::open(const std::wstring& file, Entries& entries)
 
 Code Package::apply(Entries& entries)
 {
+    std::lock_guard<std::mutex> lock(work);
     return handle ? LimeStore::lime_restore_apply(handle, record, &entries) : Code::Internal;
 }
 

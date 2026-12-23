@@ -7,9 +7,10 @@ and the phones. The script does not read or write the profile of the signed-in u
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Run scripts/build_common_database_test.ps1 for
 the two test programs. Then run
     python scripts/test_common_database.py --tools <folder> [--exe src/Release/DIMESettings.exe]
-        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade restore trip states measure]
+        [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade renew restore trip states measure]
 
-The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
+The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
+the data of the user. The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
 this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
 process. The script needs only the Python standard library. The exit code is the number of failed checks.
 """
@@ -69,7 +70,9 @@ def version3(seed, target, learned=True):
     db.execute("DELETE FROM metadata WHERE key IN('ngram_schema','ngram_data','related_rows')")
     if learned:
         db.execute("INSERT OR REPLACE INTO metadata VALUES('generation','4')")
-        db.executemany("INSERT OR REPLACE INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?)", [
+        # A supplied row keeps its score.
+        db.executemany("INSERT INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?) ON CONFLICT(context,word) "
+                       "DO UPDATE SET userscore=excluded.userscore,customorder=excluded.customorder", [
             ("@#d/a #d/b", "甲乙", 3, 1), ("#d/a:甲", "@#d/b:丙", 2, None), ("@ru83 u3", "甲乙", 0, -2),
             ("", "自訂的詞", 5, None), ("@wu0:天", "@fu4:器", 4, None)])
         db.execute("UPDATE ngram SET userscore=9 WHERE context='' AND word IN('天氣','世界','輸入法')")
@@ -227,6 +230,144 @@ def group_upgrade(root, options):
     check("the old database is the same and usable", one(live, "PRAGMA user_version") == 3
           and rows(live, LEARNED) == learned and client.trace() == trace)
     check("the next start tries again", client.json("start")["result"] == 2 and client.trace() == trace)
+
+
+def group_renew(root, options):
+    """An earlier profile gets the new model. The result is a new database and the data of the user."""
+    learning = "SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY 1,2"
+    model = "SELECT context,word,basescore,userscore,customorder FROM ngram WHERE word<>'打字測試' ORDER BY 1,2"
+    old = Computer(root, "舊電腦", options.exe)
+    live = old.local / "lime.db"
+    version3(options.old_seed, live)
+    # Learning for a supplied row that the new model does not have.
+    db = sqlite3.connect(live)
+    db.execute("ATTACH ? AS seed", (str(options.seed),))
+    gone = db.execute("SELECT context,word FROM main.ngram AS m WHERE context='' AND basescore IS NOT NULL AND length(word)=2 "
+                      "AND NOT EXISTS(SELECT 1 FROM seed.ngram AS s WHERE s.context=m.context AND s.word=m.word) LIMIT 5").fetchall()
+    db.executemany("UPDATE main.ngram SET userscore=6 WHERE context=? AND word=?", gone)
+    db.commit()
+    db.close()
+    check("the earlier model has rows that the new model does not have", len(gone) == 5, gone)
+    learned = rows(live, learning)
+    start = pathlib.Path(root / "earlier.db")
+    shutil.copyfile(live, start)
+
+    new = Computer(root, "新電腦", options.exe)
+    wanted = new.local / "lime.db"
+    shutil.copyfile(options.seed, wanted)
+    db = sqlite3.connect(wanted)
+    db.executemany("INSERT INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?) ON CONFLICT(context,word) "
+                   "DO UPDATE SET userscore=excluded.userscore,customorder=excluded.customorder", learned)
+    db.commit()
+    db.close()
+    trace, expected = Client(new, options.tools).trace(), rows(wanted, model)
+
+    client = Client(old, options.tools)
+    typing = [client.start("type", 12) for _ in range(2)]
+    time.sleep(1)
+    result = client.json("start")
+    done = [json.loads(process.communicate(timeout=60)[0]) for process in typing]
+    print("INFO keys during the renewal", json.dumps(done), "renewal", json.dumps(result))
+    check("the renewal is successful while two processes type", result["result"] == 2 and result["good"] == 1, result)
+    check("the start does not wait for the renewal", result["call"] < 20 and result["key"] < 200, result)
+    check("no key failed during the renewal", all(d["failed"] == 0 and d["keys"] > 200 for d in done), done)
+    check("no learned word is lost during the renewal", one(live, "SELECT userscore FROM ngram WHERE word='打字測試'") == sum(d["learned"] for d in done), done)
+
+    def same(name):
+        check(f"{name}: the database is a new database with the data of the user", rows(live, model) == expected)
+        check(f"{name}: the learning, the phrases, and the import order stay",
+              [r for r in rows(live, learning) if r[1] != "打字測試"] == learned)
+        check(f"{name}: the number of the model is new", one(live, "SELECT value FROM metadata WHERE key='ngram_data'")
+              == one(options.seed, "SELECT value FROM metadata WHERE key='ngram_data'"))
+        check(f"{name}: the generation is the same", one(live, "SELECT value FROM metadata WHERE key='generation'") == "4")
+        check(f"{name}: the Dayi table is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")])
+        check(f"{name}: the database has no damage", one(live, "PRAGMA quick_check") == "ok")
+        check(f"{name}: the next start has nothing to do", client.json("start")["result"] == 1)
+
+    same("renewal")
+    check("the candidates are those of a new database with the data of the user", client.trace() == trace)
+
+    # Stop the process at different places. The database stays usable, and the next start completes the renewal.
+    for wait in (0.3, 1, 2):
+        shutil.copyfile(start, live)
+        process = client.start("start")
+        time.sleep(wait)
+        process.kill()
+        process.wait()
+        check(f"stop after {wait} s: the learning stays and the candidates are available", rows(live, learning) == learned and len(client.trace()) > 800)
+        check(f"stop after {wait} s: the next start continues", client.json("start")["result"] in (1, 2))
+        same(f"stop after {wait} s")
+
+    # A backup from the earlier profile brings the earlier model. The restore replaces it again.
+    shutil.copyfile(start, live)
+    package = root / "earlier.limedb"
+    code, report = old.json("--backup", package)
+    check("backup of the earlier profile", code == 0, report)
+    code, report = old.json("--restore", package)
+    check("restore of the earlier backup", code == 0 and report["result"] == "ok", report)
+    check("restore: the database is a new database with the data of the user", rows(live, model) == expected)
+    check("restore: the learning, the phrases, and the import order stay", rows(live, learning) == learned)
+
+    # The settings window replaces the model too. It opens at once, and it closes during the work.
+    shutil.copyfile(start, live)
+    opened, closed, ended = settings_window(old, 0)
+    print(f"INFO settings window: open after {opened:.2f} s, closed after {closed:.2f} s, process ended after {ended:.2f} s")
+    check("the settings window does not wait for the renewal", opened < 3 and closed < 1, (opened, closed))
+    check("the closed window completes the renewal", rows(live, model) == expected and rows(live, learning) == learned)
+
+    # DIME.dll leaves the related pairs of a user. The settings program completes them.
+    shutil.copyfile(options.seed, live)
+    sql(live, "UPDATE metadata SET value='0' WHERE key='ngram_data'", "UPDATE related SET score=7 WHERE _id=5")
+    pair = rows(live, "SELECT pword,cword,score FROM related WHERE _id=5")[0]
+    result = client.json("start")
+    left = "SELECT count(*) FROM metadata WHERE key='related_data'"
+    check("DIME leaves the related pairs of the user", result["result"] == 2 and one(live, left) == 1, result)
+    settings_window(old, 3)
+    check("the settings window completes the related pairs", one(live, left) == 0)
+    check("the related pair of the user stays", pair in rows(live, "SELECT pword,cword,score FROM related WHERE score<>0")
+          and one(live, "SELECT count(*) FROM related") == one(options.seed, "SELECT count(*) FROM related"))
+
+
+def settings_window(computer, wait):
+    """Open DIMESettings, wait, and close the window. Return the three times in seconds."""
+    user = ctypes.WinDLL("user32")
+    kind = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+    user.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    user.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    start = time.perf_counter()
+    process = subprocess.Popen([str(computer.exe), "--mode", "dayi"], env=computer.environment())
+
+    def find():
+        found = []
+
+        def visit(window, _):
+            name, owner = ctypes.create_unicode_buffer(64), ctypes.c_uint32()
+            user.GetClassNameW(window, name, 64)
+            user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == process.pid and name.value == "DIMESettingsMainClass" and user.IsWindowVisible(window):
+                found.append(window)
+            return 1
+
+        user.EnumWindows(kind(visit), None)
+        return found
+
+    try:
+        while not find() and time.perf_counter() - start < 30:
+            time.sleep(0.02)
+        opened = time.perf_counter()
+        time.sleep(wait)
+        close = time.perf_counter()
+        for window in find():
+            user.PostMessageW(window, 0x0010, None, None)  # WM_CLOSE
+        while find() and time.perf_counter() - close < 30:
+            time.sleep(0.02)
+        closed = time.perf_counter()
+        process.wait(60)
+        return opened - start, closed - close, time.perf_counter() - close
+    finally:
+        process.kill()
 
 
 def group_restore(root, options):
@@ -444,7 +585,7 @@ def group_measure(root, options):
 
 
 def main():
-    groups = {"upgrade": group_upgrade, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
+    groups = {"upgrade": group_upgrade, "renew": group_renew, "restore": group_restore, "trip": group_trip, "states": group_states, "measure": group_measure}
     parser = argparse.ArgumentParser()
     parser.add_argument("--tools", type=pathlib.Path, required=True)
     parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
@@ -452,8 +593,8 @@ def main():
     parser.add_argument("--old-seed", type=pathlib.Path)
     parser.add_argument("--only", nargs="+", choices=groups, default=["upgrade", "restore", "trip", "states"])
     options = parser.parse_args()
-    if "measure" in options.only and not options.old_seed:
-        parser.error("measure needs --old-seed")
+    if {"measure", "renew"} & set(options.only) and not options.old_seed:
+        parser.error("measure and renew need --old-seed")
     options.tools = options.tools.resolve()
     folder = pathlib.Path(tempfile.mkdtemp(prefix="DIME 共用詞庫 "))
     try:
