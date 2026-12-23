@@ -1004,6 +1004,7 @@ static const wchar_t* BackupCodeName(Backup::Code code)
     static const wchar_t* const names[] = { L"ok", L"busy", L"no-database", L"io-error", L"disk-full",
         L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
         L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database", L"read-only" };
+    if (code == Backup::Code::Updating) return L"updating";
     const auto index = static_cast<size_t>(code);
     return index < _countof(names) ? names[index] : L"internal-error";
 }

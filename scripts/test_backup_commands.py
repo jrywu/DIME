@@ -14,6 +14,7 @@ user stays as it is. The script needs only the Python standard library. It takes
 temporary folder at the end. The exit code is the number of failed checks.
 """
 import argparse
+import concurrent.futures
 import ctypes
 import hashlib
 import json
@@ -294,15 +295,18 @@ def test(root, exe, seed, old_table=None):
     check("an open settings window stops the restore", done == (2, {"result": "settings-open", "items": []})
           and b.files() == state, done)
 
-    # Another process updates the word database. It holds the lock of the maintenance work.
+    # Another task holds the lock of the maintenance work. An update of the word database also holds the second file.
     kernel.CreateFileW.restype = ctypes.c_void_p
-    held = kernel.CreateFileW(str(b.local / "maintenance.lock"), 0x40010000, 0, None, 4, 0x04000000, None)
-    done = [b.json("--restore", package), b.json("--backup", root / "busy.limedb")]
-    kernel.CloseHandle(ctypes.c_void_p(held))
-    check("a restore and a backup during an update report busy", all(d[0] == 2 and d[1]["result"] == "busy" and [i["detail"] for i in d[1]["items"]] == ["maintenance"] for d in done)
-          and b.files() == state and not (root / "busy.limedb").exists(), done)
-    check("the message says that the update is active and when to try again",
-          "正在更新詞庫" in done[0][1]["message"] and "一分鐘後" in done[0][1]["message"], done[0])
+    names = ["maintenance.lock"]
+    for wanted, text in ("busy", "稍後再試一次"), ("updating", "正在更新詞庫。請在一分鐘後再試一次"):
+        held = [kernel.CreateFileW(str(b.local / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            done = list(pool.map(lambda command: b.json(*command), [("--restore", package), ("--backup", root / "busy.limedb")]))
+        for handle in held:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+        check(f"a restore and a backup report {wanted}", all(d[0] == 2 and d[1]["result"] == wanted for d in done)
+              and text in done[0][1]["message"] and b.files() == state and not (root / "busy.limedb").exists(), done)
+        names.append("database-update.lock")
     done = b.json("--backup", root / "busy.limedb")
     check("the backup is successful after the update", done[0] == 0, done)
 

@@ -71,8 +71,8 @@ $proc = $null
 function Assert-That($condition, $message) {
     if ($condition) { "PASS $message" } else { "FAIL $message"; $script:failures++ }
 }
-function Wait-Top($class) {
-    for ($i = 0; $i -lt 200; $i++) {
+function Wait-Top($class, $tries = 200) {
+    for ($i = 0; $i -lt $tries; $i++) {
         $window = [BackupWin]::Top($proc.Id, $class)
         if ($window -ne $zero) { Start-Sleep -Milliseconds 300; return $window }
         Start-Sleep -Milliseconds 100
@@ -257,17 +257,18 @@ try {
         Close-Message $message 0
     } finally { $busy.Dispose() }
 
-    # DIME updates the word database in another process. The restore waits 5 seconds.
-    $update = [IO.File]::Open("$local\maintenance.lock", 'OpenOrCreate', 'Write', 'None')
+    # DIME updates the word database in another process. The restore waits 20 seconds.
+    $locks = 'maintenance.lock', 'database-update.lock'
+    $update = $locks | ForEach-Object { [IO.File]::Open("$local\$_", 'OpenOrCreate', 'Write', 'None') }
     try {
         Push-Button 401
         Select-File $package
         $message = Wait-Top 'DIMEThemedMsgBoxClass'
         Close-Message $message 1
-        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        $message = Wait-Top 'DIMEThemedMsgBoxClass' 400
         Save-Picture $message '9-restore-during-update.png'
         Close-Message $message 0
-    } finally { $update.Dispose(); Remove-Item "$local\maintenance.lock" -ErrorAction SilentlyContinue }
+    } finally { $update | ForEach-Object Dispose; $locks | ForEach-Object { Remove-Item "$local\$_" -ErrorAction SilentlyContinue } }
 
     # A damaged database and a table that another program holds.
     [IO.File]::WriteAllBytes("$local\lime.db", [byte[]]::new(8192))

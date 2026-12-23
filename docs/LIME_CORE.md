@@ -229,9 +229,11 @@ DIME does not upgrade a database in an AppContainer process or with the name `Ph
 **A new language model for existing users.** `ngram_data` is the version of the supplied model rows. If the installed database has a larger number, the same call of `lime_model_upgrade` replaces the supplied rows after step 3.
 
 - The learned words, the phrases of the user, and the order of an import stay. The result is the same as a new database with the data of the user.
-- The work has many short transactions. It took 6 to 10 seconds in the test VM, and more time with a busy disk. DIME types and learns during this time. After a stop, the next process continues.
+- The work has many short transactions. It took 6 to 13 seconds in the test VM, and more time with a busy disk. DIME types and learns during this time. After a stop, the next process continues.
 - A commit can lock the database for a short time. `Smart::retryRead` then tries a read again for 250 ms, so the candidates keep their usual order. If the lock stays, DIME uses the order of the table for this key. The next successful read corrects the text. If the last read failed, DIME also reads one time more before it sends the text (Enter, punctuation, or a change of the focus).
-- A backup or a restore waits 5 seconds for a replacement in another process. Then it reports `busy`, and the user must try again after one minute.
+- A backup or a restore waits 20 seconds for a replacement in another process. Then it reports `updating`, and the user must try again after one minute.
+- SQLite writes zeros over the old supplied rows. A backup also has no old text, because `VACUUM` makes a new copy. A safety backup or a backup from before the replacement keeps the old model.
+- After each write, the pause is two times as long as the write. So the keys can read on a slow disk, but the work can need some minutes.
 - `DIME.dll` does not replace the pairs in `related` if the user has learned or changed a pair. DIMESettings replaces them, because its core has the feature `backup`.
 - DIMESettings makes the same call in the background at its start and after a restore. A backup or a restore waits for this work. If the user closes the window, the process continues without a window until the current step ends. The command `--restore` makes the call before it ends.
 

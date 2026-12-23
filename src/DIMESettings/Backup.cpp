@@ -353,7 +353,8 @@ std::wstring errorText(Code code)
     switch (code)
     {
     case Code::Ok:           return L"完成。";
-    case Code::Busy:         return L"DIME 正在更新詞庫，或正在執行另一個備份、還原或碼表匯入。請在一分鐘後再試一次。";
+    case Code::Busy:         return L"另一個備份、還原或碼表匯入正在執行。請稍後再試一次。";
+    case Code::Updating:     return L"DIME 正在更新詞庫。請在一分鐘後再試一次。磁碟較慢時，更新可能需要幾分鐘。";
     case Code::NoDatabase:   return L"找不到個人詞庫。請先使用 DIME 輸入文字，再備份。";
     case Code::DiskFull:     return L"磁碟空間不足。請清出空間後再試一次。";
     case Code::NotBackup:    return L"這個檔案不是 DIME 或 LIME 的完整備份。";

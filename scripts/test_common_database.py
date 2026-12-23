@@ -287,6 +287,19 @@ def group_renew(root, options):
     same("renewal")
     check("the candidates are those of a new database with the data of the user", client.trace() == trace)
 
+    # The text of the old supplied rows must not stay in unused parts of the file or of a backup.
+    words = [{r[0] for r in rows(path, "SELECT word FROM ngram WHERE context='' AND length(word)>=3")} for path in (options.old_seed, options.seed)]
+    supplied, before, after = options.seed.read_bytes(), start.read_bytes(), live.read_bytes()
+    old_words = [w.encode() for w in sorted(words[0] - words[1]) if w.encode() not in supplied]
+    package = root / "renewed.limedb"
+    code, report = old.json("--backup", package)
+    with zipfile.ZipFile(package) as content:
+        copy = content.read("databases/dime.sqlite")
+    found = [sum(word in data for word in old_words) for data in (before, after, copy)]
+    print(f"INFO old supplied words in the file: {found[0]} of {len(old_words)} before, {found[1]} after, {found[2]} in the backup")
+    check("the renewed file has almost no old text", found[0] > 500 and found[1] <= len(old_words) // 100, found)
+    check("the backup has no old text", code == 0 and not found[2], (found, report))
+
     # Stop the process at different places. The database stays usable, and the next start completes the renewal.
     for wait in (0.3, 1, 2):
         shutil.copyfile(start, live)

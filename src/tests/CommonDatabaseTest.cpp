@@ -398,10 +398,10 @@ namespace DIMEUnitTests
             Smart::upgradeDatabase();
             Assert::AreEqual(-1, upgrades.wait());
             fs::rename(profile.root / L"local\\DIME\\Phrase.db", profile.lime());
-            // The installed database of an earlier DIME has no LIME tables.
+            // The installed database of an earlier DIME has no LIME tables. Its model is in use, so there is nothing to do.
             fs::copy_file(profile.lime(), profile.seed(), fs::copy_options::overwrite_existing);
             Smart::upgradeDatabase();
-            Assert::AreEqual(0, upgrades.wait());
+            Assert::AreEqual(1, upgrades.wait());
             Connection db(profile.lime());
             Assert::AreEqual(Text(L"3\n"), db.rows("PRAGMA user_version"));
         }
