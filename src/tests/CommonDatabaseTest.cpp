@@ -429,5 +429,42 @@ namespace DIMEUnitTests
             Assert::IsTrue(longest < 20, std::to_wstring(longest).c_str());
         }
 #endif
+
+        TEST_METHOD(ReadWaitsForAShortLockOnly)
+        {
+            Profile profile;
+            Smart::Model model;
+            Smart::Buffer buffer;
+            Assert::IsTrue(bool(model));
+            Connection other(profile.lime());
+            const auto read = [&](double& time)
+            {
+                LARGE_INTEGER start;
+                QueryPerformanceCounter(&start);
+                const bool result = Smart::beginRead(buffer, model);
+                time = milliseconds(start);
+                if (result) { Smart::Model::Read scope{ model }; }
+                return result;
+            };
+            double time = 0;
+            // A commit on a busy disk.
+            other.run("BEGIN EXCLUSIVE");
+            std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
+            const bool result = read(time);
+            commit.join();
+            Assert::IsTrue(result, (L"short lock " + std::to_wstring(time)).c_str());
+            // Another program keeps the lock. Only the first key tries again. One attempt has a limit of 30 ms in SQLite,
+            // but it can need more than 250 ms, because each short sleep takes up to 16 ms.
+            other.run("BEGIN EXCLUSIVE");
+            const bool first = read(time);
+            const double longest = time;
+            const bool patient = Smart::patience();
+            const bool second = read(time);
+            other.run("COMMIT");
+            Assert::IsFalse(first || second);
+            Assert::IsTrue(longest >= 200 && longest < 900, (L"first key " + std::to_wstring(longest)).c_str());
+            Assert::IsTrue(!patient && time < longest + 50, (L"second key " + std::to_wstring(time)).c_str());
+            Assert::IsTrue(read(time) && Smart::patience());
+        }
     };
 }

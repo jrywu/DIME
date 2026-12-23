@@ -43,6 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <memory>
 #include <deque>
 #include <mutex>
+#include <atomic>
 
 namespace Smart
 {
@@ -853,10 +854,29 @@ inline size_t firstSegment(const Buffer& buffer)
 
 #endif
 
+// 更新語言模型時，磁碟忙碌會使詞庫短暫無法讀取。沒有詞庫時，候選字只能依碼表順序排列，所以多等一下。
+// SQLite 每次嘗試的上限是 30 毫秒，但 Windows 的計時精度會使實際時間更長。
+// 等滿 longestRead 後，在下次讀取成功前，每次讀取只嘗試一次。
+constexpr ULONGLONG longestRead = 250;
+inline std::atomic<bool>& patience() { static std::atomic<bool> value{true}; return value; }
+template<class Read> bool retryRead(Model& model, Read read)
+{
+    auto& patient = patience();
+    const ULONGLONG start = GetTickCount64();
+    while (!read())
+    {
+        if (!model || !patient) return false;
+        if (GetTickCount64() - start >= longestRead) { patient = false; return false; }
+        Sleep(1);
+    }
+    patient = true;
+    return true;
+}
+
 // 開始讀取，並記住這次組字使用的資料世代。確認選字後，學習紀錄只能寫入相同世代的詞庫。
 inline bool beginRead(Buffer& buffer, Model& model)
 {
-    if (!model.beginRead()) return false;
+    if (!retryRead(model,[&] { return model.beginRead(); })) return false;
     if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
     return true;
 }
@@ -871,7 +891,7 @@ inline void reconsider(Buffer& buffer)
 #ifdef DIME_RUST_SESSION
         auto graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
+        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; })) return;
         if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
 #else
         if (!beginRead(buffer,model)) return;
@@ -898,7 +918,8 @@ inline void rescore(Buffer& buffer)
         if (!graph || graph.use_count() != 1 ||
             graph->skipped + graph->count - graph->fixed + 1 != buffer.units.size()) graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!lime_session_recalculate(graph->handle,Bridge::source(*buffer.model),input.borrow(buffer),graph.get())) return;
+        auto& model = *buffer.model;
+        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; })) return;
         if (buffer.dataGeneration < 0) buffer.dataGeneration = buffer.model->generation();
         graph->apply(buffer);
         buffer.graph = std::move(graph);
@@ -922,7 +943,7 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
                 if (seen.insert(suffix).second) words.push_back(suffix);
             }
         }
-    return model.sync(head,words);
+    return retryRead(model,[&] { return model.sync(head,words); });
 }
 
 #ifndef DIME_RUST_SELECTION

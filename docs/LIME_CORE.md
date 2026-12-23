@@ -226,7 +226,15 @@ A common database has `user_version` 105 and the value 3 for `ngram_schema` in `
 
 DIME does not upgrade a database in an AppContainer process or with the name `Phrase.db`.
 
-The upgrade does not replace the supplied model rows. An existing user keeps the earlier language model until a later version adds this change.
+**A new language model for existing users.** `ngram_data` is the version of the supplied model rows. If the installed database has a larger number, the same call of `lime_model_upgrade` replaces the supplied rows after step 3.
+
+- The learned words, the phrases of the user, and the order of an import stay. The result is the same as a new database with the data of the user.
+- The work has many short transactions. It took 6 to 10 seconds in the test VM, and more time with a busy disk. DIME types and learns during this time. After a stop, the next process continues.
+- A commit can lock the database for a short time. `Smart::retryRead` then tries a read again for 250 ms, so the candidates keep their usual order. If the lock stays, DIME uses the order of the table for this key. The next successful read corrects the text.
+- `DIME.dll` does not replace the pairs in `related` if the user has learned or changed a pair. DIMESettings replaces them, because its core has the feature `backup`.
+- DIMESettings makes the same call in the background at its start and after a restore. A backup or a restore waits for this work. If the user closes the window, the process continues without a window until the current step ends. The command `--restore` makes the call before it ends.
+
+`scripts/test_common_database.py --only renew` checks these rules. `scripts/Test-RenewalTyping.ps1` types with real keys during the work.
 
 **Marks of a later version.** `customorder` can have a value that this version does not know, for example -2 for a phrase that is not active. When the user adds the same phrase, DIME makes the warning sound and does not change the row.
 
