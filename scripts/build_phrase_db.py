@@ -1,8 +1,10 @@
-# 產生 DIME 與 LIME 的初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py [輸出檔案] [--own-words]。
+# 產生 DIME 與 LIME 的初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py [輸出檔案] [--own-words] [--joined]。
 # 加上 --own-words 時，詞庫也收錄 scripts/own_words.txt 的詞語。預設不收錄。
+# 加上 --joined 時，「不是、還有」等片語的分數改用詞與詞對合成的分數。預設不改，結果和 installer/lime.db 相同。
 # 語料是 build/model-sources 的固定副本，來源與授權列在 scripts/model_sources.json。建立詞庫時不使用網路。
 # 沒有指定輸出檔案時，寫入 build/lime.db，不改動 installer/lime.db。
 from collections import Counter, defaultdict
+from itertools import product
 from math import log10
 from pathlib import Path
 from statistics import linear_regression
@@ -33,6 +35,14 @@ OPTIONS = {
     "tatoeba": 1,          # 只在 Tatoeba 出現的詞對至少要有幾次。0 表示不使用 Tatoeba
     "tatoeba_single": 2,   # 只在 Tatoeba 出現的補充字對至少要有幾次
     "weight": 0.5,         # 新聞詞對次數的權重。日常用語的權重是 1
+    "joined": None,        # 片語改用詞與詞對合成的分數時的扣分。None 表示不改。命令列的 --joined 使用 0
+    "joined_rest": True,   # 是否再扣最後一個詞的回退權重，見 joined_scores
+    "joined_count": 3,     # 這些片語至少要出現幾次
+    "joined_ends": 2,      # 至少要在幾個句子的開頭和幾個句子的結尾出現
+    "joined_share": 0.01,  # 在開頭和結尾出現的次數，至少各占全部次數的這個比例
+    "joined_length": 4,    # 這些片語最多有幾個字
+    "joined_rivals": True, # 是否用同鍵的詞限制片語的分數，見 below_rivals
+    "joined_readings": False,  # 是否也改注音資料列的分數
     "own": False,          # 是否加入 scripts/own_words.txt 的詞語。命令列的 --own-words 會開啟
 }
 # 自訂詞語的分數，與小麥注音詞語的最低分數相同。分數是 -7 時，二碼的「好運來」會取代「好過來」。
@@ -74,6 +84,10 @@ EVENT = re.compile("颱風|[縣市](?:政府|警察局)|[縣市].*[鄉鎮市區�
                    f"|^{SURNAME}.{{0,2}}{OFFICES}$|^{OFFICES}{SURNAME}.{{0,2}}$")
 COMMON = set("的是在有和與及等也都不了為於以將並而或到由就之其會可能要再更最很被把從向對此該這那各每無未已又則且如若因所自至"
              "上下中大小人年月日時分多少一二三四五六七八九十百千萬")
+
+# 片語不能以這些詞開頭或結尾，例如「年起、並於、也不」。「過去的」的第一個詞是「過去」，所以不受影響。
+NOT_FIRST = set("的年月日並")
+NOT_LAST = set("不於以將從把被向對與和及並而或且")
 
 def segment(text, lexicon):
     # 每個位置只保留累計對數機率最高的斷詞結果。
@@ -146,11 +160,17 @@ def collect(lexicon, options, skip=lambda text: False):
     texts["tatoeba"] = [re.sub("湯姆|瑪[麗莉]亞?", " ", line.translate(FORMS)) for line in tatoeba()]
     names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
     for name, items in texts.items():
-        words, pairs, neighbors, runs = Counter(), Counter(), Counter(), []
+        words, pairs, neighbors, runs, edges = Counter(), Counter(), Counter(), [], []
         for item in items:
-            parts = [segment(run, lexicon) for run in RUN.findall(item)]
-            if name not in ("moztw", "tatoeba"):
-                parts = [p for words_ in parts for p in hide_names(words_, names)]
+            parts = []
+            for match in RUN.finditer(item):
+                run, found = match[0], [segment(match[0], lexicon)]
+                if name not in ("moztw", "tatoeba"):
+                    found = hide_names(found[0], names)
+                parts += found
+                edges += [(i == 0 and run.startswith("".join(p)) and not beside_number(item[max(0, match.start() - 3):match.start()][::-1]),
+                           i == len(found) - 1 and run.endswith("".join(p)) and not beside_number(item[match.end():match.end() + 3]))
+                          for i, p in enumerate(found)]
             here, near = Counter(), Counter()
             for part in parts:
                 words.update(w for w in part if HAN.fullmatch(w))
@@ -160,14 +180,19 @@ def collect(lexicon, options, skip=lambda text: False):
             pairs.update(set(here) if once else here)
             neighbors.update(set(near) if once else near)
             runs += parts
-        counts[name] = words, pairs, neighbors, runs
+        counts[name] = words, pairs, neighbors, runs, edges
     return counts, names
+
+
+def beside_number(text):
+    # 數字和英文字母旁邊不是句子的開頭或結尾，例如「3 日至 5 日」的「日至」。
+    return text.lstrip(" \u3000")[:1].isalnum()
 
 
 def new_words(counts, lexicon, names=()):
     """找出相鄰的詞合成的新詞。條件是次數、來源數、結合程度，以及前後接續的字夠多樣。"""
     single, found = Counter(), defaultdict(lambda: [0, set(), Counter(), Counter()])
-    for name, (_, _, _, runs) in counts.items():
+    for name, (_, _, _, runs, _) in counts.items():
         for part in runs:
             single.update(part)
             for i in range(len(part)):
@@ -199,6 +224,107 @@ def new_words(counts, lexicon, names=()):
             if not EVENT.search(word) and not any(word[i:i+3] in names for i in range(len(word) - 2)):
                 result[word] = result.get(word, 0) + n
     return {w: log10(n / total) - 1 for w, n in result.items()}
+
+
+def phrase_places(rows, counts, longest):
+    """傳回片語 -> [次數, 在句子開頭的次數, 在句子結尾的次數]。只算斷詞後由兩個以上的詞組成的片語。"""
+    known = {word for context, word in rows if not context and 1 < len(word) <= longest}
+    places = {}
+    for _, _, _, runs, edges in counts.values():
+        for part, (first, last) in zip(runs, edges, strict=True):
+            for i, phrase in enumerate(part):
+                for j in range(i + 1, len(part)):
+                    phrase += part[j]
+                    if len(phrase) > longest:
+                        break
+                    if phrase in known:
+                        place = places.setdefault(phrase, [0, 0, 0])
+                        place[0] += 1
+                        place[1] += first and i == 0
+                        place[2] += last and j == len(part) - 1
+    return places
+
+
+def joined_scores(rows, places, options):
+    """傳回分數太低的片語 -> 由詞與詞對合成的分數。
+
+    國教院把「不是」算成兩個詞，所以「不是」自己的分數很低，但「不」和詞對「不、是」的分數高。
+    合成的規則和引擎相同：沒有詞對時，用前詞的回退權重加上後詞的分數。但每個接點都要有詞對，否則不改分數。
+    片語要在句子的開頭和結尾都出現過。「的人」不在開頭，「是不」不在結尾，所以都不算。
+    """
+    mass = Counter()
+    for (context, _), score in rows.items():
+        if context and context[0] not in "@~":
+            mass[context] += 10 ** score
+    rest = lambda word: log10(max(0.001, 1 - mass[word]))
+    result = {}
+    for phrase, (n, first, last) in sorted(places.items()):
+        if n < options["joined_count"] or min(first, last) < max(options["joined_ends"], options["joined_share"] * n):
+            continue
+        # 每個位置保留以各個詞結尾的最佳分數，以及是否每個接點都有詞對。
+        best = [{"": (0, True)}] + [{} for _ in phrase]
+        for end in range(1, len(phrase) + 1):
+            for start in range(end):
+                word = phrase[start:end]
+                if word == phrase or ("", word) not in rows:
+                    continue
+                if not start and word in NOT_FIRST or end == len(phrase) and word in NOT_LAST:
+                    continue
+                for before, (score, linked) in best[start].items():
+                    pair = rows.get((before, word)) if before else None
+                    value = score + max(rows["", word] + (rest(before) if before else 0), -100 if pair is None else pair)
+                    item = value, linked and (not before or pair is not None)
+                    if word not in best[end] or item > best[end][word]:
+                        best[end][word] = item
+        score, linked, word = max(((*item, word) for word, item in best[-1].items()), default=(-100, False, ""))
+        score -= options["joined"] - (rest(word) if options["joined_rest"] else 0)
+        if linked and score > rows["", phrase]:
+            result[phrase] = score
+    return below_rivals(result, rows, rest) if options["joined_rivals"] else result
+
+
+def below_rivals(better, rows, rest):
+    """片語的分數不能超過以罕見讀音才同音的詞。
+
+    空白前文的資料列沒有讀音，所以注音輸入也會用罕見的讀音查到片語。例如「那」也有讀音「ㄧㄡˇ」，
+    「那個」的分數提高後，會取代「有個」。這時「那個」的分數要比「有個」低。
+    以片語開頭、只多一個字的詞也一樣，例如「不懂」加上「是」不能超過「不懂事」。
+    """
+    table = (ROOT / "installer/bpmf-ext.cin").read_text("utf-16").split("%chardef begin")[-1]
+    order, sounds, words = Counter(), {}, {}
+    for key, char in re.findall(r'^"([^"]+)"\s+"(.)"', table, re.M):
+        key = key.lower()
+        order[key] += 1
+        sounds.setdefault(char, {}).setdefault(key, 1 / order[key])
+    weigh = lambda char, key: log10(sounds[char][key] / sum(sounds[char].values()))
+    ends = {}
+    for char, keys in sounds.items():
+        for key in keys:
+            ends[key] = max(ends.get(key, -100), rows.get(("", char), -10) + weigh(char, key))
+    longer = {}
+    for (context, word), score in rows.items():
+        if context[:1] == "@" and len(word) > 1:
+            # 0.75 是引擎給注音資料列的加分。後面沒有詞對時，引擎再加上回退權重。
+            keys = context[1:].lower()
+            score = max(score + 0.75, rows.get(("", word), -100)) + rest(word)
+            words.setdefault(keys, {})[word] = score
+            if word[:-1] in better:
+                *keys, last = keys.split()
+                longer.setdefault(word[:-1], []).append((keys, score - ends.get(last, 0)))
+    result = {}
+    for phrase, score in better.items():
+        limits = [(tuple(item[0]), item[1]) for item in longer.get(phrase, ()) if all(k in sounds.get(c, {}) for c, k in zip(phrase, item[0]))]
+        for keys in product(*(sounds.get(char, {}) for char in phrase)):
+            rivals = words.get(" ".join(keys), {})
+            if rivals and phrase not in rivals:
+                limits.append((keys, max(rivals.values())))
+        for keys, limit in sorted(limits):
+            # 引擎依讀音在各鍵的順序扣單字的分數。扣分後仍然較高，或原來的分數已經較高時，限制沒有作用。
+            if max(score + sum(map(weigh, phrase, keys)), rows["", phrase]) < limit <= score:
+                score = limit - 0.01
+        if score > rows["", phrase]:
+            result[phrase] = score
+    return result
 
 
 def phrase_scores(lexicon, deduction):
@@ -324,7 +450,12 @@ def model_rows(options, skip=lambda text: False, collected=None):
     rows.update(extra)
     rows.update(readings)
     wrong = wrong_words(rows)
-    return {(a, b): score for (a, b), score in rows.items() if a not in wrong and b not in wrong}
+    rows = {(a, b): score for (a, b), score in rows.items() if a not in wrong and b not in wrong}
+    if options["joined"] is not None:
+        better = joined_scores(rows, phrase_places(rows, counts, options["joined_length"]), options)
+        rows.update({(a, b): max(score, better[b]) for (a, b), score in rows.items()
+                     if b in better and (not a or options["joined_readings"] and a[0] == "@")})
+    return rows
 
 
 def write(rows, path):
@@ -362,5 +493,6 @@ def build(path, options=OPTIONS):
 
 
 if __name__ == "__main__":
-    paths = [arg for arg in sys.argv[1:] if arg != "--own-words"]
-    build(Path(paths[0]) if paths else ROOT / "build" / "lime.db", {**OPTIONS, "own": "--own-words" in sys.argv})
+    paths = [arg for arg in sys.argv[1:] if arg not in ("--own-words", "--joined")]
+    build(Path(paths[0]) if paths else ROOT / "build" / "lime.db", {**OPTIONS, "own": "--own-words" in sys.argv,
+                                                                                    "joined": 0 if "--joined" in sys.argv else None})
