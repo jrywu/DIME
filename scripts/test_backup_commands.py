@@ -216,8 +216,7 @@ def test(root, exe, seed, old_table=None):
         content["tables/Generic.cin"] += b"x"
 
     def newer(content):
-        content["manifest.json"] = content["manifest.json"].replace(b'"format":1', b'"format":2').replace(
-            b'"format": 1', b'"format": 2')
+        content["manifest.json"] = re.sub(rb'"format":\s*\d+', b'"format":99', content["manifest.json"])
 
     def unsafe(content):
         content["../evil.txt"] = b"x"

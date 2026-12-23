@@ -157,7 +157,7 @@ static const LayoutRow s_restoreRow[] = { { CTRL_RESTORE, RowType::Button, RowAc
 static const LayoutCard s_backupPageLayout[] = {
     { L"備份",         L"將個人詞庫、學習紀錄、自訂碼表和設定存成一個檔案",
       RowAction::None, s_backupRow, 1, 0, L'\xE74E', false },
-    { L"還原",         L"可還原 DIME 或 LIME 的備份檔。還原前會自動備份目前的資料，只保留最近 5 份",
+    { L"還原 DIME 或 LIME 的備份檔", L"還原前會自動備份目前的資料，只保留最近 5 份",
       RowAction::None, s_restoreRow, 1, 0, L'\xE777', false },
     { L"備份檔未加密", L"備份檔包含您輸入過的詞語，請存放在安全的位置",
       RowAction::None, nullptr, 0, 0, L'\xE785', false },

@@ -110,7 +110,11 @@ function Push-Button([int]$id) {
 function Select-File($path) {
     $dialog = Wait-Top '#32770'
     Start-Sleep -Milliseconds 700
-    [void][BackupWin]::SendText([BackupWin]::Edit($dialog), 0x000C, $zero, $path)   # WM_SETTEXT
+    # Type the path. The dialog can keep the suggested name after WM_SETTEXT.
+    $edit = [BackupWin]::Edit($dialog)
+    [void][BackupWin]::SendMessageW($edit, 0x00B1, $zero, [IntPtr](-1))              # EM_SETSEL
+    foreach ($ch in $path.ToCharArray()) { [void][BackupWin]::SendMessageW($edit, 0x0102, [IntPtr][int]$ch, $zero) }   # WM_CHAR
+    Start-Sleep -Milliseconds 300
     [void][BackupWin]::PostMessageW($dialog, 0x0111, [IntPtr]1, $zero)              # IDOK
     Wait-NoTop '#32770'
 }
