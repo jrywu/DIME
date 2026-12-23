@@ -1458,7 +1458,8 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(model.addPhrase(marked));
             Assert::IsTrue(!marked.marked() && marked.units[0].locked && marked.units[1].locked);
             Assert::IsTrue(model.clearLearning());
-            Assert::AreEqual(1,model.lookup(L"@ru83 u3",L"甲乙").order);
+            // The mark of an added phrase is -1 in the Rust core and 1 in the C++ core. Both have the same effect.
+            Assert::AreEqual(1,std::abs(model.lookup(L"@ru83 u3",L"甲乙").order));
             for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/"})
             {
                 Smart::Buffer learned;
