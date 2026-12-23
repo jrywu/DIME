@@ -137,6 +137,8 @@ constexpr double learnedCharacterScore = -2.5;
 constexpr double learnedPhraseScore = -0.6;
 constexpr double addedPhraseScore = -1.5;
 constexpr double readingBonus = 0.75;
+// 比重（對數）比 1/3 小的讀音是罕用讀音。
+constexpr double rareReading = -0.478;
 
 struct Entry
 {
@@ -524,6 +526,7 @@ struct Graph
         size_t start;
         size_t prior;
         bool linked;
+        bool personal = false; // 使用者匯入或學過的詞
     };
     struct Partial
     {
@@ -542,6 +545,7 @@ struct Graph
         bool evidence = false;
         struct Transition { double score; size_t prior; bool learned; };
         std::map<Text,Transition> transitions;
+        std::map<Text,Transition> taught; // 只有使用者教過的雙詞
         bool ready = false;
         Text key;
         double fallback = 0;
@@ -552,13 +556,19 @@ struct Graph
     size_t skipped = 0;
     bool phonetic = false;
 
+    // 罕用讀音的扣分加倍。
+    static double deduction(double share) { return share < rareReading ? 2*share : share; }
+
+    // 沒有讀音的學習紀錄可能來自這個詞的其他讀音。詞庫有原始分數時，罕用讀音不採用這筆紀錄。
+    static void ignoreOtherReadings(Entry& e) { if (e.base > -100 && !e.order) e.uses = 0; }
+
     // 沒有雙詞紀錄時，沿用前一層的最高分。只快取詞庫中實際出現的轉移。
-    // reading 是罕用讀音的扣分。使用者教過的雙詞不扣分。
+    // share 是詞的扣分，reading 是雙詞的扣分。使用者教過的雙詞不扣分。
     template<class Dictionary>
-    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e, double reading = 0)
+    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e, double share = 0, double reading = 0)
     {
-        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score() + reading;
-        Path path{word,base,start,0,false};
+        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score() + share;
+        Path path{word,base,start,0,false,e.order || e.uses};
         if (start)
         {
             auto& prev = layers[start-1];
@@ -571,9 +581,13 @@ struct Graph
                     auto transition = [&](const wchar_t* next, const Entry& pair) {
                         if (*next == L'@' && !pair.uses) return;
                         double score = node.score + (pair.uses ? learnedPairScore / pair.uses : pair.score());
-                        auto item = prev.transitions.emplace(next,Layer::Transition{score,i,pair.uses != 0});
-                        if (!item.second && score > item.first->second.score)
-                            item.first->second = {score,i,pair.uses != 0};
+                        auto keep = [&](std::map<Text,Layer::Transition>& pairs) {
+                            auto item = pairs.emplace(next,Layer::Transition{score,i,pair.uses != 0});
+                            if (!item.second && score > item.first->second.score)
+                                item.first->second = {score,i,pair.uses != 0};
+                        };
+                        keep(prev.transitions);
+                        if (pair.uses) keep(prev.taught);
                     };
                     model.scan(node.word,L"",[&](const wchar_t* next, const Entry& pair) {
                         if (pair.base > -100) mass += pow(10.0,pair.base);
@@ -602,12 +616,19 @@ struct Graph
             if (hit != prev.transitions.end())
             {
                 out.evidence = true;
-                const double best = findHighestScorePair(path.score,
-                    hit->second.learned ? hit->second.score : hit->second.score + reading,0.0);
+                Layer::Transition pair = hit->second;
+                if (!pair.learned && reading < 0)
+                {
+                    // 扣分後，教過的雙詞可能比較好。
+                    pair.score += reading;
+                    auto taught = prev.taught.find(word);
+                    if (taught != prev.taught.end() && taught->second.score > pair.score) pair = taught->second;
+                }
+                const double best = findHighestScorePair(path.score,pair.score,0.0);
                 if (best > path.score)
                 {
                     path.score = best;
-                    path.prior = hit->second.prior;
+                    path.prior = pair.prior;
                     path.linked = true;
                 }
             }
@@ -630,15 +651,18 @@ struct Graph
             const auto& c = words[i];
             if ((locked && i != selected) || c.empty() || tail(c,1) != c) continue;
             if (!out.choices.emplace(c,i).second) continue;
-            const Entry single = model.lookup(L"",c);
+            Entry single = model.lookup(L"",c);
+            const double share = i < out.readings.size() ? out.readings[i] : 0;
+            if (share < rareReading) ignoreOtherReadings(single);
             const bool known = single.base > -100 && !single.uses && !single.order;
-            add(model,out,end,c,single,known && i < out.readings.size() ? out.readings[i] : 0);
+            add(model,out,end,c,single,known ? share : 0,known ? deduction(share) : 0);
         }
         if (out.paths.empty()) return false;
+        std::map<std::pair<size_t,Text>,Entry> ignored; // 沒有採用學習紀錄的詞
         if (end)
         {
             // 先比對前兩個字，再逐字延伸仍可能符合的詞，避免列舉所有同音字組合。
-            auto match = [&](const Text& word, const Entry& e, size_t start, size_t offset) {
+            auto match = [&](const Text& word, Entry e, size_t start, size_t offset) {
                 if (offset >= word.size()) return;
                 const size_t width = IS_HIGH_SURROGATE(word[offset]) ? 2 : 1;
                 if (!out.choices.count(word.substr(offset,width))) return;
@@ -647,16 +671,23 @@ struct Graph
                 {
                     // 沒有前文的詞沒有讀音資料，所以加上各字的扣分。學過或匯入的詞不扣分。
                     double reading = 0;
-                    if (!e.uses && !e.order)
+                    const Entry original = e;
+                    if (!e.order)
                         for (size_t j = start, at = 0; j <= end; ++j)
                         {
                             const Layer& layer = j==end ? out : layers[j];
                             const size_t size = IS_HIGH_SURROGATE(word[at]) ? 2 : 1;
                             const unsigned choice = layer.choices.at(word.substr(at,size));
-                            if (choice < layer.readings.size()) reading += layer.readings[choice];
+                            if (choice < layer.readings.size())
+                            {
+                                reading += deduction(layer.readings[choice]);
+                                if (layer.readings[choice] < rareReading) ignoreOtherReadings(e);
+                            }
                             at += size;
                         }
-                    add(model,out,start,word,e,reading);
+                    if (e.uses) reading = 0;
+                    else if (original.uses) ignored.emplace(std::make_pair(start,word),original);
+                    add(model,out,start,word,e,reading,reading);
                 }
                 else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
             };
@@ -691,9 +722,13 @@ struct Graph
                         offset += width;
                     }
                     if (offset != word.size()) return;
+                    // 讀音對照有這個詞，所以沒有讀音的學習紀錄也適用於這個讀音。
+                    const auto known = ignored.find({start,word});
+                    if (known != ignored.end()) add(model,out,start,word,known->second);
                     if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
                     else if (e.order) e.base = addedPhraseScore;
                     else e.base += readingBonus;
+                    e.order = 0; // 這個分數已經包含使用者的選擇。
                     add(model,out,start,word,e);
                 });
             }
@@ -819,6 +854,8 @@ inline void options(Buffer& buffer, Model& model)
     Graph graph;
     if (model) graph.build(model,copy);
     std::set<Text> seen;
+    // 讀音對照中的詞有加分。使用者的詞在清單中加相同的分數，所以不會因此下降。
+    auto listScore = [&](const Graph::Path& path) { return path.score + (buffer.phonetic && path.personal ? readingBonus : 0); };
     if (buffer.cursor >= graph.skipped)
     {
         size_t pos = graph.fixed + buffer.cursor - graph.skipped;
@@ -833,10 +870,10 @@ inline void options(Buffer& buffer, Model& model)
                     // 同一個詞可能另有讀音資料，清單採用較高的分數。
                     if (buffer.phonetic)
                         for (auto& item : buffer.menu)
-                            if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,path.score);
+                            if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,listScore(path));
                     continue;
                 }
-                Option item{path.word,start,{},path.score};
+                Option item{path.word,start,{},listScore(path)};
                 size_t offset = 0;
                 for (size_t i = path.start; i <= end; ++i)
                 {
