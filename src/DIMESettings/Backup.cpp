@@ -28,6 +28,7 @@ const File SETTINGS[] = {
     { L"array-settings",    L"ArrayConfig.ini",   L"行列輸入法設定" },
     { L"phonetic-settings", L"PhoneConfig.ini",   L"注音輸入法設定" },
     { L"generic-settings",  L"GenericConfig.ini", L"自建輸入法設定" },
+    { L"cangjie-settings",  L"CangjieConfig.ini", L"倉頡輸入法設定" },
 };
 
 const File TABLES[] = {
@@ -42,6 +43,7 @@ const File TABLES[] = {
     { L"array-phrase",          L"Array-Phrase.cin",    L"行列詞庫碼表" },
     { L"phonetic-main",         L"Phone.cin",           L"注音主碼表" },
     { L"generic-main",          L"Generic.cin",         L"自建主碼表" },
+    { L"cangjie-main",          L"Cangjie.cin",         L"倉頡主碼表" },
     { L"related-phrases",       L"Phrase.cin",          L"聯想詞彙表" },
     { L"dayi-custom",           L"DAYI-CUSTOM.txt",     L"大易自建詞庫" },
     { L"dayi-custom-table",     L"DAYI-CUSTOM.cin",     L"大易自建詞庫（碼表）" },
@@ -51,6 +53,8 @@ const File TABLES[] = {
     { L"phonetic-custom-table", L"PHONETIC-CUSTOM.cin", L"注音自建詞庫（碼表）" },
     { L"generic-custom",        L"GENERIC-CUSTOM.txt",  L"自建輸入法的自建詞庫" },
     { L"generic-custom-table",  L"GENERIC-CUSTOM.cin",  L"自建輸入法的自建詞庫（碼表）" },
+    { L"cangjie-custom",        L"CANGJIE-CUSTOM.txt",  L"倉頡自建詞庫" },
+    { L"cangjie-custom-table",  L"CANGJIE-CUSTOM.cin",  L"倉頡自建詞庫（碼表）" },
     { L"simplified-chinese",    L"TCSC.cin",            L"繁簡轉換表" },
     { L"character-frequency",   L"TCFreq.cin",          L"字頻表" },
 };

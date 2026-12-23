@@ -116,6 +116,7 @@ static bool KeyApplicableToMode(const KeyInfo* ki, IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default: return false;
     }
     return (ki->modeMask & bit) != 0;
@@ -130,6 +131,7 @@ static const wchar_t* ModeName(IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    return L"array";
     case IME_MODE::IME_MODE_PHONETIC: return L"phonetic";
     case IME_MODE::IME_MODE_GENERIC:  return L"generic";
+    case IME_MODE::IME_MODE_CANGJIE:  return L"cangjie";
     default:                          return L"(none)";
     }
 }
@@ -153,6 +155,7 @@ static void GetCustomTablePath(IME_MODE mode, WCHAR* buf, int bufLen)
     case IME_MODE::IME_MODE_DAYI:     prefix = L"DAYI";     break;
     case IME_MODE::IME_MODE_ARRAY:    prefix = L"ARRAY";    break;
     case IME_MODE::IME_MODE_PHONETIC: prefix = L"PHONETIC"; break;
+    case IME_MODE::IME_MODE_CANGJIE:  prefix = L"CANGJIE";  break;
     default: break;
     }
     StringCchPrintfW(buf, bufLen, L"%s\\%s-CUSTOM.txt", dimePath, prefix);
@@ -493,7 +496,7 @@ static int HandleHelp(FILE* out)
         L"  --reset-ui                        Reset window position/size to defaults\n"
         L"\n"
         L"Modes:\n"
-        L"  dayi, array, phonetic, generic\n"
+        L"  dayi, array, phonetic, generic, cangjie\n"
         L"\n"
         L"CLI commands:\n"
         L"  --help, -h                        Show this help message\n"
@@ -548,9 +551,9 @@ static int HandleHelp(FILE* out)
 static int HandleListModes(const CLIArgs& args, FILE* out)
 {
     if (args.jsonOutput)
-        fwprintf_s(out, L"[\"dayi\",\"array\",\"phonetic\",\"generic\"]\n");
+        fwprintf_s(out, L"[\"dayi\",\"array\",\"phonetic\",\"generic\",\"cangjie\"]\n");
     else
-        fwprintf_s(out, L"dayi\narray\nphonetic\ngeneric\n");
+        fwprintf_s(out, L"dayi\narray\nphonetic\ngeneric\ncangjie\n");
     return 0;
 }
 
@@ -567,6 +570,7 @@ static int HandleListKeys(const CLIArgs& args, FILE* out, FILE* err)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default:
         fwprintf_s(err, L"Error: invalid mode.\n");
         return 1;
@@ -647,6 +651,7 @@ static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default:
         fwprintf_s(err, L"Error: invalid mode.\n");
         return 1;
@@ -913,6 +918,8 @@ static int HandleLoadMain(const CLIArgs& args, FILE* out, FILE* err)
         StringCchPrintfW(destPath, MAX_PATH, L"%s\\Phone.cin", dimePath); break;
     case IME_MODE::IME_MODE_GENERIC:
         StringCchPrintfW(destPath, MAX_PATH, L"%s\\Generic.cin", dimePath); break;
+    case IME_MODE::IME_MODE_CANGJIE:
+        StringCchPrintfW(destPath, MAX_PATH, L"%s\\Cangjie.cin", dimePath); break;
     default:
         fwprintf_s(err, L"Error: invalid mode for --load-main.\n");
         return 1;
@@ -1152,6 +1159,7 @@ bool ParseCLIArgs(_In_ const wchar_t* cmdLine, _Out_ CLIArgs& args, _In_ FILE* e
             else if (_wcsicmp(m, L"array")    == 0) args.mode = IME_MODE::IME_MODE_ARRAY;
             else if (_wcsicmp(m, L"phonetic") == 0) args.mode = IME_MODE::IME_MODE_PHONETIC;
             else if (_wcsicmp(m, L"generic")  == 0) args.mode = IME_MODE::IME_MODE_GENERIC;
+            else if (_wcsicmp(m, L"cangjie")  == 0) args.mode = IME_MODE::IME_MODE_CANGJIE;
             else { fwprintf_s(err, L"Error: unknown mode '%s'.\n", m); ok = false; break; }
             args.hasMode = TRUE;
         }
