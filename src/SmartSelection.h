@@ -89,6 +89,14 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+// 安裝目錄的初始詞庫。找不到安裝目錄時是空字串。
+inline Text installedDatabase()
+{
+    Text path = directory(L"ProgramW6432");
+    if (path.empty()) path = directory(L"ProgramFiles");
+    return path.empty() ? path : path + L"\\lime.db";
+}
+
 // 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
 // 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
 // 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
@@ -179,9 +187,7 @@ public:
         if (!api.available()) return;
         if (file.empty())
         {
-            seed = directory(L"ProgramW6432");
-            if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\lime.db";
+            seed = installedDatabase();
             if (readOnly) file = seed;
         }
         if (file.empty())
@@ -216,7 +222,11 @@ public:
             api.finalize(attach);
             if (attached)
             {
-                if (number("PRAGMA seed.user_version")==3 && execute("BEGIN IMMEDIATE") &&
+                // 105 是 DIME 和 LIME 共用的資料表版本。這時由 ngram_schema 記錄詞庫的版本。
+                const int supplied = number("PRAGMA seed.user_version");
+                if ((supplied==3 || (supplied==105 &&
+                        number("SELECT CAST(value AS INTEGER) FROM seed.metadata WHERE key='ngram_schema'")==3)) &&
+                    execute("BEGIN IMMEDIATE") &&
                     !execute("INSERT INTO main.ngram(context,word,basescore) "
                              "SELECT context,word,basescore FROM seed.ngram WHERE context LIKE '@%' OR context LIKE '~%' "
                              "ON CONFLICT(context,word) DO UPDATE SET basescore=excluded.basescore;"
@@ -294,6 +304,16 @@ public:
     }
     bool addPhrase(Buffer& buffer);
 private:
+    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
+    bool reserved(const Text& readingKey, const Text& word)
+    {
+        sqlite3_stmt* stmt = nullptr;
+        const bool ok = prepare("SELECT 1 FROM ngram WHERE context=? AND word=? AND customorder<0 "
+                                "AND customorder NOT IN (-1,-3)",&stmt) && bind(stmt,1,readingKey) && bind(stmt,2,word);
+        const int rc = ok ? api.step(stmt) : SQLITE_ERROR;
+        api.finalize(stmt);
+        return rc != SQLITE_DONE;
+    }
     bool storePhrase(const Text& readingKey, const Text& word, int)
     {
         sqlite3_stmt* stmt = nullptr;
@@ -453,6 +473,8 @@ inline bool Model::addPhrase(Buffer& buffer)
         readingKey += (readingKey.empty() ? L"@" : L" ") + unit.key;
         word += unit.value();
     }
+    // 保留較新版本的標記，不新增這個詞。
+    if (reserved(readingKey,word)) return false;
 #ifdef DIME_RUST_SESSION
     Session::Edit edit(buffer);
     if (edit.run(Session::Operation::LockPhrase)==Text::npos || !storePhrase(readingKey,word,buffer.dataGeneration)) return false;
@@ -1068,6 +1090,26 @@ struct LearningQueue
     }
 };
 
+// 還原資料時，詞庫可能暫時無法開啟或寫入。這個函式在背景執行，稍後再試，不影響按鍵。
+// 資料世代改變時，紀錄屬於還原前的詞庫，因此不再寫入。
+inline bool store(const Pending& job, DWORD longest = 1600)
+{
+    for (DWORD wait = 50;; wait *= 2)
+    {
+        {
+            Model model;
+            if (model.learnChoices(job.words,job.pairs,job.generation)) return true;
+            if (job.generation >= 0 && model.beginRead())
+            {
+                Model::Read scope{model};
+                if (model.generation() != job.generation) return false;
+            }
+        }
+        if (wait > longest) return false;
+        Sleep(wait);
+    }
+}
+
 inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 {
     FreeLibraryWhenCallbackReturns(instance,static_cast<HMODULE>(data));
@@ -1075,7 +1117,8 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
     std::lock_guard<std::mutex> order(queue.run);
     const auto job = queue.take();
     if (!job) return;
-    try { Model model; model.learnChoices(job->words,job->pairs,job->generation); }
+    CallbackMayRunLong(instance);
+    try { store(*job); }
     catch (...) {}
 }
 
@@ -1096,4 +1139,66 @@ inline void remember(Words words, Pairs pairs, int generation)
     queue.take(added);
     FreeLibrary(module);
 }
+
+#ifdef DIME_RUST_STORE
+// 在個人詞庫加入 DIME 和 LIME 共用的資料表。每個程序對同一個詞庫只試一次。
+// 失敗時詞庫不變，仍可使用，由下一個啟用 DIME 的程序再試。
+struct Upgrade
+{
+    std::mutex guard;
+    std::set<Text> tried;
+    int running = 0;
+    int result = -1; // 最近一次的結果。0 是失敗，1 是不需要升級，2 是升級完成。
+#ifdef DIME_UNIT_TESTING
+    bool enabled = false; // 只有升級的測試會啟用。
+#else
+    static constexpr bool enabled = true;
+#endif
+    static Upgrade& get() { static Upgrade upgrade; return upgrade; }
+};
+
+struct UpgradeJob
+{
+    HMODULE module = nullptr;
+    Text file, seed;
+};
+
+inline void CALLBACK upgrade(PTP_CALLBACK_INSTANCE instance, void* data)
+{
+    const std::unique_ptr<UpgradeJob> job(static_cast<UpgradeJob*>(data));
+    FreeLibraryWhenCallbackReturns(instance,job->module);
+    CallbackMayRunLong(instance);
+    const int result = LimeStore::lime_model_upgrade({job->file.data(),job->file.size()},{job->seed.data(),job->seed.size()});
+    auto& state = Upgrade::get();
+    std::lock_guard<std::mutex> lock(state.guard);
+    state.result = result;
+    --state.running;
+}
+
+// 啟用輸入法時呼叫。升級在背景執行，按鍵不等候它。
+inline void upgradeDatabase()
+{
+    auto& state = Upgrade::get();
+    if (!state.enabled || inAppContainer()) return;
+    try
+    {
+        const Text folder = directory(L"LOCALAPPDATA");
+        bool legacy = false;
+        if (folder.empty()) return;
+        std::unique_ptr<UpgradeJob> job(new UpgradeJob);
+        job->file = profileDatabase(folder,legacy);
+        job->seed = installedDatabase();
+        // Phrase.db 改名前不佔用檔案。還沒有個人詞庫時，DIME 會複製已有這些資料表的初始詞庫。
+        if (legacy || job->seed.empty() || GetFileAttributesW(job->file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+        std::lock_guard<std::mutex> lock(state.guard);
+        if (!state.tried.insert(job->file).second) return;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&upgrade),&job->module)) return;
+        ++state.running;
+        if (TrySubmitThreadpoolCallback(upgrade,job.get(),nullptr)) { job.release(); return; }
+        --state.running;
+        FreeLibrary(job->module);
+    }
+    catch (...) {}
+}
+#endif
 }

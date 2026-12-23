@@ -1,0 +1,421 @@
+﻿// CommonDatabaseTest.cpp - the common database of DIME and LIME: first use, upgrade, marks, and late learning
+//
+// Each test sets LOCALAPPDATA and ProgramW6432 to its own folder in %TEMP%.
+// The installed database is installer\lime.db, or lime.db in DIME_TEST_INSTALLER_DIR.
+// A version 3 profile is a copy of it without the LIME tables, as an earlier DIME has it.
+// A C++ core build does not upgrade a database. It uses both formats.
+
+#include "pch.h"
+#include "CppUnitTest.h"
+#include <filesystem>
+#include <memory>
+
+#ifndef DIME_UNIT_TESTING
+#define DIME_UNIT_TESTING
+#endif
+#include "../SmartSelection.h"
+
+using namespace Microsoft::VisualStudio::CppUnitTestFramework;
+namespace fs = std::filesystem;
+
+namespace DIMEUnitTests
+{
+    TEST_CLASS(CommonDatabaseTest)
+    {
+        using Text = std::wstring;
+
+        struct Environment
+        {
+            const wchar_t* name;
+            Text saved;
+            Environment(const wchar_t* variable, const Text& value) : name(variable)
+            {
+                wchar_t old[MAX_PATH * 2] = {};
+                GetEnvironmentVariableW(variable, old, ARRAYSIZE(old));
+                saved = old;
+                Assert::IsTrue(SetEnvironmentVariableW(variable, value.c_str()) != 0);
+            }
+            ~Environment() { SetEnvironmentVariableW(name, saved.empty() ? nullptr : saved.c_str()); }
+        };
+
+        struct Connection
+        {
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            explicit Connection(const fs::path& file)
+            {
+                Assert::IsTrue(api.available());
+                Assert::AreEqual(SQLITE_OK, api.open_v2(file.u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                run("PRAGMA busy_timeout=2000");
+            }
+            ~Connection() { api.close(db); }
+            void run(const std::string& sql)
+            {
+                Assert::AreEqual(SQLITE_OK, api.exec(db, sql.c_str(), nullptr, nullptr, nullptr), Text(sql.begin(), sql.end()).c_str());
+            }
+            // All columns of all rows. A line ends each row.
+            Text rows(const std::string& sql)
+            {
+                sqlite3_stmt* stmt = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.prepare_v2(db, sql.c_str(), -1, &stmt, nullptr), Text(sql.begin(), sql.end()).c_str());
+                const auto columns = reinterpret_cast<decltype(&sqlite3_column_count)>(GetProcAddress(api.dll, "sqlite3_column_count"))(stmt);
+                Text result;
+                int code;
+                while ((code = api.step(stmt)) == SQLITE_ROW)
+                {
+                    for (int i = 0; i < columns; ++i)
+                    {
+                        const auto value = static_cast<const wchar_t*>(api.column_text16(stmt, i));
+                        result += (i ? L"|" : L"") + Text(value ? value : L"NULL");
+                    }
+                    result += L"\n";
+                }
+                api.finalize(stmt);
+                Assert::AreEqual(SQLITE_DONE, code);
+                return result;
+            }
+        };
+
+        static fs::path installed()
+        {
+            wchar_t directory[MAX_PATH] = {};
+            if (GetEnvironmentVariableW(L"DIME_TEST_INSTALLER_DIR", directory, MAX_PATH)) return fs::path(directory) / L"lime.db";
+            return fs::path(_CRT_WIDE(__FILE__)).parent_path() / L"..\\..\\installer\\lime.db";
+        }
+
+        struct Profile
+        {
+            fs::path root;
+            std::unique_ptr<Environment> local, programs, programs32;
+            Profile()
+            {
+                static int count = 0;
+                root = fs::temp_directory_path() / (L"DimeCommon-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
+                fs::create_directories(root / L"programs\\DIME");
+                fs::create_directories(root / L"local\\DIME");
+                fs::copy_file(installed(), seed());
+                fs::permissions(seed(), fs::perms::owner_write, fs::perm_options::add);
+                local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
+                programs32 = std::make_unique<Environment>(L"ProgramFiles", (root / L"programs").wstring());
+            }
+            ~Profile()
+            {
+                std::error_code error;
+                fs::remove_all(root, error);
+            }
+            fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+
+            // The database of an earlier DIME, with learning and phrases of the user.
+            void version3() const
+            {
+                fs::copy_file(seed(), lime());
+                Connection db(lime());
+                db.run("BEGIN;DROP TABLE IF EXISTS emoji_fts");
+                Text names = db.rows("SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN('ngram','metadata') "
+                    "AND name NOT LIKE 'sqlite_%'");
+                for (size_t start = 0, end; (end = names.find(L'\n', start)) != Text::npos; start = end + 1)
+                    db.run("DROP TABLE [" + std::string(names.begin() + start, names.begin() + end) + "]");
+                db.run("DELETE FROM metadata WHERE key IN('ngram_schema','ngram_data','related_rows');"
+                    "INSERT OR REPLACE INTO metadata VALUES('generation','4');"
+                    u8"INSERT INTO ngram VALUES('@#d/a #d/b','甲乙',NULL,3,1),('#d/a:甲','@#d/b:丙',NULL,2,NULL),"
+                    u8"('@ru83 u3','甲乙',NULL,0,-2),('','甲乙丙',NULL,5,NULL);"
+                    u8"UPDATE ngram SET userscore=9 WHERE context='' AND word IN('天氣','世界');"
+                    "PRAGMA user_version=3;COMMIT");
+            }
+        };
+
+        static Text learned(Connection& db)
+        {
+            return db.rows("SELECT context,word,basescore,userscore,customorder FROM ngram "
+                "WHERE userscore<>0 OR customorder IS NOT NULL OR basescore IS NULL ORDER BY context,word");
+        }
+
+        // Candidates, their order, and the automatic text for some code sequences.
+        static Text candidates(Smart::Model& model)
+        {
+            Text result;
+            const std::vector<std::vector<Smart::Words>> sentences = {
+                {{L"今",L"金",L"斤"},{L"天",L"添"},{L"天",L"添"},{L"氣",L"器",L"汽"},{L"很",L"狠"},{L"好",L"郝"}},
+                {{L"市",L"是",L"事",L"世"},{L"界",L"借",L"介"},{L"和",L"合",L"何"},{L"平",L"瓶",L"評"}},
+                {{L"甲",L"岬"},{L"乙",L"以",L"已"},{L"丙",L"餅"}} };
+            for (const auto& sentence : sentences)
+            {
+                Smart::Buffer text;
+                for (const auto& words : sentence) { Smart::revise(model, text, words, {}, L"#d/x"); result += text.text() + L"\n"; }
+                for (text.cursor = 0; text.cursor < text.units.size(); ++text.cursor)
+                {
+                    Smart::options(text, model);
+                    for (const auto& item : text.menu) result += item.word + L" " + std::to_wstring(item.score) + L"\n";
+                }
+            }
+            return result;
+        }
+
+#ifdef DIME_RUST_STORE
+        // Permit the background upgrade in one test.
+        struct Upgrades
+        {
+            Smart::Upgrade& state = Smart::Upgrade::get();
+            Upgrades() { state.enabled = true; again(); }
+            ~Upgrades() { wait(); state.enabled = false; again(); }
+            // A new process has an empty list of files.
+            void again() { std::lock_guard<std::mutex> lock(state.guard); state.tried.clear(); state.result = -1; }
+            int wait()
+            {
+                for (int n = 0; n < 6000; ++n)
+                {
+                    { std::lock_guard<std::mutex> lock(state.guard); if (!state.running) return state.result; }
+                    Sleep(5);
+                }
+                Assert::Fail(L"The upgrade did not end.");
+                return -1;
+            }
+        };
+#endif
+
+        static double milliseconds(LARGE_INTEGER start)
+        {
+            LARGE_INTEGER now, frequency;
+            QueryPerformanceCounter(&now);
+            QueryPerformanceFrequency(&frequency);
+            return double(now.QuadPart - start.QuadPart) * 1000 / double(frequency.QuadPart);
+        }
+
+    public:
+        TEST_METHOD(InstalledDatabaseHasTheCommonTables)
+        {
+            Profile profile;
+            Connection db(profile.seed());
+            Assert::AreEqual(Text(L"105\n"), db.rows("PRAGMA user_version"));
+            Assert::AreEqual(Text(L"3\n"), db.rows("SELECT value FROM metadata WHERE key='ngram_schema'"));
+            Assert::AreEqual(Text(L"1\n"), db.rows("SELECT count(*)>90000 FROM related"));
+            Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM dayi"));
+            Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM im WHERE code='dayi'"));
+            Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL"));
+        }
+
+        TEST_METHOD(FirstUseCopiesTheInstalledDatabase)
+        {
+            Profile profile;
+            {
+                Smart::Model model({}, {}, false);
+                Assert::IsTrue(bool(model));
+                Assert::AreEqual(105, model.number("PRAGMA user_version"));
+                Assert::IsTrue(model.lookup(L"", L"天氣").base > -9);
+                Assert::IsTrue(model.learnChoices({ L"天氣" }));
+                Assert::AreEqual(1, model.lookup(L"", L"天氣").uses);
+            }
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"1\n"), db.rows("SELECT count(*)>100000 FROM cj"));
+#ifdef DIME_RUST_STORE
+            Upgrades upgrades;
+            Smart::upgradeDatabase();
+            Assert::AreEqual(1, upgrades.wait());
+#endif
+        }
+
+        TEST_METHOD(AddPhraseKeepsTheMarkOfALaterVersion)
+        {
+            Profile profile;
+            profile.version3();
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/" })
+                for (const int mark : { 0, 1, -1, -2, -3, -9 })
+                {
+                    const Text keys = L"@" + prefix + L"ru83 " + prefix + L"u3";
+                    Connection db(profile.lime());
+                    const std::string context(keys.begin(), keys.end());
+                    db.run("DELETE FROM ngram WHERE context='" + context + "'");
+                    if (mark) db.run("INSERT INTO ngram VALUES('" + context + u8"','甲乙',NULL,4," + std::to_string(mark) + ")");
+                    const std::string row = "SELECT * FROM ngram WHERE context='" + context + "'";
+                    const Text before = db.rows(row);
+                    Smart::Model model({}, {}, false);
+                    Smart::Buffer text;
+                    text.phonetic = prefix.empty();
+                    text.append({ {L"甲"} });
+                    text.current().key = prefix + L"ru83";
+                    text.append({ {L"乙"} });
+                    text.current().key = prefix + L"u3";
+                    Assert::IsTrue(text.mark(false));
+                    const bool later = mark < 0 && mark != -1 && mark != -3;
+                    const Text name = prefix + L" " + std::to_wstring(mark);
+                    Assert::AreEqual(!later, model.addPhrase(text), name.c_str());
+                    Assert::AreEqual(!later, db.rows(row) != before || mark == 1 || mark == -1, name.c_str());
+                    if (later) Assert::AreEqual(before, db.rows(row), name.c_str());
+                }
+        }
+
+        TEST_METHOD(LateLearningWaitsForTheDatabase)
+        {
+            Profile profile;
+            profile.version3();
+            const Text word = L"延後學習";
+            Connection db(profile.lime());
+            db.run("BEGIN EXCLUSIVE");
+            LARGE_INTEGER start;
+            QueryPerformanceCounter(&start);
+            Smart::remember({ word }, {}, 4);
+            const double time = milliseconds(start);
+            Assert::IsTrue(time < 20, std::to_wstring(time).c_str());
+            Sleep(400);
+            db.run("COMMIT");
+            Smart::LearningQueue::get().wait();
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='延後學習'"));
+        }
+
+        TEST_METHOD(LateLearningStopsAfterARestoreOrALongWait)
+        {
+            Profile profile;
+            profile.version3();
+            Smart::Pending job;
+            job.words = { L"延後學習" };
+            job.generation = 3;
+            LARGE_INTEGER start;
+            QueryPerformanceCounter(&start);
+            Assert::IsFalse(Smart::store(job));
+            // A different generation needs no second try.
+            const double time = milliseconds(start);
+            Assert::IsTrue(time < 500, std::to_wstring(time).c_str());
+            job.generation = 4;
+            Connection db(profile.lime());
+            db.run("BEGIN EXCLUSIVE");
+            Assert::IsFalse(Smart::store(job, 100));
+            db.run("COMMIT");
+            Assert::AreEqual(Text(), db.rows(u8"SELECT * FROM ngram WHERE word='延後學習'"));
+            Assert::IsTrue(Smart::store(job, 100));
+        }
+
+#ifdef DIME_RUST_STORE
+        TEST_METHOD(UpgradeKeepsLearningPhrasesDayiAndCandidates)
+        {
+            Profile profile;
+            profile.version3();
+            Text before, rows, dayi, information;
+            const Text version = L"dime-dayi-2-test";
+            {
+                Smart::Model model({}, {}, false);
+                Assert::IsTrue(model.storeDayi(version, { {L"name", L"大易"} }, { {L"a", L"甲"}, {L"b", L"乙"} }, 2));
+                Assert::AreEqual(1, model.dayiState(version));
+                Assert::IsTrue(model.beginRead());
+                Smart::Model::Read scope{ model };
+                before = candidates(model);
+            }
+            {
+                Connection db(profile.lime());
+                rows = learned(db);
+                dayi = db.rows("SELECT * FROM dayi ORDER BY _id");
+                information = db.rows("SELECT code,title,desc FROM im WHERE code='dayi' ORDER BY _id");
+                Assert::AreEqual(Text(L"3\n"), db.rows("PRAGMA user_version"));
+            }
+            // Another application has the database open during the upgrade.
+            Smart::Model open({}, {}, false);
+            Assert::AreEqual(9, open.lookup(L"", L"天氣").uses);
+            Upgrades upgrades;
+            Smart::upgradeDatabase();
+            Assert::AreEqual(2, upgrades.wait());
+            Assert::AreEqual(9, open.lookup(L"", L"世界").uses);
+            Assert::AreEqual(1, open.dayiState(version));
+            {
+                Connection db(profile.lime());
+                Assert::AreEqual(Text(L"105\n"), db.rows("PRAGMA user_version"));
+                Assert::AreEqual(Text(L"3\n"), db.rows("SELECT value FROM metadata WHERE key='ngram_schema'"));
+                Assert::AreEqual(rows, learned(db));
+                Assert::AreEqual(dayi, db.rows("SELECT * FROM dayi ORDER BY _id"));
+                Assert::AreEqual(information, db.rows("SELECT code,title,desc FROM im WHERE code='dayi' ORDER BY _id"));
+                Assert::AreEqual(Text(L"1\n"), db.rows("SELECT count(*)>100000 FROM cj"));
+                Assert::AreEqual(Text(L"1\n"), db.rows("SELECT count(*)>90000 FROM related"));
+                Assert::AreEqual(Text(L"ok\n"), db.rows("PRAGMA quick_check"));
+            }
+            Smart::Model model({}, {}, false);
+            Assert::IsTrue(model.beginRead());
+            {
+                Smart::Model::Read scope{ model };
+                Assert::AreEqual(before, candidates(model));
+                Assert::IsTrue(before.size() > 200);
+            }
+            // The second process finds nothing to do.
+            upgrades.again();
+            Smart::upgradeDatabase();
+            Assert::AreEqual(1, upgrades.wait());
+        }
+
+        TEST_METHOD(UpgradeDoesNotStopTheCallerAndTriesAgainAfterAFailure)
+        {
+            Profile profile;
+            profile.version3();
+            Upgrades upgrades;
+            Text rows;
+            {
+                Connection db(profile.lime());
+                rows = learned(db);
+                db.run("BEGIN IMMEDIATE");
+                LARGE_INTEGER start;
+                QueryPerformanceCounter(&start);
+                Smart::upgradeDatabase();
+                const double time = milliseconds(start);
+                Assert::IsTrue(time < 20, std::to_wstring(time).c_str());
+                // Candidates stay available while the upgrade waits.
+                Smart::Model model({}, {}, false);
+                Assert::AreEqual(9, model.lookup(L"", L"天氣").uses);
+                Assert::AreEqual(0, upgrades.wait());
+                db.run("COMMIT");
+                Assert::AreEqual(Text(L"3\n"), db.rows("PRAGMA user_version"));
+                Assert::AreEqual(rows, learned(db));
+            }
+            // The same process does not try again.
+            Smart::upgradeDatabase();
+            Assert::AreEqual(0, upgrades.wait());
+            {
+                Smart::Model model({}, {}, false);
+                Assert::IsTrue(model.learnChoices({ L"失敗後學習" }));
+            }
+            upgrades.again();
+            Smart::upgradeDatabase();
+            Assert::AreEqual(2, upgrades.wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='失敗後學習'"));
+        }
+
+        TEST_METHOD(UpgradeNeedsTheDatabasesWithTheirNewNames)
+        {
+            Profile profile;
+            profile.version3();
+            Upgrades upgrades;
+            fs::rename(profile.lime(), profile.root / L"local\\DIME\\Phrase.db");
+            Smart::upgradeDatabase();
+            Assert::AreEqual(-1, upgrades.wait());
+            fs::rename(profile.root / L"local\\DIME\\Phrase.db", profile.lime());
+            // The installed database of an earlier DIME has no LIME tables.
+            fs::copy_file(profile.lime(), profile.seed(), fs::copy_options::overwrite_existing);
+            Smart::upgradeDatabase();
+            Assert::AreEqual(0, upgrades.wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"3\n"), db.rows("PRAGMA user_version"));
+        }
+
+        TEST_METHOD(LearningDuringTheUpgradeIsNotLost)
+        {
+            Profile profile;
+            profile.version3();
+            Upgrades upgrades;
+            Smart::upgradeDatabase();
+            double longest = 0;
+            for (int n = 0; n < 20; ++n)
+            {
+                LARGE_INTEGER start;
+                QueryPerformanceCounter(&start);
+                Smart::remember({ L"升級中學習" }, {}, 4);
+                const double time = milliseconds(start);
+                if (time > longest) longest = time;
+                Sleep(10);
+            }
+            Assert::AreEqual(2, upgrades.wait());
+            Smart::LearningQueue::get().wait();
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"20\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='升級中學習'"));
+            Assert::IsTrue(longest < 20, std::to_wstring(longest).c_str());
+        }
+#endif
+    };
+}

@@ -20,7 +20,7 @@
     <RustStoreOptions Condition="'$(Configuration)'=='Release' and '$(MSBuildProjectName)'=='DIME'">$(RustStoreOptions) -C target-feature=+crt-static</RustStoreOptions>
   </PropertyGroup>
   <ItemGroup>
-    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(MSBuildThisFileFullPath)" />
+    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>

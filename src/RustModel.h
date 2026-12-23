@@ -23,6 +23,20 @@ class Model
         ~Rows() { lime_model_free_rows(owner); }
     };
 
+    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
+    // 一個 Pair 可以放入全部字碼和整個詞。method 必須符合第一個字碼的字首，核心才會使用原來的字碼。
+    bool reserved(const Text& reading, const Text& word)
+    {
+        using LimeStore::PhraseMethod;
+        using LimeStore::PhraseState;
+        const Text keys = reading.substr(1), prefix = keys.substr(0,3);
+        const auto method = prefix == L"#d/" ? PhraseMethod::Dayi : prefix == L"#a/" ? PhraseMethod::Array :
+            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other : PhraseMethod::Phonetic;
+        const LimeStore::Pair unit{view(keys), view(word)};
+        const auto state = lime_model_phrase_state(store, method, &unit, 1);
+        return state != PhraseState::None && state != PhraseState::Added;
+    }
+
     bool storePhrase(const Text& reading, const Text& word, int expected)
     {
         return lime_model_add(store, view(reading), view(word), expected) != 0;
@@ -38,9 +52,7 @@ public:
         bool legacy = false;
         if (file.empty())
         {
-            seed = directory(L"ProgramW6432");
-            if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\lime.db";
+            seed = installedDatabase();
             if (readOnly) file = seed;
             else
             {

@@ -10,7 +10,7 @@
     <RustBackupFlags Condition="'$(Configuration)'=='Release'">-C target-feature=+crt-static</RustBackupFlags>
   </PropertyGroup>
   <ItemGroup>
-    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
+    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)src\**\*.sql;$(RustBackupSource)src\**\*.bin;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
