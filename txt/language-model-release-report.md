@@ -20,7 +20,7 @@ Build it again with `python scripts/build_phrase_db.py`.
 
 `installer/lime.db` is now the version without our own words (commit `70d21b9`). It has 19,255,296 bytes and the SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67`. The same commit has the notices.
 
-All tests ran in the VM DIME-backup-test with the Release files of this PC.
+All tests ran in a test VM with the Release files of this PC.
 
 | Test | x64 | Win32 |
 |---|---|---|
@@ -525,7 +525,7 @@ The measurement uses a Python copy of the conversion rules. It gives the documen
 
 ## Tests of DIME with the new file
 
-All tests ran in the VM DIME-backup-test. The Release files came from this PC, because the VM has no compiler.
+All tests ran in a test VM. The Release files came from this PC, because the VM has no compiler.
 
 | Test | x64 | Win32 |
 |---|---|---|
