@@ -14,6 +14,45 @@ The new model is ready for a release. It has no data from UD Chinese-GSD and no 
 
 Build it again with `python scripts/build_phrase_db.py`.
 
+## The last build: two versions
+
+The candidate is now the version without the stories. The owner accepted the loss of 0.09 points for 注音 on News. `installer/lime.db` did not change, and the VM test did not run.
+
+| Version | Command | Bytes | SHA-256 |
+|---|---|---:|---|
+| Without the 13 words (default) | `python scripts/build_phrase_db.py build/lime.db` | 19,255,296 | `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
+| With the 13 words | `python scripts/build_phrase_db.py build/lime.db --own-words` | 19,263,488 | `37ef31309c22661972c7c6cfb55a88f35020ae9f221403b94374bf3b9321609e` |
+
+I built each version two times, and the bytes were the same. The files are `build/lime-candidate-1.db` and `-2.db`, and `build/lime-candidate-own-words-1.db` and `-2.db`. The version without the words has the same bytes as the file in the section "The candidate without the stories".
+
+**The words.** They are in `scripts/own_words.txt`, with their readings. The switch adds 13 words and 11 readings. 甲乙丙丁 and 對等關係 already had a reading. No other row changes.
+
+**Difference in the tests.** There is none. All 20 pairs of a text and a method have the same number of correct characters and sentences, and the next-word lists have the same hit rates. The number of correct characters did not change in any test text.
+
+**Same reading or same keys.** No other word in the model has the same reading as one of the 13, or can have the same keys in 大易, 二碼 or 行列. I also converted each word alone:
+
+| Method | Without the words | With the words |
+|---|---:|---:|
+| 注音 | 12 of 13 | 13 of 13 |
+| 大易 | 13 of 13 | 13 of 13 |
+| 二碼 | 9 of 13 | 11 of 13 |
+| 行列 | 13 of 13 | 13 of 13 |
+
+- So most of the words already convert correctly. The switch repairs 洗臉巾 (before: 洗臉今 and 洗臉需) and, in 二碼, 甲乙丙丁.
+- In 二碼, 好運來 still gives 好過來, and 對等關係 gives 對的關係. These texts are more common, so this is correct.
+- **One side effect in 二碼:** 甲乙丙可以參加 becomes 甲乙丙丁以參加. 可 and 丁 have the same keys. I tried six scores from -7 to -8.5, and none prevents it. Remove 甲乙丙丁 from the file if this is a concern.
+- The score is -7.5, the lowest score of the McBopomofo phrases. I first used -7, but then 好運來 replaced 好過來 in 二碼.
+
+**The switch.** After the decision, do these steps:
+
+1. Build with or without `--own-words`, and compare the SHA-256.
+2. Copy the file to `installer/lime.db`. In the same commit, apply `txt/language-model-everyday-notices.patch`, or `txt/language-model-everyday-notices-own-words.patch` for the version with the words. Use `git apply --ignore-whitespace`.
+3. Run the full test in the VM.
+
+**The stories.** They are not in the builder, the source list or the notices. The two PDF files and their two text files are in `build/model-sources-not-used`. That is four files. `build/model-sources` also has the file `insure`, which is not in the list and which the builder does not read.
+
+The next two sections are the history of this decision. They describe the version with the stories.
+
 ## Everyday language: the new candidate
 
 **Recommendation: use this candidate for the last build.** It brings most of the everyday items back, and no input method becomes worse on neutral text. It is not in `installer/lime.db`. `installer/lime.db` is still the file of commit `cd11bdf`.

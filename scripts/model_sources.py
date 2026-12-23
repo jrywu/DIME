@@ -16,7 +16,6 @@ import hashlib
 import html
 import json
 import re
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,32 +89,6 @@ def tatoeba(part="model"):
         return parts[part]
     others = {han(line) for name in ("test", "develop") for line in parts[name]}
     return [line for line in parts["model"] if han(line) not in others]
-
-
-def novels():
-    """Return story -> text of the two books. Each character is on its own line in the PDF files, because the text is vertical.
-
-    The sixth story has text from another book. So it is not used. The pages with the names of the authors are not used.
-    """
-    stories, story = {}, None
-    for name in ("novels_1", "novels_2"):
-        path = FOLDER / f"{name}.txt"
-        if not path.exists():
-            read(name)
-            subprocess.run(["pdftotext", "-raw", "-enc", "UTF-8", FOLDER / name, path], check=True)
-        data = path.read_bytes().replace(b"\r\n", b"\n")
-        if hashlib.sha256(data).hexdigest() != MANIFEST[name]["text_sha256"]:
-            raise ValueError(f"{path.name}: the text is different from scripts/model_sources.json")
-        for page in data.decode().split("\f"):
-            page = re.sub(r"\s", "", page)
-            if start := re.search("第([一二三四五六])篇：.*作者：", page):
-                story = "novel_" + start[1]
-            elif re.search("ISBN|全篇完本作品|︱故事章節", page):
-                continue
-            elif story and story != "novel_六":
-                page = re.sub(r"法務部矯正署矯正機關收容人小說文藝創作合輯\d*|[^。！？」…]{0,20}︱(?:第.{1,3}[章亂]|故事大綱)\d*", "", page)
-                stories[story] = stories.get(story, "") + page
-    return stories
 
 
 def news():

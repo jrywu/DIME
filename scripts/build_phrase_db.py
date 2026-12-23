@@ -1,4 +1,5 @@
-# 產生 DIME 與 LIME 的初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py [輸出檔案]。
+# 產生 DIME 與 LIME 的初始詞庫。從儲存庫根目錄執行 python scripts/build_phrase_db.py [輸出檔案] [--own-words]。
+# 加上 --own-words 時，詞庫也收錄 scripts/own_words.txt 的詞語。預設不收錄。
 # 語料是 build/model-sources 的固定副本，來源與授權列在 scripts/model_sources.json。建立詞庫時不使用網路。
 # 沒有指定輸出檔案時，寫入 build/lime.db，不改動 installer/lime.db。
 from collections import Counter, defaultdict
@@ -10,7 +11,7 @@ import sqlite3
 import sys
 
 from compare_phrase_frequency import load_naer
-from model_sources import MANIFEST, RUN, articles, han, moztw, news, novels, read, tatoeba
+from model_sources import MANIFEST, RUN, articles, han, moztw, news, read, tatoeba
 
 ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")
@@ -31,9 +32,11 @@ OPTIONS = {
     "surnames": True,      # 補充字對的第一個字是姓時，也只保留 MozTW 有的字對
     "tatoeba": 1,          # 只在 Tatoeba 出現的詞對至少要有幾次。0 表示不使用 Tatoeba
     "tatoeba_single": 2,   # 只在 Tatoeba 出現的補充字對至少要有幾次
-    "novels": 2,           # 小說有的詞對至少要出現在幾個來源。0 表示不使用小說
     "weight": 0.5,         # 新聞詞對次數的權重。日常用語的權重是 1
+    "own": False,          # 是否加入 scripts/own_words.txt 的詞語。命令列的 --own-words 會開啟
 }
+# 自訂詞語的分數，與小麥注音詞語的最低分數相同。分數是 -7 時，二碼的「好運來」會取代「好過來」。
+OWN_SCORE = -7.5
 
 # 簡體、日本或舊印刷字形，以及臺灣通用的字形。每組兩個字，前者換成後者，次數因此合併。
 # 只列 Big5（cp950）沒有的字。臺灣人名、地名和專有名詞使用的字不列入，例如「堃、峯、舘、温、酶」。
@@ -139,10 +142,8 @@ def collect(lexicon, options, skip=lambda text: False):
             article = "\n".join(line for line in article.translate(FORMS).splitlines() if not contact_line(line))
             size += len(han(article))
             texts[name].append(article)
-    # 日常用語。每篇小說是一個來源。作者與人物的姓名只出現在一個來源，所以不會進入詞庫。
     # Tatoeba 的例句常用「湯姆」和「瑪麗」。把這些名字當成句子的邊界。
     texts["tatoeba"] = [re.sub("湯姆|瑪[麗莉]亞?", " ", line.translate(FORMS)) for line in tatoeba()]
-    texts.update({name: [text.translate(FORMS)] for name, text in novels().items()})
     names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
     for name, items in texts.items():
         words, pairs, neighbors, runs = Counter(), Counter(), Counter(), []
@@ -229,12 +230,17 @@ def wrong_words(rows):
                    if (other := word[:i] + new + word[i + 1:]) in words)}
 
 
-def reading_rows(lexicon, scores):
+def own_words():
+    lines = (ROOT / "scripts/own_words.txt").read_text("utf-8-sig").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def reading_rows(lexicon, scores, own=()):
     data = read("mcbopomofo_readings")
     table = (ROOT / "installer/bpmf-ext.cin").read_text("utf-16")
     keys = {v: k for k, v in re.findall(r'^"([^"]+)"\s+"(.)"', table.split("%keyname end")[0], re.M)}
     rows = {}
-    for line in data.decode("utf-8-sig").splitlines():
+    for line in [*data.decode("utf-8-sig").splitlines(), *own]:
         fields = line.split()
         if not fields or not HAN.fullmatch(fields[0]):
             continue
@@ -266,10 +272,7 @@ def base_words():
 def model_rows(options, skip=lambda text: False, collected=None):
     base = base_words()
     counts, names = collected or collect(base, options, skip)
-    counts = {name: c for name, c in counts.items() if options["tatoeba"] or name != "tatoeba"
-              if options["novels"] or not name.startswith("novel_")}
-    stories = [name for name in counts if name.startswith("novel_")]
-    everyday = ["moztw", *stories, *(["tatoeba"] if options["tatoeba"] else [])]
+    counts = {name: c for name, c in counts.items() if options["tatoeba"] or name != "tatoeba"}
     lexicon = dict(base)
     # 以國教院詞頻為主。其他語料補足未收錄的詞，降低低頻詞對的權重。
     words = sum((c[0] for c in counts.values()), Counter())
@@ -282,7 +285,13 @@ def model_rows(options, skip=lambda text: False, collected=None):
         for word, score in new_words(counts, base, names).items():
             if word not in scores:
                 lexicon.setdefault(word, score)
-    readings = reading_rows(lexicon, scores)
+    own = own_words() if options["own"] else []
+    for line in own:
+        word = line.split()[0]
+        lexicon.setdefault(word, max(OWN_SCORE, scores.get(word, OWN_SCORE)))
+    readings = reading_rows(lexicon, scores, own)
+    if missing := [line for line in own if line.split()[0] not in {word for _, word in readings}]:
+        raise ValueError(f"scripts/own_words.txt 的注音不正確：{missing}")
     rows = {("", word): score for word, score in lexicon.items()}
     if options["phrases"] is not None:
         # 只有讀音的詞也要有空白前文的資料列。其他輸入法依第一個字查詞，沒有注音。
@@ -294,7 +303,7 @@ def model_rows(options, skip=lambda text: False, collected=None):
     for index, sources, least in ((1, options["sources"], options["moztw"]), (2, options["characters"], options["single"])):
         merged = Counter()
         for name, c in counts.items():
-            weight = 1 if name in everyday else options["weight"]
+            weight = 1 if name in ("moztw", "tatoeba") else options["weight"]
             for pair, n in c[index].items():
                 merged[pair] += n * weight
         support = Counter(p for c in counts.values() for p in c[index])
@@ -305,10 +314,9 @@ def model_rows(options, skip=lambda text: False, collected=None):
         own = counts["moztw"][index]
         other = counts["tatoeba"][index] if options["tatoeba"] else Counter()
         enough = max(options["tatoeba"], 1) if index == 1 else options["tatoeba_single"]
-        told = {pair for name in stories for pair in counts[name][index]}
         kept[index] = {(a, b): log10(max(n - 0.75, 0.1) / (totals[a] + 20)) for (a, b), n in merged.items()
                        if own[a, b] >= least or other[a, b] >= enough or
-                       support[a, b] >= (min(sources, options["novels"]) if (a, b) in told else sources) and
+                       support[a, b] >= sources and
                        (own[a, b] or not person(a) or index == 2 and not options["surnames"])}
     rows.update(kept[1])
     # 補充資料的查詢鍵以「~」開頭。
@@ -354,4 +362,5 @@ def build(path, options=OPTIONS):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "lime.db")
+    paths = [arg for arg in sys.argv[1:] if arg != "--own-words"]
+    build(Path(paths[0]) if paths else ROOT / "build" / "lime.db", {**OPTIONS, "own": "--own-words" in sys.argv})

@@ -317,32 +317,6 @@
    "date": "2026-12-23",
    "sha256": "7e80ae8132ad6891a9c4e5effeee88003d28597da9902618827200a499433d4b",
    "bytes": 1731563
-  },
-  {
-   "name": "novels_1",
-   "agency": "法務部矯正署",
-   "title": "小說文藝創作合輯《長路》上冊",
-   "page": "https://data.gov.tw/dataset/14717",
-   "link": "https://www.mjac.moj.gov.tw/media/28232/541610521471.pdf?mediaDL=true",
-   "license": "政府資料開放授權條款-第1版",
-   "license_link": "https://data.gov.tw/license",
-   "date": "2026-12-23",
-   "sha256": "0d8dae16c9cd94bc83f6e0714bf2b2777fce35818dffffbc0270b8caa8adc119",
-   "bytes": 22899074,
-   "text_sha256": "a0709b7729baa20a92826fe659b62a0caf3ee7caeb1f5bd6c6f1a2b29b8fb892"
-  },
-  {
-   "name": "novels_2",
-   "agency": "法務部矯正署",
-   "title": "小說文藝創作合輯《長路》下冊",
-   "page": "https://data.gov.tw/dataset/14717",
-   "link": "https://www.mjac.moj.gov.tw/media/28231/541610532119.pdf?mediaDL=true",
-   "license": "政府資料開放授權條款-第1版",
-   "license_link": "https://data.gov.tw/license",
-   "date": "2026-12-23",
-   "sha256": "f976b2f80ac36942f26eb788697df38368968ede76f56e8877c61defe40da26f",
-   "bytes": 22746353,
-   "text_sha256": "2a9d3015d78c2e015a1bf5ce748fefc719f5114b227d0b61760fb35d77ff04a4"
   }
  ]
 }
