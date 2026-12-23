@@ -70,7 +70,7 @@ I built each version two times, and the bytes were the same. The files are `buil
 - In 二碼, 好運來 still gives 好過來, and 對等關係 gives 對的關係. These texts are more common, so this is correct.
 - The score is -7.5, the lowest score of the McBopomofo phrases. I first used -7, but then 好運來 replaced 好過來 in 二碼.
 
-**The switch.** If the owner wants the words later, do these steps:
+**The switch.** The owner decided on 2026-12-23 that the words stay out. The switch stays off. If this decision changes, do these steps:
 
 1. Build with `--own-words`, and compare the SHA-256.
 2. Copy the file to `installer/lime.db`. In the same commit, apply `txt/language-model-everyday-notices-own-words.patch` with `git apply --ignore-whitespace`. It changes only the counts and one row in `docs/SMART_SELECTION.md`.
@@ -359,8 +359,9 @@ All tests ran in the VM DIME-backup-test. The Release files came from this PC, b
 
 There are 20 files from NAER, MozTW, McBopomofo and 12 national agencies. `scripts/model_sources.json` gives the link, date, license, size and SHA-256 of each file. The licenses are CC0, CC BY 4.0, MIT and the Open Government Data License. New Taipei City is not a source.
 
-**Fixed copies.** They are in `build/model-sources` (about 55 MB). Nothing was uploaded. The agencies replace their files, so a later download can be different. **If you delete this worktree, you delete the only copy.**
-Proposal: put the 20 files in one ZIP file, as a release file of lime-core with the tag `model-sources-1`. The licenses permit this with the notices. The news files contain names of persons, which the agencies published. If this is a concern, use a private store.
+**Fixed copies.** They are in `build/model-sources` (about 55 MB). The agencies replace their files, so a later download can be different. Keep this folder.
+
+The owner decided on 2026-12-23 that DIME does not redistribute the source files. `scripts/model_sources.json` keeps the links to the original sources.
 
 ## Local names
 
@@ -549,7 +550,7 @@ LIME found 14 simplified, Japanese or old forms, for example 没有 and 会社. 
 
 ## Before the release
 
-1. Save the fixed copies outside this worktree.
+1. Done: the fixed copies are safe.
 2. Decide about the word list. Then build the model one more time, with the rules for wrong forms, and repeat the tests.
 3. Do the upgrade of existing profiles (section 14 of `docs/LIME_CORE_LD_QP.md`). Without it, present users keep the old data.
-4. Decide about the list of our own words and the origin of `phrase.occ`.
+4. Decide about the origin of `phrase.occ`. The list of our own words stays out.
