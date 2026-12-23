@@ -215,6 +215,8 @@ public:
 	void OnSwitchedToFullShape();
 	void OnSwitchedToHalfShape();
 	void showChnEngNotify(BOOL isChinese, UINT delayShow = 0);
+	void _LogKeyHost(const WCHAR* step);
+	void _LogDeactivation();
 	void showFullHalfShapeNotify(BOOL isFullShape, UINT delayShow = 0);
 	void showHanConvertNotify(BOOL isSimplified, UINT delayShow = 0);
 

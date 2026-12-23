@@ -596,6 +596,42 @@ ExitError:
     return E_FAIL;
 }
 
+// Record who deactivates DIME and which profile is active. The offsets, time stamps and sizes identify the module symbols.
+void CDIME::_LogDeactivation()
+{
+#ifdef DEBUG_PRINT
+    _LogKeyHost(L"deactivation");
+    ITfInputProcessorProfileMgr* profiles = nullptr;
+    if (_pThreadMgr && SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
+        IID_ITfInputProcessorProfileMgr, reinterpret_cast<void**>(&profiles))))
+    {
+        TF_INPUTPROCESSORPROFILE profile = {};
+        const HRESULT result = profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD, &profile);
+        debugPrint(L"CDIME::_LogDeactivation() result = 0x%08X, type = %lu, language = 0x%04X, isDIME = %d, hkl = %p, threadLayout = %p",
+            result, profile.dwProfileType, profile.langid, IsEqualCLSID(profile.clsid, Global::DIMECLSID), profile.hkl, GetKeyboardLayout(0));
+        profiles->Release();
+    }
+    void* frames[48] = {};
+    const USHORT count = CaptureStackBackTrace(1, ARRAYSIZE(frames), frames, nullptr);
+    for (USHORT i = 0; i < count; ++i)
+    {
+        HMODULE module = nullptr;
+        WCHAR path[MAX_PATH] = {};
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            static_cast<LPCWSTR>(frames[i]), &module) || !GetModuleFileNameW(module, path, ARRAYSIZE(path)))
+        {
+            debugPrint(L"CDIME::_LogDeactivation() #%u %p", i, frames[i]);
+            continue;
+        }
+        const BYTE* base = reinterpret_cast<const BYTE*>(module);
+        const auto* headers = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        const WCHAR* name = wcsrchr(path, L'\\');
+        debugPrint(L"CDIME::_LogDeactivation() #%u %s+0x%IX stamp = %08lX, size = %lX", i, name ? name + 1 : path,
+            static_cast<const BYTE*>(frames[i]) - base, headers->FileHeader.TimeDateStamp, headers->OptionalHeader.SizeOfImage);
+    }
+#endif
+}
+
 //+---------------------------------------------------------------------------
 //
 // ITfTextInputProcessorEx::Deactivate
@@ -607,6 +643,7 @@ STDAPI CDIME::Deactivate()
     _ResetCommitState();
     _LeaveGameMode();
 	debugPrint(L"CDIME::Deactivate()");
+    _LogDeactivation();
     _UninitFunctionProviderSink();
     if (_pContext)
         _EndComposition(_pContext);
@@ -1023,6 +1060,9 @@ void CDIME::_LoadConfig(BOOL isForce, IME_MODE imeMode)
     if (!isForce)
     {
         BOOL configUpdated = CConfig::LoadConfig(Global::imeMode);
+        // Record the values in use. A diagnostic log must show when a settings change arrives.
+        debugPrint(L"CDIME::_LoadConfig() imeMode = %d, updated = %d, preselect = %d, notify = %d",
+            (int)Global::imeMode, configUpdated, CConfig::GetPreselectCandidate(), CConfig::GetShowNotifyDesktop());
         BOOL dictionaryUpdated = FALSE;
         if (_pCompositionProcessorEngine)
             dictionaryUpdated = _pCompositionProcessorEngine->SetupDictionaryFile(Global::imeMode, GetLocale());

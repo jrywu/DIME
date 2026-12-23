@@ -480,6 +480,22 @@ bool CDIME::_DismissPhraseForPassedKey(ITfContext* context, BOOL eaten, const _K
     return true;
 }
 
+// Record the windows and the state around the mode notification. A host can deactivate DIME during this call.
+void CDIME::_LogKeyHost(const WCHAR* step)
+{
+    step;
+#ifdef DEBUG_PRINT
+    GUITHREADINFO gui = { sizeof(gui) };
+    GetGUIThreadInfo(0, &gui);
+    DWORD process = 0;
+    const DWORD thread = gui.hwndFocus ? GetWindowThreadProcessId(gui.hwndFocus, &process) : 0;
+    WCHAR name[64] = {};
+    if (gui.hwndFocus) GetClassNameW(gui.hwndFocus, name, ARRAYSIZE(name));
+    debugPrint(L"CDIME::_LogKeyHost() %s: active = %d, notify = %d, threadFocus = %p, focus = %p, focusPid = %lu, focusTid = %lu, class = %s",
+        step, _pThreadMgr != nullptr, CConfig::GetShowNotifyDesktop(), GetFocus(), gui.hwndFocus, process, thread, name);
+#endif
+}
+
 //+---------------------------------------------------------------------------
 //
 // ITfKeyEventSink::OnTestKeyDown
@@ -521,8 +537,10 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 	
 	if (_pUIPresenter)
 	{
+		_LogKeyHost(L"before notification");
 		_pUIPresenter->ClearNotify();
 		showChnEngNotify(_isChinese, 3000);
+		_LogKeyHost(L"after notification");
 	}
 
 
@@ -576,8 +594,10 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
 
 	if (_pUIPresenter)
 	{
+		_LogKeyHost(L"before notification");
 		_pUIPresenter->ClearNotify();
 		showChnEngNotify(_isChinese, 3000);
+		_LogKeyHost(L"after notification");
 	}
 
     *pIsEaten = _IsKeyEaten(pContext, (UINT)wParam, &code, &wch, &KeystrokeState);
