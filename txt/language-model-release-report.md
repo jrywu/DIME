@@ -89,7 +89,7 @@ Change of the correct characters in points, new model, 36,731 + 40,054 + 32,392 
 - **Only reading rows is worse.** 15,102 phrases with a score of -6.5 or more have no reading row. Only 5,984 of them stay correct. Now it is 12,445, and with the proposal 12,728.
 - **Data only is weak.** It also gives wrong scores to the reading rows of rare words. The scores of the empty context cannot change for this, because 大易, 二碼 and 行列 use them. To remove rare readings from the table is not possible, because then the user cannot type the character.
 - With the plain tones of 一 and 不 the proposal gains the same: +0.45, +0.40 and +0.36.
-- In the trial model the proposal gains +0.48 ± 0.10, +0.44 ± 0.11 and +0.32 ± 0.10. In the candidate with the joined scores I tested an almost equal form, and it gained the same.
+- In the trial model the proposal gains +0.48 ± 0.10, +0.44 ± 0.11 and +0.32 ± 0.10. In the candidate with the joined scores it gains +0.46 ± 0.10, +0.41 ± 0.09 and +0.36 ± 0.10.
 - Of 541 changed places in the texts, 373 are better, 68 are worse and 100 are equal. Some of the worse ones are only 台 and 臺.
 
 **Phrases with a real second reading still work.** They have a reading row, and a reading row gets no deduction. 重慶, 音樂, 銀行, 目的 and 似的 are correct before and after. So are 睡覺, 會計, 歸還, 愛好, 參加, 處長 and 傳記. I tested 1,273 key sequences of common words with a second reading: 1,177 are correct now and 1,188 with the proposal. One is new wrong: 看得 gives 看的. Of all listed words, 6 rare ones are new wrong and 2,063 are repaired. 人參 gives 人身 before and after.
