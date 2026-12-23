@@ -14,6 +14,175 @@ The new model is ready for a release. It has no data from UD Chinese-GSD and no 
 
 Build it again with `python scripts/build_phrase_db.py`.
 
+## Everyday language: the new candidate
+
+**Recommendation: use this candidate for the last build.** It brings most of the everyday items back, and no input method becomes worse on neutral text. It is not in `installer/lime.db`. `installer/lime.db` is still the file of commit `cd11bdf`.
+
+- File: `build/lime-everyday-1.db`, 19,693,568 bytes. SHA-256: `a4c2260d13c6ee42c52828ba00aea351217a565e61a7f8d45d36e19e171781ba`. Two builds gave the same bytes.
+- Contents: 188,448 words, 162,526 word pairs, 147,270 readings and 120,243 extra character pairs.
+- It includes the rules for wrong forms (`e99ea72`). It does not include the 13 words. The limit of 20 MB leaves about 300 KB for them.
+- Changes: traditional sentences of Tatoeba, five stories of 法務部矯正署, and half weight for pairs from the news.
+
+**Important: DIME does not show these lists now.** The 聯想 window reads `Phrase.cin` or the section `[Phrase]` of Windows. It does not read the pairs of `lime.db`. In DIME, the pairs only help the conversion. LIME makes its list of suggestions from this model, so LIME gets the better lists.
+
+### Next text in the list
+
+The numbers are the percent of places where the text continues with one of the first 1, 5 or 10 items. A place without a list counts as a miss.
+"After a word" means a word of two or more characters. The lists have only the pairs of the model.
+
+| Text | Model | After a character, 1 / 5 / 10 | After a word, 1 / 5 / 10 |
+|---|---|---|---|
+| News | Old model | 1.52 / 3.72 / 5.36 | 4.87 / 9.48 / 11.15 |
+| News | Present new model | 1.63 / 3.98 / 5.20 | 7.99 / 16.12 / 19.89 |
+| News | N + Tatoeba | 1.64 / 4.18 / 5.42 | 8.09 / 16.79 / 20.61 |
+| News | N + Tatoeba + stories | 1.71 / 4.18 / 5.47 | 8.19 / 17.04 / 20.96 |
+| News | **Candidate** (news weight 0.5) | 1.60 / 3.98 / 5.34 | 7.73 / 16.99 / 20.79 |
+| MozTW | Old model | 3.53 / 8.71 / 11.01 | 11.20 / 21.07 / 24.13 |
+| MozTW | Present new model | 2.80 / 6.73 / 8.94 | 10.85 / 20.69 / 24.74 |
+| MozTW | N + Tatoeba | 3.33 / 7.39 / 9.63 | 11.51 / 22.53 / 26.93 |
+| MozTW | N + Tatoeba + stories | 3.44 / 7.49 / 9.69 | 11.95 / 23.13 / 27.58 |
+| MozTW | **Candidate** (news weight 0.5) | 3.54 / 7.59 / 9.91 | 12.31 / 23.61 / 27.95 |
+| Tatoeba, test part | Old model | 5.61 / 11.32 / 14.51 | 8.12 / 15.08 / 18.01 |
+| Tatoeba, test part | Present new model | 4.16 / 8.91 / 11.13 | 7.05 / 14.01 / 16.73 |
+| Tatoeba, test part | N + Tatoeba | 5.64 / 12.52 / 16.24 | 13.82 / 26.43 / 32.08 |
+| Tatoeba, test part | N + Tatoeba + stories | 5.85 / 13.02 / 16.61 | 14.01 / 26.90 / 32.71 |
+| Tatoeba, test part | **Candidate** (news weight 0.5) | 6.13 / 13.47 / 17.02 | 14.37 / 26.71 / 32.25 |
+
+- Change of the candidate from the old model, first five, in points: News +0.26 ± 0.35 (character); News +7.52 ± 1.24 (word); MozTW -1.12 ± 0.32 (character); MozTW +2.54 ± 0.84 (word); Tatoeba, test part +2.15 ± 0.44 (character); Tatoeba, test part +11.63 ± 1.26 (word).
+- On MozTW, after a character, the candidate is still 1.12 points below the old model for the first five. It is above the present new model there.
+- The test part of Tatoeba has the same style as the source, so its gain is larger than for other everyday text. I removed test sentences that share more than half of their text with a sentence of the model.
+- A fairer sign is the model with the stories and without Tatoeba. On development sentences of Tatoeba it gains 2.3 points after a character and 3.3 after a word, for the first five, from the present new model.
+
+**News weight.** On the development texts I tried 1, 0.5, 0.3 and 0.15. Less weight helps everyday text a little: 13.1, 13.5, 13.6 and 13.8 percent in the first five after a character. After a word, news falls: 17.8, 17.3, 17.1 and 15.8. So I took 0.5.
+
+### Conversion
+
+| Text | Method | Old | Present new | Candidate | Change from old | Change from present new |
+|---|---|---:|---:|---:|---:|---:|
+| News | 注音 | 94.39 | 95.02 | 95.17 | +0.78 ± 0.24 | +0.15 ± 0.09 |
+| News | 大易 | 99.79 | 99.87 | 99.88 | +0.08 ± 0.05 | +0.00 ± 0.03 |
+| News | 二碼 | 95.91 | 96.43 | 96.49 | +0.58 ± 0.26 | +0.06 ± 0.13 |
+| News | 行列 | 99.41 | 99.67 | 99.68 | +0.27 ± 0.09 | +0.00 ± 0.02 |
+| MozTW | 注音 | 94.49 | 94.60 | 94.65 | +0.16 ± 0.21 | +0.04 ± 0.16 |
+| MozTW | 大易 | 99.74 | 99.76 | 99.74 | +0.01 ± 0.04 | -0.02 ± 0.03 |
+| MozTW | 二碼 | 95.31 | 95.43 | 95.65 | +0.34 ± 0.19 | +0.22 ± 0.14 |
+| MozTW | 行列 | 99.60 | 99.64 | 99.66 | +0.07 ± 0.06 | +0.03 ± 0.04 |
+| Tatoeba, test part | 注音 | 94.26 | 94.39 | 95.62 | +1.37 ± 0.27 | +1.23 ± 0.26 |
+| Tatoeba, test part | 大易 | 99.70 | 99.68 | 99.81 | +0.11 ± 0.07 | +0.12 ± 0.07 |
+| Tatoeba, test part | 二碼 | 96.01 | 96.04 | 97.08 | +1.06 ± 0.26 | +1.04 ± 0.23 |
+| Tatoeba, test part | 行列 | 99.66 | 99.70 | 99.80 | +0.14 ± 0.07 | +0.10 ± 0.05 |
+| GSD test | 注音 | 91.47 | 90.58 | 90.72 | -0.74 ± 0.36 | +0.15 ± 0.23 |
+| GSD test | 大易 | 99.62 | 99.53 | 99.60 | -0.02 ± 0.07 | +0.08 ± 0.05 |
+| GSD test | 二碼 | 93.28 | 92.49 | 92.89 | -0.39 ± 0.28 | +0.39 ± 0.20 |
+| GSD test | 行列 | 99.51 | 99.42 | 99.48 | -0.03 ± 0.09 | +0.06 ± 0.05 |
+| GSD development | 注音 | 92.20 | 91.50 | 91.70 | -0.50 ± 0.30 | +0.21 ± 0.20 |
+| GSD development | 大易 | 99.53 | 99.47 | 99.44 | -0.09 ± 0.06 | -0.03 ± 0.05 |
+| GSD development | 二碼 | 92.79 | 92.23 | 92.56 | -0.24 ± 0.28 | +0.33 ± 0.18 |
+| GSD development | 行列 | 99.24 | 99.22 | 99.25 | +0.01 ± 0.08 | +0.02 ± 0.05 |
+
+- News, MozTW and Tatoeba have no loss outside the range of chance, from the old model or from the present new model.
+- The GSD texts still show a loss from the old model: 注音 in both, 二碼 in the test set, and 大易 by 0.09 points in the development set. They favor the old model. The candidate is a little better there than the present new model.
+- The weather text gives 93 of 95 in the Python copy, as the present new model does. The old model gives 91.
+- I ran the complete test twice. After the first run I removed the names 湯姆 and 瑪麗, because they were in 70 lists. The numbers of the first run did not decide any option.
+- The tests of DIME in the VM did not run with this file.
+
+### The 30 most frequent characters again
+
+New items are in bold. They were not in the list of the old model.
+
+| Character | Old model | Present new model | Candidate |
+|---|---|---|---|
+| 的 | 一 人 是 時候 問題 地方 事 時間 生活 東西 | **重要** 一 生活 是 人 **方式** **數位** **關鍵** **發展** **新** | 人 時候 是 一 事 生活 時間 **重要** **說** 問題 |
+| 是 | 一 不 在 由 中國 個 我 什麼 以 用 | **真的** 一 在 以 不 什麼 由 **臺灣** **因為** **指** | 一 我 **真的** 個 什麼 在 不 **誰** **你** **因為** |
+| 一 | 個 種 次 條 年 位 天 名 個人 路口 | 個 種 次 年 名 **場** 位 **起來** **代** **項** | 個 種 次 天 個人 位 年 條 **場** 名 |
+| 我 | 的 覺得 要 也 不 是 在 想 有 都 | 的 要 是 覺得 也 不 在 想 有 都 | 的 不 在 想 **會** 要 是 **很** 有 **一** |
+| 不 | 是 知道 太 一樣 在 夠 好 懂 確定 去 | 是 **只是** 知道 **符合** **合格** **受** **建議** **需要** 一樣 **應** | 是 知道 **想** **喜歡** 太 好 在 **知** **只是** 懂 |
+| 有 | 一 人 兩 很多 什麼 興趣 機會 一些 人口 多 | 一 人 機會 **許多** **任何** **可能** 興趣 什麼 多 **更多** | 一 人 什麼 很多 **著** **個** 機會 多 兩 **可能** |
+| 在 | 一 這 中國 地 他 台灣 哪裡 這裡 美國 做 | 地 這 **此** **臺灣** **全球** **數位** **各** **國際** **本** **家** | 這 **我** 地 哪裡 這裡 一 **家** 他 **此** **那裡** |
+| 這 | 個 是 種 一 次 兩 件 句 幾 段 | 是 個 次 種 **項** **場** 一 **類** **份** 兩 | 個 是 種 次 一 件 **本** **場** **條** **份** |
+| 個 | 月 國家 問題 是 人 字 很 有 位 小時 | 月 國家 **機關** 問題 **縣市** **工作** 字 是 **以上** **政府** | 月 問題 小時 字 國家 **好** **孩子** 很 是 **小** |
+| 人 | 的 在 是 都 會 與 來 和 做 可以 | 的 **機** **說** **之** 都 與 在 **及** **或** 可以 | 的 都 在 **說** 是 會 來 **不** 與 **有** |
+| 就 | 會 可以 有 在 要 不 好 沒有 能 像 | 會 能 可以 有 像 在 **可** 要 不 **其** | 會 在 能 可以 像 要 有 不 **這樣** **不會** |
+| 了 | 一 嗎 兩 他 這 此 三 什麼 我 許多 | 一 嗎 **讓** 許多 什麼 兩 三 **臺灣** **避免** **新** | 一 嗎 我 他 這 什麼 **她** 兩 **幾** **一下** |
+| 們 | 的 都 上課 也 估計 作戰 便 只 只是 合奏 | 的 **在** 都 **一起** 也 **共同** **對** **將** **以** **為** | 的 **在** 都 **對** **很** 也 **去** **每** **一起** **可以** |
+| 他 | 的 在 是 就 有 也 曾 說 以 為 | 的 也 **強調** 在 是 **表示** 以 **指出** 說 **更** | 的 在 是 說 **不** **會** **把** 有 **很** **一** |
+| 來 | 了 說 自 的 看 一 做 解決 參加 吃 | 說 的 了 **臺** 看 一 參加 **台** **看看** **進行** | 說 了 的 看 **這裡** **嗎** **找** 一 **看看** 參加 |
+| 以 | 此 書面 台灣 我 他 供 便 獲取 中 保證 | **確保** **維護** **保障** **避免** **降低** **提升** **強化** 書面 **實際** **一** | **確保** **維護** **避免** **保障** **降低** **一** **提升** **強化** 書面 **實際** |
+| 會 | 有 被 在 是 去 的 繼續 以 和 將 | 有 **中** **造成** **產生** **導致** 在 **影響** **持續** 被 將 | 有 在 **來** **說** 去 被 是 **讓** **造成** **中** |
+| 大 | 的 部分 多數 規模 了 全 台南 數據 螢幕 總統 | 的 數據 **主題** **面向** **類** **核心** **賣場** **建設** **主軸** **重點** | 的 了 數據 **主題** **面向** **筆** **批** **類** **核心** **賣場** |
+| 到 | 了 現在 的 手機 日本 一 台北 家 目前 七 | 了 現在 **府** **餐桌** **位** **各** 日本 **現代** **現場** **付款** | 了 現在 **我** 的 家 **這裡** **那裡** **你** 日本 台北 |
+| 要 | 去 有 來 做 怎麼 開始 先 在 是 說 | **注意** **如何** 有 **讓** 去 在 **用** 先 **特別** 來 | 去 是 做 在 有 **我** 來 **如何** **用** **注意** |
+| 為 | 了 一 主 中國 此 中華 名 兩 基礎 美國 | 了 **確保** **主題** **核心** **臺灣** **例** **維護** **提升** **因應** **之** | 了 **確保** **主題** **我** **核心** **臺灣** **我們** **例** **自己** **之** |
+| 時 | 的 會 至 有 以 可 就 提供 曾 表示 | **應** 表示 的 至 **止** **要** **指出** **能** **之** **許** | 的 **應** 表示 會 至 **止** **要** **指出** **能** **之** |
+| 上 | 的 有 最 是 次 都 了 也 看到 還 | 的 有 **之** **所** **開** 都 **一** 是 **半** 最 | 的 有 了 **個** 最 **一** 次 **之** **所** 都 |
+| 說 | 的 是 要 不 我 的話 不能 了 他 得 | 是 的 **故事** 不 要 的話 **給** 了 得 **一** | 的 他 了 是 的話 **什麼** 我 不 得 **英語** |
+| 可 | 分為 用 達 作 分 見 參考 容納 將 上 | **至** **透過** **於** **依** **在** **供** **處** **撥打** **使用** **向** | **至** **透過** **於** **俗話** **依** **在** **供** **處** **撥打** **使用** |
+| 也 | 有 是 可以 不 會 要 很 在 沒 沒有 | 是 **將** 有 **能** 會 可以 要 **讓** **可** 在 | 不 是 會 有 沒有 **能** **將** 可以 沒 要 |
+| 中 | 的 文 有 一 被 世紀 醫 投 日 最 | 的 有 **所** **之** **也** **若** **學習** 最 **分享** **含有** | 的 有 最 **所** 一 **也** **之** **發現** **學習** **是** |
+| 後 | 的 被 又 不久 在 才 站 三 也 再 | 的 **立即** 再 **之** **會** **發現** **將** **始** 才 **應** | 的 **立即** 再 **之** **會** 才 **發現** **我** **將** **就** |
+| 對 | 的 這 他 外 人類 其 她 我們 發票 中 | 外 **人體** **此** **臺灣** **環境** 人類 **未來** 其 **一** **健康** | **我** 他 的 外 **你** 這 她 **此** 我們 **吧** |
+| 生 | 於 了 的 孩子 學院 不 人數 小型 小孩 巧克力 | 了 **損害** 的 **老** 不 孩子 小孩 巧克力 **給** **而** | 了 的 **最** **你** **在** 小孩 **吃** **得** **老** **多** |
+
+| Count | Old model | Present new model | Candidate |
+|---|---:|---:|---:|
+| Items, 30 characters | 300 | 300 | 300 |
+| Not in the old list | 0 | 166 | 138 |
+| Style of the news, fixed rule | 5 | 47 | 22 |
+| Items for each of 2,000 characters | 4.5 | 3.6 | 5.2 |
+| Characters of 2,000 without a next word | 419 | 566 | 307 |
+
+- The fixed rule counts words that are 5 times more frequent in the news than in the NAER list. I wrote the count again, and it now gives 47 for the present new model. The earlier count was 39. Compare only the numbers in this table.
+- 的時候, 不好 and 在哪裡 are back in the first ten. **要怎麼 is not back.** It is in the model, but not in the first ten.
+- The lists of 以, 為, 時 and 可 still have the style of the news. These characters are formal, and everyday text has few pairs for them.
+
+### The rule of LIME
+
+The rule of LIME has two parts. I measured both on the development texts, with one list that has the ends of words and the next words together. "Windows" is the list that DIME shows now without `Phrase.cin`. First five, in percent:
+
+| List | News, character | Tatoeba, character | News, word | Tatoeba, word |
+|---|---:|---:|---:|---:|
+| Windows `[Phrase]` | 32.25 | 22.71 | 0 | 0 |
+| Only next words of the candidate | 3.82 | 13.51 | 17.68 | 26.08 |
+| Both, weight 0.1 | 34.24 | 31.22 | 15.31 | 23.99 |
+| Both, weight 0.3 | 34.38 | 33.65 | 16.62 | 25.19 |
+| Both, weight 0.3, times root of the length | 34.04 | 33.29 | 16.52 | 24.44 |
+| Both, weight 1 | 33.37 | 34.22 | 17.92 | 25.91 |
+
+- **The higher weight after a word also helps here.** From 0.1 to 0.3 it gives about 1.2 to 1.3 points. A weight of 1 gives more.
+- **The root of the length does not help this number.** It loses 0.1 to 0.8 points. It puts longer items first, and one long item saves more keys. This measurement does not count that.
+- The rule decides the order of a list. It does not belong in `lime.db`, because the same scores also decide the conversion.
+- So the rule does not fit the 聯想 lists of DIME today. DIME would first need a list from `lime.db`. That is a change of the program, and I did not make it.
+- Such a list looks useful: for everyday text it finds 33.7 percent in the first five, and the Windows list finds 22.7. The Windows list has nothing after a complete word. A person with an own `Phrase.cin` sees other lists.
+
+### New sources
+
+| Source | License, read at the source | Use |
+|---|---|---|
+| Tatoeba, export of 2026-12-19 | CC BY 2.0 FR. The CC0 file has one Chinese sentence. No share-alike. | 31,572 sentences, 337,376 characters |
+| 法務部矯正署, 小說文藝創作合輯《長路》, data.gov.tw 14717 | Open Government Data License, version 1 | Five stories, about 223,000 characters |
+
+- **Split of Tatoeba.** The SHA-256 of the sentence decides. The first tenth is for tests and the second tenth is for development. The other eight tenths are for the model. No sentence of the model has the same Chinese characters as a sentence of the other parts.
+- Only sentences with a character that is only traditional stay, and only if all characters are in Big5. There is no conversion. A few sentences have the style of older books or of China, for example 玩兒.
+- **Attribution.** Tatoeba asks for the author of each sentence. `docs/TATOEBA_CONTRIBUTORS.txt` lists the 202 user names. These are public account names. They are not in the model.
+- **The stories.** They have much dialogue in Taiwan Mandarin. The writers were in prison, and one story says that it is true. So a pair needs a second source, and names from one story cannot enter. I looked for 16 names of writers and persons in the stories: none is in the model as a name.
+- I left out the sixth story, because it uses text from another book. The license says that the agency has the rights or a permission to give them. I cannot check the contracts with the writers. **If this is a concern, set `novels` to 0.** The list then loses about 0.5 points on Tatoeba, and the conversion does not change.
+- The check for names of persons gives the same result as before: two words and four pairs, no private person found.
+
+Sources that I did not use:
+
+- Common Voice, CC0: the same sentences as MozTW, with only about 7,200 other characters.
+- 國民記憶庫, data.gov.tw 24967: the link gives only 10 stories. The rights are not clear, and there are private contact data.
+- 臺鐵常見問答: small and formal. 花蓮地檢署語料: share-alike. 臺灣客語語料庫: Hakka.
+
+### Before the last build
+
+1. The owner decides on the 13 words and on the stories.
+2. Copy the new file and apply `txt/language-model-everyday-notices.patch` in one commit. The counts in the patch change if words are added.
+3. Run the full test in the VM one time.
+4. Keep the three new fixed copies (`tatoeba`, `novels_1`, `novels_2`) and the two text files with the others. `build/model-sources` is still the only copy.
+
+Repeat the measurements with `scripts/evaluate_next_words.py` and `scripts/evaluate_release_model.py`.
+
 ## Accuracy
 
 The table shows the correct characters in percent. "Old" is `installer/lime.db`. "New" includes the phrase scores. The ranges are 95 percent ranges, in points.

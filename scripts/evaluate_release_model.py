@@ -3,13 +3,12 @@
 Purpose: the selection uses only development texts. The test uses the texts of evaluate_model_sources.py.
 Use: python scripts/evaluate_release_model.py --develop   compare options on the development texts
      python scripts/evaluate_release_model.py --lists     compare the associated phrases, the lost words and Google Trends
-     python scripts/evaluate_release_model.py --test      compare installer/lime.db and the new model, with and without the
-                                                         scores of phrases. Results go to txt/language-model-release-results.json
+     python scripts/evaluate_release_model.py --test      compare the models A, N and E. Results go to txt/language-model-everyday-results.json
 The fixed test texts are in build/model-tests. First use --build. Model A with held-out MozTW text needs
 "python scripts/build_model_source_variants.py A-held" one time.
 
 Development texts: one of five parts of MozTW (the model is built again without it), the agencies trade, ncc and drnh, and
-Tatoeba sentences after the test part. No model uses these agencies, and no test text is in this list.
+the development part of Tatoeba. No model uses these agencies, and no test text is in this list.
 """
 from concurrent.futures import ProcessPoolExecutor
 from math import log10
@@ -18,14 +17,13 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
-import bz2
 import json
 import re
 import sys
 
 import build_phrase_db as builder
 import evaluate_model_sources as old
-from model_sources import ROOT, articles, digest, han, moztw, news, parse, read
+from model_sources import ROOT, articles, digest, han, moztw, news, parse, read, tatoeba
 
 TESTS = ROOT / "build/model-tests"
 AGENCIES = {"trade": ["PageTitle", "PageContent"], "ncc": ["title", "description"], "drnh": ["標題", "內容"]}
@@ -62,12 +60,8 @@ def development_texts(size):
     sources = [parse((TESTS / n).read_bytes(), f) for n, f in AGENCIES.items()]
     texts["news-dev"] = [((k, i), s) for i in range(100) for k, source in enumerate(sources) if i < len(source)
                          for s in old.split_sentences(source[i])[:12]]
-    changed = dict(re.findall(r'^"?(.)"?\s+"?(.)"?\s*$', (ROOT / "installer/TCSC.cin").read_text("utf-16"), re.M))
-    every = {line.split("\t")[2] for line in bz2.decompress((TESTS / "tatoeba").read_bytes()).decode().splitlines()}
-    # The tests use the first sentences in the hash order. Start far after them.
-    last = max(digest(g) for g, _ in tests["tatoeba"])
-    texts["tatoeba-dev"] = [(r, s) for r in sorted(every, key=digest) if digest(r) > last
-                            and any(changed.get(c, c) != c for c in r) for s in old.split_sentences(r)]
+    # The model can use Tatoeba. The parts of model_sources.tatoeba have no sentence in common.
+    texts["tatoeba-dev"] = [(r, s) for r in tatoeba("develop") for s in old.split_sentences(r)]
     return {n: limited([(g, s) for g, s in rows if han(s) not in used], size) for n, rows in texts.items()}
 
 
@@ -134,9 +128,12 @@ def develop(task):
     return line + list(map(correct, results)), results
 
 
-# A is installer/lime.db. N is the new model. P is the new model without the scores of phrases.
+# A is the model before the government news (commit 5081d7b). N has only MozTW and the news (commit cd11bdf).
+# P is N without the scores of phrases. T is N and Tatoeba. S is T and the novels. E is S with less weight for the news.
 # The "-held" models do not contain the MozTW lines of the test.
-VARIANTS = {"N": ({}, False), "N-held": ({}, True), "P": ({"phrases": None}, False), "P-held": ({"phrases": None}, True)}
+BEFORE = {"tatoeba": 0, "novels": 0, "weight": 1, "single": 1}
+KINDS = {"N": BEFORE, "P": {**BEFORE, "phrases": None}, "T": {"novels": 0, "weight": 1}, "S": {"weight": 1}, "E": {}}
+VARIANTS = {name + end: (changes, bool(end)) for name, changes in KINDS.items() for end in ("", "-held")}
 
 
 def never(line):
@@ -151,7 +148,8 @@ def make(name):
 
 
 def test(size):
-    texts = old.load_texts(size)
+    from evaluate_next_words import apart
+    texts = apart(old.load_texts(size), "tatoeba")
     # A test sentence of six or more characters must not occur in the training texts.
     training = "|".join("|".join(old.RUN.findall(a)) for n in news() for a in articles(n))
     for name, rows in texts.items():
@@ -159,26 +157,26 @@ def test(size):
         texts[name] = [(g, s) for g, s in rows if s not in set(same)]
         print(name, "sentences", len(rows), "removed because the news has them", len(same))
     with ProcessPoolExecutor(12) as pool:
-        for name, result in pool.map(old.check, "ANP"):
+        for name, result in pool.map(old.check, "ANE"):
             print(name, {split: r[:4] for split, r in result.items()})
         tasks = [(k + ("-held" if t == "moztw-held" else ""), m, t, rows)
-                 for m in old.METHODS for t, rows in texts.items() for k in "ANP"]
+                 for m in old.METHODS for t, rows in texts.items() for k in "ANE"]
         done = {(n[0], m, t): r for n, m, t, r in pool.map(old.measure, tasks)}
     saved = []
     for m in old.METHODS:
         for t in texts:
-            for k in "ANP":
+            for k in "ANE":
                 r = done[k, m, t]
                 truth, output = [["".join(x[i]) for x in r] for i in (1, 2)]
                 row = dict(method=m, text=t, model=k, characters=sum(map(len, truth)), correct=correct(r), sentences=len(r),
                            whole=sum(x == y for x, y in zip(truth, output)), from_a=old.compare(done["A", m, t], r),
-                           from_p=old.compare(done["P", m, t], r))
+                           from_n=old.compare(done["N", m, t], r))
                 saved.append(row)
                 print(f"{m:9}{t:11}{k}{row['characters']:7}{len(r):6}  char {100 * row['correct'] / row['characters']:6.2f}"
                       f"  sentence {100 * row['whole'] / len(r):6.2f}"
                       "  from A {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_a"])
-                      + "  from P {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_p"]), flush=True)
-    (ROOT / "txt/language-model-release-results.json").write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
+                      + "  from N {:+.2f}+-{:.2f} {:+.2f}+-{:.2f}".format(*row["from_n"]), flush=True)
+    (ROOT / "txt/language-model-everyday-results.json").write_text(json.dumps(saved, indent=1) + "\n", "utf-8")
 
 
 def lists():
@@ -187,7 +185,7 @@ def lists():
     from urllib.request import urlopen
     import html
     models = {"A": old_rows()}
-    for name in "NP":
+    for name in "NE":
         models[name] = {(c, w): s for c, w, s in database(TESTS / f"model-{name}.db")}
     lexicon = {w: log10(v[0] / 1e6) for w, v in builder.load_naer(read("naer")).items()
                if v[0] > 0 and builder.HAN.fullmatch(w)}
@@ -202,10 +200,10 @@ def lists():
         samples[year] = {w for w in found if re.fullmatch("[\u3400-\u4dbf\u4e00-\u9fff]{2,4}", w)}
     for name, sample in samples.items():
         print(name, len(sample), {n: len(sample & w) for n, w in words.items()},
-              "only A", sorted(sample & words["A"] - words["N"]), "only N", sorted(sample & words["N"] - words["A"]))
+              "only A", sorted(sample & words["A"] - words["E"]), "only E", sorted(sample & words["E"] - words["A"]))
         print("  missing: count in the permitted texts / sources",
               {w: f"{sum(t.count(w) for t in texts.values())}/{sum(w in t for t in texts.values())}"
-               for w in sorted(sample - words["N"])})
+               for w in sorted(sample - words["E"])})
 
 
 def names():
@@ -221,8 +219,8 @@ def names():
             for line in filter(builder.contact_line, article.splitlines()):
                 contact.update(re.findall(rf"(?:人|者|窗口|長|員|師|士|正)[\s:：、]*({surname}[\u4e00-\u9fff]{{2}})(?![\u4e00-\u9fff])", line))
         title |= builder.find_names(articles(source)).keys()
-    rows = {(c, w) for c, w, _ in database(TESTS / "model-N.db")}
-    before = {(c, w) for c, w, _ in database(ROOT / "installer/lime.db")}
+    rows = {(c, w) for c, w, _ in database(TESTS / "model-E.db")}
+    before = old_rows()
     own = "|".join("|".join(old.RUN.findall(line)) for line in moztw())
     base = {w for w, v in builder.load_naer(read("naer")).items() if v[0] > 0}
     for label, group in (("contact lines", contact), ("titles", title - contact)):
@@ -231,7 +229,7 @@ def names():
         # A pair of the surname and the full given name shows the name. So does the full chain of characters.
         pair = {n for n in group if (n[0], n[1:]) in rows}
         chain = {n for n in group if {(n[0], n[1]), ("~" + n[0], n[1])} & rows and {(n[1], n[2]), ("~" + n[1], n[2])} & rows}
-        print(label, "names", len(group), "as a word", len(word), "of these in installer/lime.db", len({n for n in word if ("", n) in before}),
+        print(label, "names", len(group), "as a word", len(word), "of these in model A", len({n for n in word if ("", n) in before}),
               "as a pair", len(pair), "as a chain", len(chain), "the chain is in MozTW", len({n for n in chain if n[:2] in own and n[1:] in own}))
     single = {(c, w) for c, w in rows if c in builder.SURNAMES and c not in builder.COMMON and c and c + w not in own}
     print("pairs that start with a surname and are not in MozTW", len(single))
@@ -243,21 +241,21 @@ def database(path):
 
 
 def old_rows():
-    return {(c, w): s for c, w, s in database(ROOT / "installer/lime.db")}
+    return {(c, w): s for c, w, s in database(TESTS / "model-A.db")}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--develop", nargs="*", metavar="JSON")
-    parser.add_argument("--build", action="store_true", help="make the models for --test and --lists")
+    parser.add_argument("--build", nargs="*", metavar="NAME", help="make the models for --test and --lists (E and E-held)")
     parser.add_argument("--test", action="store_true")
     parser.add_argument("--lists", action="store_true")
     parser.add_argument("--names", action="store_true", help="count names of persons in the new model")
     parser.add_argument("--size", type=int, default=12000, help="characters of each text (--test uses 20000 or more)")
     args = parser.parse_args()
-    if args.build:
+    if args.build is not None:
         with ProcessPoolExecutor(4) as pool:
-            list(pool.map(make, VARIANTS))
+            list(pool.map(make, args.build or ["E", "E-held"]))
     if args.test:
         test(max(args.size, 20000))
     if args.lists:

@@ -10,7 +10,7 @@ import sqlite3
 import sys
 
 from compare_phrase_frequency import load_naer
-from model_sources import MANIFEST, RUN, articles, han, moztw, news, read
+from model_sources import MANIFEST, RUN, articles, han, moztw, news, novels, read, tatoeba
 
 ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")
@@ -27,8 +27,12 @@ OPTIONS = {
     "rare": False,         # 是否也讓其他輸入法查到分數最低（-7.5）的小麥注音詞
     "moztw": 1,            # 只在 MozTW 出現的詞對至少要有幾次
     "characters": 2,       # 補充字對至少要出現在幾個來源
-    "single": 1,           # 只在 MozTW 出現的補充字對至少要有幾次
+    "single": 2,           # 只在 MozTW 出現的補充字對至少要有幾次
     "surnames": True,      # 補充字對的第一個字是姓時，也只保留 MozTW 有的字對
+    "tatoeba": 1,          # 只在 Tatoeba 出現的詞對至少要有幾次。0 表示不使用 Tatoeba
+    "tatoeba_single": 2,   # 只在 Tatoeba 出現的補充字對至少要有幾次
+    "novels": 2,           # 小說有的詞對至少要出現在幾個來源。0 表示不使用小說
+    "weight": 0.5,         # 新聞詞對次數的權重。日常用語的權重是 1
 }
 
 # 簡體、日本或舊印刷字形，以及臺灣通用的字形。每組兩個字，前者換成後者，次數因此合併。
@@ -135,19 +139,23 @@ def collect(lexicon, options, skip=lambda text: False):
             article = "\n".join(line for line in article.translate(FORMS).splitlines() if not contact_line(line))
             size += len(han(article))
             texts[name].append(article)
+    # 日常用語。每篇小說是一個來源。作者與人物的姓名只出現在一個來源，所以不會進入詞庫。
+    # Tatoeba 的例句常用「湯姆」和「瑪麗」。把這些名字當成句子的邊界。
+    texts["tatoeba"] = [re.sub("湯姆|瑪[麗莉]亞?", " ", line.translate(FORMS)) for line in tatoeba()]
+    texts.update({name: [text.translate(FORMS)] for name, text in novels().items()})
     names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
     for name, items in texts.items():
         words, pairs, neighbors, runs = Counter(), Counter(), Counter(), []
         for item in items:
             parts = [segment(run, lexicon) for run in RUN.findall(item)]
-            if name != "moztw":
+            if name not in ("moztw", "tatoeba"):
                 parts = [p for words_ in parts for p in hide_names(words_, names)]
             here, near = Counter(), Counter()
             for part in parts:
                 words.update(w for w in part if HAN.fullmatch(w))
                 here.update((a, b) for a, b in zip(part, part[1:]) if HAN.fullmatch(a) and HAN.fullmatch(b))
                 count_neighbors(part, near)
-            once = options["once"] and name != "moztw"
+            once = options["once"] and name in MANIFEST and name not in ("moztw", "tatoeba")
             pairs.update(set(here) if once else here)
             neighbors.update(set(near) if once else near)
             runs += parts
@@ -258,6 +266,10 @@ def base_words():
 def model_rows(options, skip=lambda text: False, collected=None):
     base = base_words()
     counts, names = collected or collect(base, options, skip)
+    counts = {name: c for name, c in counts.items() if options["tatoeba"] or name != "tatoeba"
+              if options["novels"] or not name.startswith("novel_")}
+    stories = [name for name in counts if name.startswith("novel_")]
+    everyday = ["moztw", *stories, *(["tatoeba"] if options["tatoeba"] else [])]
     lexicon = dict(base)
     # 以國教院詞頻為主。其他語料補足未收錄的詞，降低低頻詞對的權重。
     words = sum((c[0] for c in counts.values()), Counter())
@@ -280,15 +292,23 @@ def model_rows(options, skip=lambda text: False, collected=None):
     person = lambda a: a in SURNAMES and a not in COMMON
     kept = {}
     for index, sources, least in ((1, options["sources"], options["moztw"]), (2, options["characters"], options["single"])):
-        merged = sum((c[index] for c in counts.values()), Counter())
+        merged = Counter()
+        for name, c in counts.items():
+            weight = 1 if name in everyday else options["weight"]
+            for pair, n in c[index].items():
+                merged[pair] += n * weight
         support = Counter(p for c in counts.values() for p in c[index])
         totals = Counter()
         for (a, _), n in merged.items():
             totals[a] += n
         # 前詞的總次數包含未收錄的詞對，因此回退權重不變。
         own = counts["moztw"][index]
-        kept[index] = {(a, b): log10((n - 0.75) / (totals[a] + 20)) for (a, b), n in merged.items()
-                       if own[a, b] >= least or support[a, b] >= sources and
+        other = counts["tatoeba"][index] if options["tatoeba"] else Counter()
+        enough = max(options["tatoeba"], 1) if index == 1 else options["tatoeba_single"]
+        told = {pair for name in stories for pair in counts[name][index]}
+        kept[index] = {(a, b): log10(max(n - 0.75, 0.1) / (totals[a] + 20)) for (a, b), n in merged.items()
+                       if own[a, b] >= least or other[a, b] >= enough or
+                       support[a, b] >= (min(sources, options["novels"]) if (a, b) in told else sources) and
                        (own[a, b] or not person(a) or index == 2 and not options["surnames"])}
     rows.update(kept[1])
     # 補充資料的查詢鍵以「~」開頭。

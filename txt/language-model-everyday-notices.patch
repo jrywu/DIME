@@ -1,0 +1,63 @@
+diff --git a/README.md b/README.md
+index 1a3a82d..eb9fd05 100644
+--- a/README.md
++++ b/README.md
+@@ -831,7 +831,7 @@ c	3v
+ 
+ 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
+ 
+-智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
++智慧選字使用隨附的 `lime.db`。詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 13 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
+ 
+ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。本專案修改了這張照片：調整硬幣的色調與光影、重製硬幣邊緣，並加上印有 DIME 的藍色鍵帽。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
+ 
+diff --git a/docs/SMART_SELECTION.md b/docs/SMART_SELECTION.md
+index 0d1db42..47e8c4b 100644
+--- a/docs/SMART_SELECTION.md
++++ b/docs/SMART_SELECTION.md
+@@ -5,7 +5,7 @@
+ ## 測試版範圍
+ 
+ - 四種輸入法都可在「輸入設定」選擇重碼選字方式。命令列沿用 `PreselectCandidate`。傳統設定對話框尚未加入這個選單。
+-- `scripts/build_phrase_db.py` 建立初始詞庫，收錄 188,401 個單詞、80,195 組相鄰詞、147,275 筆讀音對照及 115,575 組補充相鄰字。在一般桌面程式首次使用智慧選字時，DIME 會在 `%LOCALAPPDATA%\DIME` 建立 `lime.db` 工作副本。
++- `scripts/build_phrase_db.py` 建立初始詞庫，收錄 188,448 個單詞、162,526 組相鄰詞、147,270 筆讀音對照及 120,243 組補充相鄰字。在一般桌面程式首次使用智慧選字時，DIME 會在 `%LOCALAPPDATA%\DIME` 建立 `lime.db` 工作副本。
+ - 程式參考 Yahoo! KeyKey 的 Manjusri。DIME 對已上字的前文嘗試不同斷詞方式，再比較所有頁面的候選字分數。只有「聯想預選」限於第一頁。每個詞最多八個漢字。各輸入法都會依前詞估計回退權重。
+ - DIME 依查詢的首字同步 `Phrase.cin`，不改寫原檔。智慧選字會參考自訂詞，但上字後不顯示聯想清單。
+ - 大易、行列、注音和自建輸入法都支援整詞修改。按 ↓ 時，DIME 會先列出符合各字輸入碼的詞，再列出目前選取位置的單字。上字後，DIME 會記住使用者選定的字詞。DIME 也會依輸入法記住字碼與前詞。注音使用讀音作為字碼。直接接受自動建議、移動反白位置或取消組字都不計次。
+@@ -212,7 +212,9 @@ DIME 依載入它的程序判斷詞庫存取方式。若程序權杖的 `TokenIs
+ |---|---|
+ | [國教院《通用詞頻表》](https://coct.naer.edu.tw/page.jsp?ID=41) | 以單詞頻率協助斷詞。單憑詞頻表無法推算實際相鄰的詞。 |
+ | [MozTW 繁體中文句庫](https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW) | 以臺灣繁體中文原句統計相鄰詞。 |
+-| 12 個中央機關（構）的新聞與問答 | 統計相鄰詞並找出新詞。每個來源最多取 250,000 個漢字。只在新聞出現的詞對至少要有三個來源。清單、連結及 SHA-256 見 [model_sources.json](../scripts/model_sources.json)。 |
++| [Tatoeba](https://tatoeba.org/zh-tw/downloads) 的繁體例句 | 以日常用語統計相鄰詞。依雜湊值保留十分之二的例句，只供評估。不轉換簡體例句。 |
++| 法務部矯正署《長路》的五篇小說 | 以日常用語統計相鄰詞。小說有的詞對至少要有兩個來源。 |
++| 12 個中央機關（構）的新聞與問答 | 統計相鄰詞並找出新詞。每個來源最多取 250,000 個漢字。只在新聞出現的詞對至少要有三個來源，次數的權重是 0.5。清單、連結及 SHA-256 見 [model_sources.json](../scripts/model_sources.json)。 |
+ | [McBopomofo](https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2/Source/Data) | 提供注音讀音，並以 phrase.occ 估計國教院詞頻未收錄詞語的分數。 |
+ | [UD Chinese-GSD](https://universaldependencies.org/treebanks/zh_gsd/index.html) | 新詞庫不使用這份資料。開發集和測試集只供評估。 |
+ | [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) | 後續評估是否用於補詞。未納入本次實驗。 |
+diff --git a/installer/Phrase-LICENSE.txt b/installer/Phrase-LICENSE.txt
+index 8724163..787bf34 100644
+--- a/installer/Phrase-LICENSE.txt
++++ b/installer/Phrase-LICENSE.txt
+@@ -14,6 +14,12 @@ MozTW 及貢獻者，繁體中文例句，CC0 1.0
+ https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW
+ https://creativecommons.org/publicdomain/zero/1.0/
+ 
++Tatoeba 及貢獻者，華語例句，CC BY 2.0 FR
++https://tatoeba.org/zh-tw/downloads
++https://creativecommons.org/licenses/by/2.0/fr/
++例句作者名單：https://github.com/jrywu/DIME/blob/master/docs/TATOEBA_CONTRIBUTORS.txt
++DIME 只取用繁體例句的一部分，斷詞後統計相鄰詞次數。詞庫不含完整例句。
++
+ 下列數位發展部資料，CC0 1.0
+ https://creativecommons.org/publicdomain/zero/1.0/
+ 數位發展部，2026，數位發展部新聞發布
+@@ -50,6 +56,8 @@ https://data.gov.tw/dataset/16414
+ https://data.gov.tw/dataset/41245
+ 金融監督管理委員會，2026，金管會民意信箱FAQ
+ https://data.gov.tw/dataset/11024
++法務部矯正署，2026，矯正出版品及書刊-小說文藝創作合輯-長路
++https://data.gov.tw/dataset/14717
+ 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+ 政府資料開放授權條款：https://data.gov.tw/license
+ 
