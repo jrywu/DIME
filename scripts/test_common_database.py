@@ -18,7 +18,6 @@ process. The script needs only the Python standard library. The exit code is the
 """
 import argparse
 import ctypes
-import importlib.util
 import json
 import os
 import pathlib
@@ -565,18 +564,24 @@ def group_pairs(root, options):
         check(f"{name}: 0 of {len(own)} own pairs are lost after the restore", lost(computer.local / "lime.db") == 0, lost(computer.local / "lime.db"))
         renewed(name, computer)
 
-    # LIME 7 supplies a table with a list. The list has a start of 36 bytes, and other data begins at the part 1,000,000.
-    name = "the list of LIME 7"
-    phone = Phone(root, "LIME 7", options.tools)
-    old = [(f"舊{i}", "列", i % 900 + 2) for i in range(20000)]
+    # LIME 7 writes the list of its supplied pairs. A later table then gives the marks for the pairs that the user edited.
+    name = "the list and the marks of LIME 7"
+    phone, later = Phone(root, "LIME 7", options.tools), root / "later.db"
+    code, lines = phone.call("lime_related_update", phone.database, options.seed)
+    check(f"{name}: LIME takes the supplied pairs", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base") > 0, lines)
+    raised = rows(phone.database, """SELECT max(_id),pword,cword,(SELECT max(basescore) FROM related AS m WHERE m.pword=r.pword) FROM related AS r
+        WHERE score=0 AND basescore<(SELECT max(basescore) FROM related AS m WHERE m.pword=r.pword) GROUP BY pword ORDER BY 1 LIMIT 300""")
     db = sqlite3.connect(phone.database)
-    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,?)", old)
-    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,0)", own)
-    db.execute("UPDATE related SET score=5 WHERE pword='舊7'")
-    db.execute("CREATE TABLE lime_related_base(part INTEGER PRIMARY KEY, data BLOB NOT NULL)")
-    db.executemany("INSERT INTO lime_related_base VALUES(?,?)", [(0, b"LRB\x01" + bytes(32) + related_list(old)), (1000000, b"LRB\x01")])
+    db.executemany("UPDATE related SET basescore=? WHERE _id=?", [(largest + 1, row) for row, _, _, largest in raised])
+    db.executemany("INSERT INTO related(pword,cword,score,basescore) VALUES(?,?,0,?)", [(*pair, i % 2) for i, pair in enumerate(own[2500:])])
     db.commit()
     db.close()
+    # The later table is without some pairs, and it has other numbers.
+    shutil.copyfile(options.seed, later)
+    sql(later, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
+    subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", later], check=True, stdout=subprocess.DEVNULL)
+    code, lines = phone.call("lime_related_update", phone.database, later)
+    check(f"{name}: LIME writes the marks", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base WHERE part>=1000000") > 0, lines)
     package = root / "lime7.limedb"
     code, lines = phone.backup(package)
     check(f"{name}: LIME writes the package", code == 0, lines)
@@ -587,26 +592,17 @@ def group_pairs(root, options):
     live = computer.local / "lime.db"
     check(f"{name}: DIME restores the package", code == 0, report)
     check(f"{name}: 0 own pairs are lost after the restore", lost(live) == 0, lost(live))
-    check(f"{name}: only the learned pair of the old supplied pairs comes", rows(live, "SELECT pword,score FROM related WHERE cword='列' AND pword GLOB '舊[0-9]*'") == [("舊7", 5)],
-          one(live, "SELECT count(*) FROM related WHERE cword='列' AND pword GLOB '舊[0-9]*'"))
+
+    def moved(path):
+        """The raised pairs that are not the first ones of their word."""
+        first = {}
+        for word, second in rows(path, "SELECT pword,cword FROM related ORDER BY score DESC,basescore DESC,_id"):
+            first.setdefault(word, second)
+        return [pair for _, *pair, _ in raised if first.get(pair[0]) != pair[1]]
+
+    check(f"{name}: {len(raised)} raised pairs are the first ones after the restore", raised and not moved(live), moved(live)[:9])
     renewed(name, computer)
-
-
-def related_list(pairs):
-    """The list of supplied pairs in the format of src/rust/scripts/build_related_base.py."""
-    path = ROOT / "src/rust/scripts/build_related_base.py"
-    module = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("build_related_base", path))
-    spec.loader.exec_module(module)
-    folder = pathlib.Path(tempfile.mkdtemp(prefix="DIME list "))
-    try:
-        db = sqlite3.connect(folder / "list.db")
-        db.execute("CREATE TABLE related(pword,cword,basescore)")
-        db.executemany("INSERT INTO related VALUES(?,?,?)", pairs)
-        db.commit()
-        db.close()
-        return module.build(folder / "list.db")[1]
-    finally:
-        shutil.rmtree(folder, ignore_errors=True)
+    check(f"{name}: the raised pairs are the first ones after the new model", not moved(live), moved(live)[:9])
 
 
 def group_trip(root, options):
