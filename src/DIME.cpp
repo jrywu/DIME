@@ -678,6 +678,9 @@ STDAPI CDIME::Deactivate()
         manager->Release();
     }
 
+    // The text of a read-only document stays open.
+    _RemoveHooks();
+
     _tfClientId = TF_CLIENTID_NULL;
 
     if (_pDocMgrLastFocused)

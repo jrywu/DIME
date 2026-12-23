@@ -258,6 +258,11 @@ void CDIME::_FollowOpenText()
         _openText = this;
         return;
     }
+    _RemoveHooks();
+}
+
+void CDIME::_RemoveHooks()
+{
     if (_openText == this) _openText = nullptr;
     for (HHOOK* hook : {&_clickHook, &_altKeyHook})
     {

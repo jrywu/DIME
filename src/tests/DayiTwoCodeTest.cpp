@@ -766,6 +766,35 @@ namespace DIMEIntegratedTests
                 }
         }
 
+        // DIME cannot end the text of a read-only document. The hooks still go when DIME stops.
+        TEST_METHOD(DeactivationRemovesTheHooks)
+        {
+            for (const bool two : modes)
+            {
+                Host host(true, L"XYZ");
+                host.Mode(two);
+                host.Type(two ? L"atlga" : L"at lg a");
+                const Text shown = host.store.text;
+                host.store.readOnly = true;
+                host.store.sink->OnStatusChange(TS_SD_READONLY);
+                // Deactivate deletes the engine and releases the manager.
+                host.engine.release();
+                host.manager.p->AddRef();
+                host.ime->Deactivate();
+                host.Pump();
+                Assert::IsTrue(host.Composing(), L"The text ended, so the test does not check the hooks");
+                Assert::IsNull(host.ime->_clickHook);
+                Assert::IsNull(host.ime->_altKeyHook);
+                Assert::IsNull(CDIME::_openText);
+                Assert::IsTrue(host.Mouse(WM_LBUTTONDOWN, {500, 500}));
+                Same(shown.c_str(), host.store.text);
+                host.store.readOnly = false;
+                host.store.sink->OnStatusChange(0);
+                host.ApplicationEnds();
+                Assert::IsFalse(host.Composing());
+            }
+        }
+
         // The first click outside the list goes to the application and ends the text.
         TEST_METHOD(ClickOutsideTheListEndsTheText)
         {

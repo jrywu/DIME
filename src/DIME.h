@@ -477,6 +477,7 @@ private:
     static LRESULT CALLBACK _ClickHook(int code, WPARAM message, LPARAM data);
     static LRESULT CALLBACK _AltKeyHook(int code, WPARAM key, LPARAM data);
     void _FollowOpenText();
+    void _RemoveHooks();
     void _EndTextBeforeClick(POINT point);
     static bool _KeyLeavesText(WPARAM key);
     void _EndTextBeforeKey(WPARAM key, BOOL eaten);
