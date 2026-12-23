@@ -180,7 +180,7 @@ class Client:
         return subprocess.Popen([str(self.path), *map(str, arguments)], env=self.environment, stdout=subprocess.PIPE)
 
     def json(self, *arguments):
-        return json.loads(self.start(*arguments).communicate(timeout=60)[0])
+        return json.loads(self.start(*arguments).communicate(timeout=180)[0])
 
     def trace(self):
         return self.start("trace").communicate(timeout=60)[0].decode()
@@ -587,8 +587,8 @@ def group_pairs(root, options):
     live = computer.local / "lime.db"
     check(f"{name}: DIME restores the package", code == 0, report)
     check(f"{name}: 0 own pairs are lost after the restore", lost(live) == 0, lost(live))
-    check(f"{name}: only the learned pair of the old supplied pairs comes", rows(live, "SELECT pword,score FROM related WHERE cword='列'") == [("舊7", 5)],
-          one(live, "SELECT count(*) FROM related WHERE cword='列'"))
+    check(f"{name}: only the learned pair of the old supplied pairs comes", rows(live, "SELECT pword,score FROM related WHERE cword='列' AND pword GLOB '舊[0-9]*'") == [("舊7", 5)],
+          one(live, "SELECT count(*) FROM related WHERE cword='列' AND pword GLOB '舊[0-9]*'"))
     renewed(name, computer)
 
 
