@@ -321,11 +321,12 @@ def group_renew(root, options):
     check("restore: the database is a new database with the data of the user", rows(live, model) == expected)
     check("restore: the learning, the phrases, and the import order stay", rows(live, learning) == learned)
 
-    # The settings window replaces the model too. It opens at once, and it closes during the work.
+    # The settings window replaces the model too. It opens at once, and it closes during the work. The work needs
+    # more than 6 s. Without this work, the window needs up to 1.4 s to close on one PC.
     shutil.copyfile(start, live)
     opened, closed, ended = settings_window(old, 0)
     print(f"INFO settings window: open after {opened:.2f} s, closed after {closed:.2f} s, process ended after {ended:.2f} s")
-    check("the settings window does not wait for the renewal", opened < 3 and closed < 1, (opened, closed))
+    check("the settings window does not wait for the renewal", opened < 3 and closed < 3, (opened, closed))
     check("the closed window completes the renewal", rows(live, model) == expected and rows(live, learning) == learned)
 
     # DIME.dll leaves the related pairs of a user. The settings program completes them.
