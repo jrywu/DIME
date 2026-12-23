@@ -19,6 +19,7 @@ EXPORTS
     EarlyRenameForValidate
     MoveLockedDimeDll
     RenamePhoneticProfile
+    AddCangjieProfile
     RenameUserDatabases
     RollbackMoveLockedDimeDll
     SelfElevate

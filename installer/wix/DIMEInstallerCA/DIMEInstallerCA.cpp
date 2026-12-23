@@ -949,6 +949,49 @@ UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
     return ERROR_SUCCESS;
 }
 
+// An upgrade does not register the DLL again. So this action adds the 倉頡 profile, which an earlier DIME does not have.
+// The profile gets the icon file of the 注音 profile and a name in the same language. The function changes no existing
+// profile, and it adds nothing if the 注音 profile is missing. The input list and the order of a user are in HKCU.
+extern "C" __declspec(dllexport)
+UINT __stdcall AddCangjieProfile(MSIHANDLE /*hInstall*/)
+{
+    static const wchar_t folder[] =
+        L"SOFTWARE\\Microsoft\\CTF\\TIP\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}\\LanguageProfile\\0x00000404";
+    static const wchar_t phonetic[] = L"{26892981-14E3-447B-AF2C-9067CD4A4A8A}";
+    static const wchar_t cangjie[] = L"{6C2D1C12-2A5E-46D5-98EE-12C217A827C7}";
+    static const wchar_t englishName[] = L"Cangjie (DIME)";
+    static const wchar_t chineseName[] = L"DIME\u5009\u9821";
+    // The number of the icon in src/resource.h, IDI_CANGJIE. A negative value is a resource number.
+    const DWORD icon = static_cast<DWORD>(-26), enable = 1;
+    const REGSAM views[] = { KEY_WOW64_64KEY, KEY_WOW64_32KEY };
+    for (REGSAM view : views)
+    {
+        HKEY parent = nullptr, key = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, folder, 0, KEY_QUERY_VALUE | KEY_CREATE_SUB_KEY | view, &parent) != ERROR_SUCCESS)
+            continue;
+
+        wchar_t name[64] = {}, file[MAX_PATH] = {};
+        DWORD nameSize = sizeof(name), fileSize = sizeof(file), state = 0;
+        if (RegGetValueW(parent, phonetic, L"Description", RRF_RT_REG_SZ, nullptr, name, &nameSize) == ERROR_SUCCESS &&
+            RegGetValueW(parent, phonetic, L"IconFile", RRF_RT_REG_SZ, nullptr, file, &fileSize) == ERROR_SUCCESS &&
+            RegCreateKeyExW(parent, cangjie, 0, nullptr, 0, KEY_SET_VALUE | view, nullptr, &key, &state) == ERROR_SUCCESS)
+        {
+            if (state == REG_CREATED_NEW_KEY)
+            {
+                const wchar_t* text = CompareStringOrdinal(name, -1, L"Phonetic (DIME)", -1, FALSE) == CSTR_EQUAL ? englishName : chineseName;
+                if (RegSetValueExW(key, L"Description", 0, REG_SZ, reinterpret_cast<const BYTE*>(text), (lstrlenW(text) + 1) * sizeof(wchar_t)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"IconFile", 0, REG_SZ, reinterpret_cast<const BYTE*>(file), (lstrlenW(file) + 1) * sizeof(wchar_t)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"IconIndex", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&icon), sizeof(icon)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"Enable", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enable), sizeof(enable)) != ERROR_SUCCESS)
+                    CaBurnLog(L"[AddCangjieProfile] Cannot write a value");
+            }
+            RegCloseKey(key);
+        }
+        RegCloseKey(parent);
+    }
+    return ERROR_SUCCESS;
+}
+
 // ============================================================================
 // RenameUserDatabases  Execute="commit"  Impersonate="no" (SYSTEM)
 //

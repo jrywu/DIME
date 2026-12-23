@@ -290,6 +290,7 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `RollbackMoveLockedDimeDll` | rollback | no (SYSTEM) | Restore baks to original paths on failure |
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
 | `CleanupDimeDllBakUninstall` | commit | no (SYSTEM) | Removal only: do `CleanupDimeDllBak`, then let Windows delete the baks in use at the next restart |
+| `AddCangjieProfile` | commit | no (SYSTEM) | Add the TSF profile of 倉頡 if it is missing. An upgrade does not register the DLL again, and an earlier DIME does not have this profile. The action changes no other profile and no setting of a user. Condition: `NOT REMOVE AND WIX_UPGRADE_DETECTED` |
 | `RenameUserDatabases` | commit | no (SYSTEM) | Rename the personal `Phrase.db` of each signed-out user to `lime.db`. See [Database rename](#database-rename-phrasedb-to-limedb). Condition: `NOT REMOVE` |
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
