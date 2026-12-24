@@ -29,7 +29,12 @@ bool CTableDatabase::Read(const std::function<int(Smart::Model&)>& read)
             if (GetTickCount64() < source.retry) continue;
             if (!source.model) source.model = Open(&source == _sources);
             const int state = source.model ? read(*source.model) : -1;
-            if (state == 1) return true;
+            if (state == 1)
+            {
+                // 開啟的檔案會使下次升級或移除需要重新開機。只有沙箱一直使用安裝資料夾的詞庫。
+                if (!Smart::inAppContainer()) _sources[1].model.reset();
+                return true;
+            }
             // 升級完成前，個人詞庫沒有完整的碼表。
             if (state == 0) continue;
         }
