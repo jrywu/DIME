@@ -13,8 +13,9 @@ Line numbers refer to files in `src/`.
 
 - DIME converts only 繁 to 簡. It converts one UTF-16 unit at a time, and only at output.
 - The first `TCSC.cin` (2013) is a copy of Perl `Encode::HanConvert` 0.35. This is proven.
-- The source of 164 rows of the present `TCSC.cin` (2015) is not identified. The source of `TCFreq.cin` is not identified.
-- The present file has no copyright notice. DIME ships it without one.
+- The mappings of the present `TCSC.cin` (2015) are equal to the 繁簡 table of the LIME project from May 2010. This is proven. The source and the license of the 2010 table are not recorded.
+- The source of `TCFreq.cin` is not identified.
+- The present file has no copyright notice. `installer/Phrase-LICENSE.txt` names its source. It states no license.
 - Emoji text can be committed. The candidate window draws it in one color.
 - An emoji list is a **medium** task in one color. It is a **large** task in color.
 - DIME has no blocker against the plan.
@@ -100,11 +101,24 @@ All 2,740 rows are equal to `map/b2g_map.utf8` of version 0.35. The order is als
 
 ### The present file
 
-- 2,077 of the 2,156 changed rows are equal to the 2013 data.
-- 164 of the 6,729 rows differ from the 0.35 result.
-- Probable: the 2015 file was made by converting the character list of `TCFreq.cin`. It used the 0.35 data and at least one other converter or manual edits.
+The source is the table `TCSC` in [`hanconvert.db` of LIME](https://github.com/lime-ime/limeime/blob/63bc7259967bd99961b2e2213441235dfce39c96/res/raw/hanconvert.db), commit `63bc7259`, 2010-05-14. The table has 2,728 rows.
 
-The other converter is not identified. Of the 164 rows:
+- All 2,156 changed rows of `TCSC.cin` are in the 2010 table with the same value.
+- The 2010 table changes none of the 4,573 characters that `TCSC.cin` keeps.
+- The other 572 rows of the 2010 table have keys that are not in `TCSC.cin`.
+- Probable: the 2015 file was made by converting the character list of `TCFreq.cin` with the 2010 table.
+- The database names no source and no license. The commit has no license file. The GPL header of `LimeHanConverter.java` is in the program file. It does not mention the data.
+- **The source and the license of the 2010 table are unknown.**
+
+164 of the 6,729 rows differ from the `Encode::HanConvert` 0.35 result. The 2010 table explains all of them:
+
+| Difference from 0.35 | Rows | Equal to the 2010 table |
+|---|---|---|
+| The change of 0.35 is gone | 85 | 85 |
+| The change is new | 59 | 59 |
+| The change gives another character | 20 | 20 |
+
+Other public tables agree with only a part of these 164 rows:
 
 | Public table | Rows that agree |
 |---|---|
@@ -124,7 +138,7 @@ OpenVanilla has the table `VXHCTC2SCTable.c`. It also has the reverse table `VXH
 - The first copy is from December 2004 (`af539ca`). The header came in January 2006 (`a7efc0b`).
 - The repository `LICENSE.txt` is now MIT. It says that data has its own license.
 
-LIME's candidate source is correct as a relative of the DIME table. Its data is version 0.31. The DIME header names version 0.35.
+LIME's candidate source is correct as a relative of the DIME table. Its data is version 0.31. The header of the 2013 DIME file names version 0.35.
 
 Not established: the right of OpenVanilla to publish data from a Perl module under BSD-3 terms.
 
@@ -134,6 +148,7 @@ Not established: the right of OpenVanilla to publish data from a Perl module und
 
 | Source | Changed: equal | Changed: different value | Changed: only in `TCSC.cin` | Source changes, `TCSC.cin` keeps | Source key not in `TCSC.cin` | All 6,729 rows equal |
 |---|---|---|---|---|---|---|
+| LIME `hanconvert.db`, May 2010 | 2,156 | 0 | 0 | 0 | 572 | 6,729 |
 | `Encode::HanConvert` 0.35 | 2,077 | 20 | 59 | 85 | 558 | 6,565 |
 | `Encode::HanConvert` 0.31 | 2,077 | 22 | 57 | 129 | 982 | 6,521 |
 | OpenVanilla 2004 and `376b5d12` | 2,077 | 22 | 57 | 129 | 981 to 986 | 6,521 |
@@ -141,10 +156,10 @@ Not established: the right of OpenVanilla to publish data from a Perl module und
 | [OpenCC `6ec93bf`](https://github.com/BYVoid/OpenCC/blob/6ec93bf4313c660b3e47ae275670c28eebde6aff/data/dictionary/TSCharacters.txt) | 2,072 | 9 | 75 | 61 | 1,079 | 6,584 |
 | Unihan 16.0 `kSimplifiedVariant` | 1,956 | 41 | 159 | 157 | 4,330 | 6,372 |
 
-- A high number of equal rows is no proof. OpenCC has more equal rows than version 0.35.
+- A high number of equal rows is no proof. Many public tables share simple rows. Only the 2010 table of LIME is equal in all rows. OpenCC has more equal rows than version 0.35.
 - Row order: the OpenVanilla tables are sorted by code point. `TCSC.cin` is sorted by frequency. The orders are not equal.
 - There are 101 rows where `TCSC.cin` differs from OpenCC and from MediaWiki. Version 0.35 agrees with 67 of them. OpenVanilla agrees with 65.
-- Some of these unusual rows are `砲→炮`, `珮→佩`, `燄→焰`, `槃→盘`, `甦→苏`, `鼇→鳌`. This is strong evidence for the common `Encode::HanConvert` origin.
+- Some of these unusual rows are `砲→炮`, `珮→佩`, `燄→焰`, `槃→盘`, `甦→苏`, `鼇→鳌`. Probable: the 2010 table of LIME and `Encode::HanConvert` have a common origin. This is not proven.
 - OpenVanilla has errors that `TCSC.cin` does not have, for example `屌→裙`. Version 0.35 does not have this error.
 
 ### `TCFreq.cin`
