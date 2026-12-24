@@ -282,6 +282,7 @@ def spread(groups, size, usable, seen):
 
 def make_texts(sources, size, side):
     import evaluate_model_sources as old
+    from model_sources import conversion
     from build_model_source_variants import WORK as OLD, articles
     OLD.mkdir(parents=True, exist_ok=True)
     for name in ("mofa", "ey", "mac", "mappings", "tatoeba"):
@@ -307,7 +308,7 @@ def make_texts(sources, size, side):
     books = stories(sources / "model-sources-not-used")
     told = [(k, sentences(re.sub(r"「[^」]*」", "\n", t))) for k, t in books.items()]
     spoken = [(k, [s for q in re.findall(r"「([^」]*)」", t) for s in sentences(q)]) for k, t in books.items()]
-    changed = dict(re.findall(r'^"?(.)"?\s+"?(.)"?\s*$', (ROOT / "installer/TCSC.cin").read_text("utf-16"), re.M))
+    changed = conversion()
     import bz2
     lines = sorted({r.split("\t")[2] for r in bz2.decompress((OLD / "tatoeba").read_bytes()).decode().splitlines()}, key=old.digest)
     # The same rule as tatoeba("test") in model_sources.py: the first tenth in the order of the hash.

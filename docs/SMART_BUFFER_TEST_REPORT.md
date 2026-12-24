@@ -53,7 +53,7 @@ The owner of DIME made this decision on 2026-12-24 for DIME 2.0:
 
 1. The default length is **8** for 大易 (二碼 included), 倉頡 and 行列.
 2. The default length is **16** for 注音.
-3. If the application refuses the shift, or if 繁簡 conversion is on, the buffer continues to **64** characters. At 64, DIME releases the complete buffer, as before.
+3. If the application refuses the shift, or if 繁簡 conversion is on, the buffer continues to **64** characters. At 64, DIME releases the complete buffer, as before. The same rule applies while the insertion point is in the first phrase.
 4. The choices in the settings stay 8, 16, 32 and 64. A length that the user saved in the settings stays.
 
 **Earlier test versions of DIME 2.0:** DIME writes all settings to its settings file when it first starts. So the file of an earlier version contains the length 32, also if the user never selected a length. DIME cannot see this difference, so it keeps 32 in such a file. The user can select another length in the settings. The button 還原預設值 also gives the new default, but it resets all other settings too.
@@ -316,11 +316,13 @@ You need:
    python -X utf8 scripts/measure_smart_buffer.py --report
    ```
 
+   The rows for the lengths 1 to 5 in Appendix A and the shortest lengths in section 5.2 come from the first test. The new rule and the new lime-core give other values at these short lengths. The values for the lengths 6 to 64 are the same.
+
 `--model` selects another `lime.db` with the table `ngram`. Without it, the script uses `installer/lime.db`.
 
 ## Appendix A: Results for each length
 
-"Other sentences" is the number of sentences with a text that is different from the text at 64. The application allows the shift.
+"Other sentences" is the number of sentences with a text that is different from the text at 64. The application allows the shift. The tables have the results of the first test. After the change, the text is the same at all lengths from 6 to 64. The lengths 1 to 5 give fewer errors after the change. DIME has no such setting.
 
 ### A.1 大易
 

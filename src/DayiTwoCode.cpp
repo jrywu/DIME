@@ -266,14 +266,12 @@ HRESULT CDIME::_MakeTwoKeyRoom(TfEditCookie ec, ITfContext* context)
     if (_smart.text().size() >= MAX_COMMIT_LENGTH / 2) shifted = S_FALSE;
     else if (_smart.units.size() >= CConfig::SmartBufferLimit())
     {
-        // 游標在第一段裡面時保留文字，避免改變插入的位置。
-        if (_smart.cursor + 1 < Smart::firstSegment(_smart)) return S_OK;
         shifted = _ShiftSmart(ec, context);
-        // 不能只送出前段時，繼續保留文字，直到組字區的上限。
-        if (shifted == S_FALSE && _smart.units.size() < CConfig::SmartBufferMaximum) return S_OK;
+        // 不能只送出前段時，或游標在第一段裡面時，繼續保留文字，直到組字區的上限。
+        if (shifted == S_FALSE && !_SmartBufferFull()) return S_OK;
     }
     if (FAILED(shifted)) return shifted;
-    return shifted == S_FALSE ? _CommitSmart(ec, context) : S_OK;
+    return shifted == S_FALSE ? _CommitSmart(ec, context, 0, true) : S_OK;
 }
 
 HRESULT CDIME::_HandleTwoKey(TfEditCookie ec, ITfContext* context, UINT code, WCHAR wch)

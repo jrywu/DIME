@@ -193,7 +193,8 @@ public:
     bool _SyncSmartPhrases(ULONGLONG deadline = 0);
     bool _ReadAgain();
     HRESULT _ShiftSmart(TfEditCookie ec, ITfContext* context);
-    HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0);
+    HRESULT _CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix = 0, bool keepInsertionPoint = false);
+    bool _SmartBufferFull() const;
     HRESULT _CancelSmartKey(TfEditCookie ec, ITfContext* context);
 #ifdef DIME_TWO_CODE
     // 大易二碼模式。docs/DAYI_TWO_CODE.md 說明狀態和按鍵。

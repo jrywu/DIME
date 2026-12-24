@@ -240,10 +240,12 @@ std::wstring CDIME::_PickedCangjieCode(TfEditCookie ec, ITfContext* context)
     return allowed ? L"^#c/" + code : std::wstring();
 }
 
-HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
+// keepInsertionPoint: the user continues to type, so the next character goes to the same place in the text.
+HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, bool keepInsertionPoint)
 {
     if (_smart.empty() || !_pComposition) return S_FALSE;
     _ReadAgain();
+    const LONG trailing = keepInsertionPoint ? static_cast<LONG>(_smart.trailingLength()) : 0;
     auto text = _smart.text();
     if (suffix) text.push_back(suffix);
     if (text.size() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
@@ -258,8 +260,8 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     {
         ITfRange* range = nullptr;
         if (FAILED(_pComposition->GetRange(&range)) || !range) return S_FALSE;
-        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE)
-                             : _PlaceCompositionCaret(ec,context,range,0);
+        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE,trailing)
+                             : _PlaceCompositionCaret(ec,context,range,trailing);
         range->Release();
         if (FAILED(hr)) return hr;
     }
@@ -287,13 +289,22 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     return result;
 }
 
-// S_FALSE: the first phrase cannot go out alone. The caller keeps the text until SmartBufferMaximum, and then commits all of it.
+// The buffer has the maximum length. With the insertion point in the text, one more character can go in before the commit.
+bool CDIME::_SmartBufferFull() const
+{
+    return _smart.units.size() >= CConfig::SmartBufferMaximum + (_smart.cursor + 1 < _smart.units.size() ? 1 : 0);
+}
+
+// S_FALSE: the first phrase cannot go out alone. The caller keeps the text until _SmartBufferFull, and then commits all of it.
 // E_ABORT stops work on a replaced composition.
 HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
     if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return S_FALSE;
     // 這裡只能送出畫面上的文字。文字改變時不送出，下一次顯示時更新畫面。
     if (_ReadAgain()) return S_FALSE;
+    // The insertion point is in the first phrase, so this phrase must stay. cursor is the character before the insertion point.
+    // Only 二碼 has an insertion point before the first character. The other modes also keep the phrase when the point is at its end.
+    if (_smart.cursor + (_smart.twoKey ? 1 : 0) < Smart::firstSegment(_smart)) return S_FALSE;
 #ifdef DIME_RUST_SESSION
     Smart::PrefixEdit action(_smart,Smart::firstSegment(_smart));
     const size_t count = action.count;
@@ -433,12 +444,12 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
             if (!_IsSecureMode()) Smart::reconsider(_smart);
         }
         if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2)
-            return _CommitSmart(ec,pContext);
+            return _CommitSmart(ec,pContext,0,continuing);
         if (_smart.units.size() >= CConfig::SmartBufferLimit())
         {
             const HRESULT shifted = _ShiftSmart(ec,pContext);
             if (FAILED(shifted)) return S_FALSE;
-            if (shifted == S_FALSE && _smart.units.size() >= CConfig::SmartBufferMaximum) return _CommitSmart(ec,pContext);
+            if (shifted == S_FALSE && _SmartBufferFull()) return _CommitSmart(ec,pContext,0,true);
         }
         _DeleteCandidateList(TRUE,pContext);
         return S_OK;
