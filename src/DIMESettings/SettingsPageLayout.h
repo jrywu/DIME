@@ -14,8 +14,9 @@ static const int SM_MODE_DAYI     = 0x1;
 static const int SM_MODE_ARRAY    = 0x2;
 static const int SM_MODE_PHONETIC = 0x4;
 static const int SM_MODE_GENERIC  = 0x8;
-static const int SM_MODE_ALL      = 0xF;
-static const int SM_MODE_NON_ARRAY = SM_MODE_DAYI | SM_MODE_PHONETIC | SM_MODE_GENERIC;
+static const int SM_MODE_CANGJIE  = 0x10;
+static const int SM_MODE_ALL      = 0x1F;
+static const int SM_MODE_NON_ARRAY = SM_MODE_DAYI | SM_MODE_PHONETIC | SM_MODE_GENERIC | SM_MODE_CANGJIE;
 
 // ============================================================================
 // Row type — how the renderer draws this row
@@ -94,16 +95,19 @@ const LayoutCard* GetLoadTablePageLayout(int* count);
 // Get the 備份與還原 page layout. It is empty in a build without DIME_BACKUP.
 const LayoutCard* GetBackupPageLayout(int* count);
 
+// The first sidebar indexes are the IME pages. A separator follows them.
+static const int SIDEBAR_IME_COUNT = 5;
+
 // Sidebar indexes of the pages that do not belong to one IME
-static const int SIDEBAR_LOAD_TABLE = 5;
-static const int SIDEBAR_BACKUP = 6;
+static const int SIDEBAR_LOAD_TABLE = 6;
+static const int SIDEBAR_BACKUP = 7;
 
 // Get the page of a sidebar index from SIDEBAR_LOAD_TABLE
 inline const LayoutCard* GetCommonPageLayout(int sidebarIndex, int* count) {
     return sidebarIndex == SIDEBAR_BACKUP ? GetBackupPageLayout(count) : GetLoadTablePageLayout(count);
 }
 
-// Get the number of sidebar items (4 IME modes + separator + 載入碼表 + 備份與還原)
+// Get the number of sidebar items (5 IME modes + separator + 載入碼表 + 備份與還原)
 struct SidebarItemDef;  // forward decl
 const SidebarItemDef* GetSidebarItems(int* count);
 

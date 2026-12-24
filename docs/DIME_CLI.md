@@ -12,7 +12,7 @@
 - **Headless.** When CLI arguments are detected, the process runs without any window, then exits with a status code.
 - **Case-insensitive.** All command switches (`--mode`, `--get`, `--set`, etc.), mode values (`dayi`, `ARRAY`, etc.), setting key names (`FontSize`, `fontsize`, etc.), and array table names (`ext-b`, `EXT-B`, etc.) are case-insensitive.
 - **Machine-readable output.** Every read/query command outputs plain `key=value` lines (or JSON with `--json`) to stdout for easy AI consumption.
-- **One INI file per IME mode.** The `--mode` flag is required for all read/write operations because each mode has its own config file (`DayiConfig.ini`, `ArrayConfig.ini`, `PhoneConfig.ini`, `GenericConfig.ini`).
+- **One INI file per IME mode.** The `--mode` flag is required for all read/write operations because each mode has its own config file (`DayiConfig.ini`, `ArrayConfig.ini`, `PhoneConfig.ini`, `GenericConfig.ini`, `CangjieConfig.ini`).
 
 ---
 
@@ -30,6 +30,7 @@ DIMESettings.exe [--mode <mode>] <command> [options]
 | `array`   | 行列 (`IME_MODE_ARRAY`) |
 | `phonetic`| 注音 (`IME_MODE_PHONETIC`) |
 | `generic` | 自建 (`IME_MODE_GENERIC`) |
+| `cangjie` | 倉頡 (`IME_MODE_CANGJIE`) |
 
 `--mode` is **required** for all commands that read or write a config file.
 
@@ -128,6 +129,7 @@ DIMESettings.exe --mode array --export-custom C:\backup\array_phrases.txt
 
 ### `--load-main <file>` / `--load-phrase <file>`
 Replace the main or phrase dictionary with the given file (Generic mode and modes with `_loadTableMode`).
+The command refuses a file without codes in its `%chardef` section. Then the exit code is 2, and the present table does not change.
 
 ```
 DIMESettings.exe --mode generic --load-main C:\tables\custom.cin
@@ -169,6 +171,8 @@ The file is not encrypted. It contains words that the user typed. The backup doe
 ### `--restore <file>`
 Restore a backup. The command asks no question. It checks the file first. It then writes a safety backup of the current data and restores the database, the tables, and the settings. No `--mode` is required.
 
+The file can also be a full backup of LIME for Android or iOS (`.zip` or `.limedb`). The command then merges the learning and the tables of LIME into the database. The current data stays. The command does not restore the settings of LIME. A second restore of the same file changes no row.
+
 Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
 
 If Windows stops during a restore, a table can stay next to its old place with the name `<table>.dime-old`. The next backup or restore brings it back. If a new table with different content exists, DIME keeps the old one as `<table>.dime-old-1`.
@@ -179,7 +183,7 @@ Close the DIME settings window before this command. An open window can write its
 DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 ```
 
-`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`.
+`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`. The JSON output of `--restore` also has `message`, the text that the settings window shows. Some errors occur before the check of the file, for example `settings-open`. They have no `message`.
 
 ```
 safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
@@ -198,17 +202,39 @@ result=ok
 | `ignored` | This version does not know the file in the backup. |
 | `supplied` | DIME supplies this table. It is not in the backup. |
 | `absent` | The computer has no data for a safety backup. |
+| `partial` | Only for `rows`: some rows of the LIME backup did not get into the table. The text in parentheses has the reasons. |
+
+After the restore of a LIME backup, each table has a line that starts with `rows`. The item `ngram` is the learning.
+
+```
+rows=done ngram (merged phrases=1 pairs=1 characters=4 long=0 signs=0)
+rows=done lime_cj (added unused)
+rows=partial custom (partial other-table=2)
+```
+
+The word `unused` means that DIME only keeps the table for LIME. A detail `<reason>=<number>` in a line with the status `done` is information. In a line with the status `partial`, these reasons are warnings:
+
+| Reason | Meaning |
+|--------|---------|
+| `other-table` | The backup has a different table for this input method. These rows are only in the backup. |
+| `old-table` | DIME took the new table. These rows were only in the old table. The safety backup has them. |
+| `unknown-scores` | DIME does not know the supplied scores, so the current scores stay. |
+| `only-in-tables` | This learning is only in the tables of LIME, and not in its learning file. |
+| `unknown-mark` | A later version gave these phrases a mark that this version does not know. |
+| `not-usable`, `wrong-type` | The rows have incorrect data. |
+
+LIME can write a backup during a change. The line of the journal file then has the detail `repaired` or `interrupted-change`. After `repaired`, the data is complete. After `interrupted-change`, check the result.
 
 The detail `damaged` after a safety backup means that the live database was damaged. The file keeps the bytes of the damaged database, but `--restore` refuses it.
 
 | Result | Exit code |
 |--------|-----------|
-| `ok` | 0 |
+| `ok`, `partial` | 0 |
 | `live-file` | 1 |
-| `incomplete` (one or more files failed), `busy`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `settings-open`, `internal-error` | 2 |
+| `incomplete` (one or more files or tables failed), `busy`, `updating`, `no-database`, `io-error`, `disk-full`, `database-busy`, `database-error`, `upgrade-failed`, `live-database`, `read-only`, `settings-open`, `internal-error` | 2 |
 | `not-a-backup`, `damaged`, `newer-version`, `unsafe`, `too-large`, `other-schema` | 3 |
 
-`live-file` means that the output is a live file or is in a data folder of DIME. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up.
+`live-file` means that the output is a live file or is in a data folder of DIME. `busy` means that another backup, restore, or table import is active. `updating` means that DIME updates the word database. The command waits 20 seconds for the update. Try again after one minute. With a slow disk, the update can need some minutes. `live-database` means that the live database is damaged or has an incorrect format, so the command cannot back it up. `partial` means that the restore of a LIME backup is successful, but some rows stayed out. `read-only` means that Windows does not permit a change of the live database.
 
 Except for `incomplete`, an error means that the live database, tables, and settings did not change.
 
@@ -217,7 +243,7 @@ A build without the Rust core has no backup and restore. The two commands then r
 ---
 
 ### `--list-modes`
-Print the four available IME modes. No `--mode` needed.
+Print the five available IME modes. No `--mode` needed.
 
 ```
 DIMESettings.exe --list-modes
@@ -225,6 +251,7 @@ dayi
 array
 phonetic
 generic
+cangjie
 ```
 
 ---
@@ -300,8 +327,8 @@ The command shows no window and writes no output. It does not replace an existin
 
 | Key | 設定介面 | Default | Accepted values |
 |-----|---------|---------|----------------|
-| `Big5Filter` | 字集查詢範圍 | 0 | 注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易和自建使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
-| `MaxCodes` | 組字區最大長度 | 4 (Array: 5) | 1–20 |
+| `Big5Filter` | 字集查詢範圍 | 0 | 注音使用 0（標準字集）、3（Unicode ExtA）、2（Unicode ExtAB）。舊值 1 視為 0。大易、自建和倉頡使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
+| `MaxCodes` | 組字區最大長度 | 4 (Array, Cangjie: 5) | 1–20 |
 | `FontSize` | 字型大小 | 12 | 8–72 |
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
 | `IMEShiftMode` | 中英切換熱鍵 | 0 | 0=左右Shift, 1=右Shift, 2=左Shift, 3=僅Ctrl+Space |
@@ -311,7 +338,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ArrayScope` | 字集查詢範圍 (行列) | 0 | 0=行列30 Ext-A, 1=Ext-AB, 2=Ext-ABCD, 3=Ext-ABCDE, 4=行列40 Big5, 5=行列30 Big5 |
 | `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=倚天鍵盤 |
 | `PreselectCandidate` | 重碼選字方式（所有輸入法） | 0 | 0=手動選字，1=聯想預選（限第一頁），2=智慧選字（不限頁次） |
-| `SmartBufferMode` | 智慧選字保留長度（所有輸入法） | 2 | 0=8 字，1=16 字，2=32 字，3=64 字 |
+| `SmartBufferMode` | 智慧選字保留長度（所有輸入法） | 0（注音：1） | 0=8 字，1=16 字，2=32 字，3=64 字 |
 | `ShiftEnglishDigitMode` | Shift 英數模式數字鍵行為 | 0 | 0=CapsLock 關輸出符號，1=CapsLock 關輸出數字，2=永遠輸出符號 |
 | `ShiftEnglishPunctuationMode` | Shift 英數模式其他符號鍵行為 | 0 | 0=CapsLock 關輸出基礎符號，1=CapsLock 關輸出上排符號，2=永遠輸出上排符號 |
 

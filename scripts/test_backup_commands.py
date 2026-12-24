@@ -5,12 +5,16 @@ stand for two computers. The script does not read or write the profile of the si
 
 Use: build DIMESettings Release|Win32 with DimeRustSession=true. Then run
     python scripts/test_backup_commands.py [--exe src/Release/DIMESettings.exe] [--seed installer/lime.db]
+        [--old-table <the first version of installer/Array-Ext-B.cin>]
+
+Without --old-table, the script gets this file from Git.
 
 The script tests a copy with a different single-instance name. Thus an open settings window of the
 user stays as it is. The script needs only the Python standard library. It takes some seconds. It deletes its
 temporary folder at the end. The exit code is the number of failed checks.
 """
 import argparse
+import concurrent.futures
 import ctypes
 import hashlib
 import json
@@ -26,8 +30,9 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INSTANCE = "{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
-TEST_INSTANCE = INSTANCE.replace("{B", "{1")
-MODES = ("dayi", "array", "phonetic", "generic")
+# Each run has its own name, so more than one test can run at the same time.
+TEST_INSTANCE = f"{{{os.getpid():08X}{INSTANCE[9:]}"
+MODES = ("dayi", "array", "phonetic", "generic", "cangjie")
 SMALL_TABLE = "%gen_inp\n%ename test\n%cname 測試\n%keyname begin\na 一\n%keyname end\n%chardef begin\na {}\n%chardef end\n"
 # Learned rows of the two-key mode of Dayi: a selection, a corrected phrase, a phrase in sent text, and a word after a context.
 TWO_KEY_ROWS = (("@#e/at", "\ue010"), ("*#e/at #e/lg", "\ue010\ue013"), ("+#e/at'lg", "\ue010\ue011"), ("\ue011", "@#e/at:\ue012"), ("!#e/at #e/lg", "\ue010\ue014"))
@@ -45,16 +50,23 @@ class Computer:
     def __init__(self, root, name, exe):
         self.home = root / name
         self.exe = exe
+        self.programs = root / "programs"
         self.local = self.home / "AppData" / "Local" / "DIME"
         self.roaming = self.home / "AppData" / "Roaming" / "DIME"
         for folder in (self.local, self.roaming, self.home / "Temp"):
             folder.mkdir(parents=True)
 
-    def run(self, *arguments):
+    def environment(self):
         environment = dict(os.environ, USERPROFILE=str(self.home),
                            APPDATA=str(self.roaming.parent), LOCALAPPDATA=str(self.local.parent),
                            TEMP=str(self.home / "Temp"), TMP=str(self.home / "Temp"))
-        return subprocess.run([str(self.exe), *map(str, arguments)], env=environment,
+        # The installed lime.db of these computers. Without it, DIMESettings uses the installed DIME.
+        if self.programs.exists():
+            environment.update(ProgramW6432=str(self.programs), ProgramFiles=str(self.programs))
+        return environment
+
+    def run(self, *arguments):
+        return subprocess.run([str(self.exe), *map(str, arguments)], env=self.environment(),
                               capture_output=True, timeout=60)
 
     def json(self, *arguments):
@@ -107,6 +119,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", type=pathlib.Path, default=ROOT / "src/Release/DIMESettings.exe")
     parser.add_argument("--seed", type=pathlib.Path, default=ROOT / "installer/lime.db")
+    parser.add_argument("--old-table", type=pathlib.Path)
     options = parser.parse_args()
     root = pathlib.Path(tempfile.mkdtemp(prefix="DIME 備份測試 "))
     try:
@@ -118,14 +131,23 @@ def main():
             check(f"the program shows: {text}", code.count(text.encode("utf-16-le")) == count, code.count(text.encode("utf-16-le")))
         exe = root / "DIMESettings.exe"
         exe.write_bytes(code.replace(name, TEST_INSTANCE.encode("utf-16-le")))
-        test(root, exe, options.seed)
+        test(root, exe, options.seed, options.old_table)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print(f"Failures: {failures}")
     sys.exit(failures)
 
 
-def test(root, exe, seed):
+def first_table():
+    """The first version of installer/Array-Ext-B.cin."""
+    def git(*arguments):
+        return subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, check=True).stdout
+
+    first = git("log", "--format=%H", "--reverse", "--", "installer/Array-Ext-B.cin").decode().split()[0]
+    return git("show", f"{first}:installer/Array-Ext-B.cin")
+
+
+def test(root, exe, seed, old_table=None):
     a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
     for computer in (a, b):
         shutil.copy(seed, computer.local / "lime.db")
@@ -151,13 +173,14 @@ def test(root, exe, seed):
     lines = [l for l in text.splitlines() if not l.startswith("FontFaceName")]
     ini.write_bytes(("\r\n".join(lines + ["FontFaceName = No Such Font", "FutureSetting = 5", ""])).encode("utf-16"))
     (a.roaming / "Generic.cin").write_bytes(SMALL_TABLE.format("人").encode("utf-16"))
+    (a.roaming / "Cangjie.cin").write_bytes(SMALL_TABLE.format("金").encode("utf-16"))
+    (a.roaming / "CANGJIE-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
+    (a.roaming / "CANGJIE-CUSTOM.cin").write_bytes(SMALL_TABLE.format("自訂").encode("utf-16"))
+    a.execute("UPDATE cj SET score=3 WHERE code='a' AND word='曰'")
     (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
     shutil.copy(ROOT / "installer/Array.cin", a.roaming)
-    first = subprocess.run(["git", "-C", str(ROOT), "log", "--format=%H", "--reverse", "--", "installer/Array-Ext-B.cin"],
-                           capture_output=True, text=True, check=True).stdout.split()[0]
-    (a.roaming / "Array-Ext-B.cin").write_bytes(subprocess.run(
-        ["git", "-C", str(ROOT), "show", f"{first}:installer/Array-Ext-B.cin"], capture_output=True, check=True).stdout)
+    (a.roaming / "Array-Ext-B.cin").write_bytes(old_table.read_bytes() if old_table else first_table())
     (a.roaming / "TableTextServiceDaYi.txt").write_text("not a user file")
     (a.roaming / "Dayi-Big5.cin").write_text("not a user file")
     (a.roaming / "debug.log").write_text("not a user file")
@@ -168,8 +191,10 @@ def test(root, exe, seed):
     check("backup", code == 0 and report["result"] == "ok", report)
     check("a backup changes no file of the profile", a.files() == before, "")
     expected = ["databases/dime.sqlite", "manifest.json", "preferences/windows/ArrayConfig.ini",
+                "preferences/windows/CangjieConfig.ini",
                 "preferences/windows/DayiConfig.ini", "preferences/windows/GenericConfig.ini",
                 "preferences/windows/PhoneConfig.ini", "tables/Array-special.cin",
+                "tables/CANGJIE-CUSTOM.cin", "tables/CANGJIE-CUSTOM.txt", "tables/Cangjie.cin",
                 "tables/DAYI-CUSTOM.txt", "tables/Generic.cin"]
     with zipfile.ZipFile(package) as file:
         names, manifest = sorted(file.namelist()), file.read("manifest.json").decode()
@@ -182,7 +207,9 @@ def test(root, exe, seed):
     check("the manifest has no path and no name", not any(p in manifest for p in private), manifest)
     db = sqlite3.connect(copy)
     rows = db.execute("SELECT count(*) FROM ngram").fetchone()[0], db.execute("SELECT count(*) FROM dayi").fetchone()[0]
+    picked = db.execute("SELECT code,word,score FROM cj WHERE score>0").fetchall()
     db.close()
+    check("the package has the selections of 倉頡", picked == [("a", "曰", 3)], picked)
     check("the package has all rows", rows == tuple(len(a.database()[t]) for t in ("ngram", "dayi")), rows)
     # Android accepts a ZIP file with a name that ends in lime.db. The table import accepts one file.
     check("a released LIME version refuses the package",
@@ -202,8 +229,7 @@ def test(root, exe, seed):
         content["tables/Generic.cin"] += b"x"
 
     def newer(content):
-        content["manifest.json"] = content["manifest.json"].replace(b'"format":1', b'"format":2').replace(
-            b'"format": 1', b'"format": 2')
+        content["manifest.json"] = re.sub(rb'"format":\s*\d+', b'"format":99', content["manifest.json"])
 
     def unsafe(content):
         content["../evil.txt"] = b"x"
@@ -277,6 +303,21 @@ def test(root, exe, seed):
     check("an open settings window stops the restore", done == (2, {"result": "settings-open", "items": []})
           and b.files() == state, done)
 
+    # Another task holds the lock of the maintenance work. An update of the word database also holds the second file.
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    names = ["maintenance.lock"]
+    for wanted, text in ("busy", "稍後再試一次"), ("updating", "正在更新詞庫。請在一分鐘後再試一次"):
+        held = [kernel.CreateFileW(str(b.local / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            done = list(pool.map(lambda command: b.json(*command), [("--restore", package), ("--backup", root / "busy.limedb")]))
+        for handle in held:
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+        check(f"a restore and a backup report {wanted}", all(d[0] == 2 and d[1]["result"] == wanted for d in done)
+              and text in done[0][1]["message"] and b.files() == state and not (root / "busy.limedb").exists(), done)
+        names.append("database-update.lock")
+    done = b.json("--backup", root / "busy.limedb")
+    check("the backup is successful after the update", done[0] == 0, done)
+
     # A backup into a data folder.
     for target in (b.local / "new.limedb", b.roaming / "new.limedb"):
         done = b.json("--backup", target)
@@ -310,4 +351,5 @@ def test(root, exe, seed):
     check("restore on a computer without DIME data", code == 0 and c.database() == a.database(), report)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -175,6 +175,12 @@ extern const GUID DIMEPhoneticGuidProfile =
 // {061BEEA7-FFF9-420C-B3F6-A9047AFD0877}
 extern const GUID DIMEGenericGuidProfile =
 { 0x61beea7, 0xfff9, 0x420c, { 0xb3, 0xf6, 0xa9, 0x4, 0x7a, 0xfd, 0x8, 0x77 } };
+//---------------------------------------------------------------------
+// TSFCangjieProfile GUID
+//---------------------------------------------------------------------
+// {6C2D1C12-2A5E-46D5-98EE-12C217A827C7}
+extern const GUID DIMECangjieGuidProfile =
+{ 0x6c2d1c12, 0x2a5e, 0x46d5, { 0x98, 0xee, 0x12, 0xc2, 0x17, 0xa8, 0x27, 0xc7 } };
 
 #ifndef DIMESettings
 _T_GetDpiForMonitor _GetDpiForMonitor = nullptr;
@@ -282,7 +288,7 @@ ATOM AtomNotifyShadowWindow;
 
 BOOL RegisterWindowClass()
 {
-    // Candidate and Notify use popup class (no CS_IME, with CS_DROPSHADOW) for DWM shadow
+    // Candidate and Notify use the popup class. CShadowWindow draws their shadow.
     if (!CBaseWindow::_InitPopupWindowClass(CandidateClassName, &AtomCandidateWindow))
     {
         return FALSE;

@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Compartment.h"
 #include "RegKey.h"
 #include "TfInputProcessorProfile.h"
+#include "SmartSelection.h"
 #include <Prsht.h>
 #include <Psapi.h>
 //////////////////////////////////////////////////////////////////////
@@ -774,6 +775,8 @@ HRESULT CDIME::GetDisplayName(_Out_ BSTR *pbstrDisplayName)
 		LoadString(Global::dllInstanceHandle, IDS_PHONETIC_DESCRIPTION, bstrName, 64);
 	if(Global::imeMode == IME_MODE::IME_MODE_GENERIC)
 		LoadString(Global::dllInstanceHandle, IDS_GENERIC_DESCRIPTION, bstrName, 64);
+	if(Global::imeMode == IME_MODE::IME_MODE_CANGJIE)
+		LoadString(Global::dllInstanceHandle, IDS_CANGJIE_DESCRIPTION, bstrName, 64);
 	
 	*pbstrDisplayName = SysAllocString(bstrName);
 	delete[] bstrName;
@@ -1000,6 +1003,10 @@ BOOL CDIME::SetupLanguageProfile(LANGID langid, REFGUID guidLanguageProfile, _In
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupDictionaryFile(imeMode, GetLocale());
+#ifdef DIME_RUST_STORE
+			// 大易碼表的匯入也使用維護鎖定，所以先匯入再升級。
+			if (!isSecureMode) Smart::upgradeDatabase();
+#endif
 			if (imeMode != IME_MODE::IME_MODE_PHONETIC)
 				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupConfiguration(imeMode);

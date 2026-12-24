@@ -5,12 +5,16 @@ Notes:   Build DIMESettings with DimeRustSession=true.
          The program runs with a temporary USERPROFILE, so it does not read or write the real DIME profile.
          The script stops the process instead of closing it, so the saved window position does not change.
          The script tests a temporary copy with a different single-instance name. Thus an open settings window stays as it is.
+         -Lime takes backup files of LIME. The script restores each one and captures the question and the result.
          Do not use the keyboard or the mouse in the test window.
+         Use a computer without an installed DIME. An installed DIME.dll loads in the window and keeps lime.db open.
+         The last part of the test then cannot damage the database.
 #>
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Seed,
-    [Parameter(Mandatory)][string]$OutDir
+    [Parameter(Mandatory)][string]$OutDir,
+    [string[]]$Lime = @()
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -69,8 +73,8 @@ $proc = $null
 function Assert-That($condition, $message) {
     if ($condition) { "PASS $message" } else { "FAIL $message"; $script:failures++ }
 }
-function Wait-Top($class) {
-    for ($i = 0; $i -lt 200; $i++) {
+function Wait-Top($class, $tries = 200) {
+    for ($i = 0; $i -lt $tries; $i++) {
         $window = [BackupWin]::Top($proc.Id, $class)
         if ($window -ne $zero) { Start-Sleep -Milliseconds 300; return $window }
         Start-Sleep -Milliseconds 100
@@ -108,7 +112,11 @@ function Push-Button([int]$id) {
 function Select-File($path) {
     $dialog = Wait-Top '#32770'
     Start-Sleep -Milliseconds 700
-    [void][BackupWin]::SendText([BackupWin]::Edit($dialog), 0x000C, $zero, $path)   # WM_SETTEXT
+    # Type the path. The dialog can keep the suggested name after WM_SETTEXT.
+    $edit = [BackupWin]::Edit($dialog)
+    [void][BackupWin]::SendMessageW($edit, 0x00B1, $zero, [IntPtr](-1))              # EM_SETSEL
+    foreach ($ch in $path.ToCharArray()) { [void][BackupWin]::SendMessageW($edit, 0x0102, [IntPtr][int]$ch, $zero) }   # WM_CHAR
+    Start-Sleep -Milliseconds 300
     [void][BackupWin]::PostMessageW($dialog, 0x0111, [IntPtr]1, $zero)              # IDOK
     Wait-NoTop '#32770'
 }
@@ -154,7 +162,7 @@ try {
     $content = [BackupWin]::GetDlgItem($main, 2000)
     $scale = [BackupWin]::GetDpiForWindow($main) / 96.0
     [void][BackupWin]::SetWindowPos($main, $zero, 40, 20, [int](900 * $scale), [int](620 * $scale), 0x0014)
-    Open-Page 6
+    Open-Page 7
     Save-Picture $main '1-page.png'
 
     Push-Button 400
@@ -211,8 +219,23 @@ try {
     Assert-That ((Get-Item "$roaming\DayiConfig.ini").LastWriteTimeUtc -gt $written) 'a later change writes the settings'
     Assert-That ((Get-Value dayi FontSize) -eq '22') 'a later change keeps the restored settings'
 
+    Open-Page 7
+    $number = 0
+    foreach ($file in $Lime) {
+        $number++
+        Push-Button 401
+        Select-File (Resolve-Path $file).Path
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message "8-lime-$number-question.png"
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message "8-lime-$number-result.png"
+        Close-Message $message 0
+        Assert-That ((Get-Value dayi FontSize) -eq '22') 'the restore of a LIME backup keeps the settings'
+        Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+    }
+
     # A file that is not a backup.
-    Open-Page 6
     $bad = "$profileDir\bad.limedb"; Set-Content $bad 'not a backup'
     Push-Button 401
     Select-File $bad
@@ -235,6 +258,19 @@ try {
         Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
         Close-Message $message 0
     } finally { $busy.Dispose() }
+
+    # DIME updates the word database in another process. The restore waits 20 seconds.
+    $locks = 'maintenance.lock', 'database-update.lock'
+    $update = $locks | ForEach-Object { [IO.File]::Open("$local\$_", 'OpenOrCreate', 'Write', 'None') }
+    try {
+        Push-Button 401
+        Select-File $package
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass' 400
+        Save-Picture $message '9-restore-during-update.png'
+        Close-Message $message 0
+    } finally { $update | ForEach-Object Dispose; $locks | ForEach-Object { Remove-Item "$local\$_" -ErrorAction SilentlyContinue } }
 
     # A damaged database and a table that another program holds.
     [IO.File]::WriteAllBytes("$local\lime.db", [byte[]]::new(8192))

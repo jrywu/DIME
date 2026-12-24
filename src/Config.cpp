@@ -84,7 +84,7 @@ UINT CConfig::_maxCodes = 4;
 BOOL CConfig::_appPermissionSet = FALSE;
 BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
-int CConfig::_smartBufferMode = 2;
+int CConfig::_smartBufferMode = 0;
 BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
@@ -540,6 +540,11 @@ void CConfig::SetIMEMode(IME_MODE imeMode)
 			guidProfile = Global::DIMEGenericGuidProfile;
 			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\GenericConfig.ini", _pwzsDIMEProfile);
 		}
+		else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+		{
+			guidProfile = Global::DIMECangjieGuidProfile;
+			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\CangjieConfig.ini", _pwzsDIMEProfile);
+		}
 		else
 			StringCchPrintf(_pwszINIFileName, MAX_PATH, L"%s\\config.ini", _pwzsDIMEProfile);
 
@@ -573,7 +578,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
 	_preselectCandidate = 0;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
+	_smartBufferMode = DefaultSmartBufferMode(imeMode);
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
@@ -607,7 +612,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	else
 	{
 		_autoCompose = FALSE;
-		_maxCodes = 4;
+		_maxCodes = imeMode == IME_MODE::IME_MODE_CANGJIE ? 5 : 4;
 		_spaceAsPageDown = 0;
 		_spaceAsFirstCandSelkey = 0;
 		_charsetScope = 0;
@@ -646,7 +651,7 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_activatedKeyboardMode        = TRUE;
 	_makePhrase                   = TRUE;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
+	_smartBufferMode = DefaultSmartBufferMode(imeMode);
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;
@@ -954,6 +959,23 @@ void CConfig::SetReverseConversionSelection(UINT sel)
 	_reloadReverseConversion = TRUE;
 }
 
+
+BOOL CConfig::TableHasCodes(_In_ LPCWSTR path)
+{
+	FILE* file = nullptr;
+	if (_wfopen_s(&file, path, L"r, ccs=UTF-8") != 0) return FALSE;
+	WCHAR line[MAX_TABLE_LINE_LENGTH] = { 0 }, key[MAX_TABLE_LINE_LENGTH] = { 0 }, value[MAX_TABLE_LINE_LENGTH] = { 0 };
+	BOOL codes = FALSE, found = FALSE;
+	while (!found && fgetws(line, _countof(line), file) != NULL)
+	{
+		if (swscanf_s(line, L"%[^ \t\r\n]%*[ \t]%[^\r\n]", key, (unsigned)_countof(key), value, (unsigned)_countof(value)) != 2) continue;
+		if (_wcsicmp(key, L"%chardef") == 0) codes = _wcsnicmp(value, L"begin", 5) == 0;
+		// A comment or a control line is not a code. The dictionary parser and the character set filter also skip them.
+		else found = codes && *key != L'#' && *key != L'%';
+	}
+	fclose(file);
+	return found;
+}
 
 BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode, _In_ BOOL suppressUI)
 {

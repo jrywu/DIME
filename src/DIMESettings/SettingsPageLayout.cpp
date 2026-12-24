@@ -126,6 +126,7 @@ static const LayoutRow s_arrayExpandRows[] = {
 static const LayoutRow s_loadDayiRow[]    = { { CTRL_LOAD_DAYI_MAIN,     RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
 static const LayoutRow s_loadArrayRow[]   = { { CTRL_LOAD_ARRAY_MAIN,    RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
 static const LayoutRow s_loadPhoneticRow[]= { { CTRL_LOAD_PHONETIC_MAIN, RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
+static const LayoutRow s_loadCangjieRow[] = { { CTRL_LOAD_CANGJIE_MAIN,  RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
 static const LayoutRow s_loadGenericRow[] = { { CTRL_LOAD_GENERIC_MAIN,  RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
 static const LayoutRow s_loadAssocRow[]   = { { CTRL_LOAD_ASSOC_PHRASE,  RowType::Button, RowAction::LoadTable, CTRL_NONE, 0, L"載入", nullptr, SM_MODE_ALL } };
 
@@ -139,6 +140,8 @@ static const LayoutCard s_loadTablePageLayout[] = {
       RowAction::ExpandSection, s_arrayExpandRows, COUNTOF(s_arrayExpandRows), 0, L'\xE8F1', false },
     { L"注音主碼表",   L"載入或更新注音輸入法主碼表",
       RowAction::None, s_loadPhoneticRow, 1, 0, L'\xE82D', false },
+    { L"倉頡主碼表",   L"載入倉頡碼表，取代內建的倉頡三代碼表",
+      RowAction::None, s_loadCangjieRow, 1, 0, L'\xE82D', false },
     { L"自建主碼表",   L"載入或更新自建輸入法主碼表",
       RowAction::None, s_loadGenericRow, 1, 0, L'\xE82D', false },
     { L"聯想詞彙表",   L"載入所有輸入法共用的聯想詞彙表",
@@ -157,7 +160,7 @@ static const LayoutRow s_restoreRow[] = { { CTRL_RESTORE, RowType::Button, RowAc
 static const LayoutCard s_backupPageLayout[] = {
     { L"備份",         L"將個人詞庫、學習紀錄、自訂碼表和設定存成一個檔案",
       RowAction::None, s_backupRow, 1, 0, L'\xE74E', false },
-    { L"還原",         L"還原前會自動備份目前的資料，只保留最近 5 份",
+    { L"還原 DIME 或 LIME 的備份檔", L"還原前會自動備份目前的資料，只保留最近 5 份",
       RowAction::None, s_restoreRow, 1, 0, L'\xE777', false },
     { L"備份檔未加密", L"備份檔包含您輸入過的詞語，請存放在安全的位置",
       RowAction::None, nullptr, 0, 0, L'\xE785', false },
@@ -171,6 +174,7 @@ static const SidebarItemDef s_sidebarItems[] = {
     { L"大易輸入法",       IDI_DAYI },
     { L"行列輸入法",       IDI_ARRAY },
     { L"注音輸入法",   IDI_PHONETIC },
+    { L"倉頡輸入法",       IDI_CANGJIE },
     { L"自建輸入法",       IDI_GENERIC },
     { nullptr,             -1 },         // separator (iconResourceId == -1)
     { L"自定碼表",         IDI_DIMESETTINGS },

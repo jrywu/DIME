@@ -75,7 +75,7 @@ CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDiction
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings)
 {
-    if (_hasDayiShortcuts && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    if ((_hasDayiShortcuts || IsCangjieTable()) && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
     {
         CDIMEArray<CCandidateListItem> candidates;
         CollectWord(pKeyCode, &candidates);
@@ -175,10 +175,11 @@ static void SetWordFrequency(CCandidateListItem* item, CTableDictionaryEngine* f
 	}
 }
 
-VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine)
+VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine, bool commonFirst)
 {
+    if (IsCangjieTable()) wordFreqTableDictionaryEngine = nullptr;
     std::vector<DayiRow> rows;
-    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows))
+    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows, commonFirst))
     {
         // 和下方掃描檔案的規則相同，只有字元完全相同才算重複。
         std::unordered_set<std::wstring> seen;
@@ -555,6 +556,88 @@ void CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR*
 #endif
 }
 
+CFile* CTableDictionaryEngine::CreateCangjieFile()
+{
+#ifdef DIME_RUST_STORE
+    static const WCHAR text[] =
+        L"%selkey\t1234567890\n%keyname begin\n"
+        L"a\t日\nb\t月\nc\t金\nd\t木\ne\t水\nf\t火\ng\t土\nh\t竹\ni\t戈\nj\t十\nk\t大\nl\t中\nm\t一\n"
+        L"n\t弓\no\t人\np\t心\nq\t手\nr\t口\ns\t尸\nt\t廿\nu\t山\nv\t女\nw\t田\nx\t難\ny\t卜\nz\t重\n"
+        L"%keyname end\n%chardef begin\n%chardef end\n";
+    return new (std::nothrow) LoadedFile(text, sizeof(text) - sizeof(WCHAR));
+#else
+    return nullptr;
+#endif
+}
+
+bool CTableDictionaryEngine::PrepareCangjieTable(bool active)
+{
+#ifdef DIME_RUST_STORE
+    _cangjie = true;
+    if (_dayiFailed)
+    {
+        _dayiModel.reset();
+        _personal.reset();
+        _dayiFailed = false;
+    }
+    if (_dayiModel && _dayiModel == _personal) return true;
+    try
+    {
+        if (!_personal && !Smart::inAppContainer())
+        {
+            const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+            bool legacy = false;
+            const std::wstring path = directory.empty() ? directory : Smart::profileDatabase(directory, legacy);
+            // Phrase.db 改名前不佔用檔案。反查不建立個人詞庫。
+            if (!path.empty() && !legacy)
+            {
+                if (active) _personal = std::make_shared<Smart::Model>();
+                else if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+                    _personal = std::make_shared<Smart::Model>(path, std::wstring(), true);
+            }
+            if (_personal && !*_personal) _personal.reset();
+        }
+        if (_personal && _personal->cjReady())
+        {
+            _dayiModel = _personal;
+            return true;
+        }
+        if (_dayiModel) return true;
+        _dayiModel = InstalledCangjie();
+        return _dayiModel != nullptr;
+    }
+    catch (...) {}
+#else
+    UNREFERENCED_PARAMETER(active);
+#endif
+    return false;
+}
+
+std::shared_ptr<Smart::Model> CTableDictionaryEngine::InstalledCangjie()
+{
+#ifdef DIME_RUST_STORE
+    if (_installed && *_installed) return _installed;
+    _installed.reset();
+    const std::wstring seed = Smart::installedDatabase();
+    if (seed.empty()) return nullptr;
+    auto model = std::make_shared<Smart::Model>(seed, std::wstring(), true);
+    if (*model && model->cjReady()) _installed = std::move(model);
+#endif
+    return _installed;
+}
+
+int CTableDictionaryEngine::CangjieGeneration() const
+{
+#ifdef DIME_RUST_STORE
+    const auto& main = _dayiMain ? *_dayiMain : *this;
+    if (!main._cangjie || !main._dayiModel || main._dayiModel != main._personal || !main._personal->beginRead()) return -1;
+    Smart::Model::Read scope{*main._personal};
+    return main._personal->generation();
+#else
+    return -1;
+#endif
+}
+
 void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)
 {
     _dayiMain = &main;
@@ -564,11 +647,23 @@ void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)
 CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, const WCHAR* code, size_t codeLength,
     const WCHAR* word, size_t wordLength)
 {
-    constexpr size_t pageRows = 256, codeSize = 4, rowSize = 6;
+    // 倉頡字碼最多五碼。還原資料可以改變倉頡碼表，所以不覆寫內容不同的固定位置。
+    constexpr size_t pageRows = 256, maxPages = 4096;
+    const size_t codeSize = _cangjie ? 5 : 4, rowSize = codeSize + 2;
     DayiRow row;
-    if (codeLength <= codeSize && wordLength <= rowSize - codeSize)
+    const size_t page = size_t(id) / pageRows;
+    const auto differs = [&] {
+        if (page >= _dayiPages.size() || !_dayiPages[page]) return false;
+        const WCHAR* slot = _dayiPages[page].get() + size_t(id) % pageRows * rowSize;
+        if (!*slot) return false;
+        for (size_t i = 0; i < codeSize; ++i)
+            if (slot[i] != (i < codeLength ? towupper(code[i]) : 0)) return true;
+        for (size_t i = 0; i < rowSize - codeSize; ++i)
+            if (slot[codeSize + i] != (i < wordLength ? word[i] : 0)) return true;
+        return false;
+    };
+    if (codeLength <= codeSize && wordLength <= rowSize - codeSize && (!_cangjie || (page < maxPages && !differs())))
     {
-        const size_t page = size_t(id) / pageRows;
         if (page >= _dayiPages.size()) _dayiPages.resize(page + 1);
         if (!_dayiPages[page]) _dayiPages[page] = std::make_unique<WCHAR[]>(pageRows * rowSize);
         WCHAR* slot = _dayiPages[page].get() + size_t(id) % pageRows * rowSize;
@@ -588,16 +683,18 @@ CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, cons
 }
 
 // 查詢 lime.db。無法使用資料庫時回傳 false，呼叫端改為掃描檔案。
-bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows)
+bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
 {
 #ifdef DIME_RUST_STORE
     if (_dayiMain)
     {
-        if (!_dayiMain->FindDayiRows(search, text, rows)) return false;
+        if (!_dayiMain->FindDayiRows(search, text, rows, commonFirst)) return false;
         rows.erase(std::remove_if(rows.begin(), rows.end(), [](const DayiRow& row) {
             return !CMemoryFile::KeepsValue(row.word.Get(), row.word.GetLength()); }), rows.end());
         return true;
     }
+    // 內建的倉頡碼表沒有可以掃描的檔案。查詢失敗時沒有候選字。
+    if (_cangjie) { FindCangjieRows(search, text, rows, commonFirst); return true; }
     if (!_dayiModel) return false;
     try
     {
@@ -629,9 +726,43 @@ bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange&
     }
     catch (...) { rows.clear(); }
 #else
-    UNREFERENCED_PARAMETER(search); UNREFERENCED_PARAMETER(text); UNREFERENCED_PARAMETER(rows);
+    UNREFERENCED_PARAMETER(search); UNREFERENCED_PARAMETER(text); UNREFERENCED_PARAMETER(rows); UNREFERENCED_PARAMETER(commonFirst);
 #endif
     return false;
+}
+
+void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
+{
+#ifdef DIME_RUST_STORE
+    using LimeStore::CangjieSearch;
+    rows.clear();
+    if (!_dayiModel || search == DayiSearch::Shortcut) return;
+    try
+    {
+        std::wstring key;
+        if (search == DayiSearch::Word) key.assign(text.Get() ? text.Get() : L"", text.Get() ? text.GetLength() : 0);
+        else if (!DayiCode(text.Get(), text.GetLength(), key)) return;
+        // 智慧選字使用碼表原有的順序。使用者的選字次數只影響候選清單。
+        const auto kind = search == DayiSearch::Word ? CangjieSearch::Word :
+            search == DayiSearch::Pattern ? (commonFirst ? CangjieSearch::Pattern : CangjieSearch::Codes) :
+            CConfig::GetPreselectCandidate() == 2 ? CangjieSearch::Supplied : CangjieSearch::Exact;
+        const auto read = [&](Smart::Model& model) {
+            rows.clear();
+            return model.cjRows(kind, key, [&](int id, LimeStore::Text code, LimeStore::Text word) {
+                rows.push_back(KeepDayiRow(id, code.data, code.size, word.data, word.size));
+            });
+        };
+        // 選字後，DIME 在背景寫入次數，此時其他讀取必須等待。等待太久時，改讀安裝資料夾的碼表，才不會遺失字碼。
+        if (Smart::retryRead(*_dayiModel, [&] { return read(*_dayiModel); })) return;
+        _dayiFailed = true;
+        const auto installed = InstalledCangjie();
+        if (installed && installed != _dayiModel && read(*installed)) return;
+    }
+    catch (...) {}
+    rows.clear();
+#else
+    UNREFERENCED_PARAMETER(search); UNREFERENCED_PARAMETER(text); UNREFERENCED_PARAMETER(rows); UNREFERENCED_PARAMETER(commonFirst);
+#endif
 }
 
 std::wstring CTableDictionaryEngine::DayiShortcutWords(const WCHAR* key)
@@ -750,6 +881,9 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
     _dayiPages.clear();
     _dayiVersion.clear();
     _dayiModel.reset();
+    _personal.reset();
+    _installed.reset();
+    _cangjie = false;
     _dayiMain = nullptr;
     _hasDayiShortcuts = imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY;
     _maxCodeLength = 0;

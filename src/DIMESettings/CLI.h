@@ -89,8 +89,9 @@ static const int CLI_MASK_DAYI      = 0x1;
 static const int CLI_MASK_ARRAY     = 0x2;
 static const int CLI_MASK_PHONETIC  = 0x4;
 static const int CLI_MASK_GENERIC   = 0x8;
-static const int CLI_MASK_ALL       = 0xF;
-static const int CLI_MASK_NOT_ARRAY = CLI_MASK_DAYI | CLI_MASK_PHONETIC | CLI_MASK_GENERIC;
+static const int CLI_MASK_CANGJIE   = 0x10;
+static const int CLI_MASK_ALL       = 0x1F;
+static const int CLI_MASK_NOT_ARRAY = CLI_MASK_DAYI | CLI_MASK_PHONETIC | CLI_MASK_GENERIC | CLI_MASK_CANGJIE;
 
 struct KeyInfo
 {

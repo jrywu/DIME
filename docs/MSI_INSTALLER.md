@@ -95,7 +95,9 @@ Windows loads DLLs with `FILE_SHARE_DELETE`, so a file can be **renamed** while 
    - `FileDispositionInfo` delete-pending (older OS) — auto-deletes on last handle close; no reboot required
    - A file that is still in use stays. The next install deletes it.
    - After a removal, there is no next install. So `CleanupDimeDllBakUninstall` calls `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` for the remaining baks and the empty folders. Windows deletes them at the next restart. The removal does not ask for a restart.
-   - **Scrub live CIN pending-rename entries** — after deleting CIN baks, glob-scans `%ProgramFiles%\DIME\*.cin` for live (non-bak) CIN files and calls `ScrubPendingFileRenameOperation` on each. This protects newly-installed CINs from being deleted on the next reboot in the G3 edge case (CIN locked without `FILE_SHARE_DELETE` causes MSI to schedule `MOVEFILE_DELAY_UNTIL_REBOOT` for the old CIN, which would clobber the freshly written new CIN).
+   - **Scrub the entries of live files** — an installation calls `ScrubPendingFileRenameOperation` for each live file in `%ProgramFiles%\DIME`. An application can hold `lime.db` or a `.cin` file without `FILE_SHARE_DELETE`. Then Windows Installer schedules the deletion of the old file for the next restart. That entry has only the path, so Windows would delete a newly installed file with the same name. This occurs after a removal and a new installation without a restart between them.
+   - The function also reads the entry form of new Windows versions, for example `*1\??\C:\...`. It keeps the entries if a later entry moves a new file to the same path.
+   - A removal does not scrub these entries, because Windows must delete the files.
 
 Bak names include `GetTickCount64()` as a 16-character hex suffix, guaranteeing uniqueness across rapid cycles. `InstallerState` stores `src|bak` pairs for all renamed files and is deleted by the commit or rollback CA.
 
@@ -147,6 +149,15 @@ For each of System32\DIME.dll and SysWOW64\DIME.dll that exists:
   3. WriteInstallerState("nsis_bak_N", bak_unique)
 
 4. Launch uninst.exe /S and wait (up to 2 minutes)
+        If the registry key is gone, delete uninst.exe.
+        If the uninstaller stopped early or still runs, write one line
+        to the MSI log. Do not stop the process.
+
+5. At the end of the installation (`RemoveOldUninstaller` in the commit action
+   `CleanupDimeDllBak`), remove what the old uninstaller left:
+        uninst.exe, the registry key in both views, the shortcut Uninstall.lnk,
+        and DIME.dll in the system folders
+        A file that is in use goes away at the next restart.
 ```
 
 NSIS then:
@@ -156,8 +167,25 @@ NSIS then:
 - Removes registry keys, `$INSTDIR`, shortcuts — full cleanup
 - Exits silently (no `lbNeedReboot` path reached)
 
+The old uninstaller uses the same folder as the new version. A later start of it
+deletes the new files, so its entry must not stay. Step 5 runs in the commit phase:
+if the installation fails, the user still has the old entry. The step also removes
+an entry that an earlier installer left. It deletes the registry key only if
+`UninstallString` is `uninst.exe` in the folder `DIME` of Program Files.
+
+Known limit: if the old uninstaller still runs after 2 minutes, it can delete new
+files. The MSI log has a line about this. A repair of DIME brings the files back.
+
 The baks from the old inode remain at their unique paths, loaded by running
 processes, and are cleaned up by `CleanupDimeDllBak` in the commit phase.
+
+### After a removal
+
+A removal does not change the input method list of the users. After a new installation, DIME is in the list again.
+
+Known limit of Windows: `ctfmon.exe` stops and starts again and again if a user has no usable input method. `InputService.dll` ends the process on purpose (`InputServiceFactory::CreateProcessor`, `FailFastWithHR`, code `0x675`). Then the user cannot type in the Windows search box. This occurs if DIME was the only input method of the user, after a removal and a restart. Tests on Windows 11 24H2 (26100.4349) show the same fault with an invented text service, and with a language that has no input method. It does not occur if the user has one more input method or keyboard.
+
+`InstallLayoutOrTip` with `ILOT_UNINSTALL` does not prevent it. The function removes DIME from the list, but it adds no other input method. The user must add a keyboard or an input method in the Windows settings.
 
 ---
 
@@ -207,7 +235,13 @@ If a `lime.db-journal` or `lime.db-wal` file exists without `lime.db`, step 5 re
 - It renames through the open handle with a file name that has no path. The target cannot be in a different folder.
 - It does not use `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`. That operation follows links as SYSTEM during startup. It cannot check for an existing `lime.db` at that time. It also sets the reboot-pending flag, which the Burn bundle must not get.
 
-The action writes one line for each user to `C:\Windows\Temp\DIMEBurnCA.txt`. It always returns success. A failure for one user does not stop the installation.
+These other methods were rejected:
+
+- DIME renames the file on its first use. The owner decided against it.
+- The action opens the databases of the users with SQLite as SYSTEM.
+- Active Setup starts `msiexec /fu`, a scheduled task runs as SYSTEM, or `rundll32` loads the custom action DLL.
+
+The action writes one line for each user to the [log of Windows Installer](#log-of-the-custom-actions). It always returns success. A failure for one user does not stop the installation.
 
 ### Behavior of DIME until the rename is complete
 
@@ -290,10 +324,22 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `RollbackMoveLockedDimeDll` | rollback | no (SYSTEM) | Restore baks to original paths on failure |
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
 | `CleanupDimeDllBakUninstall` | commit | no (SYSTEM) | Removal only: do `CleanupDimeDllBak`, then let Windows delete the baks in use at the next restart |
+| `AddCangjieProfile` | commit | no (SYSTEM) | Add the TSF profile of 倉頡 if it is missing. An upgrade does not register the DLL again, and an earlier DIME does not have this profile. The action changes no other profile and no setting of a user. Condition: `NOT REMOVE AND WIX_UPGRADE_DETECTED` |
 | `RenameUserDatabases` | commit | no (SYSTEM) | Rename the personal `Phrase.db` of each signed-out user to `lime.db`. See [Database rename](#database-rename-phrasedb-to-limedb). Condition: `NOT REMOVE` |
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
 Deferred/rollback/commit CAs use `Impersonate="no"` (SYSTEM token) — a UAC-filtered user token cannot write to `%ProgramFiles%`. `ConfirmAndRemoveNsisInstall` uses `Execute="immediate"` to run in the user session (for UI access) before elevation. For the full CA-by-CA execution order see the [Scenario Comparison table](#scenario-comparison--execution-chain).
+
+### Log of the custom actions
+
+The actions write their lines to the log of Windows Installer. They write no log file of their own. Each line starts with `DIME: `.
+
+- For an MSI package, use `msiexec /i DIME-64bit.msi /l*v install.log`.
+- `DIME-Universal.exe` writes one log for each package beside its own log. The default folder is `%TEMP%`.
+
+DIME 1.3 versions also wrote these lines to `DIMEBurnCA.txt` in `C:\Windows\Temp` and `C:\Users\Public`. An upgrade from such a version can still write these two files, because Windows Installer runs the actions of the old package to remove it.
+
+A custom action that runs as SYSTEM does not create, move or delete a file in a folder where a standard user can write. `RenameUserDatabases` is the only exception. [Safety as SYSTEM](#safety-as-system) describes its checks.
 
 ### `ConfirmDowngrade` — decision logic
 
@@ -554,8 +600,8 @@ After every successful install, `Assert-InstalledClean` verifies:
 1. Arch-correct DLL files present under `%ProgramFiles%\DIME\amd64\` (AMD64) or `arm64\` (ARM64), plus `x86\` always
 2. 64-bit COM `InProcServer32` points to the arch-correct DLL (`Registry64` view)
 3. 32-bit COM `InProcServer32` points to `x86\DIME.dll` (`Registry32`/WOW6432Node view)
-4. Four 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic)
-5. Four 32-bit TSF TIP language profiles present (WOW6432Node view)
+4. Five 64-bit TSF TIP language profiles present (Dayi, Array, Phonetic, Generic, Cangjie)
+5. Five 32-bit TSF TIP language profiles present (WOW6432Node view)
 6. MSI ARP entry — exactly one, no `BundleVersion` (Burn ARP absent)
 7. Burn ARP absent (skipped for Burn-to-Burn upgrade — Burn re-registers post-CA by design)
 8. Package Cache absent (skipped for Burn-to-Burn upgrade)

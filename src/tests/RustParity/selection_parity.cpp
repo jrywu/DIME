@@ -172,12 +172,85 @@ static bool sessionCases(const wchar_t* seed)
     return true;
 }
 
+// Zhuyin candidates with the reading shares of the table. 他 is also ㄊㄨㄛ, and 的 is also ㄉㄧˋ.
+static bool readingCases(Model& model, bool learned)
+{
+    struct Syllable { const wchar_t* key; const wchar_t* words; std::vector<double> scores; };
+    const Syllable table[] = {
+        {L"wji",L"脫拖托託他",{-0.079181246,0,0,0,-0.919078092}},
+        {L"2u4",L"地第弟帝的",{-0.124938737,0,-0.061452479,0,-1.176091259}},
+        {L"w8",L"它他她牠",{-0.017728767,-0.054357662,0,-0.092373320}},
+        {L"2k7",L"的得地底",{-0.330993219,-0.752575,-0.602059991,-0.698970004}},
+        {L"u4",L"意義易食",{0,0,-0.1,-1.2}}, {L"j4",L"務物誤",{0,0,0}},
+        {L"g4",L"是事式適使",{0,0,0,0,-1.0}}, {L"m/4",L"用佣",{0,-0.3}},
+        {L"g6",L"時十實",{0,0,-0.1}}, {L"ru04",L"見件踐間",{-0.05,0,0,-0.9}},
+        {L"tj/6",L"蟲重",{0,-0.477121255}}, {L"5j/4",L"重眾中",{-0.176091259,0,-0.7}}, {L"fu/4",L"慶",{0}},
+        {L"up",L"因音",{0,0}}, {L"m,4",L"月樂",{0,-0.6}}, {L"up6",L"銀",{0}}, {L"c;6",L"行航",{-0.6,0}},
+        {L"aj4",L"目木",{0,0}}, {L"n4",L"四似",{0,-0.2}}, {L"d04",L"看",{-0.079181246}}
+    };
+    const std::vector<std::vector<unsigned>> texts = {
+        {0,1},{2,3},{4,5},{6,7},{8,9},{10,12},{11,12},{13,14},{15,16},{17,1},{18,3},{19,3},{2,3,17,1},{0,1,2,3},{8,9,4,5},{19,3,2,3}};
+    for (unsigned id=0; id<texts.size(); ++id)
+        for (unsigned choice=0; choice<3; ++choice)
+        {
+            Buffer b;
+            b.phonetic = true;
+            if (choice==2) b.before = L"\u4ed6";
+            std::printf("reading=%u learned=%d choice=%u\n",id,learned,choice);
+            for (unsigned i : texts[id])
+            {
+                Unit unit;
+                for (const wchar_t* c=table[i].words; *c; ++c) unit.words.push_back(Text(1,*c));
+                unit.key = table[i].key;
+                unit.readingScores = table[i].scores;
+                unit.selected = revise(model,b,unit.words,unit.readingScores,unit.key);
+                if (unit.selected>=unit.words.size() || !model) return false;
+                b.append(std::move(unit));
+                trace(b,model);
+                // The user selects the last character of the list, which can have a rare reading.
+                if (choice==1 && b.units.size()==1)
+                {
+                    options(b,model);
+                    b.choose(unsigned(b.menu.size()-1));
+                    trace(b,model);
+                }
+            }
+        }
+    return bool(model);
+}
+
+// The choices of the user are in other copies, because the first file must not change.
+static bool learnedCases(const Text& seed)
+{
+    const Text he = L"\u4ed6", of = L"\u7684";
+    // A pair, a phrase, an imported phrase, a phrase for the keys, a phrase and a character with their usual keys,
+    // a pair that an untaught pair can hide, a phrase that is not in the model, and a listed phrase with a rare reading.
+    for (unsigned kind=0; kind<9; ++kind)
+    {
+        const Text file = seed+L".learned";
+        struct Cleanup { const Text& file; ~Cleanup() { for (auto end : {L"",L"-wal",L"-shm",L"-journal"}) DeleteFileW((file+end).c_str()); } } cleanup{file};
+        if (!CopyFileW(seed.c_str(),file.c_str(),FALSE)) return false;
+        Model model(file);
+        if (!model) return false;
+        const bool saved = kind==0 ? model.learnChoices({},{{he,of}}) : kind==1 ? model.learnChoices({he+of})
+            : kind==2 ? model.sync(he,{of}) : kind==3 ? model.learnChoices({},{{L"@wji 2u4",he+of}})
+            : kind==4 ? model.learnChoices({he+of},{{L"@w8 2k7",he+of}}) : kind==5 ? model.learnChoices({of},{{L"@2k7",of}})
+            : kind==6 ? model.learnChoices({},{{L"易",of}}) : model.learnChoices({kind==7 ? Text(L"託弟") : Text(L"看得")});
+        if (!saved || !model.beginRead()) return false;
+        Model::Read scope{model};
+        std::printf("choice of the user=%u\n",kind);
+        if (!readingCases(model,true)) return false;
+    }
+    return true;
+}
+
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc!=2 || !sessionCases(argv[1])) return 1;
+    if (argc!=2 || !sessionCases(argv[1]) || !learnedCases(argv[1])) return 1;
     Model model(argv[1],{},true);
     if (!model.beginRead()) return 2;
     Model::Read scope{model};
+    if (!readingCases(model,false)) return 5;
     const Words candidates[] = {
         {L"仁",L"人",L"人"}, {L"功",L"工"}, {L"智",L"至"}, {L"惠",L"慧"},
         {L"語",L"雨"}, {L"句",L"具"}, {L"添",L"天"}, {L"器",L"氣"},

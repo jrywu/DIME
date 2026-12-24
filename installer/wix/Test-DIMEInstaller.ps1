@@ -204,7 +204,8 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
         '{36851834-92AD-4397-9F50-800384D5C24C}',   # Dayi
         '{5DFC1743-638C-4F61-9E76-FCFA9707F450}',   # Array
         '{26892981-14E3-447B-AF2C-9067CD4A4A8A}',   # Phonetic
-        '{061BEEA7-FFF9-420C-B3F6-A9047AFD0877}'    # Generic
+        '{061BEEA7-FFF9-420C-B3F6-A9047AFD0877}',   # Generic
+        '{6C2D1C12-2A5E-46D5-98EE-12C217A827C7}'    # Cangjie
     )
 
     # 1. DLL file presence (arch-conditional)
@@ -229,13 +230,13 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     Assert-True ($comVal32 -eq $expectedDll32) "$ctx -- 32-bit COM InProcServer32" `
         "got '$comVal32', expected '$expectedDll32'"
 
-    # 4. 64-bit TSF TIP registration x4 profiles
+    # 4. 64-bit TSF TIP registration x5 profiles
     foreach ($pguid in $profileGuids) {
         $tsfKey = "SOFTWARE\Microsoft\CTF\TIP\$clsid\LanguageProfile\0x00000404\$pguid"
         Assert-True (Test-RegKey64 LocalMachine $tsfKey) "$ctx -- TSF 64-bit profile $pguid" "key missing"
     }
 
-    # 5. 32-bit TSF TIP registration x4 profiles (WOW6432Node, Registry32 view)
+    # 5. 32-bit TSF TIP registration x5 profiles (WOW6432Node, Registry32 view)
     foreach ($pguid in $profileGuids) {
         $tsfKey = "SOFTWARE\Microsoft\CTF\TIP\$clsid\LanguageProfile\0x00000404\$pguid"
         Assert-True (Test-RegKey32 LocalMachine $tsfKey) "$ctx -- TSF 32-bit profile $pguid" "key missing"
@@ -281,7 +282,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin',
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin',
         'Array-Phrase.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin',
         'Array.cin', 'Array40.cin', 'Array-shortcode.cin', 'Array-special.cin'
     )) {
@@ -494,9 +495,15 @@ function Show-LastLogLines($logPath, $lines = 20) {
     }
 }
 
+# The custom actions write their lines to the log of Windows Installer. Each line starts with "DIME: ".
+# Burn writes one such log for each package beside its own log.
 function Show-CaLogs {
-    foreach ($caLog in @('C:\Windows\Temp\DIMEBurnCA.txt', 'C:\Users\Public\DIMEBurnCA.txt')) {
-        Show-LastLogLines $caLog
+    $last = Get-ChildItem "$LogDir\*.log" | Sort-Object LastWriteTime -Descending | Where-Object {
+        Select-String -LiteralPath $_.FullName -Pattern '^DIME: ' -Quiet } | Select-Object -First 1
+    if ($last) {
+        Write-Host "  --- last custom action lines of $($last.Name) ---" -ForegroundColor DarkGray
+        Select-String -LiteralPath $last.FullName -Pattern '^DIME: ' | Select-Object -Last 20 |
+            ForEach-Object { Write-Host "    $($_.Line)" -ForegroundColor DarkGray }
     }
 }
 
@@ -1654,9 +1661,9 @@ if ($failed -gt 0) {
         Write-Host "  [$($_.Scenario)] $($_.Name) -- $($_.Message)" -ForegroundColor Red
     }
 
-    # Print CA log tail on any failure (CaBurnLog writes to both paths)
+    # Print the last custom action lines on any failure
     Write-Host ""
-    Write-Host "CA log files:" -ForegroundColor DarkGray
+    Write-Host "Custom action lines:" -ForegroundColor DarkGray
     Show-CaLogs
 }
 

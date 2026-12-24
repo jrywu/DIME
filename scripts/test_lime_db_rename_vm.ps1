@@ -6,9 +6,10 @@
 #       Create DimeUser2, DimeUser3 and DimeUser4 with a profile and a personal Phrase.db
 #       that has learned data. DimeUser2 also gets an empty Phrase.db-journal.
 #       DimeUser3 also gets an existing lime.db.
-#   test_lime_db_rename_vm.ps1 -Computer <VM computer name> -Step state
+#   test_lime_db_rename_vm.ps1 -Computer <VM computer name> -Step state [-InstallerLog <log of Windows Installer>]
 #       Print the database files of each profile, the installed seed, the Active Setup key,
 #       the signed-in users and the lines that the installer wrote for the rename.
+#       Install with "msiexec /l*v <log>" to get the log.
 #   test_lime_db_rename_vm.ps1 -Computer <VM computer name> -Step signin -User <name> -Password <test password>
 #       Make Windows sign in <name> automatically at the next start. A startup task waits 150 seconds,
 #       writes the state to log\signin-<name>.txt beside this script, sets the automatic sign-in back
@@ -19,7 +20,8 @@ param(
     [Parameter(Mandatory = $true)][ValidateSet('users', 'state', 'signin', 'signincheck')][string] $Step,
     [string] $Password = '',
     [string] $User = '',
-    [string] $FirstUser = ''
+    [string] $FirstUser = '',
+    [string] $InstallerLog = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($env:COMPUTERNAME -ne $Computer) { throw "This computer is $env:COMPUTERNAME. Run the script only in the test VM." }
@@ -122,5 +124,4 @@ foreach ($profile in Get-ChildItem -LiteralPath $list) {
 }
 
 Write-Output '--- installer log lines'
-$log = Join-Path $env:SystemRoot 'Temp\DIMEBurnCA.txt'
-if (Test-Path -LiteralPath $log) { Select-String -LiteralPath $log -Pattern 'RenameUserDatabases' | ForEach-Object { $_.Line } }
+if ($InstallerLog) { Select-String -LiteralPath $InstallerLog -Pattern 'RenameUserDatabases' | ForEach-Object { $_.Line } }

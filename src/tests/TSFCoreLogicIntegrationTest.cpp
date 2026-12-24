@@ -1027,7 +1027,7 @@ namespace DIMEIntegratedTests
             };
             const auto originalMode = Global::imeMode;
             for (auto mode : {IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
-                              IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_PHONETIC})
+                              IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE})
             {
                 Global::imeMode = mode;
                 const auto hidden = action(VK_DELETE,true);
@@ -1051,10 +1051,11 @@ namespace DIMEIntegratedTests
         TEST_METHOD(SmartSelectionSettings)
         {
             int previous = CConfig::GetSmartBufferMode();
+            const unsigned standard = CConfig::GetIMEMode() == IME_MODE::IME_MODE_PHONETIC ? 16 : 8;
             for (int mode=-1; mode<=4; ++mode)
             {
                 CConfig::SetSmartBufferMode(mode);
-                Assert::AreEqual(mode<0 || mode>3 ? 32u : (8u<<mode),unsigned(CConfig::SmartBufferLimit()));
+                Assert::AreEqual(mode<0 || mode>3 ? standard : (8u<<mode),unsigned(CConfig::SmartBufferLimit()));
             }
             CConfig::SetSmartBufferMode(previous);
             int original = CConfig::GetPreselectCandidate();
@@ -1316,6 +1317,141 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(correct>=91);
         }
 
+        // 他也讀ㄊㄨㄛ，的也讀ㄉㄧˋ。罕用讀音的詞不能取代常用讀音的詞，但是使用者的選擇優先。
+        TEST_METHOD(SmartPhoneticRareReadings)
+        {
+            const auto path = InstallerDirectory();
+            wchar_t dir[MAX_PATH] = {}, copy[MAX_PATH] = {};
+            Assert::IsTrue(GetTempPathW(MAX_PATH,dir) > 0 && GetTempFileNameW(dir,L"ime",0,copy) != 0);
+            struct Cleanup { const wchar_t* path; ~Cleanup() { DeleteFileW(path); } } cleanup{copy};
+            Assert::IsTrue(CopyFileW((path+L"lime.db").c_str(),copy,FALSE) != 0);
+            CPhoneticFile file(0);
+            Assert::IsTrue(!!file.CreateFile((path+L"bpmf-ext.cin").c_str(),GENERIC_READ,OPEN_EXISTING,FILE_SHARE_READ));
+            CTableDictionaryEngine engine(0x0404,&file,DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            Smart::Model model(copy);
+            Assert::IsTrue(bool(model));
+            auto add = [&](Smart::Buffer& buffer,const Smart::Text& code) {
+                CStringRange key;
+                key.Set(code.c_str(),code.size());
+                CDIMEArray<CCandidateListItem> items;
+                engine.CollectWord(&key,&items);
+                Smart::Unit unit;
+                unit.key = code;
+                for (UINT i=0; i<items.Count(); ++i)
+                {
+                    const auto& word = items.GetAt(i)->_ItemString;
+                    unit.words.emplace_back(word.Get(),word.GetLength());
+                    unit.readingScores.push_back(log10(file.ReadingShare(word.Get(),word.GetLength(),code.c_str(),code.size())));
+                }
+                Assert::IsFalse(unit.words.empty(),code.c_str());
+                Assert::IsTrue(model.beginRead());
+                Smart::Model::Read transaction{model};
+                unit.selected = Smart::revise(model,buffer,unit.words,unit.readingScores,code);
+                buffer.append(std::move(unit));
+            };
+            auto choose = [&](Smart::Buffer& buffer,const Smart::Text& word) {
+                Smart::options(buffer,model);
+                const auto item = std::find_if(buffer.menu.begin(),buffer.menu.end(),[&](const Smart::Option& o){return o.word==word;});
+                Assert::IsTrue(item!=buffer.menu.end(),word.c_str());
+                buffer.choose(unsigned(item-buffer.menu.begin()));
+            };
+            auto type = [&](const Smart::Text& first,const Smart::Text& second) {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                add(buffer,first);
+                add(buffer,second);
+                return buffer;
+            };
+            const struct { const wchar_t *first, *second, *word; } cases[] = {
+                {L"wji",L"2u4",L"拖地"}, {L"u4",L"j4",L"義務"}, {L"g4",L"m/4",L"適用"}, {L"g6",L"ru04",L"實踐"},
+                {L"w8",L"2k7",L"他的"}, {L"tj/6",L"fu/4",L"重慶"}, {L"up",L"m,4",L"音樂"}, {L"up6",L"c;6",L"銀行"},
+                {L"aj4",L"2u4",L"目的"}, {L"n4",L"2k7",L"似的"}};
+            for (const auto& item : cases)
+            {
+                Smart::Buffer buffer = type(item.first,item.second);
+                Assert::AreEqual(item.word,buffer.text().c_str());
+                Smart::options(buffer,model);
+                Assert::IsTrue(!buffer.menu.empty() && buffer.menu.front().word==item.word,item.word);
+            }
+            auto isDefault = [&] { return type(L"wji",L"2u4").text()==L"拖地"; };
+            // 使用者教過的雙詞。
+            Assert::IsTrue(model.learnChoices({},{{L"他",L"的"}}));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.clearLearning() && isDefault());
+            // 用常用讀音選過的詞或字，只影響這個讀音。
+            for (const auto& choice : {Smart::Text(L"他的"),Smart::Text(L"的")})
+            {
+                Smart::Buffer usual = type(L"w8",L"2k7");
+                choose(usual,choice);
+                Assert::IsTrue(model.learnChoices(Smart::corrections(usual),Smart::contextChoices(usual)));
+                Assert::AreEqual(1,model.lookup(L"",choice).uses);
+                Assert::AreEqual(L"他的",type(L"w8",L"2k7").text().c_str());
+                Assert::IsTrue(isDefault());
+                Assert::IsTrue(model.clearLearning());
+            }
+            // 用罕用讀音選過的詞。
+            {
+                Smart::Buffer rare = type(L"wji",L"2u4");
+                choose(rare,L"他的");
+                Assert::IsTrue(model.learnChoices(Smart::corrections(rare),Smart::contextChoices(rare)));
+                Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+                Assert::IsTrue(model.clearLearning() && isDefault());
+            }
+            // 在其他輸入法學過，而且詞庫沒有原始分數的詞。
+            Assert::IsTrue(model.learnChoices({L"託弟"}));
+            Assert::AreEqual(L"託弟",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.clearLearning() && isDefault());
+            // 「杷」在這裡是罕用讀音，但是讀音對照有「枇杷」。其他輸入法的學習紀錄仍然有效。
+            Assert::AreEqual(L"琵琶",type(L"qu6",L"q86").text().c_str());
+            Assert::IsTrue(model.learnChoices({L"枇杷"}));
+            Assert::AreEqual(L"枇杷",type(L"qu6",L"q86").text().c_str());
+            Assert::IsTrue(model.clearLearning());
+            // 教過的雙詞沒有扣分，不會被沒有教過的雙詞遮住。
+            {
+                auto text = [&] {
+                    Smart::Buffer buffer = type(L"5j/",L"eji6");
+                    add(buffer,L"m6");
+                    return buffer.text();
+                };
+                Assert::AreEqual(L"中國於",text().c_str());
+                Assert::IsTrue(model.learnChoices({},{{L"國",L"與"}}));
+                Assert::AreEqual(L"中國與",text().c_str());
+                Assert::IsTrue(model.clearLearning());
+            }
+            // 讀音對照中的詞有加分。匯入或學過的詞在清單中不會因此下降。
+            {
+                auto isFirst = [&] {
+                    Smart::Buffer buffer = type(L"aj3",L"u;6");
+                    Smart::options(buffer,model);
+                    return !buffer.menu.empty() && buffer.menu.front().word==L"母羊";
+                };
+                Assert::IsFalse(isFirst());
+                Assert::IsTrue(model.sync(L"母",{L"羊"}) && isFirst());
+                Assert::IsTrue(model.sync(L"母",{}) && !isFirst());
+                Assert::IsTrue(model.learnChoices({L"母羊"}) && isFirst());
+                Assert::IsTrue(model.clearLearning() && !isFirst());
+            }
+            // 自訂詞庫的詞。
+            Assert::IsTrue(model.sync(L"他",{L"的"}));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+            Assert::IsTrue(model.sync(L"他",{}) && isDefault());
+            // 使用者選定的字。
+            {
+                Smart::Buffer buffer;
+                buffer.phonetic = true;
+                add(buffer,L"wji");
+                choose(buffer,L"他");
+                add(buffer,L"2u4");
+                Assert::AreEqual(L"他的",buffer.text().c_str());
+            }
+            // 使用者加入的詞。
+            Smart::Buffer phrase = type(L"wji",L"2u4");
+            choose(phrase,L"他的");
+            Assert::IsTrue(phrase.mark(false) && model.addPhrase(phrase));
+            Assert::AreEqual(L"他的",type(L"wji",L"2u4").text().c_str());
+        }
+
         TEST_METHOD(SmartSelectionDatabase)
         {
             wchar_t source[MAX_PATH] = {}, dir[MAX_PATH] = {}, file[MAX_PATH] = {};
@@ -1458,8 +1594,9 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(model.addPhrase(marked));
             Assert::IsTrue(!marked.marked() && marked.units[0].locked && marked.units[1].locked);
             Assert::IsTrue(model.clearLearning());
-            Assert::AreEqual(1,model.lookup(L"@ru83 u3",L"甲乙").order);
-            for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/"})
+            // The mark of an added phrase is -1 in the Rust core and 1 in the C++ core. Both have the same effect.
+            Assert::AreEqual(1,std::abs(model.lookup(L"@ru83 u3",L"甲乙").order));
+            for (const std::wstring prefix : {L"#d/", L"#a/", L"#g/", L"#c/"})
             {
                 Smart::Buffer learned;
                 learned.append({{L"帶"}});
@@ -2072,6 +2209,115 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(restored && retained);
             Assert::IsTrue(stale==E_ABORT && preserved);
 #endif
+        }
+
+        // Another process locks the database for the last key. DIME reads one more time before it sends the text.
+        TEST_METHOD(SmartReadsAgainBeforeTheTextIsSent)
+        {
+            struct Host : RangeInput
+            {
+                std::wstring text;
+                unsigned shifts = 0;
+                // The error ends the commit after the text arrived, so the test can read the buffer.
+                STDMETHODIMP SetText(TfEditCookie, DWORD, const WCHAR* value, LONG length) override
+                {
+                    text.assign(value, length);
+                    return E_FAIL;
+                }
+                STDMETHODIMP Clone(ITfRange** range) override { ++shifts; return GetRange(range); }
+            } host;
+            wchar_t folder[MAX_PATH] = {};
+            GetTempPathW(MAX_PATH, folder);
+            const auto file = Smart::Text(folder) + L"DimeReadAgain-" + std::to_wstring(GetCurrentProcessId()) + L".db";
+            Assert::IsTrue(CopyFileW((InstallerDirectory() + L"lime.db").c_str(), file.c_str(), FALSE) != 0);
+            SetFileAttributesW(file.c_str(), FILE_ATTRIBUTE_NORMAL);
+            const BOOL convert = CConfig::GetDoHanConvert();
+            CConfig::SetDoHanConvert(FALSE);
+            std::wstring failures;
+            {
+                Smart::Sql api;
+                sqlite3* other = nullptr;
+                char path[MAX_PATH * 3] = {};
+                WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, path, sizeof(path), nullptr, nullptr);
+                Assert::AreEqual(SQLITE_OK, api.open_v2(path, &other, SQLITE_OPEN_READWRITE, nullptr));
+                const auto run = [&](const char* sql) { return api.exec(other, sql, nullptr, nullptr, nullptr) == SQLITE_OK; };
+                const auto check = [&](bool good, const wchar_t* name) { if (!good) failures += Smart::Text(name) + L"; "; };
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                ime->_pComposition = &host;
+                auto& buffer = ime->_smart;
+                const auto start = [&](bool locked) {
+                    buffer = {};
+                    host.text.clear();
+                    buffer.learningBlocked = true;
+                    buffer.model = std::make_shared<Smart::Model>(file);
+                    Smart::Unit first, second;
+                    first.words = { L"添", L"天" };
+                    first.key = L"#g/a";
+                    first.locked = locked;
+                    second.words = { L"器", L"氣" };
+                    second.key = L"#g/b";
+                    buffer.append(std::move(first));
+                    buffer.append(std::move(second));
+                    const bool lock = run("BEGIN EXCLUSIVE");
+                    Smart::reconsider(buffer);
+                    check(lock && buffer.unread && buffer.text() == L"添器", L"the read fails");
+                };
+                start(false);
+                check(run("COMMIT"), L"unlock");
+                ime->_CommitSmart(1, &host);
+                check(host.text == L"天氣" && !buffer.unread, L"the commit reads again");
+
+                // Without a failed read, the commit sends the visible text.
+                buffer.units[0].selected = 0;
+                ime->_CommitSmart(1, &host);
+                check(host.text == L"添氣", L"no more reads");
+
+                start(true);
+                check(run("COMMIT"), L"unlock");
+                ime->_CommitSmart(1, &host, L'！');
+                check(host.text.size() == 3 && host.text[0] == L'添' && host.text[2] == L'！', L"the choice of the user stays");
+
+                const auto commit = [&] {
+                    const ULONGLONG begin = GetTickCount64();
+                    ime->_CommitSmart(1, &host);
+                    const ULONGLONG time = GetTickCount64() - begin;
+                    Logger::WriteMessage((L"locked commit ms=" + std::to_wstring(time) + L"\n").c_str());
+                    return time;
+                };
+                // The replacement of the model can lock the database for longer than a key waits. The commit waits for
+                // the end of this lock, also after earlier failures.
+                start(false);
+                Smart::patience() = false;
+                bool unlocked = false;
+                std::thread other_process([&] { Sleep(1600); unlocked = run("COMMIT"); });
+                commit();
+                other_process.join();
+                check(unlocked && host.text == L"天氣" && !buffer.unread, L"the commit waits for the end of the lock");
+
+                // Another program keeps the lock. The commit has a limit, and the next commit has a shorter one.
+                start(false);
+                const ULONGLONG first = commit();
+                check(host.text == L"添器" && buffer.unread, L"the visible text stays");
+                check(first >= Smart::longestLastRead && first < 5000, (L"the first limit: " + std::to_wstring(first) + L" ms").c_str());
+                const ULONGLONG second = commit();
+                check(host.text == L"添器" && buffer.unread && second < 1200, (L"the second limit: " + std::to_wstring(second) + L" ms").c_str());
+                check(run("COMMIT"), L"unlock");
+                ime->_ReadAgain();
+                check(!buffer.unread && Smart::lastPatience(), L"a successful read restores the limit");
+                buffer.unread = true;
+                buffer.units[0].selected = buffer.units[1].selected = 0;
+
+                // The release of the first segment needs the visible text. A changed text stays open.
+                check(ime->_ShiftSmart(1, &host) == S_FALSE && !host.shifts && buffer.text() == L"天氣", L"no segment goes out");
+                ime->_pComposition = nullptr;
+                buffer = {};
+                api.close(other);
+            }
+            Smart::patience() = Smart::lastPatience() = true;
+            CConfig::SetDoHanConvert(convert);
+            DeleteFileW(file.c_str());
+            Assert::IsTrue(failures.empty(), failures.c_str());
         }
 
         TEST_METHOD(Issue129_SameKeyCommitRequiresEmptySelection)

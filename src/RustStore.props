@@ -18,9 +18,11 @@
     <RustTestDefine Condition="'$(MSBuildProjectName)'=='DIMETests'">LIME_UNIT_TESTING;</RustTestDefine>
     <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) -C opt-level=3</RustStoreOptions>
     <RustStoreOptions Condition="'$(Configuration)'=='Release' and '$(MSBuildProjectName)'=='DIME'">$(RustStoreOptions) -C target-feature=+crt-static</RustStoreOptions>
+    <!-- Error messages in Release contain a short path of the source file. -->
+    <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) --remap-path-prefix &quot;$(RustStoreSource)=lime-core/src/&quot;</RustStoreOptions>
   </PropertyGroup>
   <ItemGroup>
-    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(MSBuildThisFileFullPath)" />
+    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>

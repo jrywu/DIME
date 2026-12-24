@@ -43,6 +43,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <memory>
 #include <deque>
 #include <mutex>
+#include <atomic>
 
 namespace Smart
 {
@@ -89,6 +90,14 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+// 安裝目錄的初始詞庫。找不到安裝目錄時是空字串。
+inline Text installedDatabase()
+{
+    Text path = directory(L"ProgramW6432");
+    if (path.empty()) path = directory(L"ProgramFiles");
+    return path.empty() ? path : path + L"\\lime.db";
+}
+
 // 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
 // 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
 // 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
@@ -128,6 +137,8 @@ constexpr double learnedCharacterScore = -2.5;
 constexpr double learnedPhraseScore = -0.6;
 constexpr double addedPhraseScore = -1.5;
 constexpr double readingBonus = 0.75;
+// 比重（對數）比 1/3 小的讀音是罕用讀音。
+constexpr double rareReading = -0.478;
 
 struct Entry
 {
@@ -179,9 +190,7 @@ public:
         if (!api.available()) return;
         if (file.empty())
         {
-            seed = directory(L"ProgramW6432");
-            if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\lime.db";
+            seed = installedDatabase();
             if (readOnly) file = seed;
         }
         if (file.empty())
@@ -216,7 +225,11 @@ public:
             api.finalize(attach);
             if (attached)
             {
-                if (number("PRAGMA seed.user_version")==3 && execute("BEGIN IMMEDIATE") &&
+                // 105 是 DIME 和 LIME 共用的資料表版本。這時由 ngram_schema 記錄詞庫的版本。
+                const int supplied = number("PRAGMA seed.user_version");
+                if ((supplied==3 || (supplied==105 &&
+                        number("SELECT CAST(value AS INTEGER) FROM seed.metadata WHERE key='ngram_schema'")==3)) &&
+                    execute("BEGIN IMMEDIATE") &&
                     !execute("INSERT INTO main.ngram(context,word,basescore) "
                              "SELECT context,word,basescore FROM seed.ngram WHERE context LIKE '@%' OR context LIKE '~%' "
                              "ON CONFLICT(context,word) DO UPDATE SET basescore=excluded.basescore;"
@@ -294,6 +307,16 @@ public:
     }
     bool addPhrase(Buffer& buffer);
 private:
+    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
+    bool reserved(const Text& readingKey, const Text& word)
+    {
+        sqlite3_stmt* stmt = nullptr;
+        const bool ok = prepare("SELECT 1 FROM ngram WHERE context=? AND word=? AND customorder<0 "
+                                "AND customorder NOT IN (-1,-3)",&stmt) && bind(stmt,1,readingKey) && bind(stmt,2,word);
+        const int rc = ok ? api.step(stmt) : SQLITE_ERROR;
+        api.finalize(stmt);
+        return rc != SQLITE_DONE;
+    }
     bool storePhrase(const Text& readingKey, const Text& word, int)
     {
         sqlite3_stmt* stmt = nullptr;
@@ -320,8 +343,10 @@ public:
     bool beginRead()
     {
         if (!valid || !execute("BEGIN")) return false;
+        // BEGIN 不會鎖定資料庫。第一次讀取才會遇到其他程式的鎖定，失敗時結束交易，讓呼叫端再試一次。
         int current = number("PRAGMA data_version");
-        if (version != current || current < 0 || cache.size()>4096) cache.clear();
+        if (current < 0) { execute("ROLLBACK"); return false; }
+        if (version != current || cache.size()>4096) cache.clear();
         version = current;
         return true;
     }
@@ -453,6 +478,8 @@ inline bool Model::addPhrase(Buffer& buffer)
         readingKey += (readingKey.empty() ? L"@" : L" ") + unit.key;
         word += unit.value();
     }
+    // 保留較新版本的標記，不新增這個詞。
+    if (reserved(readingKey,word)) return false;
 #ifdef DIME_RUST_SESSION
     Session::Edit edit(buffer);
     if (edit.run(Session::Operation::LockPhrase)==Text::npos || !storePhrase(readingKey,word,buffer.dataGeneration)) return false;
@@ -499,6 +526,7 @@ struct Graph
         size_t start;
         size_t prior;
         bool linked;
+        bool personal = false; // 使用者匯入或學過的詞
     };
     struct Partial
     {
@@ -510,11 +538,14 @@ struct Graph
     struct Layer
     {
         std::map<Text,unsigned> choices;
+        std::vector<double> readings; // 各候選字這個讀音的比重（對數）。使用者選定的字沒有比重。
         std::vector<Path> paths;
         std::vector<Partial> longer;
         size_t best = 0;
         bool evidence = false;
-        std::map<Text,std::pair<double,size_t>> transitions;
+        struct Transition { double score; size_t prior; bool learned; };
+        std::map<Text,Transition> transitions;
+        std::map<Text,Transition> taught; // 只有使用者教過的雙詞
         bool ready = false;
         Text key;
         double fallback = 0;
@@ -525,12 +556,19 @@ struct Graph
     size_t skipped = 0;
     bool phonetic = false;
 
+    // 罕用讀音的扣分加倍。
+    static double deduction(double share) { return share < rareReading ? 2*share : share; }
+
+    // 沒有讀音的學習紀錄可能來自這個詞的其他讀音。詞庫有原始分數時，罕用讀音不採用這筆紀錄。
+    static void ignoreOtherReadings(Entry& e) { if (e.base > -100 && !e.order) e.uses = 0; }
+
     // 沒有雙詞紀錄時，沿用前一層的最高分。只快取詞庫中實際出現的轉移。
+    // share 是詞的扣分，reading 是雙詞的扣分。使用者教過的雙詞不扣分。
     template<class Dictionary>
-    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e)
+    void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e, double share = 0, double reading = 0)
     {
-        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score();
-        Path path{word,base,start,0,false};
+        const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score() + share;
+        Path path{word,base,start,0,false,e.order || e.uses};
         if (start)
         {
             auto& prev = layers[start-1];
@@ -543,9 +581,13 @@ struct Graph
                     auto transition = [&](const wchar_t* next, const Entry& pair) {
                         if (*next == L'@' && !pair.uses) return;
                         double score = node.score + (pair.uses ? learnedPairScore / pair.uses : pair.score());
-                        auto item = prev.transitions.emplace(next,std::make_pair(score,i));
-                        if (!item.second && score > item.first->second.first)
-                            item.first->second = {score,i};
+                        auto keep = [&](std::map<Text,Layer::Transition>& pairs) {
+                            auto item = pairs.emplace(next,Layer::Transition{score,i,pair.uses != 0});
+                            if (!item.second && score > item.first->second.score)
+                                item.first->second = {score,i,pair.uses != 0};
+                        };
+                        keep(prev.transitions);
+                        if (pair.uses) keep(prev.taught);
                     };
                     model.scan(node.word,L"",[&](const wchar_t* next, const Entry& pair) {
                         if (pair.base > -100) mass += pow(10.0,pair.base);
@@ -574,11 +616,19 @@ struct Graph
             if (hit != prev.transitions.end())
             {
                 out.evidence = true;
-                const double best = findHighestScorePair(path.score,hit->second.first,0.0);
+                Layer::Transition pair = hit->second;
+                if (!pair.learned && reading < 0)
+                {
+                    // 扣分後，教過的雙詞可能比較好。
+                    pair.score += reading;
+                    auto taught = prev.taught.find(word);
+                    if (taught != prev.taught.end() && taught->second.score > pair.score) pair = taught->second;
+                }
+                const double best = findHighestScorePair(path.score,pair.score,0.0);
                 if (best > path.score)
                 {
                     path.score = best;
-                    path.prior = hit->second.second;
+                    path.prior = pair.prior;
                     path.linked = true;
                 }
             }
@@ -594,6 +644,7 @@ struct Graph
     {
         Layer out;
         out.key = key;
+        if (!locked) out.readings = readingScores;
         const size_t end = layers.size();
         for (unsigned i = 0; i < words.size(); ++i)
         {
@@ -601,20 +652,43 @@ struct Graph
             if ((locked && i != selected) || c.empty() || tail(c,1) != c) continue;
             if (!out.choices.emplace(c,i).second) continue;
             Entry single = model.lookup(L"",c);
-            if (!locked && i < readingScores.size() && single.base > -100 && !single.uses && !single.order)
-                single.base += readingScores[i];
-            add(model,out,end,c,single);
+            const double share = i < out.readings.size() ? out.readings[i] : 0;
+            if (share < rareReading) ignoreOtherReadings(single);
+            const bool known = single.base > -100 && !single.uses && !single.order;
+            add(model,out,end,c,single,known ? share : 0,known ? deduction(share) : 0);
         }
         if (out.paths.empty()) return false;
+        std::map<std::pair<size_t,Text>,Entry> ignored; // 沒有採用學習紀錄的詞
         if (end)
         {
             // 先比對前兩個字，再逐字延伸仍可能符合的詞，避免列舉所有同音字組合。
-            auto match = [&](const Text& word, const Entry& e, size_t start, size_t offset) {
+            auto match = [&](const Text& word, Entry e, size_t start, size_t offset) {
                 if (offset >= word.size()) return;
                 const size_t width = IS_HIGH_SURROGATE(word[offset]) ? 2 : 1;
                 if (!out.choices.count(word.substr(offset,width))) return;
                 offset += width;
-                if (offset == word.size()) add(model,out,start,word,e);
+                if (offset == word.size())
+                {
+                    // 沒有前文的詞沒有讀音資料，所以加上各字的扣分。學過或匯入的詞不扣分。
+                    double reading = 0;
+                    const Entry original = e;
+                    if (!e.order)
+                        for (size_t j = start, at = 0; j <= end; ++j)
+                        {
+                            const Layer& layer = j==end ? out : layers[j];
+                            const size_t size = IS_HIGH_SURROGATE(word[at]) ? 2 : 1;
+                            const unsigned choice = layer.choices.at(word.substr(at,size));
+                            if (choice < layer.readings.size())
+                            {
+                                reading += deduction(layer.readings[choice]);
+                                if (layer.readings[choice] < rareReading) ignoreOtherReadings(e);
+                            }
+                            at += size;
+                        }
+                    if (e.uses) reading = 0;
+                    else if (original.uses) ignored.emplace(std::make_pair(start,word),original);
+                    add(model,out,start,word,e,reading,reading);
+                }
                 else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
             };
             if (!phonetic || !layers.back().key.empty() || end <= fixed)
@@ -648,9 +722,13 @@ struct Graph
                         offset += width;
                     }
                     if (offset != word.size()) return;
+                    // 讀音對照有這個詞，所以沒有讀音的學習紀錄也適用於這個讀音。
+                    const auto known = ignored.find({start,word});
+                    if (known != ignored.end()) add(model,out,start,word,known->second);
                     if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
                     else if (e.order) e.base = addedPhraseScore;
                     else e.base += readingBonus;
+                    e.order = 0; // 這個分數已經包含使用者的選擇。
                     add(model,out,start,word,e);
                 });
             }
@@ -776,6 +854,8 @@ inline void options(Buffer& buffer, Model& model)
     Graph graph;
     if (model) graph.build(model,copy);
     std::set<Text> seen;
+    // 讀音對照中的詞有加分。使用者的詞在清單中加相同的分數，所以不會因此下降。
+    auto listScore = [&](const Graph::Path& path) { return path.score + (buffer.phonetic && path.personal ? readingBonus : 0); };
     if (buffer.cursor >= graph.skipped)
     {
         size_t pos = graph.fixed + buffer.cursor - graph.skipped;
@@ -783,9 +863,17 @@ inline void options(Buffer& buffer, Model& model)
         {
             for (const auto& path : graph.layers[end].paths)
             {
-                if (path.start < graph.fixed || path.start > pos || path.start == end ||
-                    !seen.insert(path.word).second) continue;
-                Option item{path.word,graph.skipped+path.start-graph.fixed,{},path.score};
+                if (path.start < graph.fixed || path.start > pos || path.start == end) continue;
+                const size_t start = graph.skipped+path.start-graph.fixed;
+                if (!seen.insert(path.word).second)
+                {
+                    // 同一個詞可能另有讀音資料，清單採用較高的分數。
+                    if (buffer.phonetic)
+                        for (auto& item : buffer.menu)
+                            if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,listScore(path));
+                    continue;
+                }
+                Option item{path.word,start,{},listScore(path)};
                 size_t offset = 0;
                 for (size_t i = path.start; i <= end; ++i)
                 {
@@ -831,28 +919,77 @@ inline size_t firstSegment(const Buffer& buffer)
 
 #endif
 
-// 開始讀取，並記住這次組字使用的資料世代。確認選字後，學習紀錄只能寫入相同世代的詞庫。
-inline bool beginRead(Buffer& buffer, Model& model)
+// 更新語言模型時，磁碟忙碌會使詞庫短暫無法讀取。沒有詞庫時，候選字只能依碼表順序排列，所以多等一下。
+// SQLite 每次嘗試的上限是 30 毫秒，但 Windows 的計時精度會使實際時間更長。
+// 等滿 longestRead 後，在下次讀取成功前，每次讀取只嘗試一次。
+constexpr ULONGLONG longestRead = 250;
+// 送出文字以前的最後一次讀取可以等更久。更新詞庫時，量到的鎖定最長約 1.5 秒。
+// 視窗停止處理訊息 5 秒後，Windows 才會顯示沒有回應。
+constexpr ULONGLONG longestLastRead = 3000;
+inline std::atomic<bool>& patience() { static std::atomic<bool> value{true}; return value; }
+// 最後一次讀取也等滿時間後，資料庫可能被其他程式長時間鎖定。在下次讀取成功前，最後一次讀取改用 longestRead。
+inline std::atomic<bool>& lastPatience() { static std::atomic<bool> value{true}; return value; }
+// deadline 是最後一次讀取的期限，以 GetTickCount64 表示。先前的讀取失敗不會縮短這個期限。
+template<class Read> bool retryRead(Model& model, Read read, ULONGLONG deadline = 0)
 {
-    if (!model.beginRead()) return false;
+    auto& patient = patience();
+    const ULONGLONG start = GetTickCount64();
+    while (!read())
+    {
+        if (!model || (!deadline && !patient)) return false;
+        if (GetTickCount64() >= (deadline ? deadline : start + longestRead)) { patient = false; return false; }
+        Sleep(1);
+    }
+    patient = true;
+    lastPatience() = true;
+    return true;
+}
+
+// 個人詞庫的檔案存在。沙箱使用安裝目錄的詞庫。
+inline bool databaseExists()
+{
+    bool legacy = false;
+    const Text dir = directory(L"LOCALAPPDATA");
+    const Text file = inAppContainer() ? installedDatabase() : dir.empty() ? dir : profileDatabase(dir,legacy);
+    return !file.empty() && GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+// 每次組字都會開啟詞庫。詞庫鎖定時無法開啟，所以最後一次讀取在期限以前重新開啟。
+inline bool openModel(std::shared_ptr<Model>& model, ULONGLONG deadline = 0)
+{
+    while (!model || !*model)
+    {
+        model = std::make_shared<Model>();
+        if (*model) break;
+        if (GetTickCount64() >= deadline || !databaseExists()) return false;
+        Sleep(1);
+    }
+    return true;
+}
+
+// 開始讀取，並記住這次組字使用的資料世代。確認選字後，學習紀錄只能寫入相同世代的詞庫。
+inline bool beginRead(Buffer& buffer, Model& model, ULONGLONG deadline = 0)
+{
+    if (!retryRead(model,[&] { return model.beginRead(); },deadline)) return false;
     if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
     return true;
 }
 
-inline void reconsider(Buffer& buffer)
+inline void reconsider(Buffer& buffer, ULONGLONG deadline = 0)
 {
     if (buffer.empty()) return;
+    buffer.unread = true;
     try
     {
-        if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
+        openModel(buffer.model,deadline);
         auto& model = *buffer.model;
 #ifdef DIME_RUST_SESSION
         auto graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get())) return;
+        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; },deadline)) return;
         if (buffer.dataGeneration < 0) buffer.dataGeneration = model.generation();
 #else
-        if (!beginRead(buffer,model)) return;
+        if (!beginRead(buffer,model,deadline)) return;
         Model::Read readScope{model};
         auto graph = std::make_shared<Graph>();
         graph->build(model,buffer);
@@ -860,6 +997,7 @@ inline void reconsider(Buffer& buffer)
 #endif
         graph->apply(buffer);
         buffer.graph = std::move(graph);
+        buffer.unread = false;
     }
     catch (...) { buffer.graph.reset(); }
 }
@@ -869,6 +1007,7 @@ inline void reconsider(Buffer& buffer)
 inline void rescore(Buffer& buffer)
 {
     if (buffer.empty()) return;
+    buffer.unread = true;
     try
     {
         if (!buffer.model || !*buffer.model) buffer.model = std::make_shared<Model>();
@@ -876,17 +1015,19 @@ inline void rescore(Buffer& buffer)
         if (!graph || graph.use_count() != 1 ||
             graph->skipped + graph->count - graph->fixed + 1 != buffer.units.size()) graph = std::make_shared<Graph>();
         Bridge::Input input(buffer);
-        if (!lime_session_recalculate(graph->handle,Bridge::source(*buffer.model),input.borrow(buffer),graph.get())) return;
+        auto& model = *buffer.model;
+        if (!retryRead(model,[&] { return lime_session_recalculate(graph->handle,Bridge::source(model),input.borrow(buffer),graph.get()) != 0; })) return;
         if (buffer.dataGeneration < 0) buffer.dataGeneration = buffer.model->generation();
         graph->apply(buffer);
         buffer.graph = std::move(graph);
+        buffer.unread = false;
     }
     catch (...) { buffer.graph.reset(); }
 }
 #endif
 
 template<class List>
-bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
+bool syncPhrases(Model& model, const Text& head, const List& items, bool custom, ULONGLONG deadline = 0)
 {
     Words words;
     std::set<Text> seen;
@@ -900,7 +1041,7 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom)
                 if (seen.insert(suffix).second) words.push_back(suffix);
             }
         }
-    return model.sync(head,words);
+    return retryRead(model,[&] { return model.sync(head,words); },deadline);
 }
 
 #ifndef DIME_RUST_SELECTION
@@ -1068,6 +1209,26 @@ struct LearningQueue
     }
 };
 
+// 還原資料時，詞庫可能暫時無法開啟或寫入。這個函式在背景執行，稍後再試，不影響按鍵。
+// 資料世代改變時，紀錄屬於還原前的詞庫，因此不再寫入。
+inline bool store(const Pending& job, DWORD longest = 1600)
+{
+    for (DWORD wait = 50;; wait *= 2)
+    {
+        {
+            Model model;
+            if (model.learnChoices(job.words,job.pairs,job.generation)) return true;
+            if (job.generation >= 0 && model.beginRead())
+            {
+                Model::Read scope{model};
+                if (model.generation() != job.generation) return false;
+            }
+        }
+        if (wait > longest) return false;
+        Sleep(wait);
+    }
+}
+
 inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 {
     FreeLibraryWhenCallbackReturns(instance,static_cast<HMODULE>(data));
@@ -1075,7 +1236,8 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
     std::lock_guard<std::mutex> order(queue.run);
     const auto job = queue.take();
     if (!job) return;
-    try { Model model; model.learnChoices(job->words,job->pairs,job->generation); }
+    CallbackMayRunLong(instance);
+    try { store(*job); }
     catch (...) {}
 }
 
@@ -1096,4 +1258,66 @@ inline void remember(Words words, Pairs pairs, int generation)
     queue.take(added);
     FreeLibrary(module);
 }
+
+#ifdef DIME_RUST_STORE
+// 在個人詞庫加入 DIME 和 LIME 共用的資料表。每個程序對同一個詞庫只試一次。
+// 失敗時詞庫不變，仍可使用，由下一個啟用 DIME 的程序再試。
+struct Upgrade
+{
+    std::mutex guard;
+    std::set<Text> tried;
+    int running = 0;
+    int result = -1; // 最近一次的結果。0 是失敗，1 是不需要升級，2 是升級完成。
+#ifdef DIME_UNIT_TESTING
+    bool enabled = false; // 只有升級的測試會啟用。
+#else
+    static constexpr bool enabled = true;
+#endif
+    static Upgrade& get() { static Upgrade upgrade; return upgrade; }
+};
+
+struct UpgradeJob
+{
+    HMODULE module = nullptr;
+    Text file, seed;
+};
+
+inline void CALLBACK upgrade(PTP_CALLBACK_INSTANCE instance, void* data)
+{
+    const std::unique_ptr<UpgradeJob> job(static_cast<UpgradeJob*>(data));
+    FreeLibraryWhenCallbackReturns(instance,job->module);
+    CallbackMayRunLong(instance);
+    const int result = LimeStore::lime_model_upgrade({job->file.data(),job->file.size()},{job->seed.data(),job->seed.size()});
+    auto& state = Upgrade::get();
+    std::lock_guard<std::mutex> lock(state.guard);
+    state.result = result;
+    --state.running;
+}
+
+// 啟用輸入法時呼叫。升級在背景執行，按鍵不等候它。
+inline void upgradeDatabase()
+{
+    auto& state = Upgrade::get();
+    if (!state.enabled || inAppContainer()) return;
+    try
+    {
+        const Text folder = directory(L"LOCALAPPDATA");
+        bool legacy = false;
+        if (folder.empty()) return;
+        std::unique_ptr<UpgradeJob> job(new UpgradeJob);
+        job->file = profileDatabase(folder,legacy);
+        job->seed = installedDatabase();
+        // Phrase.db 改名前不佔用檔案。還沒有個人詞庫時，DIME 會複製已有這些資料表的初始詞庫。
+        if (legacy || job->seed.empty() || GetFileAttributesW(job->file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+        std::lock_guard<std::mutex> lock(state.guard);
+        if (!state.tried.insert(job->file).second) return;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&upgrade),&job->module)) return;
+        ++state.running;
+        if (TrySubmitThreadpoolCallback(upgrade,job.get(),nullptr)) { job.release(); return; }
+        --state.running;
+        FreeLibrary(job->module);
+    }
+    catch (...) {}
+}
+#endif
 }

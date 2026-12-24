@@ -56,7 +56,7 @@
     <MajorUpgrade Schedule="afterInstallInitialize"
                   AllowDowngrades="yes" />
 
-    <MediaTemplate EmbedCab="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- Suppress file-in-use dialogs (same reason as DIME-64bit.wxs) -->
     <Property Id="MsiRestartManagerControl" Value="Disable" />
@@ -154,6 +154,14 @@
     <CustomAction Id="RenamePhoneticProfile"
                   BinaryRef="BinDIMEInstallerCA"
                   DllEntry="RenamePhoneticProfile"
+                  Execute="commit"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <!-- An upgrade skips the registration, so this action adds the profile that an earlier DIME does not have. -->
+    <CustomAction Id="AddCangjieProfile"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="AddCangjieProfile"
                   Execute="commit"
                   Return="ignore"
                   Impersonate="no" />
@@ -322,7 +330,7 @@
 
       <!-- Register DLL after InstallFiles.
            Skip on upgrade/downgrade (WIX_UPGRADE_DETECTED set for both directions):
-           升級時保留既有的 TSF 設定。RenamePhoneticProfile 只更新舊版注音名稱。
+           升級時保留既有的 TSF 設定。RenamePhoneticProfile 只更新舊版注音名稱，AddCangjieProfile 只新增缺少的倉頡。
            Repair (same-version reinstall) is NOT an upgrade so WIX_UPGRADE_DETECTED
            is not set and register CAs run, self-healing any broken registry state. -->
       <Custom Action="RollbackRegisterX86Dll" After="InstallFiles"
@@ -331,6 +339,8 @@
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
 
       <Custom Action="RenamePhoneticProfile" Before="CleanupDimeDllBakInstall"
+              Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
+      <Custom Action="AddCangjieProfile" Before="CleanupDimeDllBakInstall"
               Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />
 
       <!-- Install, upgrade and repair.  Not on uninstall: user data stays as it is. -->
@@ -414,6 +424,12 @@
         <Component Id="CmpPhraseLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
         </Component>
+        <Component Id="CmpGplLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\GPL-3.0.txt" KeyPath="yes" />
+        </Component>
+        <Component Id="CmpOpenCcLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
+        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
@@ -495,6 +511,8 @@
       <ComponentRef Id="CmpLimeDb" />
       <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
+      <ComponentRef Id="CmpGplLicense" />
+      <ComponentRef Id="CmpOpenCcLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

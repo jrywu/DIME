@@ -389,7 +389,7 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 			_pCustomTableDictionaryEngine[(UINT)Global::imeMode]->CollectWordForWildcard(&wildcardSearch, pCandidateList);
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
         const UINT firstMain = pCandidateList->Count();
-		pMainEngine->CollectWordForWildcard(&wildcardSearch, pCandidateList);
+		pMainEngine->CollectWordForWildcard(&wildcardSearch, pCandidateList, nullptr, isFindWildcard);
         if (!isFindWildcard && Global::imeMode == IME_MODE::IME_MODE_DAYI)
             pMainEngine->AppendDayiShortcuts(_keystrokeBuffer, pCandidateList, firstMain);
 		//search custom table without priority
@@ -454,7 +454,9 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 	{
 
 		//Prepare for sorting candidate list with TC frequency table
-		if (_isWildCardWordFreqSort && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
+		// 內建的倉頡碼表已有常用順序。
+		const bool sortByFrequency = _isWildCardWordFreqSort && !(pMainEngine && pMainEngine->IsCangjieTable());
+		if (sortByFrequency && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
 
 		//Phonetic anytone
 		BOOL phoneticAnyTone = FALSE;
@@ -482,14 +484,14 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		//Search Main table
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
 		if (Global::imeMode != IME_MODE::IME_MODE_ARRAY || (Global::imeMode == IME_MODE::IME_MODE_ARRAY && !isArrayPhraseEnding))
-			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList, _pTCFreqTableDictionaryEngine);
+			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList, _pTCFreqTableDictionaryEngine, true);
 		else if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5
 				&& _pArrayPhraseTableDictionaryEngine && isArrayPhraseEnding)
 			_pArrayPhraseTableDictionaryEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 
 		//Sort candidate list with TC frequency table
 		if (pMainEngine &&
-			_isWildCardWordFreqSort && _pTCFreqTableDictionaryEngine && !isArrayPhraseEnding)
+			sortByFrequency && _pTCFreqTableDictionaryEngine && !isArrayPhraseEnding)
 			pMainEngine->SortListItemByWordFrequency(pCandidateList);
 		
 
@@ -869,6 +871,11 @@ IME_MODE CCompositionProcessorEngine::GetImeModeFromGuidProfile(REFGUID guidLang
 	{
 		debugPrint(L"CCompositionProcessorEngine::GetImeModeFromGuidProfile() : Generic Mode");
 		imeMode = IME_MODE::IME_MODE_GENERIC;
+	}
+	else if (guidLanguageProfile == Global::DIMECangjieGuidProfile)
+	{
+		debugPrint(L"CCompositionProcessorEngine::GetImeModeFromGuidProfile() : Cangjie Mode");
+		imeMode = IME_MODE::IME_MODE_CANGJIE;
 	}
 
 	return imeMode;

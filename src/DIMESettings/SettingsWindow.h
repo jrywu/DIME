@@ -48,7 +48,7 @@ public:
         ThemeColors theme;
 
         // Sidebar state
-        int selectedModeIndex;    // 0-3 = IME mode, 5 = 載入碼表
+        int selectedModeIndex;    // 0-4 = IME mode, 6 = 載入碼表
         int hoverSidebarIndex;    // -1 = none
 
         // Navigation

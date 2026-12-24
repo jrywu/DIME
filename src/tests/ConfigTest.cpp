@@ -40,6 +40,9 @@ namespace DIMEUnitTests
             case IME_MODE::IME_MODE_PHONETIC:
                 configPath += L"PhoneConfig.ini";  // NOTE: PhoneConfig not PhoneticConfig!
                 break;
+            case IME_MODE::IME_MODE_CANGJIE:
+                configPath += L"CangjieConfig.ini";
+                break;
             case IME_MODE::IME_MODE_GENERIC:
                 configPath += L"GenericConfig.ini";
                 break;
@@ -129,6 +132,7 @@ namespace DIMEUnitTests
             DeleteConfigFile(IME_MODE::IME_MODE_ARRAY);
             DeleteConfigFile(IME_MODE::IME_MODE_DAYI);
             DeleteConfigFile(IME_MODE::IME_MODE_PHONETIC);
+            DeleteConfigFile(IME_MODE::IME_MODE_CANGJIE);
             DeleteConfigFile(IME_MODE::IME_MODE_GENERIC);
 
             // IMPORTANT: Force mode to DAYI first, then to ARRAY
@@ -155,6 +159,7 @@ namespace DIMEUnitTests
             DeleteConfigFile(IME_MODE::IME_MODE_ARRAY);
             DeleteConfigFile(IME_MODE::IME_MODE_DAYI);
             DeleteConfigFile(IME_MODE::IME_MODE_PHONETIC);
+            DeleteConfigFile(IME_MODE::IME_MODE_CANGJIE);
             DeleteConfigFile(IME_MODE::IME_MODE_GENERIC);
 
             // Reset to ARRAY mode but force update by switching first
@@ -165,7 +170,7 @@ namespace DIMEUnitTests
         TEST_METHOD(HorizontalCandidate_DefaultAndPersistence)
         {
             const auto mode = IME_MODE::IME_MODE_ARRAY;
-            for (auto input : { mode, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC })
+            for (auto input : { mode, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC, IME_MODE::IME_MODE_CANGJIE })
             {
                 CConfig::SetHorizontalCandidate(FALSE);
                 CConfig::SetIMEModeDefaults(input);
@@ -179,6 +184,54 @@ namespace DIMEUnitTests
             Assert::IsFalse(CConfig::GetHorizontalCandidate());
             CConfig::ResetAllDefaults(mode);
             Assert::IsTrue(CConfig::GetHorizontalCandidate());
+        }
+
+        // Each input method has its own default. A length in the settings file stays, also the old default of 32.
+        TEST_METHOD(SmartBufferLength_DefaultAndSavedValue)
+        {
+            const std::pair<IME_MODE, size_t> defaults[] = {
+                { IME_MODE::IME_MODE_DAYI, 8 }, { IME_MODE::IME_MODE_ARRAY, 8 }, { IME_MODE::IME_MODE_CANGJIE, 8 },
+                { IME_MODE::IME_MODE_GENERIC, 8 }, { IME_MODE::IME_MODE_PHONETIC, 16 } };
+            for (const auto& [mode, length] : defaults)
+            {
+                CConfig::SetIMEMode(mode);
+                const auto read = [mode = mode] {
+                    CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                    CConfig::LoadConfig(mode);
+                    return CConfig::SmartBufferLimit();
+                };
+
+                // A new user has no file. DIME writes a file with the default.
+                DeleteConfigFile(mode);
+                CConfig::SetSmartBufferMode(3);
+                Assert::AreEqual(length, read(), L"No file");
+                CConfig::SetSmartBufferMode(3);
+                Assert::AreEqual(length, read(), L"The new file");
+
+                for (int saved = 0; saved <= 3; ++saved)
+                {
+                    CConfig::SetSmartBufferMode(saved);
+                    CConfig::WriteConfig(mode, FALSE);
+                    CConfig::SetSmartBufferMode(saved ? 0 : 3);
+                    Assert::AreEqual(size_t(8) << saved, read(), L"The saved length");
+                }
+
+                // 行列 40 has the same setting as 行列 30.
+                for (const wchar_t* line : { L"MaxCodes = 4\n", L"ArrayScope = 4\n", L"SmartBufferMode = 9\n", L"SmartBufferMode = 12\n" })
+                {
+                    FILE* file = nullptr;
+                    _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"w, ccs=UTF-16LE");
+                    Assert::IsNotNull(file);
+                    fwprintf_s(file, L"[Config]\n%s", line);
+                    fclose(file);
+                    CConfig::SetSmartBufferMode(3);
+                    Assert::AreEqual(length, read(), line);
+                }
+
+                CConfig::SetSmartBufferMode(3);
+                CConfig::ResetAllDefaults(mode);
+                Assert::AreEqual(length, CConfig::SmartBufferLimit(), L"The reset button");
+            }
         }
 
         TEST_METHOD(Issue128_129_Settings)
@@ -222,7 +275,7 @@ namespace DIMEUnitTests
             Assert::IsTrue(CConfig::GetFullCodeAutoCommit());
             Assert::IsTrue(CConfig::FullCodeMode(generic));
             // 這項設定只適用於自建輸入法。
-            for (auto mode : { array, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC })
+            for (auto mode : { array, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE })
                 Assert::IsFalse(CConfig::FullCodeMode(mode));
 
             // 其他輸入法的設定檔沒有這個鍵值。讀取沒有鍵值的設定檔後，設定為關閉。
@@ -274,16 +327,17 @@ namespace DIMEUnitTests
         {
             using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;
             const IME_MODE modes[] = { IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI,
-                                       IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC };
+                                       IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC,
+                                       IME_MODE::IME_MODE_CANGJIE };
             const Mode choices[] = { Mode::ALWAYS_SHIFTED, Mode::CAPS_OFF_SHIFTED,
-                                     Mode::CAPS_OFF_BASE, Mode::ALWAYS_SHIFTED };
-            for (int i = 0; i < 4; ++i)
+                                     Mode::CAPS_OFF_BASE, Mode::ALWAYS_SHIFTED, Mode::CAPS_OFF_SHIFTED };
+            for (int i = 0; i < 5; ++i)
             {
                 CConfig::SetIMEMode(modes[i]);
                 CConfig::SetShiftEnglishPunctuationMode(choices[i]);
                 CConfig::WriteConfig(modes[i], FALSE);
             }
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
             {
                 CConfig::SetShiftEnglishPunctuationMode(Mode::CAPS_OFF_BASE);
                 CConfig::LoadConfig(modes[i]);
@@ -893,6 +947,16 @@ namespace DIMEUnitTests
             Assert::AreEqual(4, (int)CConfig::GetMaxCodes(), L"GENERIC mode default: MaxCodes should be 4");
         }
 
+        TEST_METHOD(LoadConfig_CangjieMode_SetsCorrectDefaults)
+        {
+            DeleteConfigFile(IME_MODE::IME_MODE_CANGJIE);
+            CConfig::SetIMEMode(IME_MODE::IME_MODE_CANGJIE);
+            CConfig::LoadConfig(IME_MODE::IME_MODE_CANGJIE);
+            Assert::IsFalse(CConfig::GetAutoCompose());
+            Assert::AreEqual(5, (int)CConfig::GetMaxCodes(), L"A 倉頡 code has five keys at most");
+            Assert::IsFalse(CConfig::GetBig5Filter(), L"The default is the full character set");
+        }
+
         // ===== UT-01-07: Font Configuration Tests =====
 
         TEST_METHOD(SetDefaultTextFont_ValidConfiguration)
@@ -1063,7 +1127,8 @@ namespace DIMEUnitTests
                 { IME_MODE::IME_MODE_ARRAY, L"ArrayConfig.ini" },
                 { IME_MODE::IME_MODE_DAYI, L"DayiConfig.ini" },
                 { IME_MODE::IME_MODE_PHONETIC, L"PhoneConfig.ini" },
-                { IME_MODE::IME_MODE_GENERIC, L"GenericConfig.ini" }
+                { IME_MODE::IME_MODE_GENERIC, L"GenericConfig.ini" },
+                { IME_MODE::IME_MODE_CANGJIE, L"CangjieConfig.ini" }
             };
 
             for (const auto& test : modes)

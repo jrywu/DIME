@@ -1,23 +1,36 @@
-﻿# Tests two custom actions of the installer without an installation.
+﻿# Tests custom actions of the installer without an installation.
+#   Log: the actions write their lines to the log of Windows Installer, and they open no other file for it.
+#   DeleteDirectoryRecursive: it deletes a link in the folder, and the target of the link keeps its files.
 #   EarlyRenameForValidate: no thread runs after Windows Installer unloads the DLL.
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
+#   CleanupDimeDllBak: an installation keeps its new files at the next restart, also if an earlier removal could not delete
+#     a file with the same name. A removal keeps the entries of the files that Windows must delete.
+#   ConfirmAndRemoveNsisInstall and CleanupDimeDllBak: no usable uninstaller of the old version stays. A small NSIS
+#     program stands for the old version. This part needs NSIS. Without NSIS, the test skips it.
 #
 # Use: pwsh -NoProfile -File scripts\test_installer_actions.ps1 -Msi <DIME-64bit.msi>
 #   -Msi     A DIME package. The test reads a copy of it, because the first action needs an MSI session.
 #   -Source  The source file of the custom actions. Use it to test another version.
+#   -MakeNsis  The compiler of NSIS.
 #
 # The test compiles the source file in a folder in %TEMP% and removes the folder.
-# The test replaces the registry functions, the system and program folders, the log file, and the deletion at restart.
+# The NSIS program uses temporary keys in HKEY_CURRENT_USER, one for each registry view. The list of the files that
+# Windows changes at the next restart is in a third temporary key. The test removes these keys.
+# The test replaces the registry functions, the system and program folders, and the deletion at restart.
 # It refuses each change of a file outside its folder, so it cannot change an installed DIME.
 param(
     [Parameter(Mandatory)][string]$Msi,
-    [string]$Source = (Join-Path $PSScriptRoot '..\installer\wix\DIMEInstallerCA\DIMEInstallerCA.cpp')
+    [string]$Source = (Join-Path $PSScriptRoot '..\installer\wix\DIMEInstallerCA\DIMEInstallerCA.cpp'),
+    [string]$MakeNsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
 )
 $ErrorActionPreference = 'Stop'
 $env:NoDefaultCurrentDirectoryInExePath = $null
 $include = (Resolve-Path (Join-Path $PSScriptRoot '..\installer\wix\DIMEInstallerCA')).Path
 $Source = (Resolve-Path $Source).Path
 $work = Join-Path $env:TEMP ('DimeActions-' + [guid]::NewGuid())
+$testKey = 'Software\' + (Split-Path $work -Leaf)
+$restartKey = "HKCU:\$testKey-restart"
+$keys = @{ 64 = "HKCU:\$testKey-64"; 32 = "HKCU:\$testKey-32" }
 New-Item -ItemType Directory $work | Out-Null
 try {
     Copy-Item $Msi "$work\package.msi"
@@ -37,7 +50,7 @@ static bool Inside(LPCWSTR path)
 }
 static BOOL WINAPI TestDelete(LPCWSTR path) { return Inside(path) && DeleteFileW(path); }
 static BOOL WINAPI TestRemove(LPCWSTR path) { return Inside(path) && RemoveDirectoryW(path); }
-static DWORD WINAPI TestVariable(LPCWSTR, LPWSTR value, DWORD size) { return GetEnvironmentVariableW(L"DIME_TEST_PROGRAMS", value, size); }
+static DWORD WINAPI TestVariable(LPCWSTR name, LPWSTR value, DWORD size) { return GetEnvironmentVariableW(wcsstr(name, L"(x86)") ? L"DIME_TEST_X86" : L"DIME_TEST_PROGRAMS", value, size); }
 static BOOL WINAPI TestMove(LPCWSTR from, LPCWSTR to, DWORD flags)
 {
     if (!Inside(from)) return FALSE;
@@ -50,23 +63,46 @@ static BOOL WINAPI TestMove(LPCWSTR from, LPCWSTR to, DWORD flags)
 }
 static HANDLE WINAPI TestCreate(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD how, DWORD flags, HANDLE like)
 {
-    return !Inside(name) ? INVALID_HANDLE_VALUE : CreateFileW(name, access, share, security, how, flags, like);
+    if (Inside(name)) return CreateFileW(name, access, share, security, how, flags, like);
+    static HANDLE outside = CreateFileW(L"outside.txt", FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    DWORD written;
+    WriteFile(outside, name, lstrlenW(name) * sizeof(wchar_t), &written, nullptr);
+    return INVALID_HANDLE_VALUE;
 }
-static LSTATUS WINAPI NoOpen(HKEY, LPCWSTR, DWORD, REGSAM, PHKEY) { return ERROR_FILE_NOT_FOUND; }
+static LSTATUS WINAPI TestOpen(HKEY, LPCWSTR path, DWORD, REGSAM access, PHKEY key)
+{
+    if (!wcsstr(path, L"Session Manager")) return ERROR_FILE_NOT_FOUND;
+    return RegOpenKeyExW(HKEY_CURRENT_USER, L"$($testKey -replace '\\', '\\')-restart", 0, access, key);
+}
 static LSTATUS WINAPI NoKey(HKEY, LPCWSTR, DWORD, LPWSTR, DWORD, REGSAM, const LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD) { return ERROR_ACCESS_DENIED; }
 static LSTATUS WINAPI NoDelete(HKEY, LPCWSTR) { return ERROR_FILE_NOT_FOUND; }
 static UINT WINAPI TestSystem(LPWSTR name, UINT) { lstrcpyW(name, L"system"); return 6; }
+// The entries of the old version are in the temporary keys.
+static LPCWSTR TestKey(bool narrow) { return narrow ? L"$($testKey -replace '\\', '\\')-32" : L"$($testKey -replace '\\', '\\')-64"; }
+static LSTATUS WINAPI TestValue(HKEY, LPCWSTR, LPCWSTR value, DWORD flags, LPDWORD type, PVOID data, LPDWORD size)
+{
+    return RegGetValueW(HKEY_CURRENT_USER, TestKey(flags & RRF_SUBKEY_WOW6432KEY), value, flags & ~(RRF_SUBKEY_WOW6464KEY | RRF_SUBKEY_WOW6432KEY), type, data, size);
+}
+static LSTATUS WINAPI TestDeleteKey(HKEY, LPCWSTR, REGSAM view, DWORD) { return RegDeleteKeyW(HKEY_CURRENT_USER, TestKey(view & KEY_WOW64_32KEY)); }
+static HRESULT WINAPI TestFolder(HWND, int, HANDLE, DWORD, LPWSTR path) { return GetEnvironmentVariableW(L"DIME_TEST_MENU", path, MAX_PATH) ? S_OK : E_FAIL; }
+// The limit of 2 minutes is 2 seconds here.
+static DWORD WINAPI TestWait(HANDLE process, DWORD time) { return WaitForSingleObject(process, time == 120000 ? 2000 : time); }
+#define RegGetValueW TestValue
+#define RegDeleteKeyExW TestDeleteKey
+#define SHGetFolderPathW TestFolder
+#define WaitForSingleObject TestWait
 #define MoveFileExW TestMove
 #define CreateFileW TestCreate
 #define DeleteFileW(path) TestDelete(path) // DeleteFile is also the name of a structure member.
 #define RemoveDirectoryW TestRemove
 #define GetEnvironmentVariableW TestVariable
-#define RegOpenKeyExW NoOpen
+#define RegOpenKeyExW TestOpen
 #define RegCreateKeyExW NoKey
 #define RegDeleteKeyW NoDelete
 #define GetSystemDirectoryW TestSystem
 #define GetSystemWow64DirectoryW TestSystem
 #include "$($Source -replace '\\', '/')"
+extern "C" __declspec(dllexport) void __stdcall DeleteFolder(LPCWSTR path) { DeleteDirectoryRecursive(path); }
 "@
     Set-Content "$work\driver.cpp" @'
 #include <windows.h>
@@ -85,9 +121,15 @@ int wmain(int, wchar_t** argv)
     SetUnhandledExceptionFilter(Crash);
     HMODULE actions = LoadLibraryW(L"actions.dll");
     if (!actions) return 10;
+    if (!wcscmp(argv[1], L"folder"))
+    {
+        reinterpret_cast<void (__stdcall*)(LPCWSTR)>(GetProcAddress(actions, "DeleteFolder"))(argv[2]);
+        return 0;
+    }
     if (!wcscmp(argv[1], L"thread"))
     {
         MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+        MsiEnableLogW(INSTALLLOGMODE_INFO, L"thread.log", 0);
         MSIHANDLE session = 0;
         wchar_t package[MAX_PATH];
         GetFullPathNameW(L"package.msi", MAX_PATH, package, nullptr);
@@ -104,6 +146,19 @@ int wmain(int, wchar_t** argv)
         Sleep(1500);
         MsiCloseHandle(session);
         return 0;
+    }
+    if (!wcscmp(argv[1], L"old") || !wcscmp(argv[1], L"end"))
+    {
+        MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+        MsiEnableLogW(INSTALLLOGMODE_INFO, wcscmp(argv[1], L"old") ? L"end.log" : L"old.log", 0);
+        MSIHANDLE session = 0;
+        wchar_t package[MAX_PATH];
+        GetFullPathNameW(L"package.msi", MAX_PATH, package, nullptr);
+        if (MsiOpenPackageExW(package, MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE, &session)) return 11;
+        const UINT result = reinterpret_cast<Action>(GetProcAddress(actions, wcscmp(argv[1], L"old") ? "CleanupDimeDllBak" : "ConfirmAndRemoveNsisInstall"))(session);
+        MsiCloseHandle(session);
+        MsiEnableLogW(0, nullptr, 0);
+        return int(result);
     }
     // The application uses this renamed DLL.
     if (!LoadLibraryExW(argv[2], nullptr, DONT_RESOLVE_DLL_REFERENCES)) return 13;
@@ -132,6 +187,17 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
     Check 'No thread runs after the DLL is unloaded' ($LASTEXITCODE -eq 0) ('exit 0x{0:X8} {1}' -f $LASTEXITCODE, $out)
     Check 'The action renames the DLL and keeps a copy' (@(Get-ChildItem "$work\files\amd64").Count -eq 2) ''
 
+    $lines = @(Get-Content "$work\thread.log" -ErrorAction SilentlyContinue)
+    Check 'The log of Windows Installer has the lines of the action' ($lines -like "DIME: ``[EarlyRenameForValidate``] renamed: $work\files\amd64\DIME.dll -> *") ($lines -join '|')
+
+    New-Item -ItemType Directory "$work\cache\inner", "$work\target" | Out-Null
+    Set-Content "$work\cache\inner\old.msi" 'old'
+    Set-Content "$work\target\keep.txt" 'keep'
+    New-Item -ItemType Junction "$work\cache\link" -Target "$work\target" | Out-Null
+    & .\driver.exe folder "$work\cache"
+    Check 'The folder and its link are gone' (!(Test-Path "$work\cache")) ''
+    Check 'The target of the link keeps its files' (Test-Path "$work\target\keep.txt") ''
+
     foreach ($kind in 'remove', 'install') {
         $folder = "$work\$kind\DIME\amd64"
         New-Item -ItemType Directory $folder | Out-Null
@@ -139,6 +205,13 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Copy-Item "$env:SystemRoot\System32\version.dll" $used
         Set-Content "$folder\DIME.dll.2.0.0.0.00000000000000BB" 'free'
         if ($kind -eq 'install') { Set-Content "$folder\DIME.dll" 'live' }
+        $root = "$work\$kind\DIME"
+        foreach ($name in 'lime.db', 'Array.cin', 'TCSC.cin', 'TCFreq.cin') { Set-Content "$root\$name" 'live' }
+        # Windows writes some entries with a number. The new TCSC.cin replaces the old file at the restart.
+        $keep = "*2\??\$folder\other.dll", '', "*1\??\$root\TCSC.cin", '', "*1\??\$root\new.tmp", "!\??\$root\TCSC.cin", "\??\$root\old.tmp", "*1!\??\$root\TCFreq.cin"
+        $entries = @("*1\??\$root\lime.db", '', "\??\$($root.ToUpper())\Array.cin", '') + $keep
+        New-Item $restartKey -Force | Out-Null
+        New-ItemProperty $restartKey PendingFileRenameOperations -PropertyType MultiString -Value $entries | Out-Null
         Clear-Content "$work\pending.txt"
         $env:DIME_TEST_PROGRAMS = "$work\$kind"
         & .\driver.exe $kind $used
@@ -149,12 +222,115 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Check "${kind}: the action is successful" ($code -eq 0) "exit $code"
         Check "${kind}: a free file is deleted at once" (!(Test-Path "$folder\DIME.dll.2.0.0.0.00000000000000BB")) ''
         Check "${kind}: the deletions at restart are correct" (($pending -join '|') -eq ($expected -join '|')) ($pending -join '|')
+        $entries = if ($kind -eq 'remove') { $entries } else { $keep }
+        $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
+        Check "${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($entries -join '|')) ($found -join '|')
         if ($kind -eq 'install') { Check 'install: the live DLL stays' (Test-Path "$folder\DIME.dll") '' }
     }
+
+    if (Test-Path $MakeNsis) {
+        # The file "stop" ends the uninstaller early, as the old version does if it cannot delete DIME.dll.
+        # The file "slow" makes it longer than the limit.
+        Set-Content "$work\old.nsi" @"
+Unicode true
+Name "DIME test"
+OutFile "old-setup.exe"
+RequestExecutionLevel user
+SilentInstall silent
+SilentUnInstall silent
+Section
+  SetOutPath "`$INSTDIR"
+  WriteUninstaller "`$INSTDIR\uninst.exe"
+  WriteRegStr HKCU "$testKey-64" "UninstallString" "`$INSTDIR\uninst.exe"
+SectionEnd
+Section Uninstall
+  IfFileExists "`$INSTDIR\stop" 0 +2
+  Quit
+  Sleep 1000
+  IfFileExists "`$INSTDIR\slow" 0 +2
+  Sleep 5000
+  Delete "`$INSTDIR\*.exe"
+  Delete "`$INSTDIR\*.cin"
+  RMDir /r "`$INSTDIR"
+  DeleteRegKey HKCU "$testKey-64"
+  FileOpen `$0 "`$INSTDIR\..\finished" w
+  FileClose `$0
+SectionEnd
+"@
+        $build = & $MakeNsis /V2 "$work\old.nsi" 2>&1
+        if ($LASTEXITCODE) { $build | Write-Output; throw 'NSIS did not build the test program.' }
+        New-Item -ItemType Directory "$work\system" | Out-Null
+        function Read-Log($name) { , @((Get-Content "$work\$name.log" -ErrorAction SilentlyContinue) -match 'DIME: the ') }
+        # complete: the old uninstaller deletes all. stop: it ends early. slow: it still runs at the end of the installation.
+        # late: it ends after the limit, before the end of the installation.
+        # earlier: an earlier installer left the entry, here in the 32-bit view and in Program Files (x86). other: the entry belongs to a different folder.
+        foreach ($kind in 'complete', 'stop', 'slow', 'late', 'earlier', 'other') {
+            $programs = "$work\old $kind"
+            $folder = "$programs\DIME"
+            $dll = "$work\system\DIME.dll"
+            Start-Process "$work\old-setup.exe" "/S /D=$folder" -Wait
+            New-Item -ItemType Directory "$programs\menu\DIME" | Out-Null
+            Set-Content "$programs\menu\DIME\Uninstall.lnk" 'old'
+            if ($kind -in 'stop', 'slow') { Set-Content "$folder\$kind" '' }
+            if ($kind -eq 'late') { Set-Content "$folder\slow" '' }
+            Remove-Item "$work\old.log", "$work\end.log", $dll -ErrorAction SilentlyContinue
+            Clear-Content "$work\pending.txt"
+            $env:DIME_TEST_PROGRAMS = if ($kind -eq 'earlier') { "$work\none" } else { $programs }
+            $env:DIME_TEST_X86 = if ($kind -eq 'earlier') { $programs } else { "$work\none" }
+            $env:DIME_TEST_MENU = "$programs\menu"
+            if ($kind -eq 'earlier') { Rename-Item $keys[64] (Split-Path $keys[32] -Leaf) }
+            elseif ($kind -eq 'other') { Set-ItemProperty $keys[64] UninstallString "$work\other\uninst.exe" }
+            else {
+                & .\driver.exe old
+                $code = $LASTEXITCODE
+                $expected = @{ complete = ''; stop = 'did not finish'; slow = 'still runs'; late = 'still runs' }[$kind]
+                $log = Read-Log old
+                Check "old version, ${kind}: the first action is successful" ($code -eq 0) "exit $code"
+                Check "old version, ${kind}: the first line in the MSI log is correct" ($(if ($expected) { $log.Count -eq 1 -and $log[0] -match $expected } else { !$log })) ($log -join '|')
+                Check "old version, ${kind}: uninst.exe and its entry stay together until the end" (((Test-Path "$folder\uninst.exe") -eq ($kind -ne 'complete')) -and ((Test-Path $keys[64]) -eq ($kind -ne 'complete'))) ''
+            }
+            for ($i = 0; $kind -eq 'late' -and $i -lt 100 -and !(Test-Path "$programs\finished"); $i++) { Start-Sleep -Milliseconds 100 }
+            if ($kind -eq 'late') { Start-Sleep 1 }
+
+            # The installation copies its files. Then it runs the action at the end.
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            Set-Content "$folder\new.cin" 'new'
+            if ($kind -ne 'complete') { Set-Content $dll 'old' }
+            & .\driver.exe end
+            $code = $LASTEXITCODE
+            $env:DIME_TEST_PROGRAMS = $env:DIME_TEST_X86 = $env:DIME_TEST_MENU = $null
+            $log = Read-Log end
+            $pending = @(Get-Content "$work\pending.txt")
+            $left = $kind -in 'stop', 'slow', 'earlier'
+            Check "old version, ${kind}: the last action is successful" ($code -eq 0) "exit $code"
+            Check "old version, ${kind}: the entry is correct" ((@($keys.Values | Where-Object { Test-Path $_ }).Count -eq 1) -eq ($kind -eq 'other')) ''
+            if ($kind -eq 'slow') {
+                Check 'old version, slow: Windows deletes uninst.exe at the next restart' (($pending -join '|') -eq "$folder\uninst.exe") ($pending -join '|')
+                Check 'old version, slow: the action does not stop the uninstaller' (!(Test-Path "$programs\finished")) ''
+                for ($i = 0; $i -lt 100 -and !(Test-Path "$programs\finished"); $i++) { Start-Sleep -Milliseconds 100 }
+                Check 'old version, slow: the uninstaller ends without a fault' (Test-Path "$programs\finished") ''
+            } else {
+                Check "old version, ${kind}: uninst.exe is gone" (!(Test-Path "$folder\uninst.exe")) ''
+                Check "old version, ${kind}: nothing waits for a restart" (!$pending) ($pending -join '|')
+                if ($kind -eq 'complete') { Start-Sleep 2 }
+                Check "old version, ${kind}: a new file stays" (Test-Path "$folder\new.cin") ''
+            }
+            if ($kind -ne 'complete') {
+                Check "old version, ${kind}: the old DLL and the shortcut are correct" (((Test-Path $dll) -ne $left) -and ((Test-Path "$programs\menu\DIME\Uninstall.lnk") -ne $left)) ''
+            }
+            $expected = if ($kind -eq 'slow') { 'in use', 'is removed' } elseif ($left) { @('is removed') } else { @() }
+            Check "old version, ${kind}: the last lines in the MSI log are correct" ($log.Count -eq $expected.Count -and !(0..2 | Where-Object { $_ -lt $log.Count -and $log[$_] -notmatch $expected[$_] })) ($log -join '|')
+            $keys.Values | Where-Object { Test-Path $_ } | Remove-Item -Recurse
+        }
+    } else { "SKIP the old version: $MakeNsis is missing" }
+    $outside = [IO.File]::Exists("$work\outside.txt") ? [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes("$work\outside.txt")) : ''
+    Check 'The actions open no file outside the test folder' (!$outside) $outside
     "Failures $failures"
 }
 finally {
     Set-Location $PSScriptRoot
+    $env:DIME_TEST_PROGRAMS = $env:DIME_TEST_X86 = $env:DIME_TEST_MENU = $null
+    @($keys.Values) + $restartKey | Where-Object { Test-Path $_ } | Remove-Item -Recurse -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 exit $failures

@@ -150,7 +150,7 @@ When multi-page, the scrollbar appearance follows the Windows 11 "Always show sc
 | Page indicator | Removed — scroll position shown by thin idle scrollbar line |
 | Non-selected rows | Standard `ExtTextOut(ETO_OPAQUE)` stripes |
 | Single-page scrollbar | Hidden — no empty track shown |
-| Window class | Popup class: no `CS_IME`; drop-shadow flag removed (handled by `CShadowWindow`) |
+| Window class | Popup class with `CS_IME` (necessary for TSF, see issue #139); drop-shadow flag removed (handled by `CShadowWindow`) |
 | Extended style | `WS_EX_TOPMOST \| WS_EX_NOACTIVATE` (no `WS_EX_LAYERED`, no `WS_EX_TOOLWINDOW`) |
 
 ### 1.7 Notify / candidate window spacing

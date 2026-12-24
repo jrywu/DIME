@@ -38,6 +38,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "Globals.h"
 #include "KeyHandlerEditSession.h"
+#include <bcrypt.h>
+#include "DIMESettings/SuppliedTables.h"
 
 
 //+---------------------------------------------------------------------------
@@ -66,6 +68,11 @@ void CCompositionProcessorEngine::SetupConfiguration(IME_MODE imeMode)
 	}
 	else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 	{
+		CConfig::SetSpaceAsFirstCaniSelkey(FALSE);
+	}
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+	{
+		// 空白鍵結束字碼，數字鍵選字。
 		CConfig::SetSpaceAsFirstCaniSelkey(FALSE);
 	}
 	if (_pTableDictionaryEngine[(UINT)imeMode])
@@ -111,8 +118,9 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 		: imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter();
 	if (!needsBig5) return;
 
-	// lime.db 提供大易的對應時，不建立篩選後的內容。符號查詢需要時才建立。
-	const bool database = _pTableDictionaryEngine[slot] && _pTableDictionaryEngine[slot]->HasDayiTable();
+	// lime.db 提供大易或倉頡的對應時，不建立篩選後的內容。符號查詢需要時才建立。
+	const bool database = _pTableDictionaryEngine[slot] &&
+		(_pTableDictionaryEngine[slot]->HasDayiTable() || _pTableDictionaryEngine[slot]->IsCangjieTable());
 	if (!_pTableDictionaryEngine[slot] || !_pTableDictionaryFile[slot] ||
 		(!database && !_pTableDictionaryFile[slot]->GetReadBufferPointer())) return;
 
@@ -276,6 +284,33 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	{
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Generic.cin");
 		// we don't provide preload Generic.cin in program files
+	}
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+	{
+		const UINT slot = (UINT)imeMode;
+		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Cangjie.cin", pwszAppData);
+		// 使用者的 Cangjie.cin 優先。加入或移除這個檔案後，改用另一個碼表。內建碼表沒有檔案名稱。
+		const bool custom = PathFileExists(pwszCINFileName) != FALSE;
+		if (_pTableDictionaryFile[slot] && custom == (_pTableDictionaryFile[slot]->GetFileName() == nullptr))
+		{
+			delete _pBig5TableDictionaryEngine[slot];
+			_pBig5TableDictionaryEngine[slot] = nullptr;
+			delete _pBig5TableDictionaryFile[slot];
+			_pBig5TableDictionaryFile[slot] = nullptr;
+			delete _pTableDictionaryEngine[slot];
+			_pTableDictionaryEngine[slot] = nullptr;
+			delete _pTableDictionaryFile[slot];
+			_pTableDictionaryFile[slot] = nullptr;
+		}
+		if (!custom && !_pTableDictionaryFile[slot])
+		{
+			_pTableDictionaryFile[slot] = CTableDictionaryEngine::CreateCangjieFile();
+			if (_pTableDictionaryFile[slot])
+				_pTableDictionaryEngine[slot] = new (std::nothrow) CTableDictionaryEngine(locale, _pTableDictionaryFile[slot], DICTIONARY_TYPE::CIN_DICTIONARY);
+			if (_pTableDictionaryEngine[slot]) _pTableDictionaryEngine[slot]->ParseConfig(imeMode);
+		}
+		if (!custom && _pTableDictionaryEngine[slot])
+			_pTableDictionaryEngine[slot]->PrepareCangjieTable(imeMode == Global::imeMode);
 	}
 
 	// Tracks whether SetupBig5Engine was called inside one of the loading branches
@@ -713,6 +748,8 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	// now load Dayi custom table
 	if (imeMode == IME_MODE::IME_MODE_DAYI)
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\DAYI-CUSTOM.cin");
+	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\CANGJIE-CUSTOM.cin");
 	else if (Global::imeMode == IME_MODE::IME_MODE_ARRAY)
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\ARRAY-CUSTOM.cin");
 	else if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
@@ -1387,6 +1424,76 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 }
 
 
+static bool ReadSmallFile(LPCWSTR path, std::string& content)
+{
+	content.clear();
+	HANDLE file = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return false;
+	char part[4096];
+	DWORD read = 0;
+	BOOL good = FALSE;
+	while ((good = ReadFile(file, part, sizeof(part), &read, nullptr)) && read) content.append(part, read);
+	CloseHandle(file);
+	return good != FALSE;
+}
+
+// 內容是否與某一版 DIME 隨附的碼表相同。無法計算時傳回 false，呼叫端會將檔案視為使用者的檔案。
+static bool IsSuppliedTable(const std::string& content)
+{
+	// Windows 10 才有 BCryptHash。轉換文字時才載入，避免每個程式都載入 bcrypt.dll。
+	HMODULE library = LoadLibraryEx(L"bcrypt.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if (!library) return false;
+	const auto hash = reinterpret_cast<decltype(&BCryptHash)>(GetProcAddress(library, "BCryptHash"));
+	UCHAR value[32] = {};
+	const bool good = hash && hash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
+		reinterpret_cast<PUCHAR>(const_cast<char*>(content.data())), static_cast<ULONG>(content.size()), value, sizeof(value)) >= 0;
+	FreeLibrary(library);
+	if (!good) return false;
+	WCHAR text[2 * sizeof(value) + 1] = {};
+	for (size_t i = 0; i < sizeof(value); ++i) StringCchPrintf(text + 2 * i, 3, L"%02x", value[i]);
+	for (const auto* supplied : SUPPLIED_TABLES) if (wcscmp(text, supplied) == 0) return true;
+	return false;
+}
+
+// 將使用者的碼表另存為 TCSC.old.cin。這個名稱已有其他內容時，依序使用 TCSC.old.2.cin、TCSC.old.3.cin 等名稱。
+// DIME 不讀取另存的檔案。傳回 true 表示內容已另存。
+static bool SaveUserTable(LPCWSTR copy, const std::string& content)
+{
+	const std::wstring base(copy, wcslen(copy) - wcslen(L".cin"));
+	for (int number = 1; number < 100; ++number)
+	{
+		const std::wstring name = base + (number == 1 ? L".old" : L".old." + std::to_wstring(number)) + L".cin";
+		std::string saved;
+		const bool made = CopyFile(copy, name.c_str(), TRUE) != FALSE;
+		if (!made && GetLastError() != ERROR_FILE_EXISTS) return false;
+		if (ReadSmallFile(name.c_str(), saved) && saved == content) return true;
+		if (made) // 另一個程式同時更新了副本，或寫入不完整。
+		{
+			DeleteFile(name.c_str());
+			return false;
+		}
+	}
+	return false;
+}
+
+// 安裝的碼表較新時，更新使用者資料夾中的副本。舊副本不是 DIME 隨附的碼表時，先另存，避免遺失使用者自行修改的檔案。
+// 無法另存時，保留使用者的檔案。
+// 傳回 false 表示使用者資料夾沒有可用的副本，或無法更新。呼叫端應改用安裝目錄中的檔案。
+static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy)
+{
+	struct _stat installedTime = {}, copyTime = {};
+	const bool hasCopy = _wstat(copy, &copyTime) == 0;
+	if (_wstat(installed, &installedTime) != 0) return hasCopy;
+	if (hasCopy && difftime(installedTime.st_mtime, copyTime.st_mtime) <= 0) return true;
+	if (hasCopy)
+	{
+		std::string own, supplied;
+		if (!ReadSmallFile(copy, own) || !ReadSmallFile(installed, supplied)) return false;
+		if (own != supplied && !IsSuppliedTable(own) && !SaveUserTable(copy, own)) return false;
+	}
+	return CopyFile(installed, copy, FALSE) != FALSE;
+}
+
 BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupHanCovertTable() \n");
@@ -1418,9 +1525,7 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\TCSC.cin");
 		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
-		if (PathFileExists(pwszCINFileNameProgramFiles) && !PathFileExists(pwszCINFileName))
-			CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, TRUE);
-		if (!PathFileExists(pwszCINFileName)) //failed back to try program files
+		if (!UpdateUserTable(pwszCINFileNameProgramFiles, pwszCINFileName)) //failed back to try program files
 			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
 
 		if (_pTCSCTableDictionaryFile == nullptr)

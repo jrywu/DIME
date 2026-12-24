@@ -409,7 +409,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                 _isCandidateWithWildcard = FALSE;
                 if (smartRow) _SetSmartArrayInput(candidateList, Smart::ArrayInput::ShortCode);
                 const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
-                    Global::imeMode == IME_MODE::IME_MODE_GENERIC ||
+                    Global::imeMode == IME_MODE::IME_MODE_GENERIC || Global::imeMode == IME_MODE::IME_MODE_CANGJIE ||
                     (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
                 if (live && !_isGameMode && CConfig::GetPreselectCandidate() == 1 &&
                     !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
@@ -685,7 +685,8 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
         {
             // 各輸入法的字碼分開儲存，避免同一組按鍵與注音讀音混用。
             unit.key = Global::imeMode == IME_MODE::IME_MODE_DAYI ? L"#d/" :
-                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" : L"#g/";
+                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" :
+                Global::imeMode == IME_MODE::IME_MODE_CANGJIE ? L"#c/" : L"#g/";
             for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
                 unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
         }
@@ -713,10 +714,13 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                     if (Smart::beginRead(_smart,model))
                     {
                         Smart::Model::Read readScope{model};
-                        return Smart::revise(model,_smart,words,unit.readingScores,unit.key);
+                        const auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);
+                        _smart.unread = !model;
+                        return index;
                     }
+                    _smart.unread = true;
                 }
-                catch (...) { return 0; }
+                catch (...) { _smart.unread = true; return 0; }
             }
             if (!_smart.empty()) return 0;
             if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
@@ -778,11 +782,13 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                 auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);
                 if (model)
                 {
+                    _smart.unread = false;
                     return index;
                 }
             }
         }
         catch (...) {}
+        _smart.unread = true;
     }
     return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, smart ? candidates.Count() : _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
 }

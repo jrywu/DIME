@@ -62,4 +62,5 @@ namespace ImeModeStrings {
     constexpr const wchar_t Array[]    = L"array";
     constexpr const wchar_t Phonetic[] = L"phonetic";
     constexpr const wchar_t Generic[]  = L"generic";
+    constexpr const wchar_t Cangjie[]  = L"cangjie";
 }

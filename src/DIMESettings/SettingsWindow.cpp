@@ -407,7 +407,8 @@ static std::wstring AskBackupFile(HWND hWnd, bool save)
     ofn.hwndOwner = hWnd;
     ofn.lpstrFile = path;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrFilter = L"DIME 備份檔 (*.limedb)\0*.limedb\0";
+    ofn.lpstrFilter = save ? L"DIME 備份檔 (*.limedb)\0*.limedb\0"
+        : L"DIME 或 LIME 的備份檔 (*.limedb;*.zip)\0*.limedb;*.zip\0";
     ofn.lpstrDefExt = L"limedb";
     ofn.lpstrTitle = save ? L"儲存備份檔" : L"選擇備份檔";
     ofn.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST);
@@ -446,14 +447,16 @@ static bool RestoreUserData(HWND hWnd)
         RunBackupTask(hWnd, [&] { code = package.apply(entries); });
     }
     if (code != Backup::Code::Ok) {
-        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code) +
+        ThemedMessageBox(hWnd, (L"無法還原，目前的資料沒有變更。\n\n" + Backup::errorText(code, content) +
             Backup::safetyText(entries, false)).c_str(),
             L"DIME 還原", MB_ICONERROR);
         return false;
     }
-    const bool complete = Backup::complete(entries);
-    ThemedMessageBox(hWnd, ((complete ? L"還原完成。\n\n" : L"部分檔案沒有還原。\n\n") + Backup::resultText(entries)).c_str(),
-        L"DIME 還原", complete ? MB_ICONINFORMATION : MB_ICONWARNING);
+    // An older backup brings its old model.
+    Backup::startUpgrade();
+    const bool complete = Backup::complete(entries), partial = Backup::partial(entries);
+    ThemedMessageBox(hWnd, ((!complete ? L"部分資料沒有還原。\n\n" : partial ? L"還原完成，但有部分資料需要留意。\n\n" : L"還原完成。\n\n") +
+        Backup::resultText(entries)).c_str(), L"DIME 還原", complete && !partial ? MB_ICONINFORMATION : MB_ICONWARNING);
     return true;
 }
 #endif
@@ -1402,7 +1405,7 @@ bool SettingsWindow::LayoutOptionCards(WindowData* wd, int ctrlRight, UINT dpi)
 // Call after a setting changes. Hidden rows close up in place and the scroll position stays.
 void SettingsWindow::UpdateOptionVisibility(WindowData* wd)
 {
-    if (!wd->hContentArea || wd->navLevel != 0 || wd->selectedModeIndex >= 4) return;
+    if (!wd->hContentArea || wd->navLevel != 0 || wd->selectedModeIndex >= SIDEBAR_IME_COUNT) return;
     UINT dpi = CConfig::GetDpiForHwnd(GetParent(wd->hContentArea));
     int margin = ScaleForDpi(g_geo.contentMargin, dpi);
     int cardW = CalcCardW(GetParent(wd->hContentArea), dpi, !wd->sidebarNarrowMode && !wd->sidebarCollapsed);
@@ -2665,7 +2668,7 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
         RECT rcMain; GetClientRect(hWnd, &rcMain);
         UINT dpiPos = CConfig::GetDpiForHwnd(hWnd);
         int sidebarW2 = (!wd->sidebarNarrowMode && !wd->sidebarCollapsed) ? ScaleForDpi(g_geo.sidebarWidth, dpiPos) : 0;
-        bool hasBc = (wd->navLevel == 1 && wd->selectedModeIndex < 4);
+        bool hasBc = (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT);
         // Reserve breadcrumb strip height whenever we have a breadcrumb (any mode)
         int bcH2 = hasBc ? ScaleForDpi(g_geo.breadcrumbH, dpiPos) : 0;
         MoveWindow(wd->hContentArea, sidebarW2, bcH2,
@@ -2687,7 +2690,7 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
     int ctrlH = ScaleForDpi(g_geo.ctrlHeight, dpi);
     int btnH = ScaleForDpi(g_geo.buttonHeight, dpi);
     // Level 0 children: no chevron. Level 1 sub-pages: has chevron.
-    bool isLevel1 = (wd->navLevel == 1 && wd->selectedModeIndex < 4);
+    bool isLevel1 = (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT);
     int ctrlRight = CalcCtrlRight(margin, cardW, dpi, isLevel1);
 
     int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
@@ -2744,14 +2747,14 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
         }
         wd->totalContentHeight = curY;
 
-    } else if (wd->navLevel == 0 && wd->selectedModeIndex < 4) {
+    } else if (wd->navLevel == 0 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
         // =========================================================
         // Level 0: IME mode page — create controls for expanded cards
         // =========================================================
         LayoutOptionCards(wd, ctrlRight, dpi);
         PopulateControls(wd);
 
-    } else if (wd->navLevel == 1 && wd->selectedModeIndex < 4) {
+    } else if (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
         // =========================================================
         // Level 1: sub-page — create controls for current card's rows
         // =========================================================
@@ -3153,7 +3156,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         if (wd) {
             PaintSidebar(hWnd, hdc, wd);
             // Paint breadcrumb (navLevel==1 only)
-            if (wd->navLevel == 1 && wd->selectedModeIndex < 4 && wd->hContentArea) {
+            if (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT && wd->hContentArea) {
                 UINT dpi = CConfig::GetDpiForHwnd(hWnd);
                 int sidebarW = (!wd->sidebarNarrowMode && !wd->sidebarCollapsed) ? ScaleForDpi(g_geo.sidebarWidth, dpi) : 0;
                 int bcH = ScaleForDpi(g_geo.breadcrumbH, dpi);
@@ -3263,7 +3266,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         }
 
         // Breadcrumb back click (main window area above content area, navLevel==1 only)
-        if (x >= sidebarW && wd->navLevel == 1 && wd->selectedModeIndex < 4) {
+        if (x >= sidebarW && wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
             int bcH = ScaleForDpi(g_geo.breadcrumbH, dpi);
             if (y < bcH) {
                 int margin = ScaleForDpi(g_geo.contentMargin, dpi);
@@ -3302,7 +3305,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         if (idx < 0 || idx >= sidebarCount) break;
         if (sItems[idx].iconResourceId == -1) break; // separator
 
-        if (idx < 4) {
+        if (idx < SIDEBAR_IME_COUNT) {
             IME_MODE newMode = IndexToMode(idx);
             if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                 SwitchMode(hWnd, wd, newMode);
@@ -3500,7 +3503,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     if (ch.hWnd && IsWindow(ch.hWnd))
                         ShowWindow(ch.hWnd, SW_HIDE);
                 }
-                bool hasBc = (wd->navLevel == 1 && wd->selectedModeIndex < 4);
+                bool hasBc = (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT);
                 int bcOff = hasBc ? ScaleForDpi(g_geo.breadcrumbH, dpiOv) : 0;
                 HRGN hClip = CreateRectRgn(0, 0, sidebarWOv, 32767);
                 int savedOv = SaveDC(hdc);
@@ -3585,7 +3588,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             int sidebarWM = ScaleForDpi(g_geo.sidebarWidth, dpi);
             if (x < sidebarWM) {
                 // In Level 1, content area is offset by bcH — adjust Y to main window coords
-                bool hasBcHv = (wd->navLevel == 1 && wd->selectedModeIndex < 4);
+                bool hasBcHv = (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT);
                 int bcOffHv = hasBcHv ? ScaleForDpi(g_geo.breadcrumbH, dpi) : 0;
                 int mainYHv = y + bcOffHv;
                 int startY = ScaleForDpi(g_geo.sidebarStartY, dpi);
@@ -3612,7 +3615,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
         int cardGapM = ScaleForDpi(g_geo.cardGap, dpi);
 
         int newHover = -1;
-        if (wd->navLevel == 0 && wd->selectedModeIndex < 4) {
+        if (wd->navLevel == 0 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
             int layoutCount = 0;
             const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
             int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
@@ -3621,7 +3624,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             int ltCount = 0;
             const LayoutCard* ltCards = GetCommonPageLayout(wd->selectedModeIndex, &ltCount);
             newHover = HitTestCardList(y, ltCards, ltCount, SM_MODE_ALL, wd->cardExpanded, 4, dpi, wd->scrollPos, wd->snapshot);
-        } else if (wd->navLevel == 1 && wd->selectedModeIndex < 4) {
+        } else if (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
             int layoutCount = 0;
             const LayoutCard* allCards = GetIMEPageLayout(&layoutCount);
             if (wd->currentCardIndex >= 0 && wd->currentCardIndex < layoutCount)
@@ -3674,7 +3677,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             int sidebarWHT = ScaleForDpi(g_geo.sidebarWidth, dpi);
             if (x < sidebarWHT) {
                 // Sidebar item click — compute Y in main window coords
-                bool hasBcOv = (wd->navLevel == 1 && wd->selectedModeIndex < 4);
+                bool hasBcOv = (wd->navLevel == 1 && wd->selectedModeIndex < SIDEBAR_IME_COUNT);
                 int bcOffOv = hasBcOv ? ScaleForDpi(g_geo.breadcrumbH, dpi) : 0;
                 int mainY = y + bcOffOv;
                 int startY = ScaleForDpi(g_geo.sidebarStartY, dpi);
@@ -3685,7 +3688,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 if (idx >= 0 && idx < sidebarCount && sItems[idx].iconResourceId != -1) {
                     // Auto-collapse sidebar after selection
                     wd->sidebarCollapsed = true;
-                    if (idx < 4) {
+                    if (idx < SIDEBAR_IME_COUNT) {
                         IME_MODE newMode = IndexToMode(idx);
                         if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                             SwitchMode(hParent, wd, newMode);
@@ -3713,7 +3716,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             // Don't return — let the click pass through to content
         }
 
-        if (wd->navLevel == 0 && wd->selectedModeIndex < 4) {
+        if (wd->navLevel == 0 && wd->selectedModeIndex < SIDEBAR_IME_COUNT) {
             int layoutCount = 0;
             const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
             int modeMask = SettingsModel::GetModeBitmask(wd->currentMode);
@@ -3850,7 +3853,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                 SHGetSpecialFolderPathW(nullptr, wszAppData, CSIDL_APPDATA, TRUE);
                                 WCHAR pathToWrite[MAX_PATH] = {};
                                 StringCchPrintfW(pathToWrite, MAX_PATH, L"%s%s", wszAppData, targetSuffix);
-                                if (CConfig::parseCINFile(pathToLoad, pathToWrite))
+                                if (!CConfig::TableHasCodes(pathToLoad))
+                                    ThemedMessageBox(GetParent(hWnd), L"這個檔案沒有字碼，或無法讀取。DIME 沒有變更目前的碼表。", L"DIME 自訂碼表", MB_ICONERROR);
+                                else if (CConfig::parseCINFile(pathToLoad, pathToWrite))
                                     ThemedMessageBox(GetParent(hWnd), L"自訂碼表載入完成。", L"DIME 自訂碼表", MB_ICONINFORMATION);
                                 else
                                     ThemedMessageBox(GetParent(hWnd), L"自訂碼表載入發生錯誤 !!", L"DIME 自訂碼表", MB_ICONERROR);

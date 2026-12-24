@@ -75,6 +75,7 @@ struct Buffer
     bool opened = false; // 使用者用向下鍵打開清單。
     bool listed = false; // 清單顯示在畫面上，可以使用選字鍵。
     bool sent = false;   // 使用者按 Enter 送出文字，也學習沒有選字的部分。
+    bool unread = false; // 最後一次讀取詞庫失敗，文字可能依碼表順序選字。
     size_t cursor = 0;
     size_t anchor = std::wstring::npos;
     bool marked() const { return anchor < units.size() && anchor != cursor; }

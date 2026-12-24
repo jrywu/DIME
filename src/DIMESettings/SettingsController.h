@@ -102,6 +102,7 @@ enum SettingsControlId {
     CTRL_LOAD_PHONETIC_MAIN   = 310,
     CTRL_LOAD_GENERIC_MAIN    = 311,
     CTRL_LOAD_ASSOC_PHRASE    = 312,
+    CTRL_LOAD_CANGJIE_MAIN    = 313,
 
     // ── 備份與還原 page controls ────────────────────────────────────────────
     CTRL_BACKUP               = 400,

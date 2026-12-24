@@ -28,6 +28,7 @@ static std::wstring GetConfigFilePath(IME_MODE mode)
     case IME_MODE::IME_MODE_DAYI:     name = L"DayiConfig.ini";    break;
     case IME_MODE::IME_MODE_ARRAY:    name = L"ArrayConfig.ini";   break;
     case IME_MODE::IME_MODE_PHONETIC: name = L"PhoneConfig.ini";   break;
+    case IME_MODE::IME_MODE_CANGJIE:  name = L"CangjieConfig.ini"; break;
     default: break;
     }
     WCHAR path[MAX_PATH];
@@ -973,6 +974,7 @@ public:
             { L"array",    L"Array.cin"   },
             { L"phonetic", L"Phone.cin"   },
             { L"generic",  L"Generic.cin" },
+            { L"cangjie",  L"Cangjie.cin" },
         };
 
         FILE* nul = OpenNullOut();
@@ -989,6 +991,33 @@ public:
         }
         fclose(nul);
         DeleteFileW(src.c_str());
+    }
+
+    // A table without codes must not replace a good table.
+    TEST_METHOD(LoadMain_TableWithoutCodes_KeepsTheOldTable)
+    {
+        const std::wstring good = MakeTempCIN(L"loadmain_good", "%chardef begin\n# comment line\na 0x4E00\n%chardef end\n");
+        const char* const contents[] = { "", "\n\n", "%ename x\n%keyname begin\na A\n%keyname end\n", "%chardef begin\n%chardef end\na 0x4E00\n",
+            "%chardef begin\n# a 0x4E00\n#a 0x4E00\n%chardef end\n", "%chardef begin\n%keyname end\n%chardef end\n" };
+        FILE* nul = OpenNullOut();
+        for (const wchar_t* mode : { L"generic", L"cangjie" })
+        {
+            const std::wstring dest = GetDimeFilePath(mode[0] == L'c' ? L"Cangjie.cin" : L"Generic.cin");
+            Assert::AreEqual(0, RunCLI((std::wstring(L"--mode ") + mode + L" --load-main " + good).c_str(), nul));
+            const auto size = [&] { WIN32_FILE_ATTRIBUTE_DATA data{}; GetFileAttributesExW(dest.c_str(), GetFileExInfoStandard, &data); return data.nFileSizeLow; };
+            const DWORD before = size();
+            Assert::IsTrue(before > 0);
+            for (const char* content : contents)
+            {
+                const std::wstring empty = MakeTempCIN(L"loadmain_empty", content);
+                Assert::AreEqual(2, RunCLI((std::wstring(L"--mode ") + mode + L" --load-main " + empty).c_str(), nul), mode);
+                Assert::AreEqual(before, size(), mode);
+                DeleteFileW(empty.c_str());
+            }
+            DeleteFileW(dest.c_str());
+        }
+        fclose(nul);
+        DeleteFileW(good.c_str());
     }
 
     TEST_METHOD(LoadMain_LockedFile_ReturnsExitCode2)

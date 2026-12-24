@@ -175,9 +175,77 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
     return _HandleCancel(ec,context);
 }
 
-HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
+// 把自訂詞庫中，可以接在最後一個字前面的詞寫入詞庫。
+bool CDIME::_SyncSmartPhrases(ULONGLONG deadline)
+{
+    if (_smart.empty() || !_pCompositionProcessorEngine) return true;
+    try
+    {
+        const auto head = Smart::tail(_smart.before + _smart.text(_smart.units.size() - 1), 1);
+        if (!Smart::openModel(_smart.model, deadline)) return false;
+        if (head.empty()) return true;
+        CStringRange key;
+        CDIMEArray<CCandidateListItem> phrases;
+        _pCompositionProcessorEngine->GetCandidateStringInConverted(key.Set(head.c_str(), head.size()), &phrases, true);
+        return Smart::syncPhrases(*_smart.model, head, phrases, _pCompositionProcessorEngine->HasCustomPhrases(), deadline);
+    }
+    catch (...) { return false; }
+}
+
+// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。所有步驟共用一個期限，比一般按鍵的期限長。
+// 傳回 true 表示文字已改變。
+bool CDIME::_ReadAgain()
+{
+    if (!_smart.unread || _smart.empty() || _IsSecureMode()) return false;
+    const auto text = _smart.text();
+    const ULONGLONG deadline = GetTickCount64() + (Smart::lastPatience() ? Smart::longestLastRead : Smart::longestRead);
+    const bool synced = _SyncSmartPhrases(deadline);
+    // 期限已過時，仍會再讀一次。其他程式正在寫入時，可以讀取，但不能同步自訂詞庫。
+    Smart::reconsider(_smart, deadline);
+    if (_smart.unread) Smart::lastPatience() = false;
+    if (!synced) _smart.unread = true;
+    return _smart.text() != text;
+}
+
+// 使用者在 ↓ 清單單獨選出的字，提高它在倉頡碼表的次數。選出整個詞時，不改變單字的次數。
+void CDIME::_AddCangjiePicks(const Smart::Buffer& buffer, Smart::Pairs& pairs)
+{
+    if (buffer.learningBlocked || !_pCompositionProcessorEngine || _pCompositionProcessorEngine->CangjieGeneration() < 0) return;
+    for (const auto& unit : buffer.units)
+        if (unit.locked && unit.span == 1 && unit.key.size() > 3 && unit.key.compare(0, 3, L"#c/") == 0)
+            pairs.emplace_back(L"^" + unit.key, unit.value());
+}
+
+std::wstring CDIME::_PickedCangjieCode(TfEditCookie ec, ITfContext* context)
+{
+    UINT count = 0;
+    if (Global::imeMode != IME_MODE::IME_MODE_CANGJIE || _isGameMode || !_pComposition || !_pUIPresenter ||
+        _pUIPresenter->InlinePreview() || FAILED(_pUIPresenter->GetCount(&count)) || count < 2 ||
+        (_candidateMode != CANDIDATE_MODE::CANDIDATE_ORIGINAL && _candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL)) return {};
+    // 即時清單只保留還沒有輸入的字碼。
+    const WCHAR* rest = nullptr;
+    const DWORD_PTR length = _pUIPresenter->_GetSelectedCandidateKeyCode(&rest);
+    std::wstring code;
+    if (_candidateMode == CANDIDATE_MODE::CANDIDATE_INCREMENTAL)
+        for (DWORD_PTR i = 0; i < _pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
+            code.push_back(_pCompositionProcessorEngine->GetVirtualKey(i));
+    if (rest) code.append(rest, length);
+    // 即時清單含有萬用字元時，不知道完整的字碼。
+    if (code.empty() || code.find_first_of(L"*?") != std::wstring::npos) return {};
+    for (auto& ch : code) ch = towlower(ch);
+    ITfRange* range = nullptr;
+    if (FAILED(_pComposition->GetRange(&range)) || !range) return {};
+    const bool allowed = _PreselectionAllowed(ec, context, range);
+    range->Release();
+    return allowed ? L"^#c/" + code : std::wstring();
+}
+
+// keepInsertionPoint: the user continues to type, so the next character goes to the same place in the text.
+HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, bool keepInsertionPoint)
 {
     if (_smart.empty() || !_pComposition) return S_FALSE;
+    _ReadAgain();
+    const LONG trailing = keepInsertionPoint ? static_cast<LONG>(_smart.trailingLength()) : 0;
     auto text = _smart.text();
     if (suffix) text.push_back(suffix);
     if (text.size() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
@@ -192,8 +260,8 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     {
         ITfRange* range = nullptr;
         if (FAILED(_pComposition->GetRange(&range)) || !range) return S_FALSE;
-        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE)
-                             : _PlaceCompositionCaret(ec,context,range,0);
+        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE,trailing)
+                             : _PlaceCompositionCaret(ec,context,range,trailing);
         range->Release();
         if (FAILED(hr)) return hr;
     }
@@ -204,8 +272,10 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     {
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
+        _AddCangjiePicks(_smart,pairs);
 #ifdef DIME_TWO_CODE
-        if (_smart.twoKey && _smart.sent)
+        // 沒有讀到詞庫時，文字依碼表順序選字，不能當作使用者認可的結果。
+        if (_smart.twoKey && _smart.sent && !_smart.unread)
             for (auto& pair : Smart::contextChoices(_smart,Smart::Learning::Sent)) pairs.push_back(std::move(pair));
 #endif
     }
@@ -219,10 +289,22 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     return result;
 }
 
-// S_FALSE requests a full commit. E_ABORT stops work on a replaced composition.
+// The buffer has the maximum length. With the insertion point in the text, one more character can go in before the commit.
+bool CDIME::_SmartBufferFull() const
+{
+    return _smart.units.size() >= CConfig::SmartBufferMaximum + (_smart.cursor + 1 < _smart.units.size() ? 1 : 0);
+}
+
+// S_FALSE: the first phrase cannot go out alone. The caller keeps the text until _SmartBufferFull, and then commits all of it.
+// E_ABORT stops work on a replaced composition.
 HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
     if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return S_FALSE;
+    // 這裡只能送出畫面上的文字。文字改變時不送出，下一次顯示時更新畫面。
+    if (_ReadAgain()) return S_FALSE;
+    // The insertion point is in the first phrase, so this phrase must stay. cursor is the character before the insertion point.
+    // Only 二碼 has an insertion point before the first character. The other modes also keep the phrase when the point is at its end.
+    if (_smart.cursor + (_smart.twoKey ? 1 : 0) < Smart::firstSegment(_smart)) return S_FALSE;
 #ifdef DIME_RUST_SESSION
     Smart::PrefixEdit action(_smart,Smart::firstSegment(_smart));
     const size_t count = action.count;
@@ -305,6 +387,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         {
             auto pairs = Smart::contextChoices(prefix);
             auto words = Smart::corrections(prefix);
+            _AddCangjiePicks(prefix,pairs);
             if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs),prefix.dataGeneration);
         }
         catch (...) {}
@@ -361,19 +444,19 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
             if (!_IsSecureMode()) Smart::reconsider(_smart);
         }
         if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2)
-            return _CommitSmart(ec,pContext);
+            return _CommitSmart(ec,pContext,0,continuing);
         if (_smart.units.size() >= CConfig::SmartBufferLimit())
         {
             const HRESULT shifted = _ShiftSmart(ec,pContext);
             if (FAILED(shifted)) return S_FALSE;
-            if (shifted == S_FALSE) return _CommitSmart(ec,pContext);
+            if (shifted == S_FALSE && _SmartBufferFull()) return _CommitSmart(ec,pContext,0,true);
         }
         _DeleteCandidateList(TRUE,pContext);
         return S_OK;
     }
     if (continuing) _ForgetPreviousCommit();
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
-	return _HandleCandidateWorker(ec, pContext);
+	return _HandleCandidateWorker(ec, pContext, false, !continuing);
 }
 
 //+---------------------------------------------------------------------------
@@ -412,7 +495,7 @@ HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContex
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic)
+HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic, bool picked)
 {
 
 	debugPrint(L"CDIME::_HandleCandidateWorker() _IsComposing()= %d", _IsComposing());
@@ -541,6 +624,8 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	else
 	{
+		std::wstring pickedCode;
+		if (picked && !automatic) pickedCode = _PickedCangjieCode(ec, pContext);
 		if (_isGameMode)
 		{
 			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
@@ -555,6 +640,12 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
         _RememberCandidate(ec, pContext, convertedString);
 		_HandleComplete(ec,pContext);
+		if (!pickedCode.empty() && _pCompositionProcessorEngine)
+		{
+			const int generation = _pCompositionProcessorEngine->CangjieGeneration();
+			try { Smart::remember({}, {{pickedCode, std::wstring(_commitString, candidateLen)}}, generation); }
+			catch (...) {}
+		}
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.

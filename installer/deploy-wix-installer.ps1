@@ -292,6 +292,19 @@ Copy-Item "$caDir\x64\DIMEInstallerCA_x64.dll" "$PSScriptRoot\" -Force
 Copy-Item "$caDir\x86\DIMEInstallerCA_x86.dll" "$PSScriptRoot\" -Force
 Write-Host "  Copied CA DLLs to staging dir" -ForegroundColor Gray
 
+# The released files must not contain a folder of the user who builds them.
+foreach ($file in 'amd64\DIME.dll', 'arm64\DIME.dll', 'x86\DIME.dll', 'DIMESettings.exe', 'DIMEInstallerCA_x64.dll', 'DIMEInstallerCA_x86.dll') {
+    $bytes = [IO.File]::ReadAllBytes("$PSScriptRoot\$file")
+    foreach ($encoding in [Text.Encoding]::Latin1, [Text.Encoding]::Unicode) {
+        $text = $encoding.GetString($bytes)
+        foreach ($folder in $env:USERPROFILE, $repoRoot) {
+            foreach ($path in $folder, $folder.Replace('\', '/')) {
+                if ($text.Contains($path, [StringComparison]::OrdinalIgnoreCase)) { throw "$file contains the local path $path." }
+            }
+        }
+    }
+}
+
 $wixDir = "$PSScriptRoot\wix"
 
 # WiX uses the Windows Installer COM API to create MSI databases.

@@ -23,6 +23,21 @@ class Model
         ~Rows() { lime_model_free_rows(owner); }
     };
 
+    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
+    // 一個 Pair 可以放入全部字碼和整個詞。method 必須符合第一個字碼的字首，核心才會使用原來的字碼。
+    bool reserved(const Text& reading, const Text& word)
+    {
+        using LimeStore::PhraseMethod;
+        using LimeStore::PhraseState;
+        const Text keys = reading.substr(1), prefix = keys.substr(0,3);
+        const auto method = prefix == L"#d/" ? PhraseMethod::Dayi : prefix == L"#a/" ? PhraseMethod::Array :
+            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other :
+            prefix == L"#c/" ? PhraseMethod::Cangjie : PhraseMethod::Phonetic;
+        const LimeStore::Pair unit{view(keys), view(word)};
+        const auto state = lime_model_phrase_state(store, method, &unit, 1);
+        return state != PhraseState::None && state != PhraseState::Added;
+    }
+
     bool storePhrase(const Text& reading, const Text& word, int expected)
     {
         return lime_model_add(store, view(reading), view(word), expected) != 0;
@@ -38,9 +53,7 @@ public:
         bool legacy = false;
         if (file.empty())
         {
-            seed = directory(L"ProgramW6432");
-            if (seed.empty()) seed = directory(L"ProgramFiles");
-            if (!seed.empty()) seed += L"\\lime.db";
+            seed = installedDatabase();
             if (readOnly) file = seed;
             else
             {
@@ -129,6 +142,21 @@ public:
             catch (...) { state.failed = true; }
         };
         return lime_model_dayi_rows(store, view(version), int(search), view(text), call, &state) != 0 && !state.failed;
+    }
+
+    // lime.db 的倉頡碼表。字碼使用小寫。
+    bool cjReady() { return lime_model_cj_ready(store) == 1; }
+    // 無法讀取時回傳 false，此時不得使用已列出的對應。
+    template<class Visit>
+    bool cjRows(LimeStore::CangjieSearch search, const Text& text, Visit visit)
+    {
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        auto call = [](void* context, int id, LimeStore::Text code, LimeStore::Text word) {
+            auto& state = *static_cast<State*>(context);
+            try { if (!state.failed) state.visit(id, code, word); }
+            catch (...) { state.failed = true; }
+        };
+        return lime_model_cj_rows(store, search, view(text), call, &state) != 0 && !state.failed;
     }
 
     // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。

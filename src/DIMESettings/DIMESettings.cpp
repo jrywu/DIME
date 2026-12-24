@@ -12,6 +12,7 @@
 #include "..\TfInputProcessorProfile.h"
 #include "SettingsWindow.h"
 #include "..\LimeDbRename.h"
+#include "Backup.h"
 
 #include <io.h>      // _open_osfhandle, _dup2, _fileno
 #include <fcntl.h>   // _O_WRONLY, _O_TEXT
@@ -133,6 +134,10 @@ class SettingsDatabaseRename
 public:
     ~SettingsDatabaseRename()
     {
+#ifdef DIME_BACKUP
+        // The window is closed. The process ends after the current step of the upgrade.
+        Backup::finishUpgrade();
+#endif
         if (thread)
         {
             WaitForSingleObject(thread, INFINITE);
@@ -144,6 +149,9 @@ private:
     static DWORD WINAPI Run(void*)
     {
         LimeDb::RenameCurrentUserDatabase(1);
+#ifdef DIME_BACKUP
+        Backup::keepUpgrading();
+#endif
         return 0;
     }
 
@@ -539,6 +547,11 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
         guidProfile = Global::DIMEGenericGuidProfile;
         StringCchCat(dialogCaption, MAX_PATH, L"DIME 自建輸入法設定");
     }
+    else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
+    {
+        guidProfile = Global::DIMECangjieGuidProfile;
+        StringCchCat(dialogCaption, MAX_PATH, L"DIME 倉頡輸入法設定");
+    }
     else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
     {
         guidProfile = Global::DIMEPhoneticGuidProfile;
@@ -686,6 +699,9 @@ INT_PTR CALLBACK WndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
             break;
         case IDB_DIME_GENERIC_SETTINGS:
             showIMESettings(hDlg, IME_MODE::IME_MODE_GENERIC);
+            break;
+        case IDB_DIME_CANGJIE_SETTINGS:
+            showIMESettings(hDlg, IME_MODE::IME_MODE_CANGJIE);
             break;
         case IDOK:
         case IDCANCEL:

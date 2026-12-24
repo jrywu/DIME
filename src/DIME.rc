@@ -127,7 +127,7 @@ END
 // Dialog
 //
 
-IDD_DIMESETTINGS DIALOGEX 0, 0, 245, 156
+IDD_DIMESETTINGS DIALOGEX 0, 0, 245, 189
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "DIME設定"
 FONT 10, "微軟正黑體", 400, 0, 0x1
@@ -135,7 +135,8 @@ BEGIN
 PUSHBUTTON      "DIME 大易輸入法設定", IDB_DIME_DAYI_SETTINGS, 20, 18, 200, 28
 PUSHBUTTON      "DIME 行列輸入法設定", IDB_DIME_ARRAY_SETTINGS, 20, 51, 200, 28
 PUSHBUTTON      "DIME 注音輸入法設定", IDB_DIME_PHONETIC_SETTINGS, 20, 84, 200, 28
-PUSHBUTTON      "DIME 自建輸入法設定", IDB_DIME_GENERIC_SETTINGS, 20, 119, 200, 28
+PUSHBUTTON      "DIME 倉頡輸入法設定", IDB_DIME_CANGJIE_SETTINGS, 20, 117, 200, 28
+PUSHBUTTON      "DIME 自建輸入法設定", IDB_DIME_GENERIC_SETTINGS, 20, 152, 200, 28
 END
 #endif
 
@@ -172,6 +173,7 @@ IDS_DAYI_DESCRIPTION    "Dayi (DIME)"
 IDS_ARRAY_DESCRIPTION    "Array (DIME)"
 IDS_PHONETIC_DESCRIPTION    "Phonetic (DIME)"
 IDS_GENERIC_DESCRIPTION    "Generic (DIME)"
+IDS_CANGJIE_DESCRIPTION    "Cangjie (DIME)"
 END
 
 #endif    // Neutral (Default) resources
@@ -203,6 +205,7 @@ IDS_DAYI_DESCRIPTION		"DIME大易"
 IDS_ARRAY_DESCRIPTION		"DIME行列"
 IDS_PHONETIC_DESCRIPTION    "DIME注音"
 IDS_GENERIC_DESCRIPTION		"DIME自建"
+IDS_CANGJIE_DESCRIPTION		"DIME倉頡"
 END
 
 #endif    // Chinese (Traditional, Taiwan) resources
@@ -234,6 +237,7 @@ IDI_DAYI                ICON                    "image\\TSFDayi.ico"
 IDI_ARRAY               ICON                    "image\\TSFArray.ico"
 IDI_PHONETIC            ICON                    "image\\TSFPhonetic.ico"
 IDI_GENERIC	            ICON                    "image\\TSFGeneric.ico"
+IDI_CANGJIE             ICON                    "image\\TSFCangjie.ico"
 IDI_IME_MODE_ON         ICON                    "image\\ImeModeOn.ico"
 IDI_IME_MODE_OFF        ICON                    "image\\ImeModeOff.ico"
 IDI_DOUBLE_SINGLE_BYTE_ON ICON                  "image\\DoubleSingleByteOn.ico"

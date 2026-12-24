@@ -279,20 +279,21 @@ static void MarkFileForDeletion(const wchar_t* path)
 // NSIS detection
 // ============================================================================
 
+static const wchar_t kNsisKey[] =
+    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DIME";
+
 static bool GetNsisUninstallString(wchar_t* out, DWORD cchOut)
 {
-    static const wchar_t kKey[] =
-        L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DIME";
     static const wchar_t kVal[] = L"UninstallString";
 
     DWORD cb = cchOut * sizeof(wchar_t);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, kVal,
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kNsisKey, kVal,
                      RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
                      nullptr, out, &cb) == ERROR_SUCCESS && out[0])
         return true;
 
     cb = cchOut * sizeof(wchar_t);
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, kKey, kVal,
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kNsisKey, kVal,
                      RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY,
                      nullptr, out, &cb) == ERROR_SUCCESS && out[0])
         return true;
@@ -305,6 +306,30 @@ static bool GetNsisUninstallString(wchar_t* out, DWORD cchOut)
 // ============================================================================
 
 #ifndef BUILDING_DOWNGRADE_CHECK
+
+// The session of the present action. Each action that uses WriteLog sets it.
+static MSIHANDLE logSession = 0;
+
+// Write one line to the log of Windows Installer. The actions write no log file of their own.
+// The text is a field of the record. Thus Windows Installer does not read [...] in it as a property.
+static void WriteMsiLog(MSIHANDLE hInstall, const wchar_t* text)
+{
+    if (MSIHANDLE hRec = MsiCreateRecord(1))
+    {
+        MsiRecordSetStringW(hRec, 0, L"[1]");
+        MsiRecordSetStringW(hRec, 1, text);
+        MsiProcessMessage(hInstall, INSTALLMESSAGE_INFO, hRec);
+        MsiCloseHandle(hRec);
+    }
+}
+
+static void WriteLog(const wchar_t* line)
+{
+    wchar_t text[1100] = L"DIME: ";
+    lstrcpynW(text + 6, line, ARRAYSIZE(text) - 6);
+    WriteMsiLog(logSession, text);
+}
+
 BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID) { return TRUE; }
 
 // ============================================================================
@@ -358,7 +383,6 @@ UINT __stdcall SelfElevate(MSIHANDLE hInstall)
 }
 
 // Forward declarations of helpers defined later in this compile unit.
-static void CaBurnLog(const wchar_t* line);
 static void ScrubPendingFileRenameOperation(const wchar_t* targetPath);
 
 // ============================================================================
@@ -383,19 +407,20 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath);
 extern "C" __declspec(dllexport)
 UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     wchar_t cmd[MAX_PATH * 2 + 64] = {};
     DWORD cch = ARRAYSIZE(cmd);
     if (MsiGetPropertyW(hInstall, L"CustomActionData", cmd, &cch) != ERROR_SUCCESS
         || !cmd[0])
     {
-        CaBurnLog(L"[UnregisterDimeDll] no CustomActionData — skipping");
+        WriteLog(L"[UnregisterDimeDll] no CustomActionData — skipping");
         return ERROR_SUCCESS;
     }
 
     wchar_t logBuf[MAX_PATH * 2 + 80] = {};
     lstrcpyW(logBuf, L"[UnregisterDimeDll] ");
     lstrcatW(logBuf, cmd);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -403,7 +428,7 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
     if (!CreateProcessW(nullptr, cmd, nullptr, nullptr,
                         FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
     {
-        CaBurnLog(L"[UnregisterDimeDll] CreateProcessW failed — skipping");
+        WriteLog(L"[UnregisterDimeDll] CreateProcessW failed — skipping");
         return ERROR_SUCCESS;
     }
     CloseHandle(pi.hThread);
@@ -429,7 +454,7 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
     }
 
     CloseHandle(pi.hProcess);
-    CaBurnLog(L"[UnregisterDimeDll] regsvr32 finished");
+    WriteLog(L"[UnregisterDimeDll] regsvr32 finished");
     return ERROR_SUCCESS;
 }
 
@@ -441,7 +466,9 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
 //     1. Rename to unique bak  (old inode; running processes keep their ref)
 //     2. CopyFileW(bak -> dll) (fresh unlocked inode; NSIS can delete it)
 //     3. WriteInstallerState("nsis_bak_N", bak)
-//   Launch uninst.exe /S and wait up to 2 minutes.
+//   Launch uninst.exe /S in place and wait up to 2 minutes. If the old registry
+//   key is gone, delete uninst.exe. Otherwise write to the MSI log, and
+//   RemoveOldUninstaller does the rest at the end of the installation.
 //
 // Returns ERROR_SUCCESS always -- never aborts install.
 // ============================================================================
@@ -493,11 +520,16 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
         WriteInstallerStateEntry(valName, dll, bak);
     }
 
-    // Launch NSIS uninstaller silently
-    wchar_t cmdLine[MAX_PATH + 16] = {};
+    // Launch NSIS uninstaller silently. Without "_?=", it starts a copy of itself and exits at once.
+    // The copy then deletes the new files of this install. "_?=" must be the last parameter, without quotes.
+    wchar_t dir[MAX_PATH] = {};
+    lstrcpynW(dir, uninstPath, MAX_PATH);
+    if (wchar_t* slash = wcsrchr(dir, L'\\')) *slash = L'\0';
+    wchar_t cmdLine[2 * MAX_PATH + 16] = {};
     lstrcatW(cmdLine, L"\"");
     lstrcatW(cmdLine, uninstPath);
-    lstrcatW(cmdLine, L"\" /S");
+    lstrcatW(cmdLine, L"\" /S _?=");
+    lstrcatW(cmdLine, dir);
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -505,7 +537,15 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
     if (CreateProcessW(nullptr, cmdLine, nullptr, nullptr,
                        FALSE, 0, nullptr, nullptr, &si, &pi))
     {
-        WaitForSingleObject(pi.hProcess, 120000);
+        // The uninstaller cannot delete its own file. It deletes the registry key as its last step.
+        // If it stopped early, keep its entry and this file for now: the user needs them if this installation fails.
+        wchar_t key[MAX_PATH] = {};
+        if (WaitForSingleObject(pi.hProcess, 120000) != WAIT_OBJECT_0)
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller still runs after 2 minutes. The installation continues. The old uninstaller can still delete files of this version.");
+        else if (GetNsisUninstallString(key, MAX_PATH))
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller did not finish. This installation removes its entry at the end.");
+        else
+            DeleteFileW(uninstPath);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
@@ -526,7 +566,20 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
 // If a previous failed install left a delete-pending entry for our DLL, it
 // would delete the freshly installed DLL on the next reboot.  Scrubbing here
 // prevents that.
+//
+// New Windows versions write a number before the path, for example "*1\??\C:\...".
+// If a later entry moves a new file to our path, the deletion of the old file stays.
 // ============================================================================
+static const wchar_t* PendingPath(const wchar_t* entry)
+{
+    if (*entry == L'*')
+    {
+        ++entry;
+        while (*entry >= L'0' && *entry <= L'9') ++entry;
+    }
+    return *entry == L'!' ? entry + 1 : entry;  // "!" lets the move replace a file.
+}
+
 static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
 {
     static const wchar_t kKey[] =
@@ -561,13 +614,26 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         return;
     }
 
+    const wchar_t* end = buf + nWchars;
+    for (const wchar_t* q = buf; q < end && *q;)
+    {
+        q += lstrlenW(q) + 1;
+        if (q >= end) break;
+        if (CompareStringOrdinal(PendingPath(q), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL)
+        {
+            delete[] buf;
+            RegCloseKey(hKey);
+            return;
+        }
+        q += lstrlenW(q) + 1;
+    }
+
     // Walk pairs (src, dst) and copy non-matching pairs to out[]
     wchar_t* out = new wchar_t[nWchars + 2]{};
     DWORD outLen = 0;
     bool changed = false;
 
     const wchar_t* p = buf;
-    const wchar_t* end = buf + nWchars;
     while (p < end && *p)
     {
         const wchar_t* src = p;
@@ -579,9 +645,7 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         if (p < end) p += dstLen + 1;
 
         // Case-insensitive comparison of source against our target
-        bool match = (srcLen == ntLen
-                      && CompareStringW(LOCALE_INVARIANT, NORM_IGNORECASE,
-                                        src, srcLen, ntPath, ntLen) == CSTR_EQUAL);
+        bool match = CompareStringOrdinal(PendingPath(src), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL;
         if (match)
         {
             changed = true;
@@ -685,12 +749,13 @@ static bool CopyAndPosixReplace(const wchar_t* src, const wchar_t* tmpPath)
 extern "C" __declspec(dllexport)
 UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     wchar_t data[4096] = {};
     DWORD cch = 4096;
     if (MsiGetPropertyW(hInstall, L"CustomActionData", data, &cch) != ERROR_SUCCESS
         || !data[0])
     {
-        CaBurnLog(L"[MoveLockedDimeDll] no CustomActionData — skipping");
+        WriteLog(L"[MoveLockedDimeDll] no CustomActionData — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -698,13 +763,13 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
     int n = SplitPipe(data, tokens, 17);
     if (n < 2)
     {
-        CaBurnLog(L"[MoveLockedDimeDll] too few tokens — skipping");
+        WriteLog(L"[MoveLockedDimeDll] too few tokens — skipping");
         return ERROR_SUCCESS;
     }
 
     wchar_t logBuf[512] = {};
     wsprintfW(logBuf, L"[MoveLockedDimeDll] ver=%s paths=%d", tokens[0], n - 1);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     const wchar_t* ver = tokens[0];
     int wixIdx = 0;
@@ -734,7 +799,7 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                 DeleteInstallerStateValue(stateEntries[si].name);
                 wsprintfW(logBuf, L"[MoveLockedDimeDll] promoted %s -> %s: %s",
                           stateEntries[si].name, newName, eDll);
-                CaBurnLog(logBuf);
+                WriteLog(logBuf);
                 tokens[ti] = nullptr;
                 break;
             }
@@ -749,7 +814,7 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
         if (GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES)
         {
             wsprintfW(logBuf, L"[MoveLockedDimeDll] not found (ok): %s", dll);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             continue;
         }
 
@@ -763,7 +828,7 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
         if (MoveFileExW(dll, bak, 0))
         {
             wsprintfW(logBuf, L"[MoveLockedDimeDll] renamed: %s -> %s", dll, bak);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             wchar_t valName[16] = L"wix_bak_";
             valName[8] = L'0' + (wchar_t)wixIdx++;
             valName[9] = L'\0';
@@ -784,13 +849,13 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                 wsprintfW(logBuf, L"[MoveLockedDimeDll] copy-back FAILED err=%u: %s",
                           GetLastError(), dll);
             }
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
         }
         else
         {
             DWORD err = GetLastError();
             wsprintfW(logBuf, L"[MoveLockedDimeDll] MoveFileExW FAILED err=%u: %s", err, dll);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             // Fallback: POSIX copy-replace (Win10 1809+).
             // When the opener withholds FILE_SHARE_DELETE, MoveFileExW returns
             // ERROR_SHARING_VIOLATION.  CopyAndPosixReplace copies the file to bak
@@ -805,13 +870,13 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                 if (CopyAndPosixReplace(dll, bak))
                 {
                     wsprintfW(logBuf, L"[MoveLockedDimeDll] POSIX fallback OK: %s", dll);
-                    CaBurnLog(logBuf);
+                    WriteLog(logBuf);
                 }
                 else
                 {
                     wsprintfW(logBuf,
                         L"[MoveLockedDimeDll] POSIX fallback failed (old OS or err): %s", dll);
-                    CaBurnLog(logBuf);
+                    WriteLog(logBuf);
                     // Old Windows: cannot replace a file held open without
                     // FILE_SHARE_DELETE.  InstallFiles will queue PFRO → 3010.
                 }
@@ -864,7 +929,7 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                     {
                         wsprintfW(logBuf, L"[MoveLockedDimeDll] cin renamed: %s -> %s",
                                   cinPath, cinBak);
-                        CaBurnLog(logBuf);
+                        WriteLog(logBuf);
 
                         wchar_t valName[16] = L"cin_bak_";
                         valName[8] = L'0' + (wchar_t)cinIdx++;
@@ -879,14 +944,14 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                         else
                             wsprintfW(logBuf, L"[MoveLockedDimeDll] cin copy-back FAILED err=%u: %s",
                                       GetLastError(), cinPath);
-                        CaBurnLog(logBuf);
+                        WriteLog(logBuf);
                     }
                     else
                     {
                         DWORD err = GetLastError();
                         wsprintfW(logBuf, L"[MoveLockedDimeDll] cin MoveFileExW FAILED err=%u: %s",
                                   err, cinPath);
-                        CaBurnLog(logBuf);
+                        WriteLog(logBuf);
                         // Fallback: POSIX copy-replace (Win10 1809+).
                         // Same mechanism as for DLL: copy cinPath → cinBak then
                         // POSIX-rename cinBak → cinPath, bypassing FILE_SHARE_DELETE
@@ -897,14 +962,14 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                             {
                                 wsprintfW(logBuf,
                                     L"[MoveLockedDimeDll] cin POSIX fallback OK: %s", cinPath);
-                                CaBurnLog(logBuf);
+                                WriteLog(logBuf);
                             }
                             else
                             {
                                 wsprintfW(logBuf,
                                     L"[MoveLockedDimeDll] cin POSIX fallback failed (old OS or err): %s",
                                     cinPath);
-                                CaBurnLog(logBuf);
+                                WriteLog(logBuf);
                                 // Old Windows: InstallFiles will queue PFRO → 3010.
                             }
                         }
@@ -921,8 +986,9 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
 
 // 升級時保留原有的 TSF 設定。只更新舊版注音名稱，不建立遺失的登錄機碼。
 extern "C" __declspec(dllexport)
-UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
+UINT __stdcall RenamePhoneticProfile(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     static const wchar_t path[] =
         L"SOFTWARE\\Microsoft\\CTF\\TIP\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}"
         L"\\LanguageProfile\\0x00000404\\{26892981-14E3-447B-AF2C-9067CD4A4A8A}";
@@ -942,9 +1008,53 @@ UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
         {
             if (RegSetValueExW(key, L"Description", 0, REG_SZ,
                 reinterpret_cast<const BYTE*>(newName), sizeof(newName)) != ERROR_SUCCESS)
-                CaBurnLog(L"[RenamePhoneticProfile] Cannot update Description");
+                WriteLog(L"[RenamePhoneticProfile] Cannot update Description");
         }
         RegCloseKey(key);
+    }
+    return ERROR_SUCCESS;
+}
+
+// An upgrade does not register the DLL again. So this action adds the 倉頡 profile, which an earlier DIME does not have.
+// The profile gets the icon file of the 注音 profile and a name in the same language. The function changes no existing
+// profile, and it adds nothing if the 注音 profile is missing. The input list and the order of a user are in HKCU.
+extern "C" __declspec(dllexport)
+UINT __stdcall AddCangjieProfile(MSIHANDLE hInstall)
+{
+    logSession = hInstall;
+    static const wchar_t folder[] =
+        L"SOFTWARE\\Microsoft\\CTF\\TIP\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}\\LanguageProfile\\0x00000404";
+    static const wchar_t phonetic[] = L"{26892981-14E3-447B-AF2C-9067CD4A4A8A}";
+    static const wchar_t cangjie[] = L"{6C2D1C12-2A5E-46D5-98EE-12C217A827C7}";
+    static const wchar_t englishName[] = L"Cangjie (DIME)";
+    static const wchar_t chineseName[] = L"DIME\u5009\u9821";
+    // The number of the icon in src/resource.h, IDI_CANGJIE. A negative value is a resource number.
+    const DWORD icon = static_cast<DWORD>(-26), enable = 1;
+    const REGSAM views[] = { KEY_WOW64_64KEY, KEY_WOW64_32KEY };
+    for (REGSAM view : views)
+    {
+        HKEY parent = nullptr, key = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, folder, 0, KEY_QUERY_VALUE | KEY_CREATE_SUB_KEY | view, &parent) != ERROR_SUCCESS)
+            continue;
+
+        wchar_t name[64] = {}, file[MAX_PATH] = {};
+        DWORD nameSize = sizeof(name), fileSize = sizeof(file), state = 0;
+        if (RegGetValueW(parent, phonetic, L"Description", RRF_RT_REG_SZ, nullptr, name, &nameSize) == ERROR_SUCCESS &&
+            RegGetValueW(parent, phonetic, L"IconFile", RRF_RT_REG_SZ, nullptr, file, &fileSize) == ERROR_SUCCESS &&
+            RegCreateKeyExW(parent, cangjie, 0, nullptr, 0, KEY_SET_VALUE | view, nullptr, &key, &state) == ERROR_SUCCESS)
+        {
+            if (state == REG_CREATED_NEW_KEY)
+            {
+                const wchar_t* text = CompareStringOrdinal(name, -1, L"Phonetic (DIME)", -1, FALSE) == CSTR_EQUAL ? englishName : chineseName;
+                if (RegSetValueExW(key, L"Description", 0, REG_SZ, reinterpret_cast<const BYTE*>(text), (lstrlenW(text) + 1) * sizeof(wchar_t)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"IconFile", 0, REG_SZ, reinterpret_cast<const BYTE*>(file), (lstrlenW(file) + 1) * sizeof(wchar_t)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"IconIndex", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&icon), sizeof(icon)) != ERROR_SUCCESS ||
+                    RegSetValueExW(key, L"Enable", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enable), sizeof(enable)) != ERROR_SUCCESS)
+                    WriteLog(L"[AddCangjieProfile] Cannot write a value");
+            }
+            RegCloseKey(key);
+        }
+        RegCloseKey(parent);
     }
     return ERROR_SUCCESS;
 }
@@ -981,8 +1091,9 @@ UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
 // Returns ERROR_SUCCESS always (best-effort, never aborts).
 // ============================================================================
 extern "C" __declspec(dllexport)
-UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
+UINT __stdcall RenameUserDatabases(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     static const wchar_t kProfiles[] =
         L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList";
 
@@ -990,7 +1101,7 @@ UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kProfiles, 0,
                       KEY_READ | KEY_WOW64_64KEY, &list) != ERROR_SUCCESS)
     {
-        CaBurnLog(L"[RenameUserDatabases] cannot open ProfileList");
+        WriteLog(L"[RenameUserDatabases] cannot open ProfileList");
         return ERROR_SUCCESS;
     }
 
@@ -1018,7 +1129,7 @@ UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
         if (r != ERROR_FILE_NOT_FOUND)
         {
             wsprintfW(logBuf, L"[RenameUserDatabases] %s: signed in, waits for the next sign-in", sid);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             continue;
         }
 
@@ -1048,7 +1159,7 @@ UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
         if (result != LimeDb::Result::NoLegacyFile)
         {
             wsprintfW(logBuf, L"[RenameUserDatabases] %s: %s", sid, LimeDb::Describe(result));
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
         }
     }
 
@@ -1065,8 +1176,9 @@ UINT __stdcall RenameUserDatabases(MSIHANDLE /*hInstall*/)
 // Deletes InstallerState key when done.
 // ============================================================================
 extern "C" __declspec(dllexport)
-UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE /*hInstall*/)
+UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     BakEntry entries[16] = {};
     int n = ReadAllInstallerState(entries, 16);
 
@@ -1114,6 +1226,7 @@ UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE /*hInstall*/)
 extern "C" __declspec(dllexport)
 UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     wchar_t remove[64] = {};
     DWORD cch = 64;
     MsiGetPropertyW(hInstall, L"REMOVE", remove, &cch);
@@ -1134,12 +1247,12 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     //   Neither REMOVE nor WIX_UPGRADE_DETECTED → fresh install / repair
     if (upgradingCode[0])
     {
-        CaBurnLog(L"[EarlyRenameForValidate] UPGRADINGPRODUCTCODE set — skipping");
+        WriteLog(L"[EarlyRenameForValidate] UPGRADINGPRODUCTCODE set — skipping");
         return ERROR_SUCCESS;
     }
     if (!remove[0] && !wixUpgradeDetected[0])
     {
-        CaBurnLog(L"[EarlyRenameForValidate] fresh install/repair — skipping");
+        WriteLog(L"[EarlyRenameForValidate] fresh install/repair — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -1166,7 +1279,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
             {
                 // Bak restored — remove entry
                 DeleteInstallerStateValue(leftover[li].name);
-                CaBurnLog(L"[EarlyRenameForValidate] cleaned orphan early_bak");
+                WriteLog(L"[EarlyRenameForValidate] cleaned orphan early_bak");
             }
             // else: bak still locked by a process — leave it for next time
         }
@@ -1179,7 +1292,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     if (MsiGetPropertyW(hInstall, L"MoveLockedDimeDllUninstall", data, &cch) != ERROR_SUCCESS
         || !data[0])
     {
-        CaBurnLog(L"[EarlyRenameForValidate] MoveLockedDimeDllUninstall property empty — skipping");
+        WriteLog(L"[EarlyRenameForValidate] MoveLockedDimeDllUninstall property empty — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -1187,7 +1300,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     int n = SplitPipe(data, tokens, 17);
     if (n < 2)
     {
-        CaBurnLog(L"[EarlyRenameForValidate] too few tokens — skipping");
+        WriteLog(L"[EarlyRenameForValidate] too few tokens — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -1195,7 +1308,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     wchar_t logBuf[512] = {};
     wsprintfW(logBuf, L"[EarlyRenameForValidate] REMOVE=%s ver=%s dlls=%d",
               remove, ver, n - 1);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     int earlyIdx = 0;
     for (int i = 1; i < n; ++i)
@@ -1206,7 +1319,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
         if (GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES)
         {
             wsprintfW(logBuf, L"[EarlyRenameForValidate] not found (ok): %s", dll);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             continue;
         }
 
@@ -1228,13 +1341,13 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
             WriteInstallerStateEntry(valName, dll, bak);
 
             wsprintfW(logBuf, L"[EarlyRenameForValidate] renamed: %s -> %s", dll, bak);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
         }
         else
         {
             DWORD err = GetLastError();
             wsprintfW(logBuf, L"[EarlyRenameForValidate] MoveFileExW err=%u: %s", err, dll);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             if (err == ERROR_SHARING_VIOLATION)
             {
                 // POSIX copy-replace: atomically replaces the dir entry with a
@@ -1243,12 +1356,12 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
                 if (CopyAndPosixReplace(dll, bak))
                 {
                     wsprintfW(logBuf, L"[EarlyRenameForValidate] POSIX fallback OK: %s", dll);
-                    CaBurnLog(logBuf);
+                    WriteLog(logBuf);
                 }
                 else
                 {
                     wsprintfW(logBuf, L"[EarlyRenameForValidate] POSIX fallback failed: %s", dll);
-                    CaBurnLog(logBuf);
+                    WriteLog(logBuf);
                 }
             }
         }
@@ -1320,14 +1433,14 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
             }
 
             wsprintfW(logBuf, L"[EarlyRenameForValidate] PFRO scrub done for %s", installDir);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
         }
     }
 
     // Do not start a thread here. Windows Installer unloads this DLL when the action returns.
 
     wsprintfW(logBuf, L"[EarlyRenameForValidate] done, early baks written: %d", earlyIdx);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
     return ERROR_SUCCESS;
 }
 
@@ -1342,6 +1455,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
 //
 // Also glob-scans known DLL directories for orphan baks from prior
 // interrupted install cycles, then deletes InstallerState key.
+// It starts with RemoveOldUninstaller.
 // ============================================================================
 
 static void CleanupBaksInDir(const wchar_t* dir)
@@ -1363,14 +1477,14 @@ static void CleanupBaksInDir(const wchar_t* dir)
         {
             wchar_t logBuf[MAX_PATH + 64] = {};
             wsprintfW(logBuf, L"[CleanupBaksInDir] skipping live DLL: %s\\%s", dir, fd.cFileName);
-            CaBurnLog(logBuf);
+            WriteLog(logBuf);
             continue;
         }
         wchar_t full[MAX_PATH + 260] = {};
         lstrcpynW(full, dir, MAX_PATH);
         lstrcatW(full, L"\\");
         lstrcatW(full, fd.cFileName);
-        CaBurnLog(full);  // log what we're about to delete
+        WriteLog(full);  // log what we're about to delete
         MarkFileForDeletion(full);
     }
     while (FindNextFileW(hFind, &fd));
@@ -1409,7 +1523,7 @@ static void CleanupCinBaksInDir(const wchar_t* dir)
         lstrcpynW(full, dir, MAX_PATH);
         lstrcatW(full, L"\\");
         lstrcatW(full, fd.cFileName);
-        CaBurnLog(full);
+        WriteLog(full);
         MarkFileForDeletion(full);
     }
     while (FindNextFileW(hFind, &fd));
@@ -1439,28 +1553,7 @@ static void CleanupCinBaksInDir(const wchar_t* dir)
 // Runs only on full removal (REMOVE="ALL"), skipped during major-upgrade
 // product-removal (UPGRADINGPRODUCTCODE).
 // ============================================================================
-// Simple log helper — writes to both C:\Windows\Temp\ (SYSTEM-writable) and
-// C:\Users\Public\ (world-readable) so the log is accessible without elevation.
-static void CaBurnLog(const wchar_t* line)
-{
-    const wchar_t* paths[] = {
-        L"C:\\Windows\\Temp\\DIMEBurnCA.txt",
-        L"C:\\Users\\Public\\DIMEBurnCA.txt"
-    };
-    for (int i = 0; i < 2; ++i)
-    {
-        HANDLE hFile = CreateFileW(paths[i],
-            FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
-            nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (hFile == INVALID_HANDLE_VALUE) continue;
-        char buf[512] = {};
-        int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, buf, 510, nullptr, nullptr);
-        if (n > 1) { buf[n - 1] = '\n'; WriteFile(hFile, buf, n, nullptr, nullptr); }
-        CloseHandle(hFile);
-    }
-}
-
-// Recursively delete a directory and all its contents.
+// Recursively delete a directory and all its contents. For a link, delete only the link.
 static void DeleteDirectoryRecursive(const wchar_t* path)
 {
     wchar_t search[MAX_PATH + 4] = {};
@@ -1483,7 +1576,7 @@ static void DeleteDirectoryRecursive(const wchar_t* path)
 
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
-            DeleteDirectoryRecursive(child);
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) DeleteDirectoryRecursive(child);
             RemoveDirectoryW(child);
         }
         else
@@ -1517,7 +1610,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
         {
             wchar_t msg[128] = {};
             wsprintfW(msg, L"current bundle GUID (will skip): %s", burnBundleId);
-            CaBurnLog(msg);
+            WriteLog(msg);
         }
     }
 
@@ -1528,7 +1621,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kUninstallBase, 0,
                       KEY_READ | KEY_WRITE | KEY_WOW64_32KEY, &hUninstall) != ERROR_SUCCESS)
     {
-        CaBurnLog(L"ERROR: failed to open Uninstall hive");
+        WriteLog(L"ERROR: failed to open Uninstall hive");
         return;
     }
 
@@ -1581,8 +1674,8 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
         // registration.  Only orphans from prior builds are removed.
         if (burnBundleId[0] && _wcsicmp(subName, burnBundleId) == 0)
         {
-            CaBurnLog(L"skipping current bundle ARP key:");
-            CaBurnLog(subName);
+            WriteLog(L"skipping current bundle ARP key:");
+            WriteLog(subName);
             RegCloseKey(hSub);
             ++idx;
             continue;
@@ -1602,18 +1695,18 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
         RegCloseKey(hSub);
 
         // Delete ARP registry tree (key + \variables subkey).
-        CaBurnLog(L"deleting ARP tree:");
-        CaBurnLog(subName);
+        WriteLog(L"deleting ARP tree:");
+        WriteLog(subName);
         LONG rd = RegDeleteTreeW(hUninstall, subName);
         if (rd == ERROR_SUCCESS)
         {
-            CaBurnLog(L"ARP tree deleted OK");
+            WriteLog(L"ARP tree deleted OK");
             anyDeleted = true;
             // Do NOT increment idx — deleting shifts all subsequent indices.
         }
         else
         {
-            CaBurnLog(L"ERROR: RegDeleteTreeW failed");
+            WriteLog(L"ERROR: RegDeleteTreeW failed");
             ++idx;
         }
 
@@ -1649,8 +1742,8 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
                     {
                         if (RegDeleteKeyW(hDepts, subName) == ERROR_SUCCESS)
                         {
-                            CaBurnLog(L"removed orphan dependent from provider:");
-                            CaBurnLog(provName);
+                            WriteLog(L"removed orphan dependent from provider:");
+                            WriteLog(provName);
                         }
                         RegCloseKey(hDepts);
                     }
@@ -1681,10 +1774,10 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
         // Commit phase (deleteFolder=true): delete the folder now.
         if (deleteFolder && cachePath[0])
         {
-            CaBurnLog(L"deleting Package Cache folder:");
-            CaBurnLog(cachePath);
+            WriteLog(L"deleting Package Cache folder:");
+            WriteLog(cachePath);
             DeleteDirectoryRecursive(cachePath);
-            CaBurnLog(L"Package Cache folder deleted");
+            WriteLog(L"Package Cache folder deleted");
         }
     }
 
@@ -1735,7 +1828,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
                       productCode[0] ? productCode : L"(empty)",
                       currentBundleId[0] ? currentBundleId : L"(empty)",
                       (int)haveCurrentId);
-            CaBurnLog(dbg);
+            WriteLog(dbg);
         }
 
         if (productCode[0])
@@ -1756,7 +1849,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
                 wchar_t dbg[320] = {};
                 wsprintfW(dbg, L"DepsKeyScan: RegOpenKeyEx failed err=%ld path=%s",
                           openErr, deptsFullPath);
-                CaBurnLog(dbg);
+                WriteLog(dbg);
             }
             else
             {
@@ -1786,7 +1879,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
                         wsprintfW(logMsg,
                             L"removed stale orphan dependent %s from provider %s",
                             depGuid, productCode);
-                        CaBurnLog(logMsg);
+                        WriteLog(logMsg);
                         // Do NOT increment didx — deletion shifts enumeration index.
                     }
                     else
@@ -1822,7 +1915,7 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
     RegCloseKey(hUninstall);
 
     if (!anyDeleted)
-        CaBurnLog(L"no matching entries found (already clean)");
+        WriteLog(L"no matching entries found (already clean)");
 }
 //
 // Fires unconditionally at the very start of every MSI invocation — even if
@@ -1833,9 +1926,10 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
 extern "C" __declspec(dllexport)
 UINT __stdcall CleanupBurnARPEarly(MSIHANDLE hInstall)
 {
-    CaBurnLog(L"[CleanupBurnARPEarly] CA started");
+    logSession = hInstall;
+    WriteLog(L"[CleanupBurnARPEarly] CA started");
     CleanupBurnARPImpl(hInstall, false /* registry only */);
-    CaBurnLog(L"[CleanupBurnARPEarly] CA complete");
+    WriteLog(L"[CleanupBurnARPEarly] CA complete");
     return ERROR_SUCCESS;
 }
 
@@ -1852,7 +1946,8 @@ UINT __stdcall CleanupBurnARPEarly(MSIHANDLE hInstall)
 extern "C" __declspec(dllexport)
 UINT __stdcall CleanupBurnRegistration(MSIHANDLE hInstall)
 {
-    CaBurnLog(L"[CleanupBurnRegistration] CA started");
+    logSession = hInstall;
+    WriteLog(L"[CleanupBurnRegistration] CA started");
     CleanupBurnARPImpl(hInstall, true /* registry + folder */);
 
     // CleanupBurnARPEarly (UISequence) may have already deleted the ARP key,
@@ -1867,10 +1962,10 @@ UINT __stdcall CleanupBurnRegistration(MSIHANDLE hInstall)
                          RRF_RT_REG_SZ, nullptr, savedCache, &cb) == ERROR_SUCCESS
             && savedCache[0])
         {
-            CaBurnLog(L"[CleanupBurnRegistration] deleting Package Cache via side-channel:");
-            CaBurnLog(savedCache);
+            WriteLog(L"[CleanupBurnRegistration] deleting Package Cache via side-channel:");
+            WriteLog(savedCache);
             DeleteDirectoryRecursive(savedCache);
-            CaBurnLog(L"[CleanupBurnRegistration] Package Cache deleted");
+            WriteLog(L"[CleanupBurnRegistration] Package Cache deleted");
         }
         RegDeleteKeyW(HKEY_LOCAL_MACHINE, kBurnCache);
     }
@@ -1893,7 +1988,7 @@ UINT __stdcall CleanupBurnRegistration(MSIHANDLE hInstall)
             RegDeleteKeyW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\DIME");
     }
 
-    CaBurnLog(L"[CleanupBurnRegistration] CA complete");
+    WriteLog(L"[CleanupBurnRegistration] CA complete");
     return ERROR_SUCCESS;
 }
 
@@ -1930,6 +2025,7 @@ static ULONGLONG ParseVersionStr(const wchar_t* s)
 extern "C" __declspec(dllexport)
 UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
 {
+    logSession = hInstall;
     wchar_t uiLevelStr[8] = {};
     DWORD cch = 8;
     MsiGetPropertyW(hInstall, L"UILevel", uiLevelStr, &cch);
@@ -1938,7 +2034,7 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
 
     wchar_t logBuf[256] = {};
     wsprintfW(logBuf, L"[ConfirmDowngrade] CA started UILevel=%u", uiLevel);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     // WIX_UPGRADE_DETECTED holds the ProductCode of the installed product
     // being replaced (set for both upgrades and downgrades by WiX v6).
@@ -1946,12 +2042,12 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
     cch = 64;
     MsiGetPropertyW(hInstall, L"WIX_UPGRADE_DETECTED", upgradePC, &cch);
     wsprintfW(logBuf, L"[ConfirmDowngrade] WIX_UPGRADE_DETECTED=%s", upgradePC[0] ? upgradePC : L"(empty)");
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     // No existing product detected — fresh install, proceed silently.
     if (!upgradePC[0])
     {
-        CaBurnLog(L"[ConfirmDowngrade] fresh install — returning SUCCESS");
+        WriteLog(L"[ConfirmDowngrade] fresh install — returning SUCCESS");
         return ERROR_SUCCESS;
     }
 
@@ -1969,12 +2065,12 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
 
     wsprintfW(logBuf, L"[ConfirmDowngrade] installed=%s installing=%s isDowngrade=%d",
               installedVer, installingVer, (int)isDowngrade);
-    CaBurnLog(logBuf);
+    WriteLog(logBuf);
 
     // Upgrades need no confirmation — allow silently.
     if (!isDowngrade)
     {
-        CaBurnLog(L"[ConfirmDowngrade] upgrade — returning SUCCESS");
+        WriteLog(L"[ConfirmDowngrade] upgrade — returning SUCCESS");
         return ERROR_SUCCESS;
     }
 
@@ -1984,7 +2080,7 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
     // uses it to overwrite higher-versioned on-disk files with the older ones
     // being installed, which is the root cause of the "DLLs missing" bug.
     MsiSetPropertyW(hInstall, L"REINSTALLMODE", L"amus");
-    CaBurnLog(L"[ConfirmDowngrade] set REINSTALLMODE=amus for downgrade");
+    WriteLog(L"[ConfirmDowngrade] set REINSTALLMODE=amus for downgrade");
 
     // Silent downgrade: block, unless DIME_DOWNGRADE_APPROVED is set.
     // DIME_DOWNGRADE_APPROVED=1 on the command line lets automated tests exercise
@@ -1996,10 +2092,10 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
         MsiGetPropertyW(hInstall, L"DIME_DOWNGRADE_APPROVED", approved, &cchA);
         if (approved[0])
         {
-            CaBurnLog(L"[ConfirmDowngrade] silent downgrade — DIME_DOWNGRADE_APPROVED set, proceeding");
+            WriteLog(L"[ConfirmDowngrade] silent downgrade — DIME_DOWNGRADE_APPROVED set, proceeding");
             return ERROR_SUCCESS;
         }
-        CaBurnLog(L"[ConfirmDowngrade] silent downgrade — blocking");
+        WriteLog(L"[ConfirmDowngrade] silent downgrade — blocking");
         return ERROR_INSTALL_USEREXIT;
     }
 
@@ -2012,19 +2108,93 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
         L"確定要繼續降版？",
         installedVer, installingVer);
 
-    CaBurnLog(L"[ConfirmDowngrade] showing messagebox");
+    WriteLog(L"[ConfirmDowngrade] showing messagebox");
     int result = MessageBoxW(
         nullptr, msg, L"DIME 輸入法 — 確認降版",
         MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND);
 
-    CaBurnLog(result == IDYES ? L"[ConfirmDowngrade] user YES"
+    WriteLog(result == IDYES ? L"[ConfirmDowngrade] user YES"
                               : L"[ConfirmDowngrade] user NO — cancelling");
     return (result == IDYES) ? ERROR_SUCCESS : ERROR_INSTALL_USEREXIT;
 }
 
-extern "C" __declspec(dllexport)
-UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
+// Delete a file of the old version. If a process uses it, Windows deletes it at the next restart.
+// Return false if the file is still there. MoveFileExW does not change the exit code: see CleanupDimeDllBakUninstall.
+static bool RemoveOldFile(const wchar_t* path)
 {
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return true;
+    MarkFileForDeletion(path);
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return true;
+    MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    return false;
+}
+
+// ============================================================================
+// RemoveOldUninstaller
+//
+// The old 1.2 uninstaller can stop before it deletes its registry key. It uses
+// the same folder as this version, so a later start deletes the files of this
+// version. This function removes uninst.exe, the registry key in both views,
+// the shortcut, and the old DLL files in the system folders.
+//
+// It runs in the commit phase. If the installation fails, the old version
+// still has its entry in the list of programs. It also repairs a PC on which
+// an earlier installer left the entry. A key with a different command stays.
+// ============================================================================
+static void RemoveOldUninstaller(MSIHANDLE hInstall)
+{
+    const wchar_t* variables[] = { L"ProgramFiles", L"ProgramFiles(x86)" };
+    bool removed = false;
+    for (int i = 0; i < 2; ++i)
+    {
+        wchar_t file[MAX_PATH + 32] = {};
+        const DWORD length = GetEnvironmentVariableW(variables[i], file, MAX_PATH);
+        if (!length || length >= MAX_PATH) continue;
+        lstrcatW(file, L"\\DIME\\uninst.exe");
+
+        // This version has no uninst.exe. An old uninstaller that ended late deletes its key but not its file.
+        if (!RemoveOldFile(file))
+            WriteMsiLog(hInstall, L"DIME: the file uninst.exe of the old version is in use. Windows deletes it at the next restart.");
+
+        const DWORD views[][2] = { { RRF_SUBKEY_WOW6464KEY, KEY_WOW64_64KEY }, { RRF_SUBKEY_WOW6432KEY, KEY_WOW64_32KEY } };
+        for (int v = 0; v < 2; ++v)
+        {
+            wchar_t command[MAX_PATH + 32] = {};
+            DWORD size = sizeof(command);
+            if (RegGetValueW(HKEY_LOCAL_MACHINE, kNsisKey, L"UninstallString", RRF_RT_REG_SZ | views[v][0],
+                             nullptr, command, &size) != ERROR_SUCCESS || lstrcmpiW(command, file)) continue;
+            if (RegDeleteKeyExW(HKEY_LOCAL_MACHINE, kNsisKey, views[v][1], 0) == ERROR_SUCCESS)
+                removed = true;
+            else
+                WriteMsiLog(hInstall, L"DIME: the entry of the old version stays in the list of programs, because its registry key cannot be deleted.");
+        }
+    }
+    if (!removed) return;
+    WriteMsiLog(hInstall, L"DIME: the entry of the old version is removed from the list of programs.");
+
+    wchar_t path[MAX_PATH + 32] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, SHGFP_TYPE_CURRENT, path)))
+    {
+        lstrcatW(path, L"\\DIME\\Uninstall.lnk");
+        DeleteFileW(path);
+    }
+    // This version has no DLL in these folders.
+    if (GetSystemDirectoryW(path, MAX_PATH))
+    {
+        lstrcatW(path, L"\\DIME.dll");
+        RemoveOldFile(path);
+    }
+    if (GetSystemWow64DirectoryW(path, MAX_PATH))
+    {
+        lstrcatW(path, L"\\DIME.dll");
+        RemoveOldFile(path);
+    }
+}
+
+static void CleanupBaks(MSIHANDLE hInstall, bool removal)
+{
+    RemoveOldUninstaller(hInstall);
+
     // Process recorded bak paths.  Each entry is "src|bak"; delete only the bak.
     BakEntry entries[16] = {};
     int n = ReadAllInstallerState(entries, 16);
@@ -2075,17 +2245,20 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
         lstrcatW(dimeDir, L"\\DIME");
         CleanupCinBaksInDir(dimeDir);
 
-        // Scrub PendingFileRenameOperations for every live .cin file in the DIME dir.
+        // Scrub PendingFileRenameOperations for every live file in the DIME dir.
         // When a .cin is locked without FILE_SHARE_DELETE during an upgrade,
         // MoveLockedDimeDll cannot rename it, so RemoveExistingProducts falls back to
         // MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT) — MSI then exits 3010, which is
         // unavoidable (the exit code is decided before commit CAs run).  Scrubbing
         // here ensures the newly-installed .cin files are NOT deleted on the next
         // reboot, preventing a silent post-reboot corruption of the installation.
+        // An earlier removal can also leave such an entry: an application can hold lime.db.
+        // In a removal the entries stay, because Windows must delete these files.
+        if (!removal)
         {
             wchar_t cinPattern2[MAX_PATH + 8] = {};
             lstrcpynW(cinPattern2, dimeDir, MAX_PATH);
-            lstrcatW(cinPattern2, L"\\*.cin");
+            lstrcatW(cinPattern2, L"\\*");
             WIN32_FIND_DATAW cfd = {};
             HANDLE hCinFind = FindFirstFileW(cinPattern2, &cfd);
             if (hCinFind != INVALID_HANDLE_VALUE)
@@ -2108,14 +2281,20 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
 
         RemoveDirectoryW(dimeDir);
     }
+}
 
+extern "C" __declspec(dllexport)
+UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
+{
+    logSession = hInstall;
+    CleanupBaks(hInstall, false);
     return ERROR_SUCCESS;
 }
 
 // ============================================================================
 // CleanupDimeDllBakUninstall  Execute="commit"  Impersonate="no" (SYSTEM)
 //
-// Runs CleanupDimeDllBak. An application can still use a bak, and then Windows
+// Runs CleanupBaks. An application can still use a bak, and then Windows
 // cannot delete it. After a removal, no later install deletes it. So Windows
 // deletes the remaining baks and the empty folders at the next restart.
 //
@@ -2143,8 +2322,8 @@ static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, con
         lstrcpynW(path + start, fd.cFileName, MAX_PATH);
         if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
         found = true;
-        CaBurnLog(L"[CleanupDimeDllBakUninstall] Windows deletes this file at the next restart:");
-        CaBurnLog(path);
+        WriteLog(L"[CleanupDimeDllBakUninstall] Windows deletes this file at the next restart:");
+        WriteLog(path);
     }
     while (FindNextFileW(hFind, &fd));
     FindClose(hFind);
@@ -2154,7 +2333,8 @@ static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, con
 extern "C" __declspec(dllexport)
 UINT __stdcall CleanupDimeDllBakUninstall(MSIHANDLE hInstall)
 {
-    CleanupDimeDllBak(hInstall);
+    logSession = hInstall;
+    CleanupBaks(hInstall, true);
 
     wchar_t root[MAX_PATH + 8] = {};
     if (!GetEnvironmentVariableW(L"ProgramFiles", root, MAX_PATH)) return ERROR_SUCCESS;

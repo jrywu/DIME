@@ -116,6 +116,7 @@ static bool KeyApplicableToMode(const KeyInfo* ki, IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default: return false;
     }
     return (ki->modeMask & bit) != 0;
@@ -130,6 +131,7 @@ static const wchar_t* ModeName(IME_MODE mode)
     case IME_MODE::IME_MODE_ARRAY:    return L"array";
     case IME_MODE::IME_MODE_PHONETIC: return L"phonetic";
     case IME_MODE::IME_MODE_GENERIC:  return L"generic";
+    case IME_MODE::IME_MODE_CANGJIE:  return L"cangjie";
     default:                          return L"(none)";
     }
 }
@@ -153,6 +155,7 @@ static void GetCustomTablePath(IME_MODE mode, WCHAR* buf, int bufLen)
     case IME_MODE::IME_MODE_DAYI:     prefix = L"DAYI";     break;
     case IME_MODE::IME_MODE_ARRAY:    prefix = L"ARRAY";    break;
     case IME_MODE::IME_MODE_PHONETIC: prefix = L"PHONETIC"; break;
+    case IME_MODE::IME_MODE_CANGJIE:  prefix = L"CANGJIE";  break;
     default: break;
     }
     StringCchPrintfW(buf, bufLen, L"%s\\%s-CUSTOM.txt", dimePath, prefix);
@@ -493,7 +496,7 @@ static int HandleHelp(FILE* out)
         L"  --reset-ui                        Reset window position/size to defaults\n"
         L"\n"
         L"Modes:\n"
-        L"  dayi, array, phonetic, generic\n"
+        L"  dayi, array, phonetic, generic, cangjie\n"
         L"\n"
         L"CLI commands:\n"
         L"  --help, -h                        Show this help message\n"
@@ -514,7 +517,8 @@ static int HandleHelp(FILE* out)
         L"                                            ext-efg, array40, phrase\n"
         L"  --backup <file>                   Back up the phrase database, tables, and\n"
         L"                                    settings of the user. No --mode.\n"
-        L"  --restore <file>                  Restore a backup without a question. The\n"
+        L"  --restore <file>                  Restore a backup of DIME, or merge a backup\n"
+        L"                                    of LIME, without a question. The\n"
         L"                                    current data goes to a safety backup first.\n"
         L"                                    Close the settings window before.\n"
         L"\n"
@@ -547,9 +551,9 @@ static int HandleHelp(FILE* out)
 static int HandleListModes(const CLIArgs& args, FILE* out)
 {
     if (args.jsonOutput)
-        fwprintf_s(out, L"[\"dayi\",\"array\",\"phonetic\",\"generic\"]\n");
+        fwprintf_s(out, L"[\"dayi\",\"array\",\"phonetic\",\"generic\",\"cangjie\"]\n");
     else
-        fwprintf_s(out, L"dayi\narray\nphonetic\ngeneric\n");
+        fwprintf_s(out, L"dayi\narray\nphonetic\ngeneric\ncangjie\n");
     return 0;
 }
 
@@ -566,6 +570,7 @@ static int HandleListKeys(const CLIArgs& args, FILE* out, FILE* err)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default:
         fwprintf_s(err, L"Error: invalid mode.\n");
         return 1;
@@ -646,6 +651,7 @@ static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
     case IME_MODE::IME_MODE_ARRAY:    bit = CLI_MASK_ARRAY;    break;
     case IME_MODE::IME_MODE_PHONETIC: bit = CLI_MASK_PHONETIC; break;
     case IME_MODE::IME_MODE_GENERIC:  bit = CLI_MASK_GENERIC;  break;
+    case IME_MODE::IME_MODE_CANGJIE:  bit = CLI_MASK_CANGJIE;  break;
     default:
         fwprintf_s(err, L"Error: invalid mode.\n");
         return 1;
@@ -912,9 +918,17 @@ static int HandleLoadMain(const CLIArgs& args, FILE* out, FILE* err)
         StringCchPrintfW(destPath, MAX_PATH, L"%s\\Phone.cin", dimePath); break;
     case IME_MODE::IME_MODE_GENERIC:
         StringCchPrintfW(destPath, MAX_PATH, L"%s\\Generic.cin", dimePath); break;
+    case IME_MODE::IME_MODE_CANGJIE:
+        StringCchPrintfW(destPath, MAX_PATH, L"%s\\Cangjie.cin", dimePath); break;
     default:
         fwprintf_s(err, L"Error: invalid mode for --load-main.\n");
         return 1;
+    }
+
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
+        return 2;
     }
 
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
@@ -940,6 +954,12 @@ static int HandleLoadPhrase(const CLIArgs& args, FILE* out, FILE* err)
     GetDimePath(dimePath, MAX_PATH);
     WCHAR destPath[MAX_PATH];
     StringCchPrintfW(destPath, MAX_PATH, L"%s\\Phrase.cin", dimePath);
+
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
+        return 2;
+    }
 
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
@@ -986,6 +1006,12 @@ static int HandleLoadArray(const CLIArgs& args, FILE* out, FILE* err)
         return 2;
     }
 
+    if (!CConfig::TableHasCodes(args.filePath))
+    {
+        fwprintf_s(err, L"Error: the table has no codes, or it is not readable: %s\n", args.filePath);
+        return 2;
+    }
+
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load array table from %s\n", args.filePath);
@@ -1002,7 +1028,8 @@ static const wchar_t* BackupCodeName(Backup::Code code)
 {
     static const wchar_t* const names[] = { L"ok", L"busy", L"no-database", L"io-error", L"disk-full",
         L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
-        L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database" };
+        L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database", L"read-only" };
+    if (code == Backup::Code::Updating) return L"updating";
     const auto index = static_cast<size_t>(code);
     return index < _countof(names) ? names[index] : L"internal-error";
 }
@@ -1049,11 +1076,14 @@ static void WriteText(FILE* out, const std::wstring& text)
 }
 
 // One line for each item. The text output and the JSON output have the same content.
-static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err)
+// The JSON output of a restore also has the text of the settings window.
+static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err,
+    const std::wstring& message = {})
 {
-    static const wchar_t* const parts[] = { L"database", L"table", L"settings", L"safety-backup", L"package" };
-    static const wchar_t* const states[] = { L"done", L"failed", L"kept", L"ignored", L"supplied", L"absent" };
-    const wchar_t* result = code == Backup::Code::Ok && !Backup::complete(entries) ? L"incomplete" : BackupCodeName(code);
+    static const wchar_t* const parts[] = { L"database", L"table", L"settings", L"safety-backup", L"package", L"rows" };
+    static const wchar_t* const states[] = { L"done", L"failed", L"kept", L"ignored", L"supplied", L"absent", L"partial" };
+    const wchar_t* result = code != Backup::Code::Ok ? BackupCodeName(code) : !Backup::complete(entries) ? L"incomplete" :
+        Backup::partial(entries) ? L"partial" : L"ok";
     std::wstring text;
     if (args.jsonOutput) text = std::wstring(L"{\"result\":\"") + result + L"\",\"items\":[";
     bool first = true;
@@ -1069,7 +1099,8 @@ static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backu
                 (entry.detail.empty() ? L"" : L" (" + entry.detail + L")") + L"\n";
         first = false;
     }
-    WriteText(out, text + (args.jsonOutput ? L"]}\n" : std::wstring(L"result=") + result + L"\n"));
+    WriteText(out, text + (!args.jsonOutput ? std::wstring(L"result=") + result + L"\n" :
+        message.empty() ? L"]}\n" : L"],\"message\":\"" + JsonText(message) + L"\"}\n"));
     if (code != Backup::Code::Ok) fwprintf_s(err, L"Error: %s.\n", result);
     return code == Backup::Code::Ok && !Backup::complete(entries) ? 2 : BackupExitCode(code);
 }
@@ -1098,8 +1129,11 @@ static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
     auto code = package.open(args.filePath, content);
     const bool opened = code == Backup::Code::Ok;
     if (opened) code = package.apply(entries);
+    // An older backup brings its old model. A failure keeps the restored data usable, and DIME tries again.
+    if (opened && code == Backup::Code::Ok) Backup::upgrade();
     CloseHandle(window);
-    return PrintBackupResult(args, code, opened ? entries : content, out, err);
+    return PrintBackupResult(args, code, opened ? entries : content, out, err,
+        code == Backup::Code::Ok ? Backup::resultText(entries) : Backup::errorText(code, content));
 }
 #else
 static int BackupMissing(FILE* err)
@@ -1143,6 +1177,7 @@ bool ParseCLIArgs(_In_ const wchar_t* cmdLine, _Out_ CLIArgs& args, _In_ FILE* e
             else if (_wcsicmp(m, L"array")    == 0) args.mode = IME_MODE::IME_MODE_ARRAY;
             else if (_wcsicmp(m, L"phonetic") == 0) args.mode = IME_MODE::IME_MODE_PHONETIC;
             else if (_wcsicmp(m, L"generic")  == 0) args.mode = IME_MODE::IME_MODE_GENERIC;
+            else if (_wcsicmp(m, L"cangjie")  == 0) args.mode = IME_MODE::IME_MODE_CANGJIE;
             else { fwprintf_s(err, L"Error: unknown mode '%s'.\n", m); ok = false; break; }
             args.hasMode = TRUE;
         }

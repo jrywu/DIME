@@ -20,6 +20,8 @@ on:
       - 'installer/wix/**'
       - 'installer/*.ps1'
       - 'installer/*.cin'
+      - 'installer/*.txt'
+      - 'installer/lime.db'
   pull_request:
     branches: [master]
     paths:
@@ -37,6 +39,8 @@ on:
       - 'installer/wix/**'
       - 'installer/*.ps1'
       - 'installer/*.cin'
+      - 'installer/*.txt'
+      - 'installer/lime.db'
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
