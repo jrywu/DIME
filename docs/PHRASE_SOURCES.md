@@ -18,7 +18,7 @@
 
 全新安裝時，DIME 會從 Windows 的 `TableTextService` 目錄取得碼表，存入 `%APPDATA%\DIME`。行列使用 `TableTextServiceArray.txt`，大易、注音及自建輸入法使用 `TableTextServiceDaYi.txt`。兩份檔案的聯想詞都在 `[Phrase]` 區段。本次比較的兩份檔案在篩選及去重後，收錄的二至四字詞完全相同。
 
-- [載入詞表](../src/SetupCompositionProcesseorEngine.cpp#L359-L420)時，使用者自行提供的 `Phrase.cin` 優先。安裝程式沒有附這個檔案。[隨附的 Array-Phrase.cin](../installer/wix/DIME-64bit.wxs#L529) 是[行列詞庫](../src/SetupCompositionProcesseorEngine.cpp#L559-L592)，用途不同。
+- [載入詞表](../src/SetupCompositionProcesseorEngine.cpp#L359-L420)時，使用者自行提供的 `Phrase.cin` 優先。安裝程式沒有附這個檔案。[隨附的 Array-Phrase.cin](../installer/wix/DIME-64bit.wxs#L529) 是[行列詞庫](../src/SetupCompositionProcesseorEngine.cpp#L559-L592)，用途不同。行列詞庫取自 [gontera/array30](https://github.com/gontera/array30)，由廖明德先生無償授權第三方作者在開發行列輸入法軟體時採用。DIME 只在行列輸入法使用它。
 - [重碼字預選](../src/KeyHandler.cpp#L397-L430)讀取插入點前一字，取得可接在後面的字詞，再[依第一頁的候選字順序比對](../src/CompositionProcessorEngine.cpp#L603-L620)。只比對單字候選，選取第一個符合的字。把某個聯想詞排到最前面，並不會提高該字的預選優先順序。
 - [提示聯想字詞](../src/CandidateHandler.cpp#L219-L231)用剛輸入的最後一字查詢。兩項功能都呼叫 [GetCandidateStringInConverted](../src/CompositionProcessorEngine.cpp#L628-L680)，查詢同一份詞表。預選只取查詢結果，不切換選字鍵。
 

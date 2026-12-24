@@ -95,6 +95,7 @@
 - 智慧選字詞庫：國家教育研究院通用詞頻表、MozTW 繁體中文例句、Tatoeba 華語例句，以及 12 個中央機關（構）的開放資料。
 - 倉頡碼表：Cangjie3-Plus 和 libcangjie。
 - 鍵盤配置資料：LIME（GPL v3）。
+- 行列30 碼表及行列詞庫：gontera/array30。行列40 碼表：gontera/array40。
 - 繁簡轉換表：OpenCC 1.4.2（Apache License 2.0），並經修改。
 - 安裝檔不含大易碼表。DIME 使用 Windows 內建的檔案，在您的電腦上建立大易碼表。
 - 完整的來源與授權，請見安裝資料夾中的 `Phrase-LICENSE.txt`、`GPL-3.0.txt` 和 `OpenCC-LICENSE.txt`。
