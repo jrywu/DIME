@@ -312,7 +312,7 @@ Simulates apps using the .NET `FileStream` default or C `fopen("r")`, which gran
    - Exit `0`: PASS
 6. After any outcome: check if any `.cin` path remains in `PendingFileRenameOperations` → WARN with `G3-CinPendingReplacement` if found (scrub in `CleanupDimeDllBak` may have missed it)
 
-`CleanupDimeDllBak` glob-scans `%ProgramFiles%\DIME\*.cin` for live (non-bak) CIN files and calls `ScrubPendingFileRenameOperation` on each, protecting newly-installed CINs from being deleted on the next reboot. The scrub runs in the commit phase — after the exit code is already set — so it cannot change the `3010` result but it does protect data integrity.
+`CleanupDimeDllBak` scans `%ProgramFiles%\DIME` for live (non-bak) files and calls `ScrubPendingFileRenameOperation` on each, protecting newly-installed files from being deleted on the next reboot. The scrub runs in the commit phase — after the exit code is already set — so it cannot change the `3010` result but it does protect data integrity.
 
 ---
 

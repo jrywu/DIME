@@ -95,7 +95,9 @@ Windows loads DLLs with `FILE_SHARE_DELETE`, so a file can be **renamed** while 
    - `FileDispositionInfo` delete-pending (older OS) — auto-deletes on last handle close; no reboot required
    - A file that is still in use stays. The next install deletes it.
    - After a removal, there is no next install. So `CleanupDimeDllBakUninstall` calls `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` for the remaining baks and the empty folders. Windows deletes them at the next restart. The removal does not ask for a restart.
-   - **Scrub live CIN pending-rename entries** — after deleting CIN baks, glob-scans `%ProgramFiles%\DIME\*.cin` for live (non-bak) CIN files and calls `ScrubPendingFileRenameOperation` on each. This protects newly-installed CINs from being deleted on the next reboot in the G3 edge case (CIN locked without `FILE_SHARE_DELETE` causes MSI to schedule `MOVEFILE_DELAY_UNTIL_REBOOT` for the old CIN, which would clobber the freshly written new CIN).
+   - **Scrub the entries of live files** — an installation calls `ScrubPendingFileRenameOperation` for each live file in `%ProgramFiles%\DIME`. An application can hold `lime.db` or a `.cin` file without `FILE_SHARE_DELETE`. Then Windows Installer schedules the deletion of the old file for the next restart. That entry has only the path, so Windows would delete a newly installed file with the same name. This occurs after a removal and a new installation without a restart between them.
+   - The function also reads the entry form of new Windows versions, for example `*1\??\C:\...`. It keeps the entries if a later entry moves a new file to the same path.
+   - A removal does not scrub these entries, because Windows must delete the files.
 
 Bak names include `GetTickCount64()` as a 16-character hex suffix, guaranteeing uniqueness across rapid cycles. `InstallerState` stores `src|bak` pairs for all renamed files and is deleted by the commit or rollback CA.
 
@@ -176,6 +178,14 @@ files. The MSI log has a line about this. A repair of DIME brings the files back
 
 The baks from the old inode remain at their unique paths, loaded by running
 processes, and are cleaned up by `CleanupDimeDllBak` in the commit phase.
+
+### After a removal
+
+A removal does not change the input method list of the users. After a new installation, DIME is in the list again.
+
+Known limit of Windows: `ctfmon.exe` stops and starts again and again if a user has no usable input method. `InputService.dll` ends the process on purpose (`InputServiceFactory::CreateProcessor`, `FailFastWithHR`, code `0x675`). Then the user cannot type in the Windows search box. This occurs if DIME was the only input method of the user, after a removal and a restart. Tests on Windows 11 24H2 (26100.4349) show the same fault with an invented text service, and with a language that has no input method. It does not occur if the user has one more input method or keyboard.
+
+`InstallLayoutOrTip` with `ILOT_UNINSTALL` does not prevent it. The function removes DIME from the list, but it adds no other input method. The user must add a keyboard or an input method in the Windows settings.
 
 ---
 
