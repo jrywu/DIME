@@ -221,7 +221,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 			wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 		updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 		if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-			CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+			CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 		if (!PathFileExists(pwszCINFileName)) //failed back to try preload array.cin in program files.
 		{
@@ -501,7 +501,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-B.cin");
@@ -544,7 +544,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-CD.cin");
@@ -588,7 +588,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-EF.cin");
@@ -629,7 +629,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-phrase.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Phrase.cin");
@@ -666,7 +666,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-special.cin");
@@ -709,7 +709,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
 			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
 			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, FALSE);
+				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
 
 			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-shortcode.cin in program files.
 				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-shortcode.cin");
@@ -1455,7 +1455,7 @@ static bool IsSuppliedTable(const std::string& content)
 	return false;
 }
 
-// 將使用者的碼表另存為 TCSC.old.cin。這個名稱已有其他內容時，依序使用 TCSC.old.2.cin、TCSC.old.3.cin 等名稱。
+// 將使用者的碼表另存，例如 TCSC.cin 存為 TCSC.old.cin。這個名稱已有其他內容時，依序使用 TCSC.old.2.cin、TCSC.old.3.cin 等名稱。
 // DIME 不讀取另存的檔案。傳回 true 表示內容已另存。
 static bool SaveUserTable(LPCWSTR copy, const std::string& content)
 {
@@ -1466,18 +1466,33 @@ static bool SaveUserTable(LPCWSTR copy, const std::string& content)
 		std::string saved;
 		const bool made = CopyFile(copy, name.c_str(), TRUE) != FALSE;
 		if (!made && GetLastError() != ERROR_FILE_EXISTS) return false;
-		if (ReadSmallFile(name.c_str(), saved) && saved == content) return true;
+		const bool read = ReadSmallFile(name.c_str(), saved);
+		if (read && saved == content) return true;
 		if (made) // 另一個程式同時更新了副本，或寫入不完整。
 		{
-			DeleteFile(name.c_str());
+			// 無法讀取時不刪除，因為另一個程式可能已確認這個檔案的內容。
+			if (read) DeleteFile(name.c_str());
 			return false;
 		}
 	}
 	return false;
 }
 
-// 安裝的碼表較新時，更新使用者資料夾中的副本。舊副本不是 DIME 隨附的碼表時，先另存，避免遺失使用者自行修改的檔案。
-// 無法另存時，保留使用者的檔案。
+bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy)
+{
+	// 檔案不存在時，不覆寫其他程式同時建立的檔案。
+	if (!PathFileExists(copy)) return CopyFile(installed, copy, TRUE) != FALSE;
+	// 先確認可以寫入，避免在沒有權限的程式中每次都讀取並比對整個檔案。
+	const HANDLE file = CreateFile(copy, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return false;
+	CloseHandle(file);
+	std::string own, supplied;
+	if (!ReadSmallFile(copy, own) || !ReadSmallFile(installed, supplied)) return false;
+	if (own != supplied && !IsSuppliedTable(own) && !SaveUserTable(copy, own)) return false;
+	return CopyFile(installed, copy, FALSE) != FALSE;
+}
+
+// 安裝的碼表較新時，更新使用者資料夾中的副本。
 // 傳回 false 表示使用者資料夾沒有可用的副本，或無法更新。呼叫端應改用安裝目錄中的檔案。
 static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy)
 {
@@ -1485,13 +1500,7 @@ static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy)
 	const bool hasCopy = _wstat(copy, &copyTime) == 0;
 	if (_wstat(installed, &installedTime) != 0) return hasCopy;
 	if (hasCopy && difftime(installedTime.st_mtime, copyTime.st_mtime) <= 0) return true;
-	if (hasCopy)
-	{
-		std::string own, supplied;
-		if (!ReadSmallFile(copy, own) || !ReadSmallFile(installed, supplied)) return false;
-		if (own != supplied && !IsSuppliedTable(own) && !SaveUserTable(copy, own)) return false;
-	}
-	return CopyFile(installed, copy, FALSE) != FALSE;
+	return CopySuppliedTable(installed, copy);
 }
 
 BOOL CCompositionProcessorEngine::SetupHanCovertTable()

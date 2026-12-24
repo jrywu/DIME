@@ -221,6 +221,8 @@ The word `unused` means that DIME only keeps the table for LIME. A detail `<reas
 | `unknown-scores` | DIME does not know the supplied scores, so the current scores stay. |
 | `only-in-tables` | This learning is only in the tables of LIME, and not in its learning file. |
 | `unknown-mark` | A later version gave these phrases a mark that this version does not know. |
+| `unknown-column` | These rows have a value in a column that this version does not know. The other values are in the table. |
+| `unknown-table` | Only for `related`: these pairs are from a table that this version does not know. They have the supplied order. |
 | `not-usable`, `wrong-type` | The rows have incorrect data. |
 
 LIME can write a backup during a change. The line of the journal file then has the detail `repaired` or `interrupted-change`. After `repaired`, the data is complete. After `interrupted-change`, check the result.

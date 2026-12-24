@@ -307,12 +307,12 @@ public:
     }
     bool addPhrase(Buffer& buffer);
 private:
-    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
+    // 較新的版本為這個詞加上了不認得的標記。使用者可以重新加入在 LIME 移除的詞（-2）。無法讀取時也回傳 true。
     bool reserved(const Text& readingKey, const Text& word)
     {
         sqlite3_stmt* stmt = nullptr;
         const bool ok = prepare("SELECT 1 FROM ngram WHERE context=? AND word=? AND customorder<0 "
-                                "AND customorder NOT IN (-1,-3)",&stmt) && bind(stmt,1,readingKey) && bind(stmt,2,word);
+                                "AND customorder NOT IN (-1,-2,-3)",&stmt) && bind(stmt,1,readingKey) && bind(stmt,2,word);
         const int rc = ok ? api.step(stmt) : SQLITE_ERROR;
         api.finalize(stmt);
         return rc != SQLITE_DONE;

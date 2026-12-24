@@ -323,6 +323,44 @@ def test(root, exe, seed, old_table=None):
         done = b.json("--backup", target)
         check(f"no backup into {target.parent.parent.name}", done[0] == 1 and done[1]["result"] == "live-file", done)
 
+    # A backup of LIME with data of a later version. The text names each reason and each table.
+    text = (ROOT / "src/DIMESettings/Backup.cpp").read_text(encoding="utf-8-sig")
+    header = (ROOT / "src/rust/include/dbserver.h").read_text(encoding="utf-8")
+    known = set(re.findall(r'\{ L"([a-z-]+)", +L"[^"]*", +L" 筆|\{ L"([a-z-]+)", +L"[^"]*", +L" 個', text))
+    known = {name for pair in known for name in pair if name}
+    warnings = header[header.index("//     other-table:"):header.index("//     only-in-lime-table:")]
+    warnings = set(re.findall(r"^//     ([a-z, -]+?)(?:=<rows>)?:", warnings, re.M))
+    warnings = {name for names in warnings for name in names.split(", ")}
+    check("DIME has a text for each warning of the core", "unknown-column" in warnings and warnings <= known, warnings - known)
+    later = root / "later.db"
+    shutil.copy(seed, later)
+    db = sqlite3.connect(later)
+    db.executescript("""DELETE FROM ngram; DELETE FROM metadata; ALTER TABLE ngram ADD COLUMN place INTEGER;
+        INSERT INTO ngram(context,word,userscore,customorder,place) VALUES('','新詞',7,NULL,3),('@z','移除',0,-2,NULL),('@z','以後',0,-9,NULL);
+        CREATE TABLE pair_decision(pword TEXT,cword TEXT); INSERT INTO pair_decision VALUES('你','們');""")
+    db.close()
+    with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
+        new.write(later, "databases/lime.db")
+    e = Computer(root, "電腦 E", exe)
+    shutil.copy(seed, e.local / "lime.db")
+    code, report = e.json("--restore", refused)
+    message = report.get("message", "")
+    check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
+    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：pair_decision"):
+        check(f"the message has: {part}", part in message, message)
+    rows = [row for row in e.database()["ngram"] if "新詞" in row or "移除" in row or "以後" in row]
+    check("the known data is in the database", rows == ["('', '新詞', None, 7, None)", "('@z', '移除', None, 0, -2)"], rows)
+
+    # Only a table is unknown.
+    db = sqlite3.connect(later)
+    db.executescript("DELETE FROM ngram; INSERT INTO ngram(context,word,userscore) VALUES('','新詞',8);")
+    db.close()
+    with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
+        new.write(later, "databases/lime.db")
+    code, report = e.json("--restore", refused)
+    check("a restore without one table is partial", code == 0 and report["result"] == "partial"
+          and "沒有還原：pair_decision" in report["message"] and "認得的欄位" not in report["message"], report)
+
     # A live database without a header.
     damaged = bytes(len((b.local / "lime.db").read_bytes()))
     (b.local / "lime.db").write_bytes(damaged)
