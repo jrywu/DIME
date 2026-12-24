@@ -5,6 +5,7 @@
 #   array-wildcards.txt, array40-wildcards.txt, phonetic-wildcards.txt
 #                       each form of a code with one "?", or with one "*" for one or more keys. --quick takes each 20th form
 #   words.txt           a reverse lookup for each character of the basic plane and of the tables, and other text
+#   compatibility.txt   a reverse lookup for each compatibility character of Han
 #   *-CUSTOM.cin        own tables that repeat and extend the supplied tables
 #   own/*.cin           own files for the names of the supplied tables
 import sys
@@ -87,6 +88,8 @@ def main():
     words = {word for rows, _, _ in cin.values() for _, word in rows if len(word) > 1 or ord(word[0]) > 0xffff}
     other = ['一*', '*一', '一丁', '一 ', '?一', 'ab', '\U0001f600']
     write('words', [f'R:{word}' for word in characters + sorted(words)[::step] + other])
+
+    write('compatibility', [f'R:{chr(code)}' for part in (range(0xf900, 0xfb00), range(0x2f800, 0x2fa20)) for code in part])
 
     for name, main_table, extra in (('ARRAY-CUSTOM', 'Array', 'Array-Phrase'), ('ARRAY40-CUSTOM', 'Array40', 'Array40'),
                                     ('PHONETIC-CUSTOM', 'bpmf-ext', 'bpmf-ext')):
