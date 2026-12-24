@@ -495,9 +495,15 @@ function Show-LastLogLines($logPath, $lines = 20) {
     }
 }
 
+# The custom actions write their lines to the log of Windows Installer. Each line starts with "DIME: ".
+# Burn writes one such log for each package beside its own log.
 function Show-CaLogs {
-    foreach ($caLog in @('C:\Windows\Temp\DIMEBurnCA.txt', 'C:\Users\Public\DIMEBurnCA.txt')) {
-        Show-LastLogLines $caLog
+    $last = Get-ChildItem "$LogDir\*.log" | Sort-Object LastWriteTime -Descending | Where-Object {
+        Select-String -LiteralPath $_.FullName -Pattern '^DIME: ' -Quiet } | Select-Object -First 1
+    if ($last) {
+        Write-Host "  --- last custom action lines of $($last.Name) ---" -ForegroundColor DarkGray
+        Select-String -LiteralPath $last.FullName -Pattern '^DIME: ' | Select-Object -Last 20 |
+            ForEach-Object { Write-Host "    $($_.Line)" -ForegroundColor DarkGray }
     }
 }
 
@@ -1655,9 +1661,9 @@ if ($failed -gt 0) {
         Write-Host "  [$($_.Scenario)] $($_.Name) -- $($_.Message)" -ForegroundColor Red
     }
 
-    # Print CA log tail on any failure (CaBurnLog writes to both paths)
+    # Print the last custom action lines on any failure
     Write-Host ""
-    Write-Host "CA log files:" -ForegroundColor DarkGray
+    Write-Host "Custom action lines:" -ForegroundColor DarkGray
     Show-CaLogs
 }
 
