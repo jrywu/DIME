@@ -818,6 +818,8 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	{
 		// Config file doesn't exist - set all defaults of this input method, because WriteConfig saves them below
 		ResetAllDefaults(imeMode);
+		// The settings in memory are no longer from the file of the previous input method. Read that file again at the next change.
+		_configIMEMode = IME_MODE::IME_MODE_NONE;
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
 		// so the combo shows the correct selection when settings first open.
 		_colorMode = Global::isWindows1809OrLater
