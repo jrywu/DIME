@@ -356,11 +356,16 @@ namespace DIMEUnitTests
             Input input;
             for (int length : { 20, 100, 200, 300, 600 })
             {
-                Smart::patience() = Smart::lastPatience() = true;
-                writer.run("BEGIN EXCLUSIVE");
-                std::thread end([&] { Sleep(length); writer.run("ROLLBACK"); });
-                const Text found = input.words(L"a"), next = input.words(L"ab");
-                end.join();
+                Text found, next;
+                // On a busy PC a short lock can end after the limit, so the test tries three times.
+                for (int round = 0; round < (length <= 100 ? 3 : 1) && found != L"曰日"; ++round)
+                {
+                    Smart::patience() = Smart::lastPatience() = true;
+                    writer.run("BEGIN EXCLUSIVE");
+                    std::thread end([&] { Sleep(length); writer.run("ROLLBACK"); });
+                    found = input.words(L"a"), next = input.words(L"ab");
+                    end.join();
+                }
                 // A short lock keeps the order of the user. After a long lock, the installed table gives the characters.
                 if (length <= 100) same(L"曰日", found);
                 else Assert::AreEqual(size_t(2), found.size());

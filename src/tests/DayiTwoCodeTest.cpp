@@ -2551,8 +2551,14 @@ namespace DIMEIntegratedTests
         {
             wchar_t roaming[MAX_PATH] = {};
             SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
-            const fs::path copy = fs::path(roaming) / L"DIME\\Array40.cin";
-            const bool existed = fs::exists(copy);
+            // DIME copies these files to the folder of the shell. The tests after this one must not see them.
+            std::vector<fs::path> copies;
+            for (const auto name : {L"Array40.cin", L"TableTextServiceArray.txt"})
+                if (const auto copy = fs::path(roaming) / L"DIME" / name; !fs::exists(copy)) copies.push_back(copy);
+            // Without Phrase.cin, DIME gets the phrases from this table of Windows. A test computer can be without it.
+            const fs::path phrases = profile->root / L"programs\\Windows NT\\TableTextService\\TableTextServiceArray.txt";
+            const Text table = L"\xFEFF[Text]\r\n\"fjz\"=\"契\"\r\n";
+            std::ofstream(phrases, std::ios::binary).write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
             for (const auto name : {L"Array.cin", L"Array40.cin"})
                 fs::copy_file(InstallerDirectory() / name, profile->root / L"programs\\DIME" / name, fs::copy_options::overwrite_existing);
             std::vector<Text> rows;
@@ -2584,7 +2590,7 @@ namespace DIMEIntegratedTests
                 CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
             }
             std::error_code error;
-            if (!existed) fs::remove(copy, error);
+            for (const auto& copy : copies) fs::remove(copy, error);
             Text all;
             for (const auto& row : rows) all += row + L"\n";
             for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz=抰:1"})
