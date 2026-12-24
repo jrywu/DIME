@@ -87,7 +87,7 @@ https://github.com/lime-ime/limeime
 
 lime.db 不含大易碼表。
 
-繁簡轉換表（TCSC.cin）
+繁簡轉換表（DIME 程式中的 lime-core 和 TCSC.cin）
 取自 Open Chinese Convert（OpenCC）1.4.2，並經修改。Apache License 2.0，授權全文見同一資料夾的 OpenCC-LICENSE.txt。
 https://github.com/BYVoid/OpenCC
 Copyright 2010-2026 Carbo Kuo and contributors

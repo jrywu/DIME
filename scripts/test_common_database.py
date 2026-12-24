@@ -579,7 +579,7 @@ def group_pairs(root, options):
     # The later table is without some pairs, and it has other numbers.
     shutil.copyfile(options.seed, later)
     sql(later, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
-    subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", later], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", later, "3"], check=True, stdout=subprocess.DEVNULL)
     code, lines = phone.call("lime_related_update", phone.database, later)
     check(f"{name}: LIME writes the marks", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base WHERE part>=1000000") > 0, lines)
     package = root / "lime7.limedb"
