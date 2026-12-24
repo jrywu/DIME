@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include "../Globals.h"
 #include "../Config.h"
 #include "../DIME.h"
@@ -2356,6 +2357,116 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(active);
         }
 #endif
+
+        // The 繁簡 table. The user folder has a copy of it, and each application process reads it one time.
+        struct ConversionTable
+        {
+            fs::path installed = profile->root / L"programs\\DIME\\TCSC.cin", copy = Folder() / L"TCSC.cin", previous = Folder() / L"TCSC.old.cin";
+            const BOOL convert = CConfig::GetDoHanConvert();
+            ConversionTable() { Clear(); }
+            ~ConversionTable()
+            {
+                Clear();
+                CConfig::SetDoHanConvert(convert);
+            }
+            void Clear() { fs::remove(copy); fs::remove(previous); }
+            static fs::path Folder()
+            {
+                wchar_t roaming[MAX_PATH] = {};
+                SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
+                fs::create_directories(fs::path(roaming) / L"DIME");
+                return fs::path(roaming) / L"DIME";
+            }
+            static std::string Read(const fs::path& path)
+            {
+                std::ifstream file(path, std::ios::binary);
+                return { std::istreambuf_iterator<char>(file), {} };
+            }
+            static void Write(const fs::path& path, const Text& rows)
+            {
+                const Text text = L"\xFEFF%chardef begin\r\n" + rows + L"%chardef end\r\n";
+                std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+            }
+            void Age(std::chrono::hours hours) const { fs::last_write_time(copy, fs::last_write_time(installed) - hours); }
+            // A new object stands for an application that starts later.
+            static Text Convert(const Text& text)
+            {
+                Host host;
+                CConfig::SetDoHanConvert(TRUE);
+                return Convert(host, text);
+            }
+            static Text Convert(Host& host, const Text& text)
+            {
+                CStringRange from, to;
+                Assert::IsTrue(!!host.engine->GetSCFromTC(&from.Set(text.c_str(), text.size()), &to), L"The table TCSC.cin is missing");
+                const Text result(to.Get(), to.GetLength());
+                delete[] to.Get();
+                return result;
+            }
+        };
+
+        TEST_METHOD(ConversionTableGivesEachRow)
+        {
+            ConversionTable table;
+            // scripts/build_tcsc_table.py compares this file with the table of lime-core.
+            const std::string data = ConversionTable::Read(InstallerDirectory() / L"TCSC.cin");
+            const Text file(reinterpret_cast<const wchar_t*>(data.data()), data.size() / sizeof(wchar_t));
+            std::map<wchar_t, wchar_t> rows;
+            for (size_t tab = file.find(L'\t'); tab != Text::npos; tab = file.find(L'\t', tab + 1))
+            {
+                Assert::IsTrue(file[tab - 2] == L'\n' && file[tab + 2] == L'\r', L"A row has more than one character on a side");
+                Assert::IsTrue(rows.emplace(file[tab - 1], file[tab + 1]).second, L"A character has two rows");
+            }
+            Assert::AreEqual(size_t(2998), rows.size());
+
+            Text from, expected, others = L"abc，。「」𠀀𪚥";
+            for (const auto& row : rows) { from += row.first; expected += row.second; }
+            // Characters without a row: each result of a row, and each eighth character of the main block.
+            for (const auto& row : rows) if (!rows.count(row.second)) others += row.second;
+            for (wchar_t c = 0x4E00; c < 0x9FFF; c += 8) if (!rows.count(c)) others += c;
+            Host host;
+            CConfig::SetDoHanConvert(TRUE);
+            Same(expected.c_str(), ConversionTable::Convert(host, from));
+            Same(others.c_str(), ConversionTable::Convert(host, others));
+        }
+
+        TEST_METHOD(ConversionTableReplacesAnOldCopy)
+        {
+            ConversionTable table;
+            using std::chrono::hours;
+            const std::string supplied = ConversionTable::Read(table.installed);
+            // No copy.
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(supplied == ConversionTable::Read(table.copy));
+            // The copy is the same file, and it is older. This is also the state after a repair.
+            table.Age(hours(24));
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(supplied == ConversionTable::Read(table.copy));
+            Assert::IsFalse(fs::exists(table.previous), L"The same file needs no second copy");
+            // The copy of an earlier version.
+            ConversionTable::Write(table.copy, L"疊\t迭\r\n");
+            const std::string old = ConversionTable::Read(table.copy);
+            table.Age(hours(1));
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(supplied == ConversionTable::Read(table.copy));
+            Assert::IsTrue(old == ConversionTable::Read(table.previous), L"The old copy is lost");
+            // The next old copy does not replace the first one.
+            ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+            table.Age(hours(1));
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(old == ConversionTable::Read(table.previous));
+        }
+
+        TEST_METHOD(ConversionTableKeepsANewerCopy)
+        {
+            ConversionTable table;
+            ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+            const std::string own = ConversionTable::Read(table.copy);
+            table.Age(std::chrono::hours(-1));
+            Same(L"甲", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(own == ConversionTable::Read(table.copy));
+            Assert::IsFalse(fs::exists(table.previous));
+        }
 
         TEST_METHOD(ShiftUsesTheSavedHintSetting)
         {

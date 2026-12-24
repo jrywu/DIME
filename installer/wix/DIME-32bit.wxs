@@ -427,6 +427,9 @@
         <Component Id="CmpGplLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\GPL-3.0.txt" KeyPath="yes" />
         </Component>
+        <Component Id="CmpOpenCcLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
+        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
@@ -509,6 +512,7 @@
       <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
       <ComponentRef Id="CmpGplLicense" />
+      <ComponentRef Id="CmpOpenCcLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

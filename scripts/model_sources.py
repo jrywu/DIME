@@ -16,6 +16,7 @@ import hashlib
 import html
 import json
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,13 +74,19 @@ def moztw():
                        for line in archive.read(name).decode("utf-8-sig", errors="ignore").splitlines()})
 
 
+def conversion():
+    """The 繁簡 table that DIME had when the model was made. The present installer/TCSC.cin would select other sentences."""
+    data = subprocess.run(["git", "-C", str(ROOT), "show", "6745e18:installer/TCSC.cin"], capture_output=True, check=True)
+    return dict(re.findall(r"^(.)\t(.)\r?$", data.stdout.decode("utf-16"), re.M))
+
+
 def tatoeba(part="model"):
     """Return the sentences of one part: "test" is the first tenth in the order of the hash, "develop" is the second tenth.
 
     Only sentences with traditional characters stay. There is no conversion. The model never gets a sentence that has the
     same Chinese characters as a sentence of the other parts.
     """
-    changed = dict(re.findall(r'^"?(.)"?\s+"?(.)"?\s*$', (ROOT / "installer/TCSC.cin").read_text("utf-16"), re.M))
+    changed = conversion()
     parts = {"test": [], "develop": [], "model": []}
     for line in sorted({row.split("\t")[2] for row in bz2.decompress(read("tatoeba")).decode().splitlines()}, key=digest):
         text = han(line)

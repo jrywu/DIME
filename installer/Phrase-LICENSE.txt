@@ -88,8 +88,9 @@ https://github.com/lime-ime/limeime
 lime.db 不含大易碼表。
 
 繁簡轉換表（TCSC.cin）
-取自 LIME 專案 2010 年的繁簡對照表（hanconvert.db）。該對照表未記錄原始來源，也未附授權聲明。
-https://github.com/lime-ime/limeime/blob/63bc7259967bd99961b2e2213441235dfce39c96/res/raw/hanconvert.db
+取自 Open Chinese Convert（OpenCC）1.4.2，並經修改。Apache License 2.0，授權全文見同一資料夾的 OpenCC-LICENSE.txt。
+https://github.com/BYVoid/OpenCC
+Copyright 2010-2026 Carbo Kuo and contributors
 
 智慧選字程式改寫自 Yahoo! KeyKey 的 Manjusri，未使用其詞庫。
 https://github.com/YahooArchive/KeyKey/tree/81e05f070c070af65cac21e8da28ca4ff2d58905
