@@ -13,11 +13,11 @@ Line numbers refer to files in `src/`.
 
 The next sections describe the state before DIME 2.0. DIME 2.0 has a new `TCSC.cin`.
 
-- [build_tcsc_table.py](../scripts/build_tcsc_table.py) makes the file from the 繁簡 table of lime-core. The data is from OpenCC 1.4.2, with corrections. [OpenCC-LICENSE.txt](../installer/OpenCC-LICENSE.txt) has the notice and the license.
+- [build_tcsc_table.py](../scripts/build_tcsc_table.py) makes the file from the 繁簡 table of lime-core. The data is from OpenCC 1.4.2, with 69 corrections for this direction. The file has 3,012 rows. [OpenCC-LICENSE.txt](../installer/OpenCC-LICENSE.txt) has the notice and the license.
 - Known limit: DIME looks up one UTF-16 unit at a time. The script leaves out the rows with a character above U+FFFF. There are 66 such rows. These characters do not change.
 - The file contains only the characters that change. A character without a row stays as it is.
-- If the installed file is newer, DIME replaces the copy in `%APPDATA%\DIME`. If the old copy is different, DIME keeps it one time as `TCSC.old.cin`. DIME does not read that file.
-- The model scripts continue to use the table of 2015, because the new table selects 18 other sentences. Thus the language model stays the same.
+- If the installed file is newer, DIME replaces the copy in `%APPDATA%\DIME`. If the old copy is not a table of an earlier version, DIME saves it first as `TCSC.old.cin`. If this file has other content, DIME uses `TCSC.old.2.cin`, and so on. DIME does not read these files. If DIME cannot save the copy, it keeps the copy and reads the installed table.
+- The model scripts continue to use the table of 2015, because the new table selects some other sentences. Thus the language model stays the same.
 
 ## Summary
 

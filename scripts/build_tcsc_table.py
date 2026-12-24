@@ -1,7 +1,8 @@
 """Build installer/TCSC.cin, the 繁簡 table of DIME, from the table of lime-core.
 
-Purpose: lime-core has the maintained 繁簡 table. Its data is from OpenCC 1.4.2, with 41 corrections. This script writes
-the same rows in the format that DIME reads: UTF-16 LE with a byte order mark, CRLF, and a tab between the two characters.
+Purpose: lime-core has the maintained 繁簡 table. Its data is from OpenCC 1.4.2, with 87 corrections, 69 of
+them for 繁 to 簡. This script writes the same rows in the format that DIME reads: UTF-16 LE with a byte order mark, CRLF, and
+a tab between the two characters.
 
 Use: python scripts/build_tcsc_table.py <folder of a lime-core repository> <commit>    write the file
      python scripts/build_tcsc_table.py <folder of a lime-core repository>             check the file against its commit

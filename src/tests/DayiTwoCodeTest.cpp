@@ -2588,7 +2588,18 @@ namespace DIMEIntegratedTests
                 Clear();
                 CConfig::SetDoHanConvert(convert);
             }
-            void Clear() { fs::remove(copy); fs::remove(previous); }
+            void Clear()
+            {
+                fs::remove(copy);
+                for (const auto& path : Saved()) fs::remove_all(path);
+            }
+            static std::vector<fs::path> Saved()
+            {
+                std::vector<fs::path> paths;
+                for (const auto& entry : fs::directory_iterator(Folder()))
+                    if (entry.path().filename().wstring().rfind(L"TCSC.old", 0) == 0) paths.push_back(entry.path());
+                return paths;
+            }
             static fs::path Folder()
             {
                 wchar_t roaming[MAX_PATH] = {};
@@ -2636,7 +2647,7 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(file[tab - 2] == L'\n' && file[tab + 2] == L'\r', L"A row has more than one character on a side");
                 Assert::IsTrue(rows.emplace(file[tab - 1], file[tab + 1]).second, L"A character has two rows");
             }
-            Assert::AreEqual(size_t(2998), rows.size());
+            Assert::AreEqual(size_t(3012), rows.size());
 
             Text from, expected, others = L"abc，。「」𠀀𪚥";
             for (const auto& row : rows) { from += row.first; expected += row.second; }
@@ -2669,11 +2680,50 @@ namespace DIMEIntegratedTests
             Same(L"叠", ConversionTable::Convert(L"疊"));
             Assert::IsTrue(supplied == ConversionTable::Read(table.copy));
             Assert::IsTrue(old == ConversionTable::Read(table.previous), L"The old copy is lost");
-            // The next old copy does not replace the first one.
+            // The next own copy gets the next free name. The same content does not get a second file.
             ConversionTable::Write(table.copy, L"疊\t甲\r\n");
-            table.Age(hours(1));
+            const std::string next = ConversionTable::Read(table.copy);
+            for (int i = 0; i < 2; ++i)
+            {
+                std::ofstream(table.copy, std::ios::binary) << next;
+                table.Age(hours(1));
+                Same(L"叠", ConversionTable::Convert(L"疊"));
+                Assert::IsTrue(supplied == ConversionTable::Read(table.copy));
+                Assert::IsTrue(old == ConversionTable::Read(table.previous), L"The first own copy is lost");
+                Assert::IsTrue(next == ConversionTable::Read(ConversionTable::Folder() / L"TCSC.old.2.cin"), L"The second own copy is lost");
+                Assert::AreEqual(size_t(2), ConversionTable::Saved().size());
+            }
+        }
+
+        TEST_METHOD(ConversionTableDoesNotSaveASuppliedCopy)
+        {
+            ConversionTable table;
+            // A later version has another table. The copy is the table of the present version, so SuppliedTables.h has its hash.
+            const std::string supplied = ConversionTable::Read(InstallerDirectory() / L"TCSC.cin");
+            struct Restore
+            {
+                fs::path path; std::string content;
+                ~Restore() { std::ofstream(path, std::ios::binary) << content; }
+            } restore{ table.installed, supplied };
+            ConversionTable::Write(table.installed, L"疊\t甲\r\n");
+            const std::string later = ConversionTable::Read(table.installed);
+            std::ofstream(table.copy, std::ios::binary) << supplied;
+            table.Age(std::chrono::hours(1));
+            Same(L"甲", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(later == ConversionTable::Read(table.copy));
+            Assert::AreEqual(size_t(0), ConversionTable::Saved().size(), L"DIME saved a table that it supplied. Is SuppliedTables.h current?");
+        }
+
+        TEST_METHOD(ConversionTableKeepsACopyThatItCannotSave)
+        {
+            ConversionTable table;
+            // A folder with the name of the saved file stops the copy.
+            fs::create_directory(table.previous);
+            ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+            const std::string own = ConversionTable::Read(table.copy);
+            table.Age(std::chrono::hours(1));
             Same(L"叠", ConversionTable::Convert(L"疊"));
-            Assert::IsTrue(old == ConversionTable::Read(table.previous));
+            Assert::IsTrue(own == ConversionTable::Read(table.copy), L"The own copy is lost");
         }
 
         TEST_METHOD(ConversionTableKeepsANewerCopy)
