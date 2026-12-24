@@ -56,6 +56,8 @@ The owner of DIME made this decision on 2026-12-24 for DIME 2.0:
 3. If the application refuses the shift, or if 繁簡 conversion is on, the buffer continues to **64** characters. At 64, DIME releases the complete buffer, as before.
 4. The choices in the settings stay 8, 16, 32 and 64. A length that the user saved in the settings stays.
 
+**Earlier test versions of DIME 2.0:** DIME writes all settings to its settings file when it first starts. So the file of an earlier version contains the length 32, also if the user never selected a length. DIME cannot see this difference, so it keeps 32 in such a file. The user can select another length in the settings. The button 還原預設值 also gives the new default, but it resets all other settings too.
+
 The reasons:
 
 - **8 and not 4 for the four methods:** 8 makes the same number of errors as 64 in these methods. The user can correct a character by hand only while it is in the buffer. A length of 8 leaves more characters open for this correction than a length of 4.
@@ -96,7 +98,7 @@ The text is not in the repository.
 
 ### 4.4 The simulation
 
-`scripts/smart_buffer_simulation.cpp` calculates the text for the lengths 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32, 64 and for a buffer without a limit. It uses the Rust core of DIME and the length rule of `CDIME::_HandleCandidateFinalize`, `CDIME::_ShiftSmart` and `CDIME::_MakeTwoKeyRoom`. It has no window. The setting of DIME has only four lengths; the simulation can use any length.
+`scripts/smart_buffer_simulation.cpp` calculates the text for the lengths 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32, 64 and for a buffer without a limit. It uses the Rust core of DIME and the length rule of `CDIME::_HandleCandidateFinalize`, `CDIME::_ShiftSmart` and `CDIME::_MakeTwoKeyRoom`. The option `old` selects the rule before the decision of section 3. It has no window. The setting of DIME has only four lengths; the simulation can use any length.
 
 ### 4.5 The rules for the result
 
@@ -284,16 +286,17 @@ You need:
 
    The public web pages can change. Then the sentences are not exactly the same as in this report. The table in section 4.1 has the revisions of the articles.
 
-3. Calculate all lengths, for shifts that the application allows and refuses:
+3. Calculate all lengths, for shifts that the application allows and refuses. `--run` uses the new rule of section 3, and `--run-old` uses the rule before the change:
 
    ```powershell
-   python -X utf8 scripts/measure_smart_buffer.py --run
+   python -X utf8 scripts/measure_smart_buffer.py --run --run-old
    ```
 
-4. Compare the simulation with the real session, and measure the time of the keys:
+4. Compare the simulation with the real session, and measure the time of the keys. `--check-refused` does the same for an application that refuses the shift:
 
    ```powershell
    python -X utf8 scripts/measure_smart_buffer.py --check --vm NAME --characters 60 --rounds 2
+   python -X utf8 scripts/measure_smart_buffer.py --check-refused --vm NAME --characters 60 --rounds 1
    ```
 
 5. Calculate the tables of this report:

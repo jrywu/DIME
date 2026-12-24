@@ -11,8 +11,11 @@ Two programs do the work:
 Use: python -X utf8 scripts/measure_smart_buffer.py --build [--vm NAME]     compile the simulation; with --vm also the client
      python -X utf8 scripts/measure_smart_buffer.py --texts SOURCES --vm NAME [--size N]   make the texts and the keys
      python -X utf8 scripts/measure_smart_buffer.py --run [METHOD ...]     simulate all lengths
+     python -X utf8 scripts/measure_smart_buffer.py --run-old [METHOD ...] the same with the rule of DIME before 2.0, for comparison
      python -X utf8 scripts/measure_smart_buffer.py --check [METHOD ...] --vm NAME   compare the simulation with real key events,
                                                                                      and measure the CPU time of the keys
+     python -X utf8 scripts/measure_smart_buffer.py --check-refused [METHOD ...] --vm NAME   the same for an application that
+                                                                                             refuses the shift
      python -X utf8 scripts/measure_smart_buffer.py --report               calculate the tables
 --model is the language model, a lime.db with the table ngram. Without it, the script uses installer/lime.db.
 SOURCES is the folder "build" of a checkout that ran evaluate_model_sources.py and had the stories of the model builder.
@@ -42,7 +45,8 @@ CLIENT = WORK / "client"
 METHODS = ("dayi", "dayi2", "cj", "array", "phonetic")
 LENGTHS = (1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32, 64, 0)
 CHECKED = (1, 2, 4, 8, 14, 16, 32, 64)  # The lengths for the real key events.
-PROCESSES = 6      # On this PC, with a low priority.
+REFUSED = (8, 16, 64)                   # The same, for an application that refuses the shift.
+PROCESSES = max(1, (os.cpu_count() or 2) // 2)  # On this PC, with a low priority.
 VM_PROCESSES = 1   # One core, so that the times are correct and the PC keeps its other cores.
 VMPAL = Path(os.environ["ProgramFiles"]) / "VMPal/cli/vmpal.exe"
 VM, PLACE = "", "C:\\buffer-test"
@@ -376,7 +380,7 @@ def variants(method):
 
 
 def read_keys(name):
-    return (WORK / f"keys-{name.removesuffix('-refused')}.txt").read_text("utf-8").splitlines()
+    return (WORK / f"keys-{name.removesuffix('-old').removesuffix('-refused')}.txt").read_text("utf-8").splitlines()
 
 
 def simulate(jobs):
@@ -393,47 +397,48 @@ def simulate(jobs):
         list(pool.map(one, jobs))
 
 
-def run(methods):
-    parts, jobs = 4, []
+def run(methods, old=False):
+    """Simulate all lengths. Each method has parts, so that the long jobs end at the same time."""
+    parts, jobs, rule, end = PROCESSES, [], ["old"] if old else [], "-old" if old else ""
+    # An application can refuse to move the start of the composition. Then DIME keeps the text until 64 characters.
+    groups = [(m, "", variants(m), ["events"]) for m in methods] + \
+             [(m, "-refused", [f"{m}-best", f"{m}-best-joined"], ["refused"]) for m in methods]
     for part in range(parts):
-        for method in methods:
-            lines = [line for name in variants(method) for line in (WORK / f"keys-{name}.txt").read_text("utf-8").splitlines()]
-            keys = WORK / f"part-{method}-{part}.txt"
+        for method, kind, names, options in groups:
+            lines = [line for name in names for line in (WORK / f"keys-{name}.txt").read_text("utf-8").splitlines()]
+            keys = WORK / f"part-{method}{kind}{end}-{part}.txt"
             write(keys, lines[part::parts])
-            jobs.append((method, ",".join(map(str, LENGTHS)), keys, keys.with_suffix(".tsv"), ["events"]))
-    # An application can refuse to move the start of the composition. Then DIME releases the whole buffer.
-    refused = [f"{m}-best{j}" for m in methods for j in ("", "-joined")]
-    jobs += [(name.split("-")[0], ",".join(map(str, LENGTHS)), WORK / f"keys-{name}.txt", WORK / f"out-{name}-refused.tsv", ["refused"])
-             for name in refused]
+            jobs.append((method, ",".join(map(str, LENGTHS)), keys, keys.with_suffix(".tsv"), [*options, *rule]))
     simulate(jobs)
-    for method in methods:
+    for method, kind, names, _ in groups:
         found = {}
         for part in range(parts):
-            for line in (WORK / f"part-{method}-{part}.tsv").read_text("utf-8").split("\n"):
+            for line in (WORK / f"part-{method}{kind}{end}-{part}.tsv").read_text("utf-8").split("\n"):
                 if line:
                     limit, number, rest = line.split("\t", 2)
                     found[int(limit), int(number) * parts + part] = rest
         start = 0
-        for name in variants(method):
+        for name in names:
             count = len((WORK / f"keys-{name}.txt").read_text("utf-8").splitlines())
-            write(WORK / f"out-{name}.tsv", [f"{n}\t{i}\t{found[n, start + i]}" for n in LENGTHS for i in range(count)])
+            write(WORK / f"out-{name}{kind}{end}.tsv", [f"{n}\t{i}\t{found[n, start + i]}" for n in LENGTHS for i in range(count)])
             start += count
-        print(method, "finished", flush=True)
+        print(method + kind, "finished", flush=True)
 
 
-def check(methods, characters, rounds):
+def check(methods, characters, rounds, refused=False):
     """Compare the text after each character: the simulation, and CDIME with real key events. Keep the CPU time of each key.
 
     The sample has normal sentences, and one long sentence without marks of three kinds. The long sentences fill the
     longest buffer. Each round has all lengths, in the opposite order of the round before.
     """
+    CHECKS, other, end = (REFUSED, ["refused"], "-refused") if refused else (CHECKED, [], "")
     kinds = {n: [line.split("\t")[0] for line in (WORK / f"sentences{n}.tsv").read_text("utf-8").splitlines()] for n in ("", "-small")}
 
     def typed(method, line):
         # The check types the marks that have a key in 注音.
         return all(p[0] != "|" and (p[0] != "^" or method != "phonetic" or p[1:] in "，：") for p in line.split("\t"))
 
-    order, jobs = [n for r in range(rounds) for n in (CHECKED[::-1] if r % 2 else CHECKED)], []
+    order, jobs = [n for r in range(rounds) for n in (CHECKS[::-1] if r % 2 else CHECKS)], []
     for method in methods:
         sample = []
         for kind in KINDS:
@@ -446,17 +451,17 @@ def check(methods, characters, rounds):
         for kind in KINDS:
             sample += [line for k, line in zip(kinds["-small"], read_keys(f"{method}-best-joined"), strict=True)
                        if k == kind and 80 <= line.count("\t") + 1 <= 110][:1]
-        keys = WORK / f"check-{method}.txt"
+        keys = WORK / f"check-{method}{end}.txt"
         write(keys, sample)
-        (WORK / f"check-{method}.json").write_text(json.dumps(dict(sentences=len(sample), short=short, rounds=rounds,
+        (WORK / f"check-{method}{end}.json").write_text(json.dumps(dict(sentences=len(sample), short=short, rounds=rounds,
                                                                    characters=sum(s.count("\t") + 1 for s in sample))), "utf-8")
-        jobs.append((method, "session", ",".join(map(str, order)), keys, WORK / f"check-{method}-session.tsv", []))
-    simulate([(m, ",".join(map(str, CHECKED)), keys, WORK / f"check-{m}-simulate.tsv", ["trace"]) for m, _, _, keys, _, _ in jobs])
-    clients("check", jobs)
+        jobs.append((method, "session", ",".join(map(str, order)), keys, WORK / f"check-{method}{end}-session.tsv", other))
+    simulate([(m, ",".join(map(str, CHECKS)), keys, WORK / f"check-{m}{end}-simulate.tsv", ["trace", *other]) for m, _, _, keys, _, _ in jobs])
+    clients(f"check{end}", jobs)
     for method in methods:
-        texts = {tuple(r.split("\t")[:2]): r.split("\t")[2].split() for r in (WORK / f"check-{method}-simulate.tsv").read_text("utf-8").splitlines()}
-        path, places, different = WORK / f"check-{method}.json", 0, []
-        rows = (WORK / f"check-{method}-session.tsv").read_text("utf-8").splitlines()
+        texts = {tuple(r.split("\t")[:2]): r.split("\t")[2].split() for r in (WORK / f"check-{method}{end}-simulate.tsv").read_text("utf-8").splitlines()}
+        path, places, different = WORK / f"check-{method}{end}.json", 0, []
+        rows = (WORK / f"check-{method}{end}-session.tsv").read_text("utf-8").splitlines()
         for row in rows:
             limit, number, text, _ = row.split("\t")
             places += len(text.split())
@@ -464,7 +469,7 @@ def check(methods, characters, rounds):
                 different.append(f"{limit}\t{number}\n{text}\n{' '.join(texts[limit, number])}")
         result = json.loads(path.read_text()) | dict(lines=len(rows), places=places, different=len(different))
         assert len(rows) == result["sentences"] * len(order)
-        write(WORK / f"check-{method}-different.txt", different)
+        write(WORK / f"check-{method}{end}-different.txt", different)
         path.write_text(json.dumps(result), "utf-8")
         print(f"{method}: {result}", flush=True)
 
@@ -550,7 +555,7 @@ def report():
         for a, b in zip(good, good[1:]):
             steps[f"{a}-{b}"] = dict(cost=rate(errors[a] - errors[b]), interval=interval(errors[a] - errors[b]))
         entry["steps"] = steps
-        if not name.endswith("refused"):
+        if "refused" not in name:
             entry["changes"] = changes(wanted, output)
             entry["causes"] = {str(n): causes(wanted, output, n) for n in LENGTHS if n}
     for method in METHODS:
@@ -655,7 +660,7 @@ def main():
     parser.add_argument("--wikipedia", action="store_true", help="only get the technical articles")
     parser.add_argument("--size", type=int, default=10000, help="Chinese characters of each kind of text")
     parser.add_argument("--side", type=int, default=3000, help="Chinese characters of each kind for the two side checks")
-    for name in ("--run", "--check"):
+    for name in ("--run", "--run-old", "--check", "--check-refused"):
         parser.add_argument(name, nargs="*", choices=METHODS)
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--model", type=Path, default=ROOT / "installer/lime.db")
@@ -665,7 +670,7 @@ def main():
     args = parser.parse_args()
     global VM, MODEL
     VM, MODEL = args.vm, args.model.resolve()
-    if not VM and (args.texts or args.check is not None):
+    if not VM and (args.texts or args.check is not None or args.check_refused is not None):
         parser.error("The client runs only in a virtual machine. Give its name with --vm.")
     print("model", hashlib.sha256(MODEL.read_bytes()).hexdigest()[:16])
     if args.build:
@@ -679,8 +684,12 @@ def main():
         make_texts(args.texts.resolve(), args.size, args.side)
     if args.run is not None:
         run(args.run or METHODS)
+    if args.run_old is not None:
+        run(args.run_old or METHODS, True)
     if args.check is not None:
         check(args.check or METHODS, args.characters, args.rounds)
+    if args.check_refused is not None:
+        check(args.check_refused or METHODS, args.characters, args.rounds, True)
     if args.report:
         report()
 

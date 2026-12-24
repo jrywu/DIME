@@ -5,11 +5,12 @@
 // The client stops with exit code 5 on a computer that is not a virtual machine.
 //
 // Use: smart_buffer_client.exe <method> lists <codes> <output>
-//      smart_buffer_client.exe <method> session <lengths> <keys> <output>
+//      smart_buffer_client.exe <method> session <lengths> <keys> <output> [refused]
 // The method is dayi, dayi2, cj, array, or phonetic. The lengths have commas between them. 0 is a buffer without a limit.
 //
 //   lists     Write the candidates of each code, in the order of DIME, and the reading shares of 注音.
 //   session   Send real key events to CDIME in the TSF thread manager of Windows. Host in DayiTwoCodeTest.cpp does this.
+//   refused   The application does not let DIME move the start of the composition.
 //
 // A line of <keys> is one sentence. Its parts have a tab between them:
 //   a code; "^" and a mark that stays in the buffer of 注音; or "|" and other text that ends the composition.
@@ -151,7 +152,7 @@ static int lists(Runner& runner, wchar_t** arguments)
     return out.good() ? 0 : 4;
 }
 
-static int session(Runner& runner, wchar_t** arguments)
+static int session(Runner& runner, wchar_t** arguments, bool refused)
 {
     static const std::map<Text, wchar_t> marks = {{L"，", L'<'}, {L"。", L'>'}, {L"？", L'?'}, {L"！", L'!'}, {L"：", L':'}};
     const auto lines = read(arguments[1]);
@@ -186,7 +187,7 @@ static int session(Runner& runner, wchar_t** arguments)
                 {
                     const wchar_t one[] = {keys[i], 0};
                     const double start = now();
-                    const bool eaten = runner.Type(one);
+                    const bool eaten = refused ? runner.TypeWithFixedStart(one) : runner.Type(one);
                     const double time = now() - start;
                     if (!eaten)
                         Assert::Fail((L"DIME does not take key " + std::to_wstring(i + 1) + L" of " + part + L". Length " + std::to_wstring(limit) +
@@ -217,7 +218,7 @@ static int session(Runner& runner, wchar_t** arguments)
             runner.Clear();
             Runner::Pump();
         }
-        std::printf("{\"limit\":%zu,\"learned\":%zu}\n", limit, Fixture::Rows().size());
+        std::printf("{\"limit\":%zu,\"learned\":%zu,\"refused\":%u}\n", limit, Fixture::Rows().size(), runner.refused);
         std::fflush(stdout);
     }
     return out.good() ? 0 : 4;
@@ -249,7 +250,7 @@ int wmain(int count, wchar_t** arguments)
         Runner runner{Method(arguments[1])};
         const Text command = arguments[2];
         if (command == L"lists") result = lists(runner, arguments + 3);
-        else if (command == L"session" && count > 5) result = session(runner, arguments + 3);
+        else if (command == L"session" && count > 5) result = session(runner, arguments + 3, count > 6 && Text(arguments[6]) == L"refused");
     }
     Fixture::Finish();
     return result;

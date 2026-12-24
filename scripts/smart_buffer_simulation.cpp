@@ -1,7 +1,7 @@
 ﻿// Calculate the text that DIME makes with 智慧選字 and with different buffer lengths. scripts/measure_smart_buffer.py compiles
 // and starts this program. It has only the Rust core and the shift rule of CDIME::_ShiftSmart. It has no window and no TSF.
 //
-// Use: smart_buffer_simulation.exe <method> <lime.db> <lists> <lengths> <keys> <output> [events|refused|trace]
+// Use: smart_buffer_simulation.exe <method> <lime.db> <lists> <lengths> <keys> <output> [events] [refused] [old] [trace]
 // The method is dayi, dayi2, cj, array, or phonetic. The lengths have commas between them. 0 is a buffer without a limit.
 //
 // A line of <lists> has a code, its candidates in the order of DIME, and the logarithms of the reading shares in 注音.
@@ -10,10 +10,13 @@
 //   a code; "^" and a mark that stays in the buffer of 注音; or "|" and other text that ends the composition.
 // An output line has the length, the number of the sentence, and the characters with a space between them.
 //   events   Add each change of an earlier character: its place, the place of the typed character, the old and the new character.
-//   refused  The application does not let DIME move the start of the composition. A full buffer is released completely.
+//   refused  The application does not let DIME move the start of the composition. DIME keeps the text until 64 characters.
+//            Then it releases the complete buffer.
+//   old      Use the rule before 2.0: without a shift, DIME releases the complete buffer at the chosen length.
 //   trace    Write the text of the document after each character, for the comparison with the real DIME.
 #define NOMINMAX
 #include <windows.h>
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <functional>
@@ -69,6 +72,8 @@ struct Method { bool phonetic, twoKey; const wchar_t* prefix; };
 
 struct Change { size_t place, key; Text old, next; };
 
+static constexpr size_t maximum = 64; // CConfig::SmartBufferMaximum
+
 // One composition after the other, as in CDIME. The document is only a string.
 struct Simulation
 {
@@ -81,7 +86,7 @@ struct Simulation
     std::vector<Change> changes;
     std::vector<Text> snapshots;
     size_t shifts = 0, complete = 0;
-    bool refused = false;
+    bool refused = false, old = false;
 
     void commit()
     {
@@ -95,7 +100,11 @@ struct Simulation
         if (!limit || buffer.units.size() < limit) return;
         Smart::PrefixEdit action(buffer, Smart::firstSegment(buffer));
         const size_t count = action.count;
-        if (refused || !count || count >= buffer.units.size()) { ++complete; commit(); return; }
+        if (refused || !count || count >= buffer.units.size())
+        {
+            if (old || buffer.units.size() >= maximum) { ++complete; commit(); }
+            return;
+        }
         ++shifts;
         for (size_t i = 0; i < count; ++i) sent.push_back(buffer.units[i].value());
         document += buffer.text(count);
@@ -141,8 +150,9 @@ int wmain(int count, wchar_t** arguments)
 {
     if (count < 7) return 2;
     SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
-    const Text name = arguments[1], extra = count > 7 ? arguments[7] : L"";
-    const bool events = extra == L"events", refused = extra == L"refused", trace = extra == L"trace";
+    const Text name = arguments[1];
+    const auto has = [&](const wchar_t* option) { return std::find(arguments + 7, arguments + count, Text(option)) != arguments + count; };
+    const bool events = has(L"events"), refused = has(L"refused"), old = has(L"old"), trace = has(L"trace");
     // The prefixes are the same as in CDIME::_Preselect and CDIME::_ConvertTwoKey.
     const Method method = {name == L"phonetic", name == L"dayi2",
         name == L"phonetic" ? L"" : name == L"dayi2" ? L"#e/" : name == L"cj" ? L"#c/" : name == L"array" ? L"#a/" : L"#d/"};
@@ -216,6 +226,7 @@ int wmain(int count, wchar_t** arguments)
                 Simulation text = whole;
                 text.limit = size;
                 text.refused = refused;
+                text.old = old;
                 type(text, line, place, end, nullptr);
                 different.emplace(size, std::move(text));
                 calculated += end - place;
