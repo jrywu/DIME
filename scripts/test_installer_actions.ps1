@@ -1,6 +1,8 @@
-﻿# Tests three custom actions of the installer without an installation.
+﻿# Tests four custom actions of the installer without an installation.
 #   EarlyRenameForValidate: no thread runs after Windows Installer unloads the DLL.
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
+#   CleanupDimeDllBak: an installation keeps its new files at the next restart, also if an earlier removal could not delete
+#     a file with the same name. A removal keeps the entries of the files that Windows must delete.
 #   ConfirmAndRemoveNsisInstall and CleanupDimeDllBak: no usable uninstaller of the old version stays. A small NSIS
 #     program stands for the old version. This part needs NSIS. Without NSIS, the test skips it.
 #
@@ -10,7 +12,8 @@
 #   -MakeNsis  The compiler of NSIS.
 #
 # The test compiles the source file in a folder in %TEMP% and removes the folder.
-# The NSIS program uses temporary keys in HKEY_CURRENT_USER, one for each registry view. The test removes these keys.
+# The NSIS program uses temporary keys in HKEY_CURRENT_USER, one for each registry view. The list of the files that
+# Windows changes at the next restart is in a third temporary key. The test removes these keys.
 # The test replaces the registry functions, the system and program folders, the log file, and the deletion at restart.
 # It refuses each change of a file outside its folder, so it cannot change an installed DIME.
 param(
@@ -24,6 +27,7 @@ $include = (Resolve-Path (Join-Path $PSScriptRoot '..\installer\wix\DIMEInstalle
 $Source = (Resolve-Path $Source).Path
 $work = Join-Path $env:TEMP ('DimeActions-' + [guid]::NewGuid())
 $testKey = 'Software\' + (Split-Path $work -Leaf)
+$restartKey = "HKCU:\$testKey-restart"
 $keys = @{ 64 = "HKCU:\$testKey-64"; 32 = "HKCU:\$testKey-32" }
 New-Item -ItemType Directory $work | Out-Null
 try {
@@ -59,7 +63,11 @@ static HANDLE WINAPI TestCreate(LPCWSTR name, DWORD access, DWORD share, LPSECUR
 {
     return !Inside(name) ? INVALID_HANDLE_VALUE : CreateFileW(name, access, share, security, how, flags, like);
 }
-static LSTATUS WINAPI NoOpen(HKEY, LPCWSTR, DWORD, REGSAM, PHKEY) { return ERROR_FILE_NOT_FOUND; }
+static LSTATUS WINAPI TestOpen(HKEY, LPCWSTR path, DWORD, REGSAM access, PHKEY key)
+{
+    if (!wcsstr(path, L"Session Manager")) return ERROR_FILE_NOT_FOUND;
+    return RegOpenKeyExW(HKEY_CURRENT_USER, L"$($testKey -replace '\\', '\\')-restart", 0, access, key);
+}
 static LSTATUS WINAPI NoKey(HKEY, LPCWSTR, DWORD, LPWSTR, DWORD, REGSAM, const LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD) { return ERROR_ACCESS_DENIED; }
 static LSTATUS WINAPI NoDelete(HKEY, LPCWSTR) { return ERROR_FILE_NOT_FOUND; }
 static UINT WINAPI TestSystem(LPWSTR name, UINT) { lstrcpyW(name, L"system"); return 6; }
@@ -82,7 +90,7 @@ static DWORD WINAPI TestWait(HANDLE process, DWORD time) { return WaitForSingleO
 #define DeleteFileW(path) TestDelete(path) // DeleteFile is also the name of a structure member.
 #define RemoveDirectoryW TestRemove
 #define GetEnvironmentVariableW TestVariable
-#define RegOpenKeyExW NoOpen
+#define RegOpenKeyExW TestOpen
 #define RegCreateKeyExW NoKey
 #define RegDeleteKeyW NoDelete
 #define GetSystemDirectoryW TestSystem
@@ -173,6 +181,13 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Copy-Item "$env:SystemRoot\System32\version.dll" $used
         Set-Content "$folder\DIME.dll.2.0.0.0.00000000000000BB" 'free'
         if ($kind -eq 'install') { Set-Content "$folder\DIME.dll" 'live' }
+        $root = "$work\$kind\DIME"
+        foreach ($name in 'lime.db', 'Array.cin', 'TCSC.cin', 'TCFreq.cin') { Set-Content "$root\$name" 'live' }
+        # Windows writes some entries with a number. The new TCSC.cin replaces the old file at the restart.
+        $keep = "*2\??\$folder\other.dll", '', "*1\??\$root\TCSC.cin", '', "*1\??\$root\new.tmp", "!\??\$root\TCSC.cin", "\??\$root\old.tmp", "*1!\??\$root\TCFreq.cin"
+        $entries = @("*1\??\$root\lime.db", '', "\??\$($root.ToUpper())\Array.cin", '') + $keep
+        New-Item $restartKey -Force | Out-Null
+        New-ItemProperty $restartKey PendingFileRenameOperations -PropertyType MultiString -Value $entries | Out-Null
         Clear-Content "$work\pending.txt"
         $env:DIME_TEST_PROGRAMS = "$work\$kind"
         & .\driver.exe $kind $used
@@ -183,6 +198,9 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Check "${kind}: the action is successful" ($code -eq 0) "exit $code"
         Check "${kind}: a free file is deleted at once" (!(Test-Path "$folder\DIME.dll.2.0.0.0.00000000000000BB")) ''
         Check "${kind}: the deletions at restart are correct" (($pending -join '|') -eq ($expected -join '|')) ($pending -join '|')
+        $entries = if ($kind -eq 'remove') { $entries } else { $keep }
+        $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
+        Check "${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($entries -join '|')) ($found -join '|')
         if ($kind -eq 'install') { Check 'install: the live DLL stays' (Test-Path "$folder\DIME.dll") '' }
     }
 
@@ -286,7 +304,7 @@ SectionEnd
 finally {
     Set-Location $PSScriptRoot
     $env:DIME_TEST_PROGRAMS = $env:DIME_TEST_X86 = $env:DIME_TEST_MENU = $null
-    $keys.Values | Where-Object { Test-Path $_ } | Remove-Item -Recurse -ErrorAction SilentlyContinue
+    @($keys.Values) + $restartKey | Where-Object { Test-Path $_ } | Remove-Item -Recurse -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 exit $failures

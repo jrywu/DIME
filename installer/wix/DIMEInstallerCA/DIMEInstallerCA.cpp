@@ -553,7 +553,20 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
 // If a previous failed install left a delete-pending entry for our DLL, it
 // would delete the freshly installed DLL on the next reboot.  Scrubbing here
 // prevents that.
+//
+// New Windows versions write a number before the path, for example "*1\??\C:\...".
+// If a later entry moves a new file to our path, the deletion of the old file stays.
 // ============================================================================
+static const wchar_t* PendingPath(const wchar_t* entry)
+{
+    if (*entry == L'*')
+    {
+        ++entry;
+        while (*entry >= L'0' && *entry <= L'9') ++entry;
+    }
+    return *entry == L'!' ? entry + 1 : entry;  // "!" lets the move replace a file.
+}
+
 static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
 {
     static const wchar_t kKey[] =
@@ -588,13 +601,26 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         return;
     }
 
+    const wchar_t* end = buf + nWchars;
+    for (const wchar_t* q = buf; q < end && *q;)
+    {
+        q += lstrlenW(q) + 1;
+        if (q >= end) break;
+        if (CompareStringOrdinal(PendingPath(q), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL)
+        {
+            delete[] buf;
+            RegCloseKey(hKey);
+            return;
+        }
+        q += lstrlenW(q) + 1;
+    }
+
     // Walk pairs (src, dst) and copy non-matching pairs to out[]
     wchar_t* out = new wchar_t[nWchars + 2]{};
     DWORD outLen = 0;
     bool changed = false;
 
     const wchar_t* p = buf;
-    const wchar_t* end = buf + nWchars;
     while (p < end && *p)
     {
         const wchar_t* src = p;
@@ -606,9 +632,7 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         if (p < end) p += dstLen + 1;
 
         // Case-insensitive comparison of source against our target
-        bool match = (srcLen == ntLen
-                      && CompareStringW(LOCALE_INVARIANT, NORM_IGNORECASE,
-                                        src, srcLen, ntPath, ntLen) == CSTR_EQUAL);
+        bool match = CompareStringOrdinal(PendingPath(src), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL;
         if (match)
         {
             changed = true;
@@ -2166,8 +2190,7 @@ static void RemoveOldUninstaller(MSIHANDLE hInstall)
     }
 }
 
-extern "C" __declspec(dllexport)
-UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
+static void CleanupBaks(MSIHANDLE hInstall, bool removal)
 {
     RemoveOldUninstaller(hInstall);
 
@@ -2221,17 +2244,20 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
         lstrcatW(dimeDir, L"\\DIME");
         CleanupCinBaksInDir(dimeDir);
 
-        // Scrub PendingFileRenameOperations for every live .cin file in the DIME dir.
+        // Scrub PendingFileRenameOperations for every live file in the DIME dir.
         // When a .cin is locked without FILE_SHARE_DELETE during an upgrade,
         // MoveLockedDimeDll cannot rename it, so RemoveExistingProducts falls back to
         // MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT) — MSI then exits 3010, which is
         // unavoidable (the exit code is decided before commit CAs run).  Scrubbing
         // here ensures the newly-installed .cin files are NOT deleted on the next
         // reboot, preventing a silent post-reboot corruption of the installation.
+        // An earlier removal can also leave such an entry: an application can hold lime.db.
+        // In a removal the entries stay, because Windows must delete these files.
+        if (!removal)
         {
             wchar_t cinPattern2[MAX_PATH + 8] = {};
             lstrcpynW(cinPattern2, dimeDir, MAX_PATH);
-            lstrcatW(cinPattern2, L"\\*.cin");
+            lstrcatW(cinPattern2, L"\\*");
             WIN32_FIND_DATAW cfd = {};
             HANDLE hCinFind = FindFirstFileW(cinPattern2, &cfd);
             if (hCinFind != INVALID_HANDLE_VALUE)
@@ -2254,14 +2280,19 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
 
         RemoveDirectoryW(dimeDir);
     }
+}
 
+extern "C" __declspec(dllexport)
+UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
+{
+    CleanupBaks(hInstall, false);
     return ERROR_SUCCESS;
 }
 
 // ============================================================================
 // CleanupDimeDllBakUninstall  Execute="commit"  Impersonate="no" (SYSTEM)
 //
-// Runs CleanupDimeDllBak. An application can still use a bak, and then Windows
+// Runs CleanupBaks. An application can still use a bak, and then Windows
 // cannot delete it. After a removal, no later install deletes it. So Windows
 // deletes the remaining baks and the empty folders at the next restart.
 //
@@ -2300,7 +2331,7 @@ static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, con
 extern "C" __declspec(dllexport)
 UINT __stdcall CleanupDimeDllBakUninstall(MSIHANDLE hInstall)
 {
-    CleanupDimeDllBak(hInstall);
+    CleanupBaks(hInstall, true);
 
     wchar_t root[MAX_PATH + 8] = {};
     if (!GetEnvironmentVariableW(L"ProgramFiles", root, MAX_PATH)) return ERROR_SUCCESS;
