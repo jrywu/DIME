@@ -1,4 +1,4 @@
-﻿# DIME 輸入法
+# DIME 輸入法
 
 <p>
   <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣上放著一個印有 DIME 的藍色鍵帽" width="128" height="128" /><br />
@@ -67,8 +67,9 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    > **如何確認您的平台？** 「設定」→「系統」→「系統資訊」頁面，查看「系統類型」欄位。若顯示「64位元作業系統」請選 `DIME-64bit.msi`，顯示「32位元作業系統」請選 `DIME-32bit.msi`。
 
    ---
-   <!-- DOWNLOAD_START -->
-   **最新開發版本 DIME v2.0.730 (更新日期: 2026-12-22)**
+   <!-- DOWNLOAD_START -->     
+     <details>
+     <summary><b>最新開發版本 DIME v2.0.757 (更新日期: 2026-12-22)</b></summary>
    <!-- DOWNLOAD_END -->
        
    [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-Universal.zip)
@@ -81,6 +82,7 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    | [DIME-64bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-64bit.msi) | Windows x64/ARM64 (64位元) |
    | [DIME-32bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-32bit.msi) | Windows x86（32位元） |
 
+   </details>
 
 2. 解壓縮 `DIME-Universal.zip` 取得 `DIME-Universal.exe` 安裝檔至任意目錄
 
@@ -97,13 +99,17 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    <!-- RELEASE_CHECKSUM_END -->   
 
    <!-- CHECKSUM_START -->
-   **最新開發版本 DIME v2.0.730 SHA-256 CHECKSUM (更新日期: 2026-12-22):**
+     <details>     
+     <summary><b>最新開發版本 DIME v2.0.757 SHA-256 CHECKSUM (更新日期: 2026-12-22)</b></summary>
    
-   | 檔案 | SHA-256 CHECKSUM |
-   |------|----------------|
-   | DIME-Universal.exe | `55D31EF00F8271356852C099F3DB599FA8DB13DB4A0E0BBFDBCDF154424BC4AD` |
-   | DIME-Universal.zip | `8111C8309437DBDABF91C903BA170287CB4717D30C51A21F7344E8E45A4CA5C0` |
+    | 檔案 | SHA-256 CHECKSUM |
+    |------|----------------|
+    | DIME-Universal.exe | `10F7788D35BDBD7E23EE5474D149DED5A22D1507828B0108C1C2D67662EA45AD` |
+    | DIME-Universal.zip | `DBB209222E70790C6FB7E045741352914973188F8FE11F8F574544C461FE52F2` |
+    | DIME-64bit.msi | `EA9B1ACCF43D8F8E017435832269B0A81633FA19FBCA9376D394050FD0420FCA` |
+    | DIME-32bit.msi | `BEB2B19B7B4A0A5A0FA3938ADEFEB34B956675702584215B8AB221E2FB78B20A` |
    <!-- CHECKSUM_END -->
+     </details>
    
    建議用如下Powershell指令，取得 SHA-256 CHECKSUM，將顯示的CHECKSUM 與上方表格中公布的值比對。
    ```powershell
