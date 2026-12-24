@@ -1424,6 +1424,7 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 }
 
 
+#endif // DIMESettings 也會載入行列碼表，因此需要下列函式。
 static bool ReadSmallFile(LPCWSTR path, std::string& content)
 {
 	content.clear();
@@ -1492,6 +1493,7 @@ bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy)
 	return CopyFile(installed, copy, FALSE) != FALSE;
 }
 
+#ifndef DIMESettings
 // 安裝的碼表較新時，更新使用者資料夾中的副本。
 // 傳回 false 表示使用者資料夾沒有可用的副本，或無法更新。呼叫端應改用安裝目錄中的檔案。
 static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy)
