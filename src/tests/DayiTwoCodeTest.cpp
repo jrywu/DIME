@@ -2787,13 +2787,25 @@ namespace DIMEIntegratedTests
         TEST_METHOD(ConversionTableKeepsACopyThatItCannotSave)
         {
             ConversionTable table;
-            // A folder with the name of the saved file stops the copy.
-            fs::create_directory(table.previous);
             ConversionTable::Write(table.copy, L"疊\t甲\r\n");
             const std::string own = ConversionTable::Read(table.copy);
             table.Age(std::chrono::hours(1));
+            // A program that reads the file stops the new name. DIME then uses the installed table.
+            const HANDLE reader = CreateFileW(table.copy.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(reader != INVALID_HANDLE_VALUE);
             Same(L"叠", ConversionTable::Convert(L"疊"));
+            CloseHandle(reader);
             Assert::IsTrue(own == ConversionTable::Read(table.copy), L"The own copy is lost");
+            Assert::AreEqual(size_t(0), ConversionTable::Saved().size());
+            // A read-only file stays.
+            SetFileAttributesW(table.copy.c_str(), FILE_ATTRIBUTE_READONLY);
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            SetFileAttributesW(table.copy.c_str(), FILE_ATTRIBUTE_NORMAL);
+            Assert::IsTrue(own == ConversionTable::Read(table.copy), L"The read-only copy is lost");
+            // A folder has the first name, so the file gets the second one.
+            fs::create_directory(table.previous);
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsTrue(own == ConversionTable::Read(ConversionTable::Folder() / L"TCSC.old.2.cin"), L"The own copy is lost");
         }
 
         TEST_METHOD(ConversionTableKeepsANewerCopy)
@@ -2807,7 +2819,7 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(fs::exists(table.previous));
         }
 
-        // The 行列 tables. DIME copies them to the user folder, and the user can put an own table there.
+        // The 行列 tables. The user can put an own table in the user folder.
         struct ArrayTables
         {
             fs::path installed = profile->root / L"programs\\DIME", folder = ConversionTable::Folder();
@@ -2854,17 +2866,6 @@ namespace DIMEIntegratedTests
                     fs::remove_all(path);
                 }
             }
-            // The name of a saved file: Array.old.cin, Array.old.2.cin, and so on.
-            fs::path Saved(const Text& name, int number = 1) const
-            {
-                return folder / (name.substr(0, name.size() - 4) + (number == 1 ? L".old" : L".old." + std::to_wstring(number)) + L".cin");
-            }
-            size_t SavedCount() const
-            {
-                size_t count = 0;
-                for (const auto& path : Files()) count += path.filename().wstring().find(L".old") != Text::npos;
-                return count;
-            }
             // The installed file and an older file in the user folder.
             void Install(const wchar_t* word) const
             {
@@ -2896,67 +2897,28 @@ namespace DIMEIntegratedTests
             }
         };
 
-        TEST_METHOD(OwnArrayTablesAreSaved)
+        // DIME reads an own table and changes nothing in the folder of the user. InputTableTest.cpp tests the candidates.
+        TEST_METHOD(OwnArrayTablesStay)
         {
             ArrayTables tables;
-            const auto same = [&](const fs::path& left, const fs::path& right) { return fs::exists(left) && ConversionTable::Read(left) == ConversionTable::Read(right); };
             tables.Install(L"新");
-            // No copy.
+            // No own table: DIME copies nothing.
             tables.Start();
-            for (const auto& name : tables.Names()) Assert::IsTrue(same(tables.folder / name, tables.installed / name), name.c_str());
-            Assert::AreEqual(size_t(0), tables.SavedCount());
-            // Two own versions of each table. The second start after each change does nothing.
-            std::map<Text, std::string> first;
-            for (int number = 1; number <= 2; ++number)
-            {
-                tables.Own(number == 1 ? L"甲" : L"乙");
-                std::map<Text, std::string> own;
-                for (const auto& name : tables.Names()) own[name] = ConversionTable::Read(tables.folder / name);
-                if (number == 1) first = own;
-                for (int start = 0; start < 2; ++start)
-                {
-                    tables.Start();
-                    for (const auto& name : tables.Names())
-                    {
-                        Assert::IsTrue(same(tables.folder / name, tables.installed / name), (name + L" is not the new table").c_str());
-                        Assert::IsTrue(ConversionTable::Read(tables.Saved(name)) == first[name], (name + L" is lost").c_str());
-                        Assert::IsTrue(ConversionTable::Read(tables.Saved(name, number)) == own[name], (name + L" is lost").c_str());
-                    }
-                    Assert::AreEqual(number * tables.Names().size(), tables.SavedCount());
-                }
-            }
-        }
-
-        TEST_METHOD(SuppliedArrayTablesAreNotSaved)
-        {
-            ArrayTables tables;
-            tables.Install(L"新");
-            for (const auto& name : tables.Names()) tables.Own(name, ConversionTable::Read(InstallerDirectory() / name));
-            tables.Start();
-            for (const auto& name : tables.Names())
-                Assert::IsTrue(ConversionTable::Read(tables.folder / name) == ConversionTable::Read(tables.installed / name), name.c_str());
-            Assert::AreEqual(size_t(0), tables.SavedCount(), L"DIME saved a table that it supplied. Is SuppliedTables.h current?");
-        }
-
-        TEST_METHOD(ArrayTablesThatDimeCannotSaveStay)
-        {
-            ArrayTables tables;
-            tables.Install(L"新");
-            // The first four files have a folder with the name of the saved file. The other files are read-only.
+            Assert::AreEqual(size_t(0), tables.Files().size());
+            // The second half of the files is read-only.
             tables.Own(L"甲");
-            std::map<Text, std::string> own;
             const auto names = tables.Names();
+            std::map<Text, std::string> own;
             for (size_t i = 0; i < names.size(); ++i)
             {
                 own[names[i]] = ConversionTable::Read(tables.folder / names[i]);
-                if (i < 4) fs::create_directory(tables.Saved(names[i]));
-                else SetFileAttributesW((tables.folder / names[i]).c_str(), FILE_ATTRIBUTE_READONLY);
+                if (i >= names.size() / 2) SetFileAttributesW((tables.folder / names[i]).c_str(), FILE_ATTRIBUTE_READONLY);
             }
             for (int start = 0; start < 2; ++start)
             {
                 tables.Start();
-                for (const auto& name : names) Assert::IsTrue(ConversionTable::Read(tables.folder / name) == own[name], (name + L" is lost").c_str());
-                Assert::AreEqual(size_t(4), tables.SavedCount(), L"DIME saved a file that it cannot replace");
+                for (const auto& name : names) Assert::IsTrue(ConversionTable::Read(tables.folder / name) == own[name], (name + L" changed").c_str());
+                Assert::AreEqual(names.size(), tables.Files().size(), L"DIME made a file in the folder of the user");
             }
         }
 
