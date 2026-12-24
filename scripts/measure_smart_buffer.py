@@ -1,4 +1,4 @@
-"""Measure how the buffer length of 智慧選字 changes the committed text. docs/SMART_BUFFER_EXPERIMENT.md has the results.
+"""Measure how the buffer length of 智慧選字 changes the committed text. docs/SMART_BUFFER_TEST_REPORT.md has the results.
 
 Purpose: find the shortest buffer that gives the same text as 64 characters, for 大易, 二碼, 倉頡, 行列 30 and 注音.
 The simulated user types each code and never selects a candidate.
