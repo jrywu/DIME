@@ -8,11 +8,13 @@
 #include <inputscope.h>
 #include <tsattrs.h>
 #include <psapi.h>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <thread>
 #include "../Globals.h"
 #include "../Config.h"
 #include "../DIME.h"
@@ -2549,24 +2551,17 @@ namespace DIMEIntegratedTests
         // 行列 30 and 行列 40 have the code fjz, and 契 is in both lists. A correction in one must not clear the uses of the other.
         TEST_METHOD(ArrayTablesKeepTheirOwnSelections)
         {
-            wchar_t roaming[MAX_PATH] = {};
-            SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
-            // DIME copies these files to the folder of the shell. The tests after this one must not see them.
-            std::vector<fs::path> copies;
-            for (const auto name : {L"Array40.cin", L"TableTextServiceArray.txt"})
-                if (const auto copy = fs::path(roaming) / L"DIME" / name; !fs::exists(copy)) copies.push_back(copy);
-            // Without Phrase.cin, DIME gets the phrases from this table of Windows. A test computer can be without it.
-            const fs::path phrases = profile->root / L"programs\\Windows NT\\TableTextService\\TableTextServiceArray.txt";
-            const Text table = L"\xFEFF[Text]\r\n\"fjz\"=\"契\"\r\n";
-            std::ofstream(phrases, std::ios::binary).write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
+            ArrayTables tables;
             for (const auto name : {L"Array.cin", L"Array40.cin"})
-                fs::copy_file(InstallerDirectory() / name, profile->root / L"programs\\DIME" / name, fs::copy_options::overwrite_existing);
+                fs::copy_file(InstallerDirectory() / name, tables.installed / name, fs::copy_options::overwrite_existing);
             std::vector<Text> rows;
             {
                 Host host(true, L"", false, IME_MODE::IME_MODE_ARRAY);
                 const auto select = [&](ARRAY_SCOPE scope, const wchar_t* wanted) {
                     CConfig::SetArrayScope(scope);
                     Assert::IsTrue(!!host.engine->SetupDictionaryFile(IME_MODE::IME_MODE_ARRAY, 0x0404));
+                    host.engine->SetupKeystroke(IME_MODE::IME_MODE_ARRAY);
+                    host.engine->SetupCandidateListRange(IME_MODE::IME_MODE_ARRAY);
                     host.Type(L"fjz ");
                     host.Press(VK_DOWN);
                     UINT count = 0, place = 0;
@@ -2577,7 +2572,10 @@ namespace DIMEIntegratedTests
                         if (SUCCEEDED(host.ime->_pUIPresenter->GetString(place, &word)) && word && !wcscmp(word, wanted)) break;
                     }
                     Assert::IsTrue(place < count, wanted);
-                    const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
+                    // 行列 40 uses the digits in its codes. So its table has other selection keys.
+                    const Text keys = scope == ARRAY_SCOPE::ARRAY40_BIG5 ? L"'[]-=\"{}_" : L"1234567890";
+                    Assert::IsTrue(place < keys.size());
+                    const wchar_t key[] = {keys[place], 0};
                     host.Type(key);
                     Same(wanted, host.Value());
                     host.Press(VK_RETURN);
@@ -2589,8 +2587,6 @@ namespace DIMEIntegratedTests
                 rows = Rows();
                 CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
             }
-            std::error_code error;
-            for (const auto& copy : copies) fs::remove(copy, error);
             Text all;
             for (const auto& row : rows) all += row + L"\n";
             for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz=抰:1"})
@@ -2809,6 +2805,186 @@ namespace DIMEIntegratedTests
             Same(L"甲", ConversionTable::Convert(L"疊"));
             Assert::IsTrue(own == ConversionTable::Read(table.copy));
             Assert::IsFalse(fs::exists(table.previous));
+        }
+
+        // The 行列 tables. DIME copies them to the user folder, and the user can put an own table there.
+        struct ArrayTables
+        {
+            fs::path installed = profile->root / L"programs\\DIME", folder = ConversionTable::Folder();
+            std::map<fs::path, std::pair<std::string, fs::file_time_type>> before;
+            ArrayTables()
+            {
+                for (const auto& path : Files()) before[path] = { ConversionTable::Read(path), fs::last_write_time(path) };
+                Clear();
+                // Without Phrase.cin, DIME gets the phrases from this table of Windows. A test computer can be without it.
+                const Text table = L"\xFEFF[Text]\r\n\"fjz\"=\"契\"\r\n";
+                std::ofstream(profile->root / L"programs\\Windows NT\\TableTextService\\TableTextServiceArray.txt", std::ios::binary)
+                    .write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
+            }
+            ~ArrayTables()
+            {
+                Clear();
+                for (const auto& name : Names()) fs::remove(installed / name);
+                for (const auto& file : before)
+                {
+                    std::ofstream(file.first, std::ios::binary) << file.second.first;
+                    fs::last_write_time(file.first, file.second.second);
+                }
+            }
+            static std::vector<Text> Names()
+            {
+                return { L"Array.cin", L"Array40.cin", L"Array-Ext-B.cin", L"Array-Ext-CD.cin", L"Array-Ext-EF.cin", L"Array-Phrase.cin",
+                    L"Array-shortcode.cin", L"Array-special.cin" };
+            }
+            std::vector<fs::path> Files() const
+            {
+                std::vector<fs::path> paths;
+                for (const auto& entry : fs::directory_iterator(folder))
+                {
+                    const auto name = entry.path().filename().wstring();
+                    if (name.rfind(L"Array", 0) == 0 || name.rfind(L"TableTextServiceArray", 0) == 0) paths.push_back(entry.path());
+                }
+                return paths;
+            }
+            void Clear() const
+            {
+                for (const auto& path : Files())
+                {
+                    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+                    fs::remove_all(path);
+                }
+            }
+            // The name of a saved file: Array.old.cin, Array.old.2.cin, and so on.
+            fs::path Saved(const Text& name, int number = 1) const
+            {
+                return folder / (name.substr(0, name.size() - 4) + (number == 1 ? L".old" : L".old." + std::to_wstring(number)) + L".cin");
+            }
+            size_t SavedCount() const
+            {
+                size_t count = 0;
+                for (const auto& path : Files()) count += path.filename().wstring().find(L".old") != Text::npos;
+                return count;
+            }
+            // The installed file and an older file in the user folder.
+            void Install(const wchar_t* word) const
+            {
+                for (const auto& name : Names()) ConversionTable::Write(installed / name, Text(L"a\t") + word + L"\r\n");
+            }
+            void Own(const Text& name, const std::string& content) const
+            {
+                std::ofstream(folder / name, std::ios::binary) << content;
+                fs::last_write_time(folder / name, fs::last_write_time(installed / name) - std::chrono::hours(1));
+            }
+            // Each table has its own content. So a wrong name shows.
+            void Own(const wchar_t* word) const
+            {
+                for (const auto& name : Names())
+                {
+                    ConversionTable::Write(folder / name, Text(L"a\t") + word + L"\r\n%remark " + name + L"\r\n");
+                    fs::last_write_time(folder / name, fs::last_write_time(installed / name) - std::chrono::hours(1));
+                }
+            }
+            // An application starts and uses 行列 30 and 行列 40.
+            void Start() const
+            {
+                Host host(true, L"", false, IME_MODE::IME_MODE_ARRAY);
+                for (const auto scope : {ARRAY_SCOPE::ARRAY40_BIG5, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A})
+                {
+                    CConfig::SetArrayScope(scope);
+                    Assert::IsTrue(!!host.engine->SetupDictionaryFile(IME_MODE::IME_MODE_ARRAY, 0x0404));
+                }
+            }
+        };
+
+        TEST_METHOD(OwnArrayTablesAreSaved)
+        {
+            ArrayTables tables;
+            const auto same = [&](const fs::path& left, const fs::path& right) { return fs::exists(left) && ConversionTable::Read(left) == ConversionTable::Read(right); };
+            tables.Install(L"新");
+            // No copy.
+            tables.Start();
+            for (const auto& name : tables.Names()) Assert::IsTrue(same(tables.folder / name, tables.installed / name), name.c_str());
+            Assert::AreEqual(size_t(0), tables.SavedCount());
+            // Two own versions of each table. The second start after each change does nothing.
+            std::map<Text, std::string> first;
+            for (int number = 1; number <= 2; ++number)
+            {
+                tables.Own(number == 1 ? L"甲" : L"乙");
+                std::map<Text, std::string> own;
+                for (const auto& name : tables.Names()) own[name] = ConversionTable::Read(tables.folder / name);
+                if (number == 1) first = own;
+                for (int start = 0; start < 2; ++start)
+                {
+                    tables.Start();
+                    for (const auto& name : tables.Names())
+                    {
+                        Assert::IsTrue(same(tables.folder / name, tables.installed / name), (name + L" is not the new table").c_str());
+                        Assert::IsTrue(ConversionTable::Read(tables.Saved(name)) == first[name], (name + L" is lost").c_str());
+                        Assert::IsTrue(ConversionTable::Read(tables.Saved(name, number)) == own[name], (name + L" is lost").c_str());
+                    }
+                    Assert::AreEqual(number * tables.Names().size(), tables.SavedCount());
+                }
+            }
+        }
+
+        TEST_METHOD(SuppliedArrayTablesAreNotSaved)
+        {
+            ArrayTables tables;
+            tables.Install(L"新");
+            for (const auto& name : tables.Names()) tables.Own(name, ConversionTable::Read(InstallerDirectory() / name));
+            tables.Start();
+            for (const auto& name : tables.Names())
+                Assert::IsTrue(ConversionTable::Read(tables.folder / name) == ConversionTable::Read(tables.installed / name), name.c_str());
+            Assert::AreEqual(size_t(0), tables.SavedCount(), L"DIME saved a table that it supplied. Is SuppliedTables.h current?");
+        }
+
+        TEST_METHOD(ArrayTablesThatDimeCannotSaveStay)
+        {
+            ArrayTables tables;
+            tables.Install(L"新");
+            // The first four files have a folder with the name of the saved file. The other files are read-only.
+            tables.Own(L"甲");
+            std::map<Text, std::string> own;
+            const auto names = tables.Names();
+            for (size_t i = 0; i < names.size(); ++i)
+            {
+                own[names[i]] = ConversionTable::Read(tables.folder / names[i]);
+                if (i < 4) fs::create_directory(tables.Saved(names[i]));
+                else SetFileAttributesW((tables.folder / names[i]).c_str(), FILE_ATTRIBUTE_READONLY);
+            }
+            for (int start = 0; start < 2; ++start)
+            {
+                tables.Start();
+                for (const auto& name : names) Assert::IsTrue(ConversionTable::Read(tables.folder / name) == own[name], (name + L" is lost").c_str());
+                Assert::AreEqual(size_t(4), tables.SavedCount(), L"DIME saved a file that it cannot replace");
+            }
+        }
+
+        // Each thread stands for a process. The function has no common data, so only the files connect the threads.
+        TEST_METHOD(ManyProcessesKeepAnOwnArrayTable)
+        {
+            ArrayTables tables;
+            tables.Install(L"新");
+            const Text name = L"Array.cin";
+            const fs::path installed = tables.installed / name, copy = tables.folder / name;
+            const std::string supplied = ConversionTable::Read(installed);
+            for (int round = 0; round < 100; ++round)
+            {
+                tables.Clear();
+                const std::string own = supplied + std::string(200000, char('a' + round % 26));
+                tables.Own(name, own);
+                std::atomic<bool> go = false;
+                std::vector<std::thread> processes;
+                for (int i = 0; i < 6; ++i)
+                    processes.emplace_back([&] { while (!go) std::this_thread::yield(); CopySuppliedTable(installed.c_str(), copy.c_str()); });
+                go = true;
+                for (auto& process : processes) process.join();
+                size_t saved = 0;
+                for (const auto& path : tables.Files()) saved += path != copy && ConversionTable::Read(path) == own;
+                const std::string now = ConversionTable::Read(copy);
+                Assert::IsTrue(now == supplied || now == own, L"The table in use is not complete");
+                Assert::IsTrue(saved > 0 || now == own, (L"The own table is lost in round " + std::to_wstring(round)).c_str());
+            }
         }
 
         TEST_METHOD(ShiftUsesTheSavedHintSetting)

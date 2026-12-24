@@ -52,6 +52,10 @@ namespace DIMEUnitTests { class TableDictionaryEngineTest; }
 namespace DIMEIntegratedTests { class TSFCoreLogicIntegrationTest; class DayiTwoCodeTest; }
 #endif
 
+// 將安裝的碼表複製到使用者資料夾。舊副本不是 DIME 隨附的碼表時，先另存，避免遺失使用者自行修改的檔案。
+// 無法另存或沒有寫入權限時，保留使用者的檔案並傳回 false。
+bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy);
+
 class CCompositionProcessorEngine
 {
 #ifdef DIME_UNIT_TESTING
