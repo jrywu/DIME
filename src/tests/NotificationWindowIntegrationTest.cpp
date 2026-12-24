@@ -516,5 +516,36 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(darkLum > lightLum,
                 L"Dark notify border must have higher total luminance than the pure-black light border");
         }
+
+        // Issue #139: TSF deactivates DIME when a thread destroys a top-level window whose class has no CS_IME.
+        TEST_METHOD(Issue139_PopupWindowClasses_AreImeWindows)
+        {
+            const BOOL registered = Global::RegisterWindowClass();
+            const ATOM atoms[] = { Global::AtomCandidateWindow, Global::AtomCandidateShadowWindow,
+                                   Global::AtomNotifyWindow, Global::AtomNotifyShadowWindow };
+            UINT styles[ARRAYSIZE(atoms)] = {};
+            for (size_t i = 0; i < ARRAYSIZE(atoms); ++i)
+            {
+                HWND window = CreateWindowExW(0, MAKEINTATOM(atoms[i]), nullptr, WS_POPUP, 0, 0, 1, 1,
+                                              nullptr, nullptr, Global::dllInstanceHandle, nullptr);
+                if (window)
+                {
+                    styles[i] = (UINT)GetClassLongPtrW(window, GCL_STYLE);
+                    DestroyWindow(window);
+                }
+            }
+            if (registered)
+            {
+                CBaseWindow::_UninitWindowClass(Global::AtomCandidateWindow);
+                CBaseWindow::_UninitWindowClass(Global::AtomCandidateShadowWindow);
+                CBaseWindow::_UninitWindowClass(Global::AtomCandidateScrollBarWindow);
+                CBaseWindow::_UninitWindowClass(Global::AtomNotifyWindow);
+                CBaseWindow::_UninitWindowClass(Global::AtomNotifyShadowWindow);
+            }
+
+            Assert::IsTrue(!!registered);
+            for (const UINT style : styles)
+                Assert::IsTrue((style & CS_IME) != 0, L"Each popup window class of DIME must have CS_IME.");
+        }
     };
 }
