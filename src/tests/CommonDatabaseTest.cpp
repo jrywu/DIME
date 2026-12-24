@@ -225,7 +225,7 @@ namespace DIMEUnitTests
 #endif
         }
 
-        TEST_METHOD(AddPhraseKeepsTheMarkOfALaterVersion)
+        TEST_METHOD(AddPhraseReplacesTheMarksThatItKnows)
         {
             Profile profile;
             profile.version3();
@@ -247,7 +247,12 @@ namespace DIMEUnitTests
                     text.append({ {L"乙"} });
                     text.current().key = prefix + L"u3";
                     Assert::IsTrue(text.mark(false));
-                    const bool later = mark < 0 && mark != -1 && mark != -3;
+                    // The user adds a phrase again after its removal in LIME (-2). The Rust core also replaces the mark of a later version.
+#ifdef DIME_RUST_SESSION
+                    const bool later = false;
+#else
+                    const bool later = mark < -3;
+#endif
                     const Text name = prefix + L" " + std::to_wstring(mark);
                     Assert::AreEqual(!later, model.addPhrase(text), name.c_str());
                     Assert::AreEqual(!later, db.rows(row) != before || mark == 1 || mark == -1, name.c_str());
@@ -339,6 +344,33 @@ namespace DIMEUnitTests
                 clear();
                 db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('','甲乙',1)");
                 check(-4.509, prefix, L"used one time as text");
+
+#ifdef DIME_RUST_SESSION
+                // The user removed the phrase in LIME, with other keys. The learning of sent text keeps the removal, and an add takes it back.
+                clear();
+                db.run(u8"INSERT INTO ngram(context,word,userscore,customorder) VALUES('@other','甲乙',0,-2)");
+                const char* const removed = u8"SELECT context FROM ngram WHERE word='甲乙' AND customorder=-2";
+                check(-999, prefix, L"removed in LIME");
+                text = make(prefix);
+                text.units[0].locked = text.units[1].locked = true;
+                text.units[0].span = 2;
+                text.units[1].span = 0;
+                send(text);
+                Assert::AreEqual(Text(L"@other\n"), db.rows(removed), prefix.c_str());
+                check(-999, prefix, L"removed in LIME, and sent as text");
+                text = make(prefix);
+                Assert::IsTrue(text.mark(false) && text.model->addPhrase(text));
+                Assert::AreEqual(Text(), db.rows(removed), prefix.c_str());
+                Smart::reconsider(text);
+                Assert::IsTrue(text.text() == word, prefix.c_str());
+                text = make(prefix);
+                Assert::IsTrue(text.model->beginRead());
+                {
+                    Smart::Model::Read scope{ *text.model };
+                    Smart::options(text, *text.model);
+                }
+                Assert::IsTrue(std::any_of(text.menu.begin(), text.menu.end(), [&](const auto& item) { return item.word == word; }), prefix.c_str());
+#endif
             }
         }
 

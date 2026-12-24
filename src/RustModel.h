@@ -23,20 +23,8 @@ class Model
         ~Rows() { lime_model_free_rows(owner); }
     };
 
-    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
-    // 一個 Pair 可以放入全部字碼和整個詞。method 必須符合第一個字碼的字首，核心才會使用原來的字碼。
-    bool reserved(const Text& reading, const Text& word)
-    {
-        using LimeStore::PhraseMethod;
-        using LimeStore::PhraseState;
-        const Text keys = reading.substr(1), prefix = keys.substr(0,3);
-        const auto method = prefix == L"#d/" ? PhraseMethod::Dayi : prefix == L"#a/" ? PhraseMethod::Array :
-            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other :
-            prefix == L"#c/" ? PhraseMethod::Cangjie : PhraseMethod::Phonetic;
-        const LimeStore::Pair unit{view(keys), view(word)};
-        const auto state = lime_model_phrase_state(store, method, &unit, 1);
-        return state != PhraseState::None && state != PhraseState::Added;
-    }
+    // 使用者重新加入在 LIME 移除的詞時，lime_model_add 會取消所有字碼的移除標記。
+    bool reserved(const Text&, const Text&) { return false; }
 
     bool storePhrase(const Text& reading, const Text& word, int expected)
     {
