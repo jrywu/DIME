@@ -84,7 +84,7 @@ UINT CConfig::_maxCodes = 4;
 BOOL CConfig::_appPermissionSet = FALSE;
 BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
-int CConfig::_smartBufferMode = 2;
+int CConfig::_smartBufferMode = 0;
 BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
@@ -578,7 +578,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
 	_preselectCandidate = 0;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
+	_smartBufferMode = DefaultSmartBufferMode(imeMode);
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
@@ -651,7 +651,7 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_activatedKeyboardMode        = TRUE;
 	_makePhrase                   = TRUE;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
+	_smartBufferMode = DefaultSmartBufferMode(imeMode);
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;

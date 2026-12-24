@@ -444,7 +444,7 @@ ReadValue:
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"MakePhrase", 10)) == CSTR_EQUAL)
 					CConfig::SetMakePhrase((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"SmartBufferMode", 15)) == CSTR_EQUAL)
-                    CConfig::SetSmartBufferMode(valueStrings.GetAt(0)->GetLength()==1 ? *valueStrings.GetAt(0)->Get()-L'0' : 2);
+                    CConfig::SetSmartBufferMode(valueStrings.GetAt(0)->GetLength()==1 ? *valueStrings.GetAt(0)->Get()-L'0' : -1);
                 else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"PhoneticPunctuation", 19)) == CSTR_EQUAL)
                     CConfig::SetPhoneticPunctuation(CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL);
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"PreselectCandidate", 18)) == CSTR_EQUAL)

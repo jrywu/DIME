@@ -256,6 +256,34 @@ namespace DIMEIntegratedTests
         }
     };
 
+    // The composition of an application that does not let DIME move the start.
+    class FixedStart : public ITfComposition
+    {
+        LONG refs = 1;
+        CComPtr<ITfComposition> real;
+    public:
+        unsigned refused = 0;
+        explicit FixedStart(ITfComposition* composition) { real.Attach(composition); }
+        STDMETHODIMP QueryInterface(REFIID id, void** out) override
+        {
+            if (id != IID_IUnknown && id != IID_ITfComposition) return real->QueryInterface(id, out);
+            *out = static_cast<ITfComposition*>(this);
+            AddRef();
+            return S_OK;
+        }
+        STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
+        STDMETHODIMP_(ULONG) Release() override
+        {
+            const LONG left = --refs;
+            if (!left) delete this;
+            return left;
+        }
+        STDMETHODIMP GetRange(ITfRange** range) override { return real->GetRange(range); }
+        STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { ++refused; return E_FAIL; }
+        STDMETHODIMP ShiftEnd(TfEditCookie cookie, ITfRange* range) override { return real->ShiftEnd(cookie, range); }
+        STDMETHODIMP EndComposition(TfEditCookie cookie) override { return real->EndComposition(cookie); }
+    };
+
     TEST_CLASS(DayiTwoCodeTest)
     {
         // One profile for all tests of the class. The import of the table needs about one second.
@@ -482,6 +510,26 @@ namespace DIMEIntegratedTests
             {
                 CConfig::SetDayiTwoCode(two);
                 CConfig::SetPreselectCandidate(two ? 0 : 2);
+            }
+            // Type into an application that does not let DIME move the start of the composition.
+            CComPtr<FixedStart> fixed;
+            unsigned refused = 0;
+            bool TypeWithFixedStart(const wchar_t* keys)
+            {
+                bool eaten = true;
+                for (; *keys; ++keys)
+                {
+                    const wchar_t one[] = {*keys, 0};
+                    const unsigned before = fixed ? fixed->refused : 0;
+                    eaten = Type(one);
+                    refused += (fixed ? fixed->refused : 0) - before;
+                    if (!ime->_pComposition || ime->_pComposition == fixed.p) continue;
+                    // DIME gives its reference to the new object.
+                    fixed.Attach(new FixedStart(ime->_pComposition));
+                    ime->_pComposition = fixed.p;
+                    fixed.p->AddRef();
+                }
+                return eaten;
             }
             // The place of the insertion point in the text that is not sent.
             size_t Caret() const { return ime->_smart.caretOffset(); }
@@ -1197,7 +1245,85 @@ namespace DIMEIntegratedTests
         }
 #endif
 
+        // The text is longer than the default of 8. Only the first part goes out if the application allows it. If not, or with
+        // 繁簡 conversion, all text stays open until 64 characters. Then all of it goes out.
+        enum class Release { FirstPart, Refused, Converted };
+        static void FillTheBuffer(Host& host, const wchar_t* keys, const wchar_t* pair, const wchar_t* sent, Release release)
+        {
+            const BOOL convert = CConfig::GetDoHanConvert();
+            CConfig::SetDoHanConvert(release == Release::Converted);
+            Text failures, open;
+            const auto check = [&](bool good, const wchar_t* name, size_t characters) {
+                if (!good) failures += Text(name) + L" after " + std::to_wstring(characters) + L" characters, open: " +
+                    std::to_wstring(host.ime->_smart.units.size()) + L", text: " + host.store.text + L"\n";
+            };
+            check(CConfig::SmartBufferLimit() == 8, L"the default length", 0);
+            for (size_t count = 2; count <= 70; count += 2)
+            {
+                if (release == Release::Refused) host.TypeWithFixedStart(keys);
+                else host.Type(keys);
+                const size_t units = host.ime->_smart.units.size();
+                if (release == Release::FirstPart)
+                {
+                    check(units == count || (count > 8 && units >= 2 && units <= 9), L"the first part goes out", count);
+                    open += pair;
+                    check(host.store.text == open, L"the text", count);
+                    continue;
+                }
+                check(units == (count <= 64 ? count : count - 64), L"the open text", count);
+                Text wanted;
+                for (size_t i = 0; i < count; i += 2) wanted += count > 64 && i < 64 ? sent : pair;
+                check(host.store.text == wanted, L"the text", count);
+            }
+            if (release == Release::Refused) check(host.refused > 0, L"the application refuses", 70);
+            host.Press(VK_RETURN);
+            CConfig::SetDoHanConvert(convert);
+            Assert::IsTrue(failures.empty(), failures.c_str());
+        }
+
+        TEST_METHOD(FullBufferSendsTheFirstPart)
+        {
+            for (const bool two : modes)
+            {
+                Host host;
+                host.Mode(two);
+                FillTheBuffer(host, two ? L"atlg" : L"at lg ", L"你好", L"你好", Release::FirstPart);
+            }
+        }
+        TEST_METHOD(RefusedShiftKeepsTheTextUntil64)
+        {
+            for (const bool two : modes)
+            {
+                Host host;
+                host.Mode(two);
+                FillTheBuffer(host, two ? L"atlg" : L"at lg ", L"你好", L"你好", Release::Refused);
+            }
+        }
+        TEST_METHOD(ConversionKeepsTheTextUntil64)
+        {
+            for (const bool two : modes)
+            {
+                Host host;
+                host.Mode(two);
+                FillTheBuffer(host, two ? L"atlg" : L"at lg ", L"你好", L"你好", Release::Converted);
+            }
+        }
+
 #ifdef DIME_TWO_CODE
+        // The buffer is longer than the setting, and the cursor is in the text.
+        TEST_METHOD(RefusedShiftKeepsTheInsertionPoint)
+        {
+            Host host;
+            for (int i = 0; i < 6; ++i) host.TypeWithFixedStart(L"atlg");
+            Assert::AreEqual(size_t(12), host.ime->_smart.units.size());
+            for (int i = 0; i < 4; ++i) host.Press(VK_LEFT);
+            Assert::AreEqual(size_t(8), host.Caret());
+            host.TypeWithFixedStart(L"atlg");
+            Assert::IsTrue(host.refused > 0);
+            Assert::AreEqual(size_t(14), host.ime->_smart.units.size());
+            Assert::AreEqual(size_t(10), host.Caret());
+            Same(L"你好你好你好你好你好你好你好", host.store.text);
+        }
 
         // Section 2.1 and test 1 of section 6.
         TEST_METHOD(TwoKeysMakeOneCharacter)
@@ -2121,6 +2247,7 @@ namespace DIMEIntegratedTests
         TEST_METHOD(KeyTime)
         {
             Host host;
+            CConfig::SetSmartBufferMode(2); // The earlier times are for a buffer of 32 characters.
             using Clock = std::chrono::steady_clock;
             auto measure = [&](const wchar_t* text, int rounds = 12) {
                 std::vector<long long> times;
@@ -2310,6 +2437,15 @@ namespace DIMEIntegratedTests
             Same(L"a曰1 ", CangjieHost::Scores());
             const auto rows = Rows();
             Assert::IsTrue(std::any_of(rows.begin(), rows.end(), [](const Text& row) { return row.find(L"#c/a") != Text::npos; }), L"The key has the prefix of 倉頡");
+        }
+
+        TEST_METHOD(CangjieFullBuffer)
+        {
+            for (const auto release : {Release::FirstPart, Release::Refused, Release::Converted})
+            {
+                CangjieHost host(2);
+                FillTheBuffer(host, L"hqi oan ", L"我們", release == Release::Converted ? L"我们" : L"我們", release);
+            }
         }
 
         // A private field uses the table and keeps no selection.

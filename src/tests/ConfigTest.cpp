@@ -186,6 +186,54 @@ namespace DIMEUnitTests
             Assert::IsTrue(CConfig::GetHorizontalCandidate());
         }
 
+        // Each input method has its own default. A length in the settings file stays, also the old default of 32.
+        TEST_METHOD(SmartBufferLength_DefaultAndSavedValue)
+        {
+            const std::pair<IME_MODE, size_t> defaults[] = {
+                { IME_MODE::IME_MODE_DAYI, 8 }, { IME_MODE::IME_MODE_ARRAY, 8 }, { IME_MODE::IME_MODE_CANGJIE, 8 },
+                { IME_MODE::IME_MODE_GENERIC, 8 }, { IME_MODE::IME_MODE_PHONETIC, 16 } };
+            for (const auto& [mode, length] : defaults)
+            {
+                CConfig::SetIMEMode(mode);
+                const auto read = [mode = mode] {
+                    CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+                    CConfig::LoadConfig(mode);
+                    return CConfig::SmartBufferLimit();
+                };
+
+                // A new user has no file. DIME writes a file with the default.
+                DeleteConfigFile(mode);
+                CConfig::SetSmartBufferMode(3);
+                Assert::AreEqual(length, read(), L"No file");
+                CConfig::SetSmartBufferMode(3);
+                Assert::AreEqual(length, read(), L"The new file");
+
+                for (int saved = 0; saved <= 3; ++saved)
+                {
+                    CConfig::SetSmartBufferMode(saved);
+                    CConfig::WriteConfig(mode, FALSE);
+                    CConfig::SetSmartBufferMode(saved ? 0 : 3);
+                    Assert::AreEqual(size_t(8) << saved, read(), L"The saved length");
+                }
+
+                // 行列 40 has the same setting as 行列 30.
+                for (const wchar_t* line : { L"MaxCodes = 4\n", L"ArrayScope = 4\n", L"SmartBufferMode = 9\n", L"SmartBufferMode = 12\n" })
+                {
+                    FILE* file = nullptr;
+                    _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"w, ccs=UTF-16LE");
+                    Assert::IsNotNull(file);
+                    fwprintf_s(file, L"[Config]\n%s", line);
+                    fclose(file);
+                    CConfig::SetSmartBufferMode(3);
+                    Assert::AreEqual(length, read(), line);
+                }
+
+                CConfig::SetSmartBufferMode(3);
+                CConfig::ResetAllDefaults(mode);
+                Assert::AreEqual(length, CConfig::SmartBufferLimit(), L"The reset button");
+            }
+        }
+
         TEST_METHOD(Issue128_129_Settings)
         {
             const auto array = IME_MODE::IME_MODE_ARRAY;

@@ -9,7 +9,7 @@
 - 程式參考 Yahoo! KeyKey 的 Manjusri。DIME 對已上字的前文嘗試不同斷詞方式，再比較所有頁面的候選字分數。只有「聯想預選」限於第一頁。每個詞最多八個漢字。各輸入法都會依前詞估計回退權重。
 - DIME 依查詢的首字同步 `Phrase.cin`，不改寫原檔。智慧選字會參考自訂詞，但上字後不顯示聯想清單。
 - 大易、行列、注音、倉頡和自建輸入法都支援整詞修改。按 ↓ 時，DIME 會先列出符合各字輸入碼的詞，再列出目前選取位置的單字。上字後，DIME 會記住使用者選定的字詞。DIME 也會依輸入法記住字碼與前詞。注音使用讀音作為字碼。直接接受自動建議、移動反白位置或取消組字都不計次。
-- 預設保留 32 組輸入碼。程式依各組輸入碼的候選字建立候選圖。輸入下一個字時，程式沿用先前的計算結果，加入以新字結尾的候選詞，再回溯整段組字，找出總分最高的組合。手動選定的字和已上字的前文都不會改變。使用者可以按左右鍵選擇要修改的字，按 ↓ 開啟清單。按 Enter 上字後，不再回頭修改。
+- 注音預設保留 16 組輸入碼，其他輸入法預設保留 8 組。[測試報告](SMART_BUFFER_TEST_REPORT.md)說明選擇這些長度的理由。程式依各組輸入碼的候選字建立候選圖。輸入下一個字時，程式沿用先前的計算結果，加入以新字結尾的候選詞，再回溯整段組字，找出總分最高的組合。手動選定的字和已上字的前文都不會改變。使用者可以按左右鍵選擇要修改的字，按 ↓ 開啟清單。按 Enter 上字後，不再回頭修改。
 - 使用者可按住 Shift，再按 ← 或 → 標記 2 至 8 個字，按 Enter 新增詞語。大易、行列、自建和倉頡輸入法分別在每個字碼前加上 `#d/`、`#a/`、`#g/` 和 `#c/`，以區分各輸入法的字碼和注音讀音。
 
 ## 注音與 KeyKey 的差異
@@ -23,7 +23,7 @@
 | 詞頻與回退 | 參考 [Node.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/Frameworks/Manjusri/Headers/Node.h#L294-L333)。以前詞已知轉移機率的總和估計剩餘機率，下限為 0.001。比較回退後的單詞分數和雙詞分數。現有雙詞資料為 156,480 組。讀音表沒有提供詞頻，因此另以 McBopomofo 的 phrase.occ 換算。 |
 | 手動修正 | 參考 [OVIMSmartMandarin.h](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/ModulePackages/OVIMMandarin/OVIMSmartMandarin.h)。按 ↓ 可選取涵蓋游標的詞或單字。選定整詞後，各字保持固定。按 Esc 關閉清單，再按一次取消組字。 |
 | 學習與快取 | 使用者確認上字後才寫入。讀音相同時保留最近的修正。前詞與讀音相同時也記住該次選擇。組字期間重用查詢連線和單詞快取。資料版本變更時清除快取。第一版或第二版升級至第三版時，程式匯入讀音與補充相鄰字，保留使用次數及自訂順序。 |
-| 游標與長句 | 參考 [OVIMSmartMandarin.cpp](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp)。DIME 預設保留 32 字，KeyKey 預設保留 10 字。DIME 的 SmartBufferMode 設為 0、1、2、3 時，分別保留 8、16、32、64 字。DIME 使用 TSF 移動組字起點。若程式不接受移動，或使用者開啟繁簡轉換，DIME 會送出整段。 |
+| 游標與長句 | 參考 [OVIMSmartMandarin.cpp](https://github.com/YahooArchive/KeyKey/blob/81e05f070c070af65cac21e8da28ca4ff2d58905/YahooKeyKey-Source-1.1.2528/ModulePackages/OVIMMandarin/OVIMSmartMandarin.cpp)。DIME 的注音預設保留 16 字，其他輸入法預設保留 8 字。KeyKey 預設保留 10 字。DIME 的 SmartBufferMode 設為 0、1、2、3 時，分別保留 8、16、32、64 字。DIME 使用 TSF 移動組字起點。若程式不接受移動，或使用者開啟繁簡轉換，DIME 會繼續保留文字，超過 64 字時才送出整段。 |
 | 標點和按鍵 | 三種選字方式預設開啟「注音標點符號」。Caps Lock 關閉時，若主碼表和自建碼表都沒有對應的字，DIME 會在直接輸出英數符號前依鍵盤配置查詢 `bpmf-punctuations.cin`。若該配置未定義此鍵，則查詢共用對照。使用智慧選字時，在標點上按 ↓ 只會列出同一組的標點。三種選字方式都可按反引號（<kbd>&#96;</kbd>）開啟[完整符號表](PHONETIC_SYMBOLS.md)，共 1,129 個符號。 |
 | 標記加詞 | 按 Shift 加方向鍵標記 2 至 8 個字，再按 Enter 把詞和讀音加入個人詞庫。程式在讀音紀錄中設定 customorder，與原有 Phrase.cin 的匯入順序分開。取消標記不寫入資料。加入時只記錄標記，不增加使用次數。同樣的字碼以 -1.5 計分，高於只用過一次的文字（-4.51）。程式同時鎖定標記的字，因此送出這段文字時會記錄一次使用，效果和選字後送出相同：同樣的字碼為 -0.6，其他輸入法為 -4.51。這些分數適用於詞庫沒有提供的詞。重複加入同一個詞但不送出，不會增加次數。 |
 

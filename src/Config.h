@@ -162,9 +162,13 @@ public:
 	static void SetDoBeepOnCandi(BOOL doBeepOnCandi) { _doBeepOnCandi = doBeepOnCandi; }
 	static BOOL GetDoBeepOnCandi() { return _doBeepOnCandi; }
 	static void SetMakePhrase(BOOL makePhrase) { _makePhrase = makePhrase;}
-	static void SetSmartBufferMode(int value) { _smartBufferMode = value>=0 && value<=3 ? value : 2; }
+	// 注音預設保留 16 字，其他輸入法預設保留 8 字。
+	static int DefaultSmartBufferMode(IME_MODE imeMode) { return imeMode == IME_MODE::IME_MODE_PHONETIC ? 1 : 0; }
+	static void SetSmartBufferMode(int value) { _smartBufferMode = value>=0 && value<=3 ? value : DefaultSmartBufferMode(_imeMode); }
     static int GetSmartBufferMode() { return _smartBufferMode; }
     static size_t SmartBufferLimit() { return size_t(8) << _smartBufferMode; }
+    // 無法先送出最前面的詞時，組字區最多保留 64 字。
+    static constexpr size_t SmartBufferMaximum = 64;
     static void SetPhoneticPunctuation(BOOL value) { _phoneticPunctuation = value; }
     static BOOL GetPhoneticPunctuation() { return _phoneticPunctuation; }
 	static BOOL GetMakePhrase() {return _makePhrase;}

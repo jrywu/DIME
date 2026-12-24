@@ -338,7 +338,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ArrayScope` | 字集查詢範圍 (行列) | 0 | 0=行列30 Ext-A, 1=Ext-AB, 2=Ext-ABCD, 3=Ext-ABCDE, 4=行列40 Big5, 5=行列30 Big5 |
 | `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=倚天鍵盤 |
 | `PreselectCandidate` | 重碼選字方式（所有輸入法） | 0 | 0=手動選字，1=聯想預選（限第一頁），2=智慧選字（不限頁次） |
-| `SmartBufferMode` | 智慧選字保留長度（所有輸入法） | 2 | 0=8 字，1=16 字，2=32 字，3=64 字 |
+| `SmartBufferMode` | 智慧選字保留長度（所有輸入法） | 0（注音：1） | 0=8 字，1=16 字，2=32 字，3=64 字 |
 | `ShiftEnglishDigitMode` | Shift 英數模式數字鍵行為 | 0 | 0=CapsLock 關輸出符號，1=CapsLock 關輸出數字，2=永遠輸出符號 |
 | `ShiftEnglishPunctuationMode` | Shift 英數模式其他符號鍵行為 | 0 | 0=CapsLock 關輸出基礎符號，1=CapsLock 關輸出上排符號，2=永遠輸出上排符號 |
 

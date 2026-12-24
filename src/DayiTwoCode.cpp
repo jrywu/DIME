@@ -269,6 +269,8 @@ HRESULT CDIME::_MakeTwoKeyRoom(TfEditCookie ec, ITfContext* context)
         // 游標在第一段裡面時保留文字，避免改變插入的位置。
         if (_smart.cursor + 1 < Smart::firstSegment(_smart)) return S_OK;
         shifted = _ShiftSmart(ec, context);
+        // 不能只送出前段時，繼續保留文字，直到組字區的上限。
+        if (shifted == S_FALSE && _smart.units.size() < CConfig::SmartBufferMaximum) return S_OK;
     }
     if (FAILED(shifted)) return shifted;
     return shifted == S_FALSE ? _CommitSmart(ec, context) : S_OK;

@@ -1051,10 +1051,11 @@ namespace DIMEIntegratedTests
         TEST_METHOD(SmartSelectionSettings)
         {
             int previous = CConfig::GetSmartBufferMode();
+            const unsigned standard = CConfig::GetIMEMode() == IME_MODE::IME_MODE_PHONETIC ? 16 : 8;
             for (int mode=-1; mode<=4; ++mode)
             {
                 CConfig::SetSmartBufferMode(mode);
-                Assert::AreEqual(mode<0 || mode>3 ? 32u : (8u<<mode),unsigned(CConfig::SmartBufferLimit()));
+                Assert::AreEqual(mode<0 || mode>3 ? standard : (8u<<mode),unsigned(CConfig::SmartBufferLimit()));
             }
             CConfig::SetSmartBufferMode(previous);
             int original = CConfig::GetPreselectCandidate();
@@ -2307,8 +2308,8 @@ namespace DIMEIntegratedTests
                 buffer.unread = true;
                 buffer.units[0].selected = buffer.units[1].selected = 0;
 
-                // The release of the first segment needs the visible text. A changed text goes out completely.
-                check(ime->_ShiftSmart(1, &host) == S_FALSE && !host.shifts && buffer.text() == L"天氣", L"the complete text goes out");
+                // The release of the first segment needs the visible text. A changed text stays open.
+                check(ime->_ShiftSmart(1, &host) == S_FALSE && !host.shifts && buffer.text() == L"天氣", L"no segment goes out");
                 ime->_pComposition = nullptr;
                 buffer = {};
                 api.close(other);

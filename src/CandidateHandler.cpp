@@ -287,11 +287,12 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
     return result;
 }
 
-// S_FALSE requests a full commit. E_ABORT stops work on a replaced composition.
+// S_FALSE: the first phrase cannot go out alone. The caller keeps the text until SmartBufferMaximum, and then commits all of it.
+// E_ABORT stops work on a replaced composition.
 HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
 {
     if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return S_FALSE;
-    // 這裡只能送出畫面上的文字。文字改變時，改為送出全部文字。
+    // 這裡只能送出畫面上的文字。文字改變時不送出，下一次顯示時更新畫面。
     if (_ReadAgain()) return S_FALSE;
 #ifdef DIME_RUST_SESSION
     Smart::PrefixEdit action(_smart,Smart::firstSegment(_smart));
@@ -437,7 +438,7 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
         {
             const HRESULT shifted = _ShiftSmart(ec,pContext);
             if (FAILED(shifted)) return S_FALSE;
-            if (shifted == S_FALSE) return _CommitSmart(ec,pContext);
+            if (shifted == S_FALSE && _smart.units.size() >= CConfig::SmartBufferMaximum) return _CommitSmart(ec,pContext);
         }
         _DeleteCandidateList(TRUE,pContext);
         return S_OK;
