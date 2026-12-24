@@ -38,8 +38,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "Globals.h"
 #include "KeyHandlerEditSession.h"
+#include <memory>
+#ifdef DIME_RUST_STORE
+#include "rust/include/lime_text.h"
+#else
 #include <bcrypt.h>
 #include "DIMESettings/SuppliedTables.h"
+#endif
 
 
 //+---------------------------------------------------------------------------
@@ -862,6 +867,7 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
         delete _pArrayExtETableDictionaryEngine;  
         _pArrayExtETableDictionaryEngine = nullptr;  
     }  
+#ifndef DIME_RUST_STORE
     if (_pTCSCTableDictionaryEngine)  
     {  
         delete _pTCSCTableDictionaryEngine;  
@@ -872,6 +878,7 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
         delete _pTCSCTableDictionaryFile;  
         _pTCSCTableDictionaryFile = nullptr;  
     }  
+#endif
     if (_pTCFreqTableDictionaryEngine)  
     {  
         delete _pTCFreqTableDictionaryEngine;  
@@ -1405,9 +1412,11 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 		CConfig::SetDoHanConvert(currentState ? FALSE : TRUE);
 		CConfig::WriteConfig(Global::imeMode);
 
+#ifndef DIME_RUST_STORE
 		// Lazy-load TCSC table if enabling for the first time
 		if (!currentState)
 			SetupHanCovertTable();
+#endif
 
 		// Show notification: 繁 or 簡
 		if (_pTextService)
@@ -1424,6 +1433,7 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 }
 
 
+#ifndef DIME_RUST_STORE
 static bool ReadSmallFile(LPCWSTR path, std::string& content)
 {
 	content.clear();
@@ -1547,6 +1557,8 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 	return bRet;
 }
 
+#endif
+
 BOOL CCompositionProcessorEngine::SetupTCFreqTable()
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupTCFreqTable() \n");
@@ -1631,25 +1643,39 @@ BOOL CCompositionProcessorEngine::GetSCFromTC(CStringRange* stringToConvert, CSt
 	debugPrint(L"CCompositionProcessorEngine::GetSCFromTC()");
 	if (!CConfig::GetDoHanConvert() || stringToConvert == nullptr || convertedString == nullptr) return FALSE;
 
+	// 傳回 FALSE 時不改變 convertedString，呼叫端會送出原文。結果的長度可能與原文不同。
+	const size_t length = stringToConvert->GetLength();
+	const WCHAR* const text = stringToConvert->Get();
+	if (text == nullptr || length == 0) return FALSE;
+#ifdef DIME_RUST_STORE
+	const auto* const units = reinterpret_cast<const uint16_t*>(text);
+	size_t size = 0;
+	lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, nullptr, 0, &size);
+	if (size == 0) return FALSE;
+	std::unique_ptr<WCHAR[]> result(new (std::nothrow) WCHAR[size + 1]);
+	if (!result || lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, reinterpret_cast<uint16_t*>(result.get()), size, &size).code != LIME_OK)
+		return FALSE;
+#else
 	if (_pTCSCTableDictionaryEngine == nullptr) SetupHanCovertTable();
 	if (_pTCSCTableDictionaryEngine == nullptr) return FALSE;
 
-	UINT lenToConvert = (UINT)stringToConvert->GetLength();
-	PWCHAR pwch = new (std::nothrow) WCHAR[static_cast<size_t>(lenToConvert) + 1];
-	if (pwch == nullptr) return FALSE;
-	*pwch = L'\0';
-	CStringRange wcharToCover;
-
-	for (UINT i = 0; i < lenToConvert; i++)
+	std::wstring converted;
+	for (size_t i = 0, width; i < length; i += width)
 	{
+		width = i + 1 < length && IS_SURROGATE_PAIR(text[i], text[i + 1]) ? 2 : 1;
+		CStringRange character;
 		CDIMEArray<CCandidateListItem> candidateList;
-		_pTCSCTableDictionaryEngine->CollectWord(&wcharToCover.Set(stringToConvert->Get() + i, 1), &candidateList);
-		if (candidateList.Count() == 1)
-			StringCchCatN(pwch, static_cast<size_t>(lenToConvert) + 1, candidateList.GetAt(0)->_ItemString.Get(), 1);
-		else
-			StringCchCatN(pwch, static_cast<size_t>(lenToConvert) + 1, wcharToCover.Get(), 1);
+		_pTCSCTableDictionaryEngine->CollectWord(&character.Set(text + i, width), &candidateList);
+		const CStringRange& found = candidateList.Count() == 1 ? candidateList.GetAt(0)->_ItemString : character;
+		converted.append(found.Get(), found.GetLength());
 	}
-	convertedString->Set(pwch, lenToConvert);
+	const size_t size = converted.size();
+	std::unique_ptr<WCHAR[]> result(new (std::nothrow) WCHAR[size + 1]);
+	if (!result) return FALSE;
+	wmemcpy(result.get(), converted.data(), size);
+#endif
+	result[size] = L'\0';
+	convertedString->Set(result.release(), size);
 	return TRUE;
 }
 

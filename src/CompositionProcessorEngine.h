@@ -218,7 +218,9 @@ private:
     CFile* _pArrayExtCDDictionaryFile;
     CFile* _pArrayExtEDictionaryFile;
     CFile* _pArraySpecialCodeDictionaryFile;
-    CFile* _pTCSCTableDictionaryFile;
+#ifndef DIME_RUST_STORE
+    CFile* _pTCSCTableDictionaryFile; // 沒有 lime-core 的組建使用 TCSC.cin。
+#endif
     CFile* _pTCFreqTableDictionaryFile;
 
     CFile* _pBig5TableDictionaryFile[IM_SLOTS];
@@ -235,7 +237,9 @@ private:
     CTableDictionaryEngine* _pArrayExtCDTableDictionaryEngine;
     CTableDictionaryEngine* _pArrayExtETableDictionaryEngine;
     CTableDictionaryEngine* _pArraySpecialCodeTableDictionaryEngine;
+#ifndef DIME_RUST_STORE
     CTableDictionaryEngine* _pTCSCTableDictionaryEngine;
+#endif
     CTableDictionaryEngine* _pTCFreqTableDictionaryEngine;
 
     CTableDictionaryEngine* _pBig5TableDictionaryEngine[IM_SLOTS];

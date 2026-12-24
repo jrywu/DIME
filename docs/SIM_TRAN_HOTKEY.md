@@ -1,4 +1,4 @@
-# Issue #92: Hotkey for Simplified/Traditional Chinese Toggle
+﻿# Issue #92: Hotkey for Simplified/Traditional Chinese Toggle
 
 ## Context
 
@@ -21,7 +21,7 @@ Users who frequently switch between traditional and simplified Chinese output cu
 | `CConfig::SetDoHanConvert()` / `GetDoHanConvert()` | `src/Config.h:249-250` | In-memory toggle |
 | `CConfig::WriteConfig()` | `src/Config.h:266` | Persist to INI |
 | `GetSCFromTC()` / `GetTCFromSC()` | `src/CompositionProcessorEngine.h:103-104` | TC↔SC conversion |
-| `SetupHanCovertTable()` | `src/SetupCompositionProcesseorEngine.cpp:1308-1361` | Lazy-load TCSC.cin |
+| `SetupHanCovertTable()` | `src/SetupCompositionProcesseorEngine.cpp:1308-1361` | Lazy-load TCSC.cin. Only a build without lime-core uses it. |
 | `CandidateHandler.cpp:184-187` | `src/CandidateHandler.cpp` | Applies SC conversion on commit |
 | Preserved key infrastructure | `SetupPreserved()`, `OnPreservedKey()` | Hotkey registration + dispatch |
 | `showChnEngNotify()` / `showFullHalfShapeNotify()` | `src/DIME.h:204-205` | On-screen popup notifications |

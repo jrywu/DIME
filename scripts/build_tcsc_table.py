@@ -11,7 +11,8 @@ The submodule src/rust can stay at another commit. The file names its commit in 
 gives the same bytes. After a change of the file, commit it and run scripts/list_supplied_table_hashes.py. Then run the
 tests ConversionTable* of DIMETests.
 
-DIME looks up one UTF-16 unit at a time. So the rows with a character above U+FFFF stay out. Such a character does not change.
+Only a build without lime-core reads this file. The released DIME calls lime_han_convert_utf16. The file has all rows of lime-core, so
+both builds convert a text in the same way.
 """
 import pathlib
 import re
@@ -53,14 +54,13 @@ def main():
     else:
         commit = re.search("lime-core commit: ([0-9a-f]{40})", TABLE.read_text("utf-16"))[1]
     found = rows(folder, commit)
-    kept = [(a, b) for a, b in found if ord(a) <= 0xFFFF and ord(b) <= 0xFFFF]
-    lines = [*HEAD.format(commit=commit).splitlines(), "%chardef begin", *(f"{a}\t{b}" for a, b in kept), "%chardef end"]
+    lines = [*HEAD.format(commit=commit).splitlines(), "%chardef begin", *(f"{a}\t{b}" for a, b in found), "%chardef end"]
     data = b"\xff\xfe" + "".join(f"{line}\r\n" for line in lines).encode("utf-16-le")
     if len(sys.argv) == 3:
         TABLE.write_bytes(data)
     elif TABLE.read_bytes() != data:
         raise SystemExit("installer/TCSC.cin is not the table of its commit.")
-    print(f"{len(kept)} rows, {len(found) - len(kept)} rows above U+FFFF left out")
+    print(f"{len(found)} rows")
 
 
 if __name__ == "__main__":

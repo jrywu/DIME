@@ -283,7 +283,7 @@ installer/
 ├── Array-special.cin      # 行列特別碼
 ├── bpmf-ext.cin           # 注音碼表
 ├── TCFreq.cin             # 常用字頻率表
-└── TCSC.cin               # 繁簡轉換表
+└── TCSC.cin               # 繁簡轉換表（只供沒有 lime-core 的組建使用，不隨 DIME 安裝）
 ```
 
 請保留 `installer/` 中隨附碼表的 UTF-16LE 編碼與位元組順序記號（BOM）。

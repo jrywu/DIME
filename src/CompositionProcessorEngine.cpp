@@ -109,8 +109,10 @@ CCompositionProcessorEngine::CCompositionProcessorEngine(_In_opt_ CDIME *pTextSe
 	_pPhraseDictionaryFile = nullptr;
 
 	//TCSC
+#ifndef DIME_RUST_STORE
 	_pTCSCTableDictionaryEngine = nullptr;
 	_pTCSCTableDictionaryFile = nullptr;
+#endif
 	_pTCFreqTableDictionaryEngine = nullptr;
 	_pTCFreqTableDictionaryFile = nullptr;
 

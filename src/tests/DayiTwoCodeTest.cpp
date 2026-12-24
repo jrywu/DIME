@@ -2600,7 +2600,8 @@ namespace DIMEIntegratedTests
         }
 #endif
 
-        // The 繁簡 table. The user folder has a copy of it, and each application process reads it one time.
+        // 繁簡. The Rust build converts with lime-core. The other build reads TCSC.cin: the user folder has a copy of it, and each
+        // application process reads it one time.
         struct ConversionTable
         {
             fs::path installed = profile->root / L"programs\\DIME\\TCSC.cin", copy = Folder() / L"TCSC.cin", previous = Folder() / L"TCSC.old.cin";
@@ -2664,25 +2665,103 @@ namespace DIMEIntegratedTests
             // scripts/build_tcsc_table.py compares this file with the table of lime-core.
             const std::string data = ConversionTable::Read(InstallerDirectory() / L"TCSC.cin");
             const Text file(reinterpret_cast<const wchar_t*>(data.data()), data.size() / sizeof(wchar_t));
-            std::map<wchar_t, wchar_t> rows;
+            const auto single = [](const Text& text) { return text.size() == 1 || (text.size() == 2 && IS_SURROGATE_PAIR(text[0], text[1])); };
+            std::map<Text, Text> rows;
+            size_t large = 0;
             for (size_t tab = file.find(L'\t'); tab != Text::npos; tab = file.find(L'\t', tab + 1))
             {
-                Assert::IsTrue(file[tab - 2] == L'\n' && file[tab + 2] == L'\r', L"A row has more than one character on a side");
-                Assert::IsTrue(rows.emplace(file[tab - 1], file[tab + 1]).second, L"A character has two rows");
+                const size_t start = file.rfind(L'\n', tab) + 1, end = file.find(L'\r', tab);
+                const Text key = file.substr(start, tab - start), value = file.substr(tab + 1, end - tab - 1);
+                Assert::IsTrue(single(key) && single(value), L"A row has more than one character on a side");
+                Assert::IsTrue(rows.emplace(key, value).second, L"A character has two rows");
+                large += key.size() == 2;
             }
-            Assert::AreEqual(size_t(3012), rows.size());
+            Assert::AreEqual(size_t(3078), rows.size());
+            Assert::AreEqual(size_t(66), large);
 
-            Text from, expected, others = L"abc，。「」𠀀𪚥";
+            Text from, expected, others = L"abc，。「」𠀀𪚥✈️👨‍👩‍👧";
             for (const auto& row : rows) { from += row.first; expected += row.second; }
+            Assert::IsTrue(expected.size() < from.size(), L"No character becomes shorter");
             // Characters without a row: each result of a row, and each eighth character of the main block.
             for (const auto& row : rows) if (!rows.count(row.second)) others += row.second;
-            for (wchar_t c = 0x4E00; c < 0x9FFF; c += 8) if (!rows.count(c)) others += c;
+            for (wchar_t c = 0x4E00; c < 0x9FFF; c += 8) if (!rows.count(Text(1, c))) others += c;
             Host host;
             CConfig::SetDoHanConvert(TRUE);
             Same(expected.c_str(), ConversionTable::Convert(host, from));
             Same(others.c_str(), ConversionTable::Convert(host, others));
         }
 
+        // The application gets a shorter text than the user typed. The insertion point is before the last character.
+        // Windows permits a write only in an edit session.
+        class Session : public CEditSessionBase
+        {
+        public:
+            Session(CDIME* ime, ITfContext* context, std::function<HRESULT(TfEditCookie)> work) : CEditSessionBase(ime, context), _work(std::move(work)) {}
+            STDMETHODIMP DoEditSession(TfEditCookie ec) { return _work(ec); }
+        private:
+            std::function<HRESULT(TfEditCookie)> _work;
+        };
+        static HRESULT Edit(Host& host, std::function<HRESULT(TfEditCookie)> work)
+        {
+            CComPtr<Session> session;
+            session.Attach(new Session(host.ime, host.context, std::move(work)));
+            HRESULT result = E_FAIL;
+            const HRESULT request = host.context->RequestEditSession(host.ime->_tfClientId, session, TF_ES_SYNC | TF_ES_READWRITE, &result);
+            return FAILED(request) ? request : result;
+        }
+
+        TEST_METHOD(ConversionCanMakeTheTextShorter)
+        {
+            for (const BOOL convert : { FALSE, TRUE })
+            {
+                Host host(true, L"XYZ");
+                host.Mode(false);
+                host.Type(L"at lg ");
+                auto& first = host.ime->_smart.units[0];
+                first.words[first.selected] = L"\U000289AB"; // 𨦫 becomes 䦀.
+                host.ime->_smart.cursor = 0;
+                CConfig::SetDoHanConvert(convert);
+                const auto result = Edit(host, [&](TfEditCookie ec) { return host.ime->_CommitSmart(ec, host.context, 0, true); });
+                CConfig::SetDoHanConvert(FALSE);
+                Assert::AreEqual(S_OK, result);
+                Same(convert ? L"XYZ䦀好" : L"XYZ\U000289AB好", host.store.text);
+                Assert::AreEqual(LONG(convert ? 4 : 5), host.store.first);
+            }
+        }
+
+#ifdef DIME_RUST_STORE
+        // lime-core has the table. An own TCSC.cin has no effect, and DIME does not change it.
+        TEST_METHOD(ConversionDoesNotReadAFile)
+        {
+            ConversionTable table;
+            Same(L"叠", ConversionTable::Convert(L"疊"));
+            Assert::IsFalse(fs::exists(table.copy), L"DIME made a copy of the table");
+            ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+            const std::string own = ConversionTable::Read(table.copy);
+            for (const int hours : { 24, -24 })
+            {
+                table.Age(std::chrono::hours(hours));
+                Same(L"叠", ConversionTable::Convert(L"疊"));
+                Assert::IsTrue(own == ConversionTable::Read(table.copy), L"The own file changed");
+                Assert::AreEqual(size_t(0), ConversionTable::Saved().size());
+            }
+        }
+
+        // DIME sends the original text if lime-core cannot convert it.
+        TEST_METHOD(ConversionKeepsTheTextAfterAnError)
+        {
+            Host host;
+            CConfig::SetDoHanConvert(TRUE);
+            const Text broken = L"疊\xD840";
+            CStringRange from, to;
+            to.Set(broken.c_str(), broken.size());
+            const BOOL converted = host.engine->GetSCFromTC(&from.Set(broken.c_str(), broken.size()), &to);
+            const BOOL nothing = host.engine->GetSCFromTC(&from.Set(L"", 0), &to);
+            CConfig::SetDoHanConvert(FALSE);
+            Assert::IsFalse(converted || nothing);
+            Same(broken.c_str(), Text(to.Get(), to.GetLength()));
+        }
+#else
         TEST_METHOD(ConversionTableReplacesAnOldCopy)
         {
             ConversionTable table;
@@ -2759,6 +2838,7 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(own == ConversionTable::Read(table.copy));
             Assert::IsFalse(fs::exists(table.previous));
         }
+#endif
 
         TEST_METHOD(ShiftUsesTheSavedHintSetting)
         {

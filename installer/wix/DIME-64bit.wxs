@@ -618,9 +618,6 @@
         <Component Id="CmpCin_TCFreq" Guid="*">
           <File Source="$(var.InstallerSourceDir)\TCFreq.cin" KeyPath="yes" />
         </Component>
-        <Component Id="CmpCin_TCSC" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\TCSC.cin" KeyPath="yes" />
-        </Component>
         <Component Id="CmpCin_ArrayPhrase" Guid="*">
           <File Source="$(var.InstallerSourceDir)\Array-Phrase.cin" KeyPath="yes" />
         </Component>
@@ -701,7 +698,6 @@
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />
-      <ComponentRef Id="CmpCin_TCSC" />
       <ComponentRef Id="CmpCin_ArrayPhrase" />
       <ComponentRef Id="CmpCin_ArrayExtB" />
       <ComponentRef Id="CmpCin_ArrayExtCD" />
