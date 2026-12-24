@@ -157,6 +157,21 @@ namespace DIMEUnitTests
             }
         }
 
+        TEST_METHOD(HiddenOption_EmojiCandidate)
+        {
+            for (const int selection : { 0, 1, 2 })
+                for (const BOOL two : { FALSE, TRUE })
+                {
+                    SettingsSnapshot s = {};
+                    s.preselectCandidate = selection;
+                    s.dayiTwoCode = two;
+                    Assert::AreEqual(CConfig::HasEmoji(), SettingsModel::OptionApplies(CTRL_EMOJI_CANDIDATE, s));
+                }
+            SettingsSnapshot s = {};
+            SettingsModel::SyncToggleToSnapshot(s, CTRL_EMOJI_CANDIDATE, true);
+            Assert::IsTrue(s.emojiCandidate != FALSE);
+        }
+
         TEST_METHOD(HiddenOption_DayiTwoCode)
         {
             for (BOOL on : { FALSE, TRUE })

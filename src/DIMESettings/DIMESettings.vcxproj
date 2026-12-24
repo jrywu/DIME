@@ -93,10 +93,10 @@
       <AdditionalIncludeDirectories>$(ProjectDir)..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
   </ItemDefinitionGroup>
-  <!-- The settings show 二碼模式 only if the DLL has the Rust core. -->
+  <!-- The settings show 二碼模式 and the emoji only if the DLL has the Rust core. -->
   <ItemDefinitionGroup Condition="'$(DimeRustSession)'=='true'">
     <ClCompile>
-      <PreprocessorDefinitions>DIME_TWO_CODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>DIME_TWO_CODE;DIME_EMOJI;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>

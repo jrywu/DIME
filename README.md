@@ -357,6 +357,17 @@ Shift+數字鍵的輸出對照：
 
 > **注意**：當「全形/半形切換」設定為「以 Shift-Space 熱鍵切換」時，Shift+Space 保留給全形/半形切換，不會輸入空格；需放開 Shift 後按 Space 輸入空格。
 
+### 表情符號
+
+在「輸入設定」開啟「候選字包含表情符號」後，候選字清單會在所有字詞之後列出表情符號。這個選項預設關閉，各輸入法可分別設定。
+
+- DIME 依清單的第一個候選字尋找表情符號，最多列出八個。使用智慧選字時，DIME 依插入點所在的字詞尋找。例如「飛機」先列出與「飛機」有關的表情符號，再列出與「飛」有關的表情符號。
+- 用選字鍵、方向鍵或滑鼠選取表情符號，方法與選字相同。使用智慧選字時，表情符號會取代組字區中的字詞。
+- 用過的表情符號會排在前面。DIME 不會在密碼欄位和隱私瀏覽視窗中記錄使用次數。
+- DIME 直接送出唯一的候選字時，不會顯示清單，因此也不會列出表情符號。
+- 使用 Big5 字集、萬用字元或符號清單時，不會列出表情符號。
+- 清單以單色顯示表情符號。Windows 字型沒有的表情符號不會列出。國旗和鍵帽符號也不會列出。
+
 ### 聯想詞
 
 所有輸入法皆支援聯想詞功能，DIME 使用Windows 內建聯想詞表。使用手動選字或聯想預選時，在輸入設定勾選「提示聯想字詞」即可啟用，每輸入一個中文字後會自動顯示相關聯想詞，以 `Shift + 1~0` 選字(詞)，例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。使用者也可透過各輸入法設定的自建詞庫頁面`載入聯想詞表`按鈕載入自訂聯想詞表，聯想詞表格式請參考[聯想詞表格式](#聯想詞表格式)說明。
@@ -447,6 +458,7 @@ Shift+數字鍵的輸出對照：
 | 打字時同步組字 | 輸入時即時查詢並顯示候選字 |
 | 錯誤組字時清除字根 | 輸入錯誤時自動清除目前的字根。使用智慧選字時，已選好的文字和游標位置會保留。 |
 | 提示聯想字詞 | 上字後顯示相關詞語。使用智慧選字時，這個選項會隱藏。 |
+| 候選字包含表情符號 | 在候選字之後列出與第一個候選字有關的表情符號，最多八個。預設關閉，各輸入法可分別設定。詳見[表情符號](#表情符號)。 |
 | 自建詞優先 | 輸入時優先顯示自建詞庫中的字詞（注音無此設定） |
 | 中英切換熱鍵 | 設定切換中英輸入的熱鍵（`左右SHIFT鍵`、`右SHIFT鍵`、`左SHIFT鍵`、`無(僅Ctrl-Space鍵)`） |
 | 全半形輸入模式 | 設定全半形模式（`以 Shift-Space 熱鍵切換`、`半型`、`全型`） |
@@ -869,6 +881,7 @@ c	3v
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
 | 繁簡轉換表（DIME 程式的一部分） | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
+| 表情符號資料（DIME 程式的一部分） | 取自 [Unicode](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) 17.0（Unicode License v3，Copyright © 1991-2026 Unicode, Inc.）及 [emojibase](https://github.com/milesj/emojibase) 17.0.0（MIT 授權，Copyright (c) 2017-2019 Miles Johnson），並經修改：刪去有膚色的表情符號，並合併名稱與標籤。[授權全文](installer/Emoji-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
@@ -919,6 +932,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
 | `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
 | `OpenCC-LICENSE.txt` | 繁簡轉換表的來源與授權全文 |
+| `Emoji-LICENSE.txt` | 表情符號資料的來源與授權全文 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |

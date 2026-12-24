@@ -69,6 +69,7 @@ enum SettingsControlId {
     CTRL_DAYI_ARTICLE,
     CTRL_DAYI_TWO_CODE,
     CTRL_DAYI_LIVE_LIST,
+    CTRL_EMOJI_CANDIDATE,
     CTRL_ARRAY_FORCE_SP,
     CTRL_ARRAY_NOTIFY_SP,
     CTRL_ARRAY_SINGLE_QUOTE,
@@ -150,6 +151,7 @@ struct SettingsSnapshot {
     BOOL arrayAutoCommit;
     BOOL fullCodeAutoCommit;
     BOOL dayiArticleMode;
+    BOOL emojiCandidate;
     BOOL dayiTwoCode;
     BOOL dayiTwoCodeLiveList;
     BOOL doHanConvert;

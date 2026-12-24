@@ -27,6 +27,7 @@ namespace SettingsKeys {
     constexpr const wchar_t FontItalic[]                   = L"FontItalic";
     constexpr const wchar_t CustomTablePriority[]          = L"CustomTablePriority";
     constexpr const wchar_t DayiArticleMode[]              = L"DayiArticleMode";
+    constexpr const wchar_t EmojiCandidate[]               = L"EmojiCandidate";
     constexpr const wchar_t DayiTwoCode[]                  = L"DayiTwoCode";
     constexpr const wchar_t DayiTwoCodeLiveList[]          = L"DayiTwoCodeLiveList";
     constexpr const wchar_t ArrayForceSP[]                 = L"ArrayForceSP";
@@ -53,7 +54,7 @@ namespace SettingsKeys {
     constexpr const wchar_t FontFaceName[]                 = L"FontFaceName";
 
     // Total count of non-color, non-CLSID keys (keys that have a UI control)
-    constexpr int UI_KEY_COUNT = 31;
+    constexpr int UI_KEY_COUNT = 32;
 }
 
 // IME mode string identifiers (used by --mode CLI parameter and CDIME::Show() migration)
