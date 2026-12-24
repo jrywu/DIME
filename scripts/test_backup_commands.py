@@ -348,8 +348,10 @@ def test(root, exe, seed, old_table=None):
     check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
     for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：pair_decision"):
         check(f"the message has: {part}", part in message, message)
-    rows = [row for row in e.database()["ngram"] if "新詞" in row or "移除" in row or "以後" in row]
-    check("the known data is in the database", rows == ["('', '新詞', None, 7, None)", "('@z', '移除', None, 0, -2)"], rows)
+    with sqlite3.connect(e.local / "lime.db") as db:
+        rows = db.execute("SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY context,word").fetchall()
+    db.close()
+    check("only the known data is in the database", rows == [("", "新詞", 7, None), ("@z", "移除", 0, -2)], rows)
 
     # Only a table is unknown.
     db = sqlite3.connect(later)
