@@ -87,6 +87,15 @@ https://github.com/lime-ime/limeime
 
 lime.db 不含大易碼表。
 
+繁簡轉換表（TCSC.cin）
+取自 Perl 模組 Encode::HanConvert 0.35 版的 map/b2g_map.utf8。這份表在 2015 年經過增補和修改，部分內容與原始資料不同。
+https://metacpan.org/release/AUDREYT/Encode-HanConvert-0.35
+Copyright 2002-2009 by Audrey Tang.
+Copyright 2006 by Kuang-che Wu.
+All rights reserved.  You can redistribute and/or modify this bundle under the same terms as Perl itself.
+Perl 的授權條款是 GNU General Public License（第 1 版或任何更新版本）或 Artistic License，可擇一適用。
+GPL 第 3 版的全文見同一資料夾的 GPL-3.0.txt。Artistic License 的全文見 https://dev.perl.org/licenses/artistic.html
+
 智慧選字程式改寫自 Yahoo! KeyKey 的 Manjusri，未使用其詞庫。
 https://github.com/YahooArchive/KeyKey/tree/81e05f070c070af65cac21e8da28ca4ff2d58905
 

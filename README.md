@@ -862,6 +862,7 @@ c	3v
 | 行列30、行列40、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。 |
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
+| 繁簡轉換表（`TCSC.cin`） | 取自 Perl 模組 [Encode::HanConvert](https://metacpan.org/release/AUDREYT/Encode-HanConvert-0.35) 0.35 版的 `b2g_map.utf8`（Copyright 2002-2009 Audrey Tang，Copyright 2006 Kuang-che Wu），授權條款與 Perl 相同（Artistic License 或 GPL）。這份表在 2015 年經過增補和修改，部分內容與原始資料不同。LIME 使用相同的繁轉簡對照表。[授權聲明](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
@@ -909,7 +910,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Array-shortcode.cin` | 行列簡碼表 |
 | `Array-special.cin` | 行列特別碼表 |
 | `lime.db` | 智慧選字的初始詞庫、倉頡主碼表，以及與 LIME 共用的資料表 |
-| `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
+| `Phrase-LICENSE.txt` | 詞庫及繁簡轉換表的資料來源與授權條款 |
 | `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
