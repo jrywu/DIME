@@ -5,6 +5,7 @@
 #include "CppUnitTest.h"
 #include "Config.h"
 #include "Globals.h"
+#include <memory>
 #include <thread>
 #include <vector>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <sstream>
 #include <sys/stat.h>
 #include <shlwapi.h>
+#include <aclapi.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -365,6 +367,155 @@ namespace DIMEUnitTests
             CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
             CConfig::_reverseConversionDescription = nullptr;
             Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // Deny one access right to everyone for this file or folder. The destructor puts the former permission back.
+        class Denied
+        {
+        public:
+            Denied(const std::wstring& path, DWORD rights) : _path(path)
+            {
+                BYTE everyone[SECURITY_MAX_SID_SIZE];
+                DWORD size = sizeof(everyone);
+                Assert::IsTrue(CreateWellKnownSid(WinWorldSid, nullptr, everyone, &size) != FALSE);
+                EXPLICIT_ACCESSW access = {};
+                access.grfAccessPermissions = rights;
+                access.grfAccessMode = DENY_ACCESS;
+                access.grfInheritance = NO_INHERITANCE;
+                access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                access.Trustee.ptstrName = reinterpret_cast<LPWSTR>(everyone);
+                PACL denied = nullptr;
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, GetNamedSecurityInfoW(_path.c_str(), SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION, nullptr, nullptr, &_former, nullptr, &_descriptor));
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, SetEntriesInAclW(1, &access, _former, &denied));
+                const DWORD result = SetNamedSecurityInfoW(&_path[0], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                    nullptr, nullptr, denied, nullptr);
+                LocalFree(denied);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, result);
+            }
+            ~Denied()
+            {
+                SetNamedSecurityInfoW(&_path[0], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, _former, nullptr);
+                LocalFree(_descriptor);
+            }
+            Denied(const Denied&) = delete;
+            Denied& operator=(const Denied&) = delete;
+        private:
+            std::wstring _path;
+            PACL _former = nullptr;
+            PSECURITY_DESCRIPTOR _descriptor = nullptr;
+        };
+
+        // Open the settings file without sharing, as another program does while it writes the file.
+        static std::unique_ptr<void, decltype(&CloseHandle)> Lock(IME_MODE mode)
+        {
+            HANDLE file = CreateFileW(GetConfigFilePath(mode).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE, L"The lock of the settings file");
+            return { file, &CloseHandle };
+        }
+
+        // The state of the settings in a new process.
+        static void NewProcess()
+        {
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            CConfig::_appPermissionSet = FALSE;
+            CConfig::_initTimeStamp = {};
+        }
+
+        static bool HasLine(IME_MODE mode, const wchar_t* line)
+        {
+            for (const auto& each : SettingLines(mode)) if (each == line) return true;
+            return false;
+        }
+
+        // 行列, 注音 with a locked file, 行列 again. The 繁簡 key then writes the file of 行列.
+        TEST_METHOD(LockedFile_KeepsTheSettingsOfThePreviousInputMethod)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY, phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(array, L"DoHanConvert = 1\nFontSize = 20\n");
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            CConfig::LoadConfig(array);
+            CConfig::_appPermissionSet = TRUE;
+            Assert::AreEqual<UINT>(20, CConfig::GetFontSize());
+            {
+                const auto lock = Lock(phonetic);
+                // DIME calls this function for each key. It must return each time.
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(phonetic);
+                Assert::IsFalse(CConfig::GetDoHanConvert() != FALSE, L"注音 does not take 繁簡 from 行列");
+
+                CConfig::LoadConfig(array);
+                std::wstring wrong;
+                if (CConfig::GetFontSize() != 20) wrong += L"[FontSize in memory] ";
+                if (!CConfig::GetDoHanConvert()) wrong += L"[DoHanConvert in memory] ";
+                CConfig::SetDoHanConvert(CConfig::GetDoHanConvert() ? FALSE : TRUE);
+                CConfig::WriteConfig(array, FALSE);
+                if (!HasLine(array, L"FontSize = 20")) wrong += L"[FontSize in the file] ";
+                if (!HasLine(array, L"DoHanConvert = 0")) wrong += L"[DoHanConvert in the file] ";
+                Assert::IsTrue(wrong.empty(), wrong.c_str());
+            }
+            CConfig::LoadConfig(phonetic);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize(), L"注音 after the lock");
+        }
+
+        // A new process cannot open the file. It must not start the step that writes the file.
+        TEST_METHOD(LockedFile_IsNotWrittenByANewProcess)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const auto lock = Lock(phonetic);
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(phonetic);
+                Assert::IsFalse(CConfig::GetAppPermissionSet() != FALSE, L"The permission step ran without the settings");
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The file after the lock");
+
+            // The next call reads the file and then does the permission step.
+            CConfig::LoadConfig(phonetic);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+            Assert::IsTrue(CConfig::GetAppPermissionSet() != FALSE, L"The permission step after a successful read");
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The file after the permission step");
+        }
+
+        // The lock can end between the read and the write. Here the process can write the file but cannot read it.
+        TEST_METHOD(UnreadableFile_IsNotWrittenByANewProcess)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const Denied read(GetConfigFilePath(phonetic), FILE_READ_DATA);
+                CConfig::LoadConfig(phonetic);
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The defaults are in the file");
+        }
+
+        // A process without write permission uses the settings and continues.
+        TEST_METHOD(NoWritePermission_KeepsTheSettings)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC, cangjie = IME_MODE::IME_MODE_CANGJIE;
+            const std::wstring path = GetConfigFilePath(phonetic);
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const Denied write(path, FILE_WRITE_DATA | FILE_APPEND_DATA);
+                Assert::IsTrue(CConfig::LoadConfig(phonetic) != FALSE);
+                Assert::IsFalse(CConfig::LoadConfig(phonetic) != FALSE, L"The second call has no new settings");
+                Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+                CConfig::WriteConfig(phonetic, FALSE);
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"));
+
+            // No file, and the folder does not permit a new one.
+            DeleteConfigFile(cangjie);
+            {
+                const Denied add(path.substr(0, path.rfind(L'\\')), FILE_ADD_FILE);
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(cangjie);
+                Assert::IsFalse(PathFileExistsW(GetConfigFilePath(cangjie).c_str()) != FALSE);
+            }
+            CConfig::LoadConfig(cangjie);
+            Assert::IsTrue(PathFileExistsW(GetConfigFilePath(cangjie).c_str()) != FALSE, L"DIME makes the missing file");
         }
 
         TEST_METHOD(Issue128_129_Settings)

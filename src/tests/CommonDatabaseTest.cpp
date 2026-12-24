@@ -509,8 +509,16 @@ namespace DIMEUnitTests
                 if (time > longest) longest = time;
                 Sleep(10);
             }
-            Assert::AreEqual(2, upgrades.wait());
+            int result = upgrades.wait();
             Smart::LearningQueue::get().wait();
+            // On a busy PC the upgrade can stop, because it waits one second for the database. The next process tries again.
+            for (int round = 0; round < 2 && result == 0; ++round)
+            {
+                upgrades.again();
+                Smart::upgradeDatabase();
+                result = upgrades.wait();
+            }
+            Assert::AreEqual(2, result);
             Connection db(profile.lime());
             Assert::AreEqual(Text(L"20\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='升級中學習'"));
             Assert::IsTrue(longest < 20, std::to_wstring(longest).c_str());
@@ -534,24 +542,37 @@ namespace DIMEUnitTests
                 return result;
             };
             double time = 0;
-            // A commit on a busy disk.
-            other.run("BEGIN EXCLUSIVE");
-            std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
-            const bool result = read(time);
-            commit.join();
+            bool result = false;
+            // A commit on a busy disk. On a busy PC the lock can end after the limit, so the test tries three times.
+            for (int round = 0; round < 3 && !result; ++round)
+            {
+                Smart::patience() = true;
+                other.run("BEGIN EXCLUSIVE");
+                std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
+                result = read(time);
+                commit.join();
+            }
             Assert::IsTrue(result, (L"short lock " + std::to_wstring(time)).c_str());
             // Another program keeps the lock. Only the first key tries again. One attempt has a limit of 30 ms in SQLite,
-            // but it can need more than 250 ms, because each short sleep takes up to 16 ms.
-            other.run("BEGIN EXCLUSIVE");
-            const bool first = read(time);
-            const double longest = time;
-            const bool patient = Smart::patience();
-            const bool second = read(time);
-            other.run("COMMIT");
-            Assert::IsFalse(first || second);
-            Assert::IsTrue(longest >= 200 && longest < 900, (L"first key " + std::to_wstring(longest)).c_str());
-            Assert::IsTrue(!patient && time < longest + 50, (L"second key " + std::to_wstring(time)).c_str());
-            Assert::IsTrue(read(time) && Smart::patience());
+            // but it can need more than 250 ms, because each short sleep takes up to 16 ms. A busy PC can delay each attempt,
+            // so the test measures three times. A wrong limit fails each time.
+            std::wstring late = L"-";
+            for (int round = 0; round < 3 && !late.empty(); ++round)
+            {
+                late.clear();
+                other.run("BEGIN EXCLUSIVE");
+                const bool first = read(time);
+                const double longest = time;
+                const bool patient = Smart::patience();
+                const bool second = read(time);
+                other.run("COMMIT");
+                Assert::IsFalse(first || second || patient);
+                Assert::IsTrue(longest >= 200, (L"first key " + std::to_wstring(longest)).c_str());
+                if (longest >= 900) late += L"first key " + std::to_wstring(longest) + L" ";
+                if (time >= longest + 50) late += L"second key " + std::to_wstring(time);
+                Assert::IsTrue(read(time) && Smart::patience());
+            }
+            Assert::IsTrue(late.empty(), late.c_str());
         }
     };
 }

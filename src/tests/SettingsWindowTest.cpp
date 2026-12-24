@@ -430,11 +430,16 @@ namespace DIMEIntegratedTests
                             ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2) &&
                             (text.cx > control.left - S(g_geo.rowLabelGap) - left) == (ink.bottom - ink.top > text.cy * 5 / 4);
                     } while (!correct && GetTickCount64() - start < 10000);
-                    Assert::IsTrue(ink.right > ink.left, row->label);
-                    Assert::IsTrue(ink.right <= control.left - S(4), row->label);
-                    Assert::IsTrue(ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2), row->label);
+                    if (!correct) Picture(L"wrong-label");
+                    const auto message = std::wstring(row->label) + L": ink " + std::to_wstring(ink.left) + L"-" + std::to_wstring(ink.right) +
+                        L", " + std::to_wstring(ink.top) + L"-" + std::to_wstring(ink.bottom) + L"; row " + std::to_wstring(left) + L"-" +
+                        std::to_wstring(control.left) + L", " + std::to_wstring(middle - half) + L"-" + std::to_wstring(middle + half) +
+                        L"; text " + std::to_wstring(text.cx) + L"x" + std::to_wstring(text.cy);
+                    Assert::IsTrue(ink.right > ink.left, message.c_str());
+                    Assert::IsTrue(ink.right <= control.left - S(4), message.c_str());
+                    Assert::IsTrue(ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2), message.c_str());
                     const bool two = ink.bottom - ink.top > text.cy * 5 / 4;
-                    Assert::AreEqual(text.cx > control.left - S(g_geo.rowLabelGap) - left, two, row->label);
+                    Assert::AreEqual(text.cx > control.left - S(g_geo.rowLabelGap) - left, two, message.c_str());
                     wrapped += two;
                 }
                 return wrapped;

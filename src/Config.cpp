@@ -715,6 +715,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	PACL pOldDACL = NULL, pNewDACL = NULL;
 	PSECURITY_DESCRIPTOR pSD = NULL;
 	BOOL bRET = FALSE;
+	BOOL read = FALSE;	// the settings in memory are from the file
 
 	if (PathFileExists(_pwszINIFileName))
 	{
@@ -733,6 +734,8 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 			// Set all defaults of this input method before parsing
 			// Valid config values will override defaults; missing or corrupted values keep the defaults
 			ResetAllDefaults(imeMode);
+			// The settings in memory are no longer from a file. If this file cannot be opened, the next call reads its file again.
+			_configIMEMode = IME_MODE::IME_MODE_NONE;
 
 			CFile* iniDictionaryFile;
 			iniDictionaryFile = new (std::nothrow) CFile();
@@ -769,6 +772,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 							: IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM;
 					}
 				}
+				read = iniDictionaryFile->LoadedText() != nullptr;
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed
 				delete iniDictionaryFile;
 				SetDefaultTextFont();
@@ -778,10 +782,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
 			// Here, the read right is granted once to "ALL APPLICATION PACKAGES" when loaded in desktop mode, so as all metro apps can at least read the user settings in config.ini.
+			// WriteConfig below writes the settings in memory. Without a successful read, these are the defaults and would replace the settings of the user.
 #ifdef DIMESettings
-			if (!_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #else
-			if (!CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && !CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #endif
 			{
 				EXPLICIT_ACCESS ea;
