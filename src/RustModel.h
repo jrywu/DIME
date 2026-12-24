@@ -26,6 +26,12 @@ class Model
     // 使用者重新加入在 LIME 移除的詞時，lime_model_add 會取消所有字碼的移除標記。
     bool reserved(const Text&, const Text&) { return false; }
 
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, LimeStore::TableVisit visit, void* context)
+    {
+        const LimeStore::TableSource source{view(table), LimeStore::TableOrder::Table, 1};
+        return static_cast<int>(lime_model_table_rows(store, &source, 1, search, view(text), visit, context));
+    }
+
     bool storePhrase(const Text& reading, const Text& word, int expected)
     {
         return lime_model_add(store, view(reading), view(word), expected) != 0;
@@ -145,6 +151,31 @@ public:
             catch (...) { state.failed = true; }
         };
         return lime_model_cj_rows(store, search, view(text), call, &state) != 0 && !state.failed;
+    }
+
+    // 隨附的行列和注音碼表。1 可以使用，0 沒有完整的碼表，-1 無法讀取。
+    int tableState(const Text& table) { return tableRows(table, LimeStore::TableSearch::Exact, {}, nullptr, nullptr); }
+    // 依碼表原有的順序列出對應。回傳值不是 1 時，不得使用已列出的對應。
+    template<class Visit>
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit)
+    {
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        auto call = [](void* context, const LimeStore::TableRow* row) -> int {
+            auto& state = *static_cast<State*>(context);
+            try { state.visit(*row); }
+            catch (...) { state.failed = true; }
+            return !state.failed;
+        };
+        const int result = tableRows(table, search, text, call, &state);
+        return state.failed ? -1 : result;
+    }
+    // 碼表的說明欄位，例如字根名稱。
+    bool tableInfo(const Text& table, const Text& title, Text& value)
+    {
+        value.clear();
+        return lime_model_table_info(store, view(table), view(title), [](void* context, LimeStore::Text text) {
+            try { static_cast<Text*>(context)->assign(text.data, text.size); } catch (...) {}
+        }, &value) == 1;
     }
 
     // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。

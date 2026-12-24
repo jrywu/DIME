@@ -53,6 +53,9 @@
     <ClCompile Include="..\\Globals.cpp">
       <Filter>Source Files\DIME Source</Filter>
     </ClCompile>
+    <ClCompile Include="..\\TableDatabase.cpp">
+      <Filter>Source Files\DIME Source</Filter>
+    </ClCompile>
     <ClCompile Include="..\\TableDictionaryEngine.cpp">
       <Filter>Source Files\DIME Source</Filter>
     </ClCompile>
@@ -225,6 +228,9 @@
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
     <ClCompile Include="CangjieTableTest.cpp">
+      <Filter>Source Files\Integration Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="InputTableTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
     <ClCompile Include="DayiTableTest.cpp">

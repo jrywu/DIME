@@ -119,12 +119,30 @@ private:
     bool _omitMappings = false;
 };
 
+// 字頻包含同一個字的各種讀音。以各讀音在碼表的候選名次倒數估計比例。
+class CReadingShares
+{
+public:
+    // 依碼表順序加入每一筆對應。只計算單字。
+    void Add(const std::wstring& code, PCWSTR value, size_t length);
+    // 只有一種讀音的字不需要保留。
+    void Finish();
+    double Share(PCWSTR value, size_t length, PCWSTR key, size_t keyLength) const;
+    void Clear() { _items.clear(); _last.clear(); _rank = 0; }
+private:
+    std::unordered_map<std::wstring,std::vector<std::pair<std::wstring,double>>> _items;
+    std::wstring _last;
+    unsigned _rank = 0;
+};
+
 // 注音主碼表只保留所選字集的資料。
 class CPhoneticFile final : public CFile
 {
 public:
     explicit CPhoneticFile(int scope, bool eager = false) : _scope(scope), _eager(eager) {}
     static bool IsLegacyTable(PCWSTR path);
+    // 字集篩選規則。ch 是候選字的第一個字元。篩選檔案和 lime.db 的查詢結果使用同一個規則。
+    static bool Keeps(WCHAR ch, int scope);
     double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength) override;
 protected:
     BOOL SetupReadBuffer() override;
@@ -133,7 +151,7 @@ private:
     const int _scope;
     const bool _eager;
     bool _ranked = false;
-    std::unordered_map<std::wstring,std::vector<std::pair<std::wstring,double>>> _readings;
+    CReadingShares _readings;
 };
 
 // CMemoryFile: CFile subclass that builds its buffer by filtering lines from a
@@ -153,6 +171,8 @@ public:
     // Big5 篩選規則。FilterLine 和 lime.db 的查詢結果使用同一個規則。
     static bool KeepsValue(const WCHAR* value, DWORD_PTR length);
     static bool IsOriginalBig5Han(WCHAR ch, bool levelOneOnly = false);
+    // 行列的四碼模式也依字碼篩選。
+    static bool KeepsRow(const WCHAR* key, DWORD_PTR keyLength, const WCHAR* value, DWORD_PTR length, bool fourCodeArray);
 
     _Ret_maybenull_
     const WCHAR* GetReadBufferPointer(BOOL* fileReloaded = nullptr) override;

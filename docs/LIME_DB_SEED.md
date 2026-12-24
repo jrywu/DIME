@@ -22,7 +22,17 @@ DIME needs the first two values to accept the file.
 | `ngram` | 603,371 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
 | `related` | 93,301 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
 | `cj` | 117,944 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0. | MIT. The table of libcangjie is in the public domain. The `basescore` values are CC BY 4.0, the same as the model. |
-| `im` | 6 | The name, the version, and the number of rows of `cj` | The same as `cj` |
+| `array` | 32,851 | 行列30: `installer/Array.cin` | See the [table of licenses in README.md](../README.md). |
+| `array40` | 14,738 | 行列40: `installer/Array40.cin` | See the [table of licenses in README.md](../README.md). |
+| `phonetic` | 97,925 | 注音: `installer/bpmf-ext.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_ext_b` | 49,417 | 行列30, Unicode Ext. B: `installer/Array-Ext-B.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_ext_cd` | 4,985 | 行列30, Unicode Ext. C and D: `installer/Array-Ext-CD.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_ext_ej` | 29,948 | 行列30, Unicode Ext. E to J: `installer/Array-Ext-EF.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_shortcode` | 9,300 | 行列30 簡碼: `installer/Array-shortcode.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_special` | 394 | 行列30 特別碼: `installer/Array-special.cin` | See the [table of licenses in README.md](../README.md). |
+| `array_phrase` | 60,368 | 行列30 詞庫: `installer/Array-Phrase.cin`. Only a 行列 input method can use this table. | See the [table of licenses in README.md](../README.md). |
+| `phonetic_symbol` | 1,141 | 注音標點: `installer/bpmf-punctuations.cin` | See the [table of licenses in README.md](../README.md). |
+| `im` | 61 | The name, the version, the number of rows, and the key names of the input tables | The same as the table |
 | `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3. The installer supplies the text of this license as [GPL-3.0.txt](../installer/GPL-3.0.txt). |
 | `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
 
@@ -36,7 +46,9 @@ lime-core calculates the `basescore` values of `cj` from the language model of D
 
 All other tables are empty. The empty tables let DIME keep the data of a LIME user.
 
-The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a different table has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
+The tables of 行列 and 注音 have the rows of the `.cin` files in `installer`, in the same order. `array`, `array40`, and `phonetic` have the columns of LIME, and `basescore` holds the order. The other seven tables have the place of each row in the column `position`. [TABLES_IN_LIME_DB.md](TABLES_IN_LIME_DB.md) describes the tables. The installer also supplies the `.cin` files. DIME reads them only if it cannot read `lime.db`.
+
+The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a table without a known source has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
 
 DIME uses `ngram` for 智慧選字 and `cj` for the 倉頡 input method. It keeps the other rows for LIME.
 
@@ -59,6 +71,12 @@ DIME does this only for a table that DIME supplied. The version of such a table 
 
    ```powershell
    python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db --cj <cj.tsv>
+   ```
+
+   If only a `.cin` file of 行列 or 注音 changed, this command is sufficient. It compares each code with the `.cin` files:
+
+   ```powershell
+   python scripts/add_input_tables.py
    ```
 
 3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
@@ -95,4 +113,4 @@ The present file has these inputs:
 | `cj.tsv` | SHA-256 `98cd283f88b496f46fc77bd9cafc8939bc1be84050748a84f9d3f54ea4aeebe9` |
 | `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `68d3cf8ebf2e722286c0aa99a6f2b7c8861428b375637a97c7fa584dadb8c874` |
+| Result | SHA-256 `c7cf7d23b44c92316e17749870b3d03b87d87d83b4d2062a808ada0f4ecc8097` |
