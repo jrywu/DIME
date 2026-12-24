@@ -7,7 +7,10 @@
     <RustBackupSource>$(MSBuildThisFileDirectory)rust\</RustBackupSource>
     <RustBackupTarget>$(IntDir)lime-core\</RustBackupTarget>
     <RustBackupLib>$(RustBackupTarget)i686-pc-windows-msvc\release\lime_core.lib</RustBackupLib>
-    <RustBackupFlags Condition="'$(Configuration)'=='Release'">-C target-feature=+crt-static</RustBackupFlags>
+    <CargoHome>$(CARGO_HOME)</CargoHome>
+    <CargoHome Condition="'$(CargoHome)'==''">$(USERPROFILE)\.cargo</CargoHome>
+    <!-- Error messages in Release contain a short path of the source file. A list in the Cargo configuration permits spaces in a path. -->
+    <RustBackupFlags Condition="'$(Configuration)'=='Release'">--config &quot;build.rustflags=['-Ctarget-feature=+crt-static','--remap-path-prefix=$(CargoHome)=cargo','--remap-path-prefix=$(RustBackupSource.TrimEnd('\'))=lime-core']&quot;</RustBackupFlags>
   </PropertyGroup>
   <ItemGroup>
     <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)src\**\*.sql;$(RustBackupSource)src\**\*.bin;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
@@ -24,7 +27,7 @@
     <Error Condition="!Exists('$(RustBackupSource)Cargo.toml')" Text="The Rust core is missing: $(RustBackupSource)Cargo.toml. Run 'git submodule update --init' in the repository root. A build without DimeRustSession does not need the Rust core." />
   </Target>
   <Target Name="CompileRustBackup" BeforeTargets="ClCompile" DependsOnTargets="CheckRustBackupSource" Inputs="@(RustBackupInputs)" Outputs="$(RustBackupLib)">
-    <Exec Command="cargo rustc --locked --lib --crate-type staticlib --features backup --release --target i686-pc-windows-msvc --manifest-path &quot;$(RustBackupSource)Cargo.toml&quot; --target-dir &quot;$(RustBackupTarget.TrimEnd('\'))&quot;" EnvironmentVariables="RUSTFLAGS=$(RustBackupFlags)" />
+    <Exec Command="cargo rustc --locked --lib --crate-type staticlib --features backup $(RustBackupFlags) --release --target i686-pc-windows-msvc --manifest-path &quot;$(RustBackupSource)Cargo.toml&quot; --target-dir &quot;$(RustBackupTarget.TrimEnd('\'))&quot;" />
     <Touch Files="$(RustBackupLib)" />
   </Target>
 </Project>
