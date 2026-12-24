@@ -234,6 +234,139 @@ namespace DIMEUnitTests
             }
         }
 
+        // Write a settings file with only these lines, as an old version or a user can leave it.
+        static void WriteShortFile(IME_MODE mode, const wchar_t* lines)
+        {
+            FILE* file = nullptr;
+            _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"w, ccs=UTF-16LE");
+            Assert::IsNotNull(file);
+            fwprintf_s(file, L"[Config]\n%s", lines);
+            fclose(file);
+        }
+
+        // Read the lines of the settings file. DIME shares the lines that this function skips: the permission is
+        // for the folder of all settings files, and the other two are flags for the running program.
+        static std::vector<std::wstring> SettingLines(IME_MODE mode)
+        {
+            std::vector<std::wstring> lines;
+            FILE* file = nullptr;
+            _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"r, ccs=UTF-16LE");
+            Assert::IsNotNull(file, L"The settings file");
+            wchar_t line[512];
+            while (fgetws(line, _countof(line), file))
+                if (!wcsstr(line, L"AppPermissionSet") && !wcsstr(line, L"LoadTableMode") && !wcsstr(line, L"ReloadReverseConversion"))
+                    lines.emplace_back(line, wcscspn(line, L"\r\n"));
+            fclose(file);
+            return lines;
+        }
+
+        // 繁簡 is on in 行列. The next input method must not take this value.
+        TEST_METHOD(HanConvert_DoesNotGoToTheNextInputMethod)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            const auto useArray = [array] {
+                WriteShortFile(array, L"DoHanConvert = 1\n");
+                CConfig::LoadConfig(array);
+                Assert::IsTrue(CConfig::GetDoHanConvert() != FALSE, L"行列 has 繁簡 on");
+            };
+            std::wstring wrong;
+
+            useArray();
+            WriteShortFile(IME_MODE::IME_MODE_PHONETIC, L"DoBeep = 0\n");
+            CConfig::LoadConfig(IME_MODE::IME_MODE_PHONETIC);
+            if (CConfig::GetDoHanConvert()) wrong += L"[注音, file without the line] ";
+
+            // Each user has this case after the upgrade to 2.0.
+            useArray();
+            DeleteConfigFile(IME_MODE::IME_MODE_CANGJIE);
+            CConfig::LoadConfig(IME_MODE::IME_MODE_CANGJIE);
+            if (CConfig::GetDoHanConvert()) wrong += L"[倉頡, no file] ";
+            for (const auto& line : SettingLines(IME_MODE::IME_MODE_CANGJIE))
+                if (line == L"DoHanConvert = 1") wrong += L"[倉頡, the new file] ";
+
+            // The value of 行列 stays.
+            CConfig::LoadConfig(array);
+            if (!CConfig::GetDoHanConvert()) wrong += L"[行列 lost its value] ";
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // Give each setting of one input method another value. Then load each other input method.
+        TEST_METHOD(Settings_DoNotGoToTheNextInputMethod)
+        {
+            const IME_MODE modes[] = { IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC,
+                IME_MODE::IME_MODE_CANGJIE, IME_MODE::IME_MODE_GENERIC };
+            std::vector<std::wstring> defaults[5];
+            for (int i = 0; i < 5; ++i)
+            {
+                CConfig::SetIMEMode(modes[i]);
+                CConfig::ResetAllDefaults(modes[i]);
+                CConfig::_reverseConversionDescription = nullptr;
+                CConfig::WriteConfig(modes[i], FALSE);
+                defaults[i] = SettingLines(modes[i]);
+            }
+
+            const auto change = [](IME_MODE mode) {
+                CConfig::SetIMEMode(mode);
+                CConfig::ResetAllDefaults(mode);
+                for (BOOL* value : { &CConfig::_autoCompose, &CConfig::_spaceAsPageDown, &CConfig::_spaceAsFirstCandSelkey,
+                    &CConfig::_arrowKeySWPages, &CConfig::_clearOnBeep, &CConfig::_doBeep, &CConfig::_doBeepNotify,
+                    &CConfig::_doBeepOnCandi, &CConfig::_activatedKeyboardMode, &CConfig::_horizontalCandidate,
+                    &CConfig::_makePhrase, &CConfig::_phoneticPunctuation, &CConfig::_showNotifyDesktop, &CConfig::_doHanConvert,
+                    &CConfig::_fontItalic, &CConfig::_customTablePriority, &CConfig::_dayiArticleMode, &CConfig::_dayiTwoCode,
+                    &CConfig::_dayiTwoCodeLiveList, &CConfig::_arrayAutoCommit, &CConfig::_arrayForceSP, &CConfig::_arrayNotifySP,
+                    &CConfig::_arraySingleQuoteCustomPhrase, &CConfig::_fullCodeAutoCommit })
+                    *value = !*value;
+                CConfig::_preselectCandidate = 2;
+                CConfig::_smartBufferMode = 3;
+                CConfig::_maxCodes = 7;
+                CConfig::_imeShiftMode = static_cast<IME_SHIFT_MODE>(1);
+                CConfig::_doubleSingleByteMode = DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_DOUBLE;
+                CConfig::_shiftEnglishDigitMode = static_cast<IME_SHIFT_ENGLISH_DIGIT_MODE>(
+                    (int)CConfig::_shiftEnglishDigitMode ? 0 : 1);
+                CConfig::_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::ALWAYS_SHIFTED;
+                CConfig::_arrayScope = ARRAY_SCOPE::ARRAY30_BIG5;
+                CConfig::_numericPad = static_cast<NUMERIC_PAD>(1);
+                CConfig::_phoneticKeyboardLayout = static_cast<PHONETIC_KEYBOARD_LAYOUT>(1);
+                CConfig::_charsetScope = 1;
+                CConfig::_fontSize = 20;
+                CConfig::_fontWeight = FW_BOLD;
+                CConfig::SetFontFaceName(const_cast<WCHAR*>(L"標楷體"));
+                CConfig::_colorMode = IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM;
+                for (COLORREF* color : { &CConfig::_itemColor, &CConfig::_phraseColor, &CConfig::_numberColor, &CConfig::_itemBGColor,
+                    &CConfig::_selectedColor, &CConfig::_selectedBGColor, &CConfig::_lightItemColor, &CConfig::_lightPhraseColor,
+                    &CConfig::_lightNumberColor, &CConfig::_lightItemBGColor, &CConfig::_lightSelectedColor,
+                    &CConfig::_lightSelectedBGColor, &CConfig::_darkItemColor, &CConfig::_darkPhraseColor, &CConfig::_darkNumberColor,
+                    &CConfig::_darkItemBGColor, &CConfig::_darkSelectedColor, &CConfig::_darkSelectedBGColor })
+                    *color = 0x123456;
+                CConfig::_reverseConverstionCLSID = Global::DIMECLSID;
+                CConfig::_reverseConversionGUIDProfile = Global::DIMEPhoneticGuidProfile;
+                CConfig::_reverseConversionDescription = _wcsdup(L"reverse");
+                CConfig::WriteConfig(mode, FALSE);
+                CConfig::LoadConfig(mode);
+            };
+
+            std::wstring wrong;
+            for (int next = 0; next < 5; ++next)
+                for (int before = 0; before < 5; ++before)
+                    for (bool file : { true, false })
+                    {
+                        if (before == next) continue;
+                        change(modes[before]);
+                        if (file) WriteShortFile(modes[next], L"NoSetting = 0\n");
+                        else DeleteConfigFile(modes[next]);
+                        CConfig::LoadConfig(modes[next]);
+                        if (file) CConfig::WriteConfig(modes[next], FALSE);
+                        const auto lines = SettingLines(modes[next]);
+                        Assert::AreEqual(defaults[next].size(), lines.size());
+                        for (size_t i = 0; i < lines.size(); ++i)
+                            if (lines[i] != defaults[next][i] && wrong.find(lines[i]) == std::wstring::npos)
+                                wrong += L"[" + std::to_wstring(before) + L">" + std::to_wstring(next) + (file ? L" line: " : L" file: ") + lines[i] + L"] ";
+                    }
+            CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
+            CConfig::_reverseConversionDescription = nullptr;
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
         TEST_METHOD(Issue128_129_Settings)
         {
             const auto array = IME_MODE::IME_MODE_ARRAY;
