@@ -133,6 +133,8 @@ jobs:
           $env:TEMP = $env:TMP = "$root\Temp"
           New-Item -ItemType Directory -Force "$env:APPDATA\DIME", $env:LOCALAPPDATA, $env:TEMP | Out-Null
           Copy-Item ..\installer\Array.cin "$env:APPDATA\DIME"
+          # Two tests compare the Big5 copy of this Windows table.
+          Copy-Item "$env:ProgramW6432\Windows NT\TableTextService\TableTextServiceDaYi.txt" "$env:APPDATA\DIME"
 
           vstest.console.exe $dll /Platform:$arch /ListTests > "TestResults\$name-list.log"
           if ($LASTEXITCODE) { throw 'Test discovery failed.' }
