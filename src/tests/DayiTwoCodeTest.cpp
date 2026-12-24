@@ -1310,72 +1310,95 @@ namespace DIMEIntegratedTests
             }
         }
 
-        // The buffer is full and the insertion point is in the first phrase. The new character goes to the insertion point.
-        // A buffer of 64 characters is not full, so it gives the correct text.
-        TEST_METHOD(FullBufferKeepsTheInsertionPoint)
+        // Type three characters at each place of a full buffer. The document must be the same as in a plain text editor. The test sets
+        // the size of the first phrase. All characters are locked, so a new character does not change the other characters.
+        static void ActsAsAPlainEditor(size_t size, const std::vector<size_t>& phrases)
         {
-            struct State { Text text; LONG caret; size_t units, first; };
             Text failures;
             for (const bool two : modes)
-                for (int right = 0; right <= 3; ++right)
+                for (const bool refused : {false, true})
                 {
-                    const auto type = [&](int length) {
-                        Host host;
-                        host.Mode(two);
-                        CConfig::SetSmartBufferMode(length);
-                        host.Type(two ? L"atlgatlgatlgatlg" : L"at lg at lg at lg at lg ");
-                        const size_t first = Smart::firstSegment(host.ime->_smart);
-                        host.Press(VK_HOME);
-                        for (int i = 0; i < right; ++i) host.Press(VK_RIGHT);
-                        std::vector<State> states;
-                        const auto add = [&] { states.push_back({host.store.text, host.store.first, host.ime->_smart.units.size(), first}); };
-                        host.Type(L"a ");
-                        add();
-                        host.Type(L"a ");
-                        add();
-                        // The cursor leaves the first phrase. DIME sends this phrase with the next key.
-                        host.Press(VK_END);
-                        host.Type(L"a ");
-                        add();
-                        return states;
-                    };
-                    const auto full = type(0), wanted = type(3);
-                    const auto check = [&](bool good, const wchar_t* name) {
-                        if (!good) failures += Text(name) + (two ? L", 二碼" : L", full codes") + L", Home and " + std::to_wstring(right) + L" x right: " +
-                            full[0].text + L" / " + wanted[0].text + L"; " + full[1].text + L" / " + wanted[1].text + L"; " + full[2].text + L" / " + wanted[2].text + L"\n";
-                    };
-                    check(full[0].first == 2, L"the first phrase has two characters");
-                    for (size_t i = 0; i < full.size(); ++i)
+                    size_t kept = 0, sent = 0;
+                    Host host;
+                    host.Mode(two);
+                    const auto type = [&](const wchar_t* keys) { refused ? host.TypeWithFixedStart(keys) : host.Type(keys); };
+                    for (const size_t phrase : phrases)
                     {
-                        check(full[i].text == wanted[i].text, L"the text");
-                        check(full[i].caret == wanted[i].caret, L"the insertion point");
+                        std::vector<size_t> places;
+                        for (size_t i = two ? 0 : 1; i <= size; ++i)
+                            if (size == 8 || i < 2 || i == phrase - 1 || i == phrase || i == phrase + 1 || i == size) places.push_back(i);
+                        for (const size_t place : places)
+                        {
+                            CConfig::SetSmartBufferMode(3);
+                            const size_t start = host.store.text.size();
+                            for (size_t i = 0; i < size; i += 2) type(two ? L"atlg" : L"at lg ");
+                            auto& buffer = host.ime->_smart;
+                            const bool full = buffer.units.size() == size;
+                            Text wanted = host.store.text;
+                            host.Press(VK_HOME);
+                            for (size_t i = two ? 0 : 1; i < place; ++i) host.Press(VK_RIGHT);
+                            const bool there = host.store.first == LONG(start + place);
+                            CConfig::SetSmartBufferMode(0);
+                            const auto next = [&] {
+                                buffer.learningBlocked = true;
+                                buffer.graph.reset();
+                                for (size_t i = 0; i < buffer.units.size(); ++i)
+                                {
+                                    buffer.units[i].locked = true;
+                                    buffer.units[i].segmentEnd = i + 1 >= phrase;
+                                }
+                                const size_t before = buffer.units.size();
+                                type(L"a ");
+                                if (before >= 8) ++(buffer.units.size() > before ? kept : sent);
+                            };
+                            const auto check = [&](bool good, const wchar_t* name) {
+                                if (!good) failures += Text(name) + (two ? L", two keys" : L", full codes") + (refused ? L", refused" : L"") + L", phrase " + std::to_wstring(phrase) +
+                                    L", place " + std::to_wstring(place) + L", units " + std::to_wstring(buffer.units.size()) + L", caret " + std::to_wstring(host.store.first - LONG(start)) +
+                                    L": " + host.store.text.substr(start) + L" / " + wanted.substr(start) + L"\n";
+                            };
+                            check(full && there, L"the start");
+                            for (size_t i = 0; i < 3; ++i)
+                            {
+                                next();
+                                wanted.insert(start + place + i, L"人");
+                                check(host.store.text == wanted && host.store.first == LONG(start + place + i + 1), L"the document");
+                                check(buffer.units.size() <= CConfig::SmartBufferMaximum + 1, L"the length");
+                            }
+                            // The insertion point leaves the first phrase. The next key sends the phrase if the application allows it.
+                            host.Press(VK_END);
+                            wanted.insert(host.store.first, L"人");
+                            const size_t before = buffer.units.size();
+                            next();
+                            check(host.store.text == wanted, L"the document after End");
+                            if (!refused && before >= 8 && phrase < before) check(buffer.units.size() <= before, L"the phrase goes out after End");
+                            host.Press(VK_RETURN);
+                            host.store.first = host.store.last = LONG(host.store.text.size());
+                        }
                     }
-                    // After Home, the cursor of the full codes is after the first character. In 二碼 it is before it.
-                    const bool inside = right < 2;
-                    check(inside ? full[0].units == 9 : full[0].units < 9, L"the length after the first character");
-                    check(full[2].units < full[1].units + 1 && full[2].units < wanted[2].units, L"the first phrase goes out later");
+                    if (!kept || (!sent && (size > 8 || !refused))) failures += L"The buffer kept " + std::to_wstring(kept) + L" times and sent " + std::to_wstring(sent) + L" times\n";
                 }
-            Assert::IsTrue(failures.empty(), failures.c_str());
+            Assert::IsTrue(failures.empty(), failures.substr(0, 3000).c_str());
         }
+        TEST_METHOD(FullBufferActsAsAPlainEditor) { ActsAsAPlainEditor(8, {1, 2, 3, 7, 8}); }
+        TEST_METHOD(LongestBufferActsAsAPlainEditor) { ActsAsAPlainEditor(64, {1, 3, 64}); }
 
-        // At 64 characters, the new character goes to the insertion point. The next key sends all text and keeps the insertion point.
+        // DIME cannot send the first phrase alone. At 64 characters, the new character goes to the insertion point. The next key sends all
+        // text and keeps the insertion point.
         TEST_METHOD(LongestBufferKeepsTheInsertionPoint)
         {
             Text failures;
             for (const bool two : modes)
-                for (const auto release : {Release::FirstPart, Release::Refused, Release::Converted})
+                for (const auto release : {Release::Refused, Release::Converted})
                 {
                     Host host;
                     host.Mode(two);
-                    if (release == Release::FirstPart) CConfig::SetSmartBufferMode(3);
                     const BOOL convert = CConfig::GetDoHanConvert();
                     CConfig::SetDoHanConvert(release == Release::Converted);
                     const auto type = [&](const wchar_t* keys) { release == Release::Refused ? host.TypeWithFixedStart(keys) : host.Type(keys); };
                     for (int i = 0; i < 32; ++i) type(two ? L"atlg" : L"at lg ");
                     const size_t full = host.ime->_smart.units.size();
                     host.Press(VK_HOME);
-                    // The application refuses the shift, or converts the text, so the place can be after the first phrase.
-                    if (release != Release::FirstPart) for (int i = 0; i < 5; ++i) host.Press(VK_RIGHT);
+                    for (int i = 0; i < 5; ++i) host.Press(VK_RIGHT);
                     const LONG before = host.store.first;
                     type(L"a ");
                     const Text text = host.store.text;
