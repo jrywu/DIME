@@ -217,7 +217,8 @@ The coordinator gave these answers for the plan. The owner can change them.
 - DIME deletes a copy in `%APPDATA%\DIME` only if its SHA-256 is that of a supplied version.
 - The C++ build stays only as long as the tests need it, because the rule is one engine.
 - 15 MB more for each user is acceptable. The coordinator tells the owner.
-- The sums from `ngram` replace `TCFreq.cin`.
+- The sums from `ngram` replace `TCFreq.cin`. If the user has a `TCFreq.cin` with a different SHA-256 from all supplied versions, DIME keeps reading it.
+- The common reader has an option for each table: selected rows first, or the order of the table. 行列 and 注音 use the order of the table.
 - DIME 2.0 keeps a copy of an own 行列 file before it overwrites it. The release worker of 2.0 makes this correction. This branch gets it from the branch of 2.0.
 
 **Open for the owner:** this work before or after the release of 2.0. We recommend after.
