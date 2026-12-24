@@ -468,7 +468,7 @@ Shift+數字鍵的輸出對照：
 | Unicode ExtA | 27,214 | 27,256 | 35,564 | CJK 基本區、擴充 A 區，以及標準字集的全部漢字。 |
 | Unicode ExtAB | 70,433 | 81,259 | 97,925 | CJK 基本區、擴充 A、B 區及相容漢字。 |
 
-三個選項共用 `bpmf-ext.cin`。DIME 載入「標準字集」或「Unicode ExtA」時，會先在記憶體中篩選碼表。「Unicode ExtAB」使用完整碼表。
+三個選項共用 `lime.db` 中的注音碼表。選擇「標準字集」或「Unicode ExtA」時，DIME 查詢後只列出該字集的候選字。「Unicode ExtAB」列出碼表的全部候選字。
 
 「標準字集」依 Windows CP950 的編碼計算，包含 5,401 個常用字、7,652 個次常用字及 7 個倚天擴充字。相容漢字「兀、嗀」與「兀、嗀」分別計算。Unicode ExtA 包含標準字集的全部字元，因此也收錄相容漢字「兀」（`U+FA0C`）與「嗀」（`U+FA0D`）。
 
@@ -650,7 +650,7 @@ usa 美國
 | 自建主碼表 | 載入或更新自建輸入法主碼表 |
 | 聯想詞彙表 | 載入所有輸入法共用的聯想詞彙表 |
 
-> **自訂碼表提示：** 若要客製化碼表內容，可直接編輯內建的 .cin 檔案（位於 `%ProgramFiles%\DIME\` 目錄），編輯存檔後點選對應按鈕重新載入即可生效。碼表格式請參考[自訂碼表格式](#自訂碼表格式-cin)說明。
+> **自訂碼表提示：** 若要客製化碼表內容，可將內建的 .cin 檔案複製到自己的資料夾再編輯，存檔後點選對應按鈕載入。行列碼表位於 `%ProgramFiles%\DIME\Tables\`，注音碼表位於 `%ProgramFiles%\DIME\`。碼表格式請參考[自訂碼表格式](#自訂碼表格式-cin)說明。
 
 ### 備份與還原
 
@@ -914,22 +914,24 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | 檔案 | 說明 |
 |------|------|
 | `DIMESettings.exe` | DIME 設定程式 |
-| `Array.cin` | 行列30 主碼表 |
-| `Array40.cin` | 行列40 主碼表 |
-| `Array-Ext-B.cin` | 行列30 CJK Ext-B 擴充碼表 |
-| `Array-Ext-CD.cin` | 行列30 CJK Ext-CD 擴充碼表 |
-| `Array-Ext-EF.cin` | 行列30 CJK Ext E-J 擴充碼表 |
-| `Array-Phrase.cin` | 行列詞庫 |
-| `Array-shortcode.cin` | 行列簡碼表 |
-| `Array-special.cin` | 行列特別碼表 |
-| `lime.db` | 智慧選字的初始詞庫、倉頡主碼表，以及與 LIME 共用的資料表 |
+| `lime.db` | 智慧選字的初始詞庫，倉頡、行列及注音的碼表，以及與 LIME 共用的資料表 |
+| `Tables\Array.cin` | 行列30 主碼表（備用） |
+| `Tables\Array40.cin` | 行列40 主碼表（備用） |
+| `Tables\Array-Ext-B.cin` | 行列30 CJK Ext-B 擴充碼表（備用） |
+| `Tables\Array-Ext-CD.cin` | 行列30 CJK Ext-CD 擴充碼表（備用） |
+| `Tables\Array-Ext-EF.cin` | 行列30 CJK Ext E-J 擴充碼表（備用） |
+| `Tables\Array-Phrase.cin` | 行列詞庫（備用） |
+| `Tables\Array-shortcode.cin` | 行列簡碼表（備用） |
+| `Tables\Array-special.cin` | 行列特別碼表（備用） |
 | `Phrase-LICENSE.txt` | 詞庫、行列碼表及行列詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
 | `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
 | `OpenCC-LICENSE.txt` | 繁簡轉換表的來源與授權全文 |
-| `bpmf-ext.cin` | 注音主碼表 |
-| `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
+| `bpmf-ext.cin` | 注音主碼表（備用） |
+| `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
 | `TCSC.cin` | 繁簡轉換對照表 |
+
+行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
 
 ### 智慧選字的個人詞庫
 
@@ -969,14 +971,12 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **主碼表：**
 
-使用者目錄中的主碼表有兩種來源。
-- **從 Program Files 複製**：首次使用行列輸入法時，DIME 會從安裝目錄複製對應的主碼表。注音直接讀取安裝目錄中的 `bpmf-ext.cin`。倉頡讀取 `lime.db`。
-- **從設定頁面載入**：使用者可透過各輸入法設定頁面的「載入主碼表」按鈕載入任意 .cin 檔案，載入時會自動轉換編碼（UTF-8 → UTF-16）並重新命名為該輸入法的固定檔名（見下表）
+內建的行列、注音和倉頡碼表在 `lime.db`，不會複製到使用者目錄。使用者可透過各輸入法設定頁面的「載入主碼表」按鈕載入任意 .cin 檔案，載入時會自動轉換編碼（UTF-8 → UTF-16）並重新命名為該輸入法的固定檔名（見下表）
 
 | 檔案 | 說明 |
 |------|------|
 | `Dayi.cin` | 大易主碼表 |
-| `Array.cin` / `Array40.cin` | 行列30/40主碼表 |
+| `Array.cin` / `Array40.cin` | 使用者匯入的行列30/40主碼表 |
 | `Phone.cin` | 使用者匯入的注音主碼表 |
 | `Cangjie.cin` | 使用者匯入的倉頡主碼表 |
 | `Generic.cin` | 自建輸入法主碼表 |
@@ -992,7 +992,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **Big5 過濾快取：**
 
-開啟 Big5 候選字過濾時，DIME 會自動產生 `*-Big5.cin` 或 `*-Big5.txt` 快取檔案（例如 `Array-Big5.cin`、`TableTextServiceDaYi-Big5.txt`），儲存過濾後的碼表以避免每次載入時重新過濾。當來源碼表更新時會自動重建。
+開啟 Big5 候選字過濾時，DIME 會自動產生 `*-Big5.cin` 或 `*-Big5.txt` 快取檔案（例如 `Array-Big5.cin`、`TableTextServiceDaYi-Big5.txt`），儲存過濾後的碼表以避免每次載入時重新過濾。內建的行列碼表不需要這個檔案。當來源碼表更新時會自動重建。
 
 **自建詞庫：**
 
@@ -1037,7 +1037,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **行列專用碼表：**
 
-首次使用行列輸入法時，會自動從安裝目錄複製：
+使用者匯入的行列碼表使用下列檔名：
 
 | 檔案 | 說明 |
 |------|------|
@@ -1050,7 +1050,9 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 | `Array-special.cin` | 行列特別碼 |
 | `Array40.cin` | 行列40 碼表(當選用行列40) |
 
-安裝目錄的行列碼表較新時，DIME 會更新這些副本，並改用新的碼表。若副本是您自己的碼表，DIME 會先將它另存，例如 `Array.old.cin`。這個名稱已有其他內容時，DIME 會改用 `Array.old.2.cin`、`Array.old.3.cin` 等名稱。DIME 不讀取另存的檔案。若無法另存，DIME 會保留並繼續使用您的檔案。1.3 以前的版本會直接覆寫，因此從 1.3 升級前，請先自行複製您的行列碼表。
+每個檔案只取代同名的內建碼表，其他碼表仍使用內建版本。DIME 不修改也不刪除這些檔案，更新 DIME 後仍使用您的碼表。若要改回內建碼表，請刪除或移走對應的檔案。
+
+2.0 以前的版本會將內建碼表複製到這個資料夾。DIME 依檔案內容辨識這些副本，不會讀取它們，而是使用內建的新碼表。
 
 
 **詞頻與簡繁轉換表：**
