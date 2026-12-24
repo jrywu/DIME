@@ -1,4 +1,6 @@
-﻿# Tests four custom actions of the installer without an installation.
+﻿# Tests custom actions of the installer without an installation.
+#   Log: the actions write their lines to the log of Windows Installer, and they open no other file for it.
+#   DeleteDirectoryRecursive: it deletes a link in the folder, and the target of the link keeps its files.
 #   EarlyRenameForValidate: no thread runs after Windows Installer unloads the DLL.
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
 #   CleanupDimeDllBak: an installation keeps its new files at the next restart, also if an earlier removal could not delete
@@ -14,7 +16,7 @@
 # The test compiles the source file in a folder in %TEMP% and removes the folder.
 # The NSIS program uses temporary keys in HKEY_CURRENT_USER, one for each registry view. The list of the files that
 # Windows changes at the next restart is in a third temporary key. The test removes these keys.
-# The test replaces the registry functions, the system and program folders, the log file, and the deletion at restart.
+# The test replaces the registry functions, the system and program folders, and the deletion at restart.
 # It refuses each change of a file outside its folder, so it cannot change an installed DIME.
 param(
     [Parameter(Mandatory)][string]$Msi,
@@ -61,7 +63,11 @@ static BOOL WINAPI TestMove(LPCWSTR from, LPCWSTR to, DWORD flags)
 }
 static HANDLE WINAPI TestCreate(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD how, DWORD flags, HANDLE like)
 {
-    return !Inside(name) ? INVALID_HANDLE_VALUE : CreateFileW(name, access, share, security, how, flags, like);
+    if (Inside(name)) return CreateFileW(name, access, share, security, how, flags, like);
+    static HANDLE outside = CreateFileW(L"outside.txt", FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
+    DWORD written;
+    WriteFile(outside, name, lstrlenW(name) * sizeof(wchar_t), &written, nullptr);
+    return INVALID_HANDLE_VALUE;
 }
 static LSTATUS WINAPI TestOpen(HKEY, LPCWSTR path, DWORD, REGSAM access, PHKEY key)
 {
@@ -96,6 +102,7 @@ static DWORD WINAPI TestWait(HANDLE process, DWORD time) { return WaitForSingleO
 #define GetSystemDirectoryW TestSystem
 #define GetSystemWow64DirectoryW TestSystem
 #include "$($Source -replace '\\', '/')"
+extern "C" __declspec(dllexport) void __stdcall DeleteFolder(LPCWSTR path) { DeleteDirectoryRecursive(path); }
 "@
     Set-Content "$work\driver.cpp" @'
 #include <windows.h>
@@ -114,9 +121,15 @@ int wmain(int, wchar_t** argv)
     SetUnhandledExceptionFilter(Crash);
     HMODULE actions = LoadLibraryW(L"actions.dll");
     if (!actions) return 10;
+    if (!wcscmp(argv[1], L"folder"))
+    {
+        reinterpret_cast<void (__stdcall*)(LPCWSTR)>(GetProcAddress(actions, "DeleteFolder"))(argv[2]);
+        return 0;
+    }
     if (!wcscmp(argv[1], L"thread"))
     {
         MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+        MsiEnableLogW(INSTALLLOGMODE_INFO, L"thread.log", 0);
         MSIHANDLE session = 0;
         wchar_t package[MAX_PATH];
         GetFullPathNameW(L"package.msi", MAX_PATH, package, nullptr);
@@ -173,6 +186,17 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
     $out = & .\driver.exe thread
     Check 'No thread runs after the DLL is unloaded' ($LASTEXITCODE -eq 0) ('exit 0x{0:X8} {1}' -f $LASTEXITCODE, $out)
     Check 'The action renames the DLL and keeps a copy' (@(Get-ChildItem "$work\files\amd64").Count -eq 2) ''
+
+    $lines = @(Get-Content "$work\thread.log" -ErrorAction SilentlyContinue)
+    Check 'The log of Windows Installer has the lines of the action' ($lines -like "DIME: ``[EarlyRenameForValidate``] renamed: $work\files\amd64\DIME.dll -> *") ($lines -join '|')
+
+    New-Item -ItemType Directory "$work\cache\inner", "$work\target" | Out-Null
+    Set-Content "$work\cache\inner\old.msi" 'old'
+    Set-Content "$work\target\keep.txt" 'keep'
+    New-Item -ItemType Junction "$work\cache\link" -Target "$work\target" | Out-Null
+    & .\driver.exe folder "$work\cache"
+    Check 'The folder and its link are gone' (!(Test-Path "$work\cache")) ''
+    Check 'The target of the link keeps its files' (Test-Path "$work\target\keep.txt") ''
 
     foreach ($kind in 'remove', 'install') {
         $folder = "$work\$kind\DIME\amd64"
@@ -299,6 +323,8 @@ SectionEnd
             $keys.Values | Where-Object { Test-Path $_ } | Remove-Item -Recurse
         }
     } else { "SKIP the old version: $MakeNsis is missing" }
+    $outside = [IO.File]::Exists("$work\outside.txt") ? [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes("$work\outside.txt")) : ''
+    Check 'The actions open no file outside the test folder' (!$outside) $outside
     "Failures $failures"
 }
 finally {

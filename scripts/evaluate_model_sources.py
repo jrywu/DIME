@@ -21,6 +21,7 @@ import sqlite3
 
 from build_model_source_variants import RUN, WORK, articles, digest, fetch, gsd, han, held_out, moztw
 from build_phrase_db import ROOT
+from model_sources import conversion
 
 TATOEBA = "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences_detailed.tsv.bz2"
 MAPPINGS = "https://raw.githubusercontent.com/openvanilla/McBopomofo/154a5537b6e2/Source/Data/BPMFMappings.txt"
@@ -197,7 +198,7 @@ def load_texts(size):
     sources = [articles(n) for n in ("sinica", "mofa", "ey", "mac")]
     texts["news"] = [((k, i), s) for i in range(400) for k, source in enumerate(sources) if i < len(source)
                      for s in split_sentences(source[i])[:8] if han(s) not in everything]
-    changed = dict(re.findall(r'^"?(.)"?\s+"?(.)"?\s*$', (ROOT / "installer/TCSC.cin").read_text("utf-16"), re.M))
+    changed = conversion()
     rows = {line.split("\t")[2] for line in bz2.decompress(fetch("tatoeba", TATOEBA)).decode().splitlines()}
     texts["tatoeba"] = [(r, s) for r in sorted(rows, key=digest) if han(r) not in everything
                         and any(changed.get(c, c) != c for c in r) for s in split_sentences(r)]

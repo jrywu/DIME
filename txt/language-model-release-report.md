@@ -42,7 +42,7 @@ All tests ran in a test VM with the Release files of this PC.
 
 ## Rare readings of phrases in 注音: cause and proposal
 
-**Recommendation: correct the engine in this release, if the full VM test runs again after the change.** The correction is about 25 lines in each core. It needs no change of the data. On all three neutral texts, 注音 gets 0.37 to 0.45 points better, outside the range of chance. The other input methods do not change, because DIME gives reading shares only in 注音. lime-core and DIME are not changed now. The prototype is in `txt/lime-core-phrase-readings.patch`.
+**Recommendation: correct the engine in this release, if the full VM test runs again after the change.** The correction is about 25 lines in each core. It needs no change of the data. On all three neutral texts, 注音 gets 0.37 to 0.45 points better, outside the range of chance. The other input methods do not change, because DIME gives reading shares only in 注音. lime-core and DIME are not changed now. lime-core has the final correction since commit `a481eba`. The patch of the prototype is removed.
 
 ### Cause
 
@@ -271,7 +271,7 @@ I built each version two times, and the bytes were the same. The files are `buil
 **The switch.** The owner decided on 2026-12-23 that the words stay out. The switch stays off. If this decision changes, do these steps:
 
 1. Build with `--own-words`, and compare the SHA-256.
-2. Copy the file to `installer/lime.db`. In the same commit, apply `txt/language-model-everyday-notices-own-words.patch` with `git apply --ignore-whitespace`. It changes only the counts and one row in `docs/SMART_SELECTION.md`.
+2. Copy the file to `installer/lime.db`. In the same commit, change the counts in `docs/SMART_SELECTION.md`, and add a row for `scripts/own_words.txt` to its table of sources.
 3. Run the full test in the VM.
 
 **The stories.** They are not in the builder, the source list or the notices. The two PDF files and their two text files are in `build/model-sources-not-used`. That is four files. `build/model-sources` also has the file `insure`, which is not in the list and which the builder does not read.
@@ -441,7 +441,7 @@ Sources that I did not use:
 ### Before the last build
 
 1. The owner decides on the 13 words and on the stories.
-2. Copy the new file and apply `txt/language-model-everyday-notices.patch` in one commit. The counts in the patch change if words are added.
+2. Copy the new file and change the notices in one commit. The counts change if words are added.
 3. Run the full test in the VM one time.
 4. Keep the three new fixed copies (`tatoeba`, `novels_1`, `novels_2`) and the two text files with the others. `build/model-sources` is still the only copy.
 
@@ -722,7 +722,7 @@ Proposal: CC BY 4.0 for our model. This is not legal advice.
 | McBopomofo, MIT | The copyright line and the full license text. The license file has them already. |
 | MozTW and 數位發展部, CC0 | Nothing. The notice names them anyway. |
 
-`txt/language-model-release-notices.patch` contains the new text for `installer/Phrase-LICENSE.txt`, `README.md` and `docs/SMART_SELECTION.md`. Commit `cd11bdf` applied it together with the new file.
+Commit `cd11bdf` changed `installer/Phrase-LICENSE.txt`, `README.md` and `docs/SMART_SELECTION.md` together with the new file.
 
 The year 2026 in the notices is the year of the download.
 

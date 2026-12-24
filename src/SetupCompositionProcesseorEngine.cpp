@@ -1422,6 +1422,31 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 }
 
 
+static std::string ReadSmallFile(LPCWSTR path)
+{
+	std::string content;
+	HANDLE file = CreateFile(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return content;
+	char part[4096];
+	DWORD read = 0;
+	while (ReadFile(file, part, sizeof(part), &read, nullptr) && read) content.append(part, read);
+	CloseHandle(file);
+	return content;
+}
+
+// 安裝的碼表較新時，更新使用者資料夾中的副本。舊副本的內容不同時，先另存一次，避免遺失使用者自行修改的檔案。
+// 傳回 false 表示使用者資料夾沒有可用的副本，或無法更新。呼叫端應改用安裝目錄中的檔案。
+static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy, LPCWSTR previous)
+{
+	struct _stat installedTime = {}, copyTime = {};
+	const bool hasCopy = _wstat(copy, &copyTime) == 0;
+	if (_wstat(installed, &installedTime) != 0) return hasCopy;
+	if (hasCopy && difftime(installedTime.st_mtime, copyTime.st_mtime) <= 0) return true;
+	if (hasCopy && ReadSmallFile(installed) != ReadSmallFile(copy) &&
+		!CopyFile(copy, previous, TRUE) && GetLastError() != ERROR_FILE_EXISTS) return false;
+	return CopyFile(installed, copy, FALSE) != FALSE;
+}
+
 BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupHanCovertTable() \n");
@@ -1453,9 +1478,9 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\TCSC.cin");
 		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
-		if (PathFileExists(pwszCINFileNameProgramFiles) && !PathFileExists(pwszCINFileName))
-			CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, TRUE);
-		if (!PathFileExists(pwszCINFileName)) //failed back to try program files
+		WCHAR previous[MAX_PATH] = {}; // DIME 不讀取這個檔案。
+		StringCchPrintf(previous, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\TCSC.old.cin");
+		if (!UpdateUserTable(pwszCINFileNameProgramFiles, pwszCINFileName, previous)) //failed back to try program files
 			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
 
 		if (_pTCSCTableDictionaryFile == nullptr)

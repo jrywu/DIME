@@ -549,6 +549,10 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
         _pendingWildcardInput = FALSE;
     }
 
+    // 其他程式可以在焦點不變時修改設定。先讀取設定，中英提示才會使用新的值。
+    if (wParam == VK_SHIFT && !(lParam & 0x40000000) && !_IsComposing() && _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE)
+        _LoadConfig();
+
 	_KEYSTROKE_STATE KeystrokeState = { KEYSTROKE_CATEGORY::CATEGORY_NONE, KEYSTROKE_FUNCTION::FUNCTION_NONE };
     WCHAR wch = '\0';
     UINT code = 0;

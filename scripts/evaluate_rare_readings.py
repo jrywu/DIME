@@ -11,7 +11,7 @@ Solutions:
   rows-any  a phrase needs a reading row, if the word has one for other keys
   data      no change of the engine: the best listed word gets a reading row above each phrase that is not listed
   phrase    a phrase of the empty context gets the reading shares of its characters
-  both      the same, and a pair gets the shares of its second word (the proposal, txt/lime-core-phrase-readings.patch)
+  both      the same, and a pair gets the shares of its second word (the proposal, see commit a481eba of lime-core)
   shares    the present engine with the reading shares of LIME, from the phrases of the model
   both+     the solution "both" with the shares of LIME
 """

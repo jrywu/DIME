@@ -9,6 +9,16 @@ Words in this report:
 
 Line numbers refer to files in `src/`.
 
+## Change in DIME 2.0
+
+The next sections describe the state before DIME 2.0. DIME 2.0 has a new `TCSC.cin`.
+
+- [build_tcsc_table.py](../scripts/build_tcsc_table.py) makes the file from the 繁簡 table of lime-core. The data is from OpenCC 1.4.2, with corrections. [OpenCC-LICENSE.txt](../installer/OpenCC-LICENSE.txt) has the notice and the license.
+- Known limit: DIME looks up one UTF-16 unit at a time. The script leaves out the rows with a character above U+FFFF. There are 66 such rows. These characters do not change.
+- The file contains only the characters that change. A character without a row stays as it is.
+- If the installed file is newer, DIME replaces the copy in `%APPDATA%\DIME`. If the old copy is different, DIME keeps it one time as `TCSC.old.cin`. DIME does not read that file.
+- The model scripts continue to use the table of 2015, because the new table selects 18 other sentences. Thus the language model stays the same.
+
 ## Summary
 
 - DIME converts only 繁 to 簡. It converts one UTF-16 unit at a time, and only at output.

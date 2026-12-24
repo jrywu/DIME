@@ -204,7 +204,7 @@ def group_upgrade(root, options):
     trace, learned = client.trace(), rows(live, LEARNED)
     table = rows(live, "SELECT code,word FROM dayi ORDER BY _id")
     check("the trace has candidates", len(trace) > 800 and "天氣" in trace, (len(trace), trace[:200]))
-    typing = [client.start("type", 4) for _ in range(2)]
+    typing = [client.start("type", 6) for _ in range(2)]
     time.sleep(1)
     result = client.json("start")
     done = [json.loads(process.communicate(timeout=60)[0]) for process in typing]
@@ -263,7 +263,7 @@ def group_table(root, options):
         check(f"{name}: the next start has nothing to do", client.json("start")["result"] == 1)
 
     client = Client(computer, options.tools)
-    typing = [client.start("type", 4) for _ in range(2)]
+    typing = [client.start("type", 6) for _ in range(2)]
     time.sleep(1)
     result = client.json("start")
     done = [json.loads(process.communicate(timeout=60)[0]) for process in typing]

@@ -862,7 +862,7 @@ c	3v
 | 行列30、行列40、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。 |
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
-| 繁簡轉換表（`TCSC.cin`） | 取自 [LIME 專案](https://github.com/lime-ime/limeime) 2010 年的繁簡對照表（[`hanconvert.db`](https://github.com/lime-ime/limeime/blob/63bc7259967bd99961b2e2213441235dfce39c96/res/raw/hanconvert.db)）。該對照表未記錄原始來源，也未附授權聲明。 |
+| 繁簡轉換表（`TCSC.cin`） | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
@@ -912,6 +912,7 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `lime.db` | 智慧選字的初始詞庫、倉頡主碼表，以及與 LIME 共用的資料表 |
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
 | `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
+| `OpenCC-LICENSE.txt` | 繁簡轉換表的來源與授權全文 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
@@ -1034,6 +1035,8 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 |------|------|
 | `TCFreq.cin` | 常用字頻率表 (使用萬用字元時以詞頻作排序) |
 | `TCSC.cin` | 繁簡轉換表 |
+
+安裝目錄的 `TCSC.cin` 較新時，DIME 會更新 `%APPDATA%\DIME` 中的副本。若舊副本的內容不同，DIME 會將它另存為 `TCSC.old.cin`。DIME 不讀取這個檔案。
 
 
 

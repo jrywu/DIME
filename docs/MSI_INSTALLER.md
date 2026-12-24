@@ -235,7 +235,13 @@ If a `lime.db-journal` or `lime.db-wal` file exists without `lime.db`, step 5 re
 - It renames through the open handle with a file name that has no path. The target cannot be in a different folder.
 - It does not use `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`. That operation follows links as SYSTEM during startup. It cannot check for an existing `lime.db` at that time. It also sets the reboot-pending flag, which the Burn bundle must not get.
 
-The action writes one line for each user to `C:\Windows\Temp\DIMEBurnCA.txt`. It always returns success. A failure for one user does not stop the installation.
+These other methods were rejected:
+
+- DIME renames the file on its first use. The owner decided against it.
+- The action opens the databases of the users with SQLite as SYSTEM.
+- Active Setup starts `msiexec /fu`, a scheduled task runs as SYSTEM, or `rundll32` loads the custom action DLL.
+
+The action writes one line for each user to the [log of Windows Installer](#log-of-the-custom-actions). It always returns success. A failure for one user does not stop the installation.
 
 ### Behavior of DIME until the rename is complete
 
@@ -323,6 +329,17 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
 Deferred/rollback/commit CAs use `Impersonate="no"` (SYSTEM token) — a UAC-filtered user token cannot write to `%ProgramFiles%`. `ConfirmAndRemoveNsisInstall` uses `Execute="immediate"` to run in the user session (for UI access) before elevation. For the full CA-by-CA execution order see the [Scenario Comparison table](#scenario-comparison--execution-chain).
+
+### Log of the custom actions
+
+The actions write their lines to the log of Windows Installer. They write no log file of their own. Each line starts with `DIME: `.
+
+- For an MSI package, use `msiexec /i DIME-64bit.msi /l*v install.log`.
+- `DIME-Universal.exe` writes one log for each package beside its own log. The default folder is `%TEMP%`.
+
+DIME 1.3 versions also wrote these lines to `DIMEBurnCA.txt` in `C:\Windows\Temp` and `C:\Users\Public`. An upgrade from such a version can still write these two files, because Windows Installer runs the actions of the old package to remove it.
+
+A custom action that runs as SYSTEM does not create, move or delete a file in a folder where a standard user can write. `RenameUserDatabases` is the only exception. [Safety as SYSTEM](#safety-as-system) describes its checks.
 
 ### `ConfirmDowngrade` — decision logic
 
