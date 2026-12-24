@@ -4,10 +4,10 @@
 |---|---|
 | Date of the test and of the decision | 2026-12-24 |
 | Product | DIME 2.0, before its release |
-| Tested code | DIME commit `bf51e9b`, lime-core commit `d1a5536` |
+| Tested code | First test: DIME commit `bf51e9b`, lime-core commit `d1a5536`. Test after the change: DIME commit `7213d66`, lime-core commit `81f733f` |
 | Input methods | 大易, 大易 二碼, 倉頡, 行列 30, 注音 |
 | Test text | 1,694 sentences with 40,206 Chinese characters |
-| State | The test and the decision are complete. The change of DIME is in progress. Its results come in [section 5.4](#54-applications-that-refuse-the-shift). |
+| State | The test, the decision and the change of DIME are complete. The results after the change are in [section 5.4](#54-applications-that-refuse-the-shift). |
 
 ## 1. The question
 
@@ -212,9 +212,20 @@ The same for long text without marks:
 - With the old rule, the old default of 32 cost 注音 approximately 3 errors.
 - With the old rule, the new defaults would cost 二碼 15.54 errors (length 8) and 注音 10.72 errors (length 16).
 
-**After the change**, the buffer continues to 64 characters. This version of the report does not have the results after the change. They will come here when the change is complete.
+**After the change**, the buffer continues to 64 characters. The simulation was repeated with the new rule, on the same text and the same model data. The table shows the errors at the new default:
 
-A release at 64 is also not perfect, but only few compositions are longer than 64 characters.
+| Method | Default | Allowed shift | Refused shift, before | Refused shift, after | Long text: refused, before | Long text: refused, after |
+|---|---:|---:|---:|---:|---:|---:|
+| 大易 | 8 | 2.26 | 2.79 | **2.26** | 3.21 | **2.14** |
+| 大易 二碼 | 8 | 43.45 | 59.02 | **43.48** | 59.02 | **38.99** |
+| 倉頡 | 8 | 0.15 | 0.42 | **0.15** | 0.58 | **0.25** |
+| 行列 30 | 8 | 2.61 | 3.48 | **2.61** | 3.54 | **2.56** |
+| 注音 | 16 | 49.52 | 60.86 | **50.14** | 59.51 | **49.13** |
+
+- After the change, a refused shift gives the same text as the choice 64, for all lengths and in all 1,694 sentences. The extra errors of a short length are gone.
+- A release at 64 is also not perfect. In 注音, a refused shift has 0.85 more errors than a buffer without a limit. Only few compositions are longer than 64 characters.
+- **An allowed shift gives the same results as before.** For the lengths 6 to 64 and for a buffer without a limit, each sentence has exactly the same text as in the first test.
+- For the lengths 1 to 5, the results are now better. There, one phrase often fills the complete buffer. The old rule released this phrase. The new rule waits for the next character. DIME does not offer these lengths. The other tables of this report show the results of the first test.
 
 ### 5.5 Time for each key
 
