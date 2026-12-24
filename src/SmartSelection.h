@@ -166,6 +166,8 @@ class Model
     sqlite3_stmt* range = nullptr;
     sqlite3_stmt* following = nullptr;
     std::map<std::pair<Text, Text>, Entry> cache;
+    std::set<Text> removed; // 使用者在 LIME 移除的詞。資料庫改變後重新讀取。
+    bool removedRead = false;
     int version = -1;
     bool valid = false;
     const bool readOnly;
@@ -238,7 +240,9 @@ public:
                 execute("DETACH DATABASE seed");
             }
         }
-        valid = prepare("SELECT basescore,userscore,customorder FROM ngram WHERE context=? AND word=?", &query);
+        // 與 lime-core 相同：-3 視為沒有標記，並略過 -2 和較新版本的標記。
+        valid = prepare("SELECT basescore,userscore,nullif(customorder,-3) FROM ngram WHERE context=? AND word=? "
+                        "AND (customorder IS NULL OR customorder>=-1 OR customorder=-3)", &query);
     }
     int number(const char* sql)
     {
@@ -275,6 +279,23 @@ public:
         cache.emplace(key,e);
         return e;
     }
+    // 使用者移除了這個詞。單字不算詞。
+    bool blocked(const Text& phrase)
+    {
+        if (!removedRead && valid)
+        {
+            sqlite3_stmt* stmt = nullptr;
+            int rc = prepare("SELECT word FROM ngram WHERE customorder=-2 AND substr(context,1,1)='@'",&stmt) ? SQLITE_ROW : SQLITE_ERROR;
+            while (rc == SQLITE_ROW && (rc = api.step(stmt)) == SQLITE_ROW)
+            {
+                const auto word = static_cast<const wchar_t*>(api.column_text16(stmt,0));
+                if (word && tail(word,1) != word) removed.insert(word);
+            }
+            api.finalize(stmt);
+            valid = removedRead = rc == SQLITE_DONE;
+        }
+        return removed.count(phrase) != 0;
+    }
     // 依詞首讀取可能延伸的詞，或依前詞讀取有紀錄的雙詞組合。
     template<class Visit>
     void scan(const Text& context, const Text& head, Visit visit)
@@ -284,8 +305,10 @@ public:
         // 同一類查詢共用一個陳述式。回呼不得遞迴執行同一類查詢。
         auto& stmt = pair ? following : range;
         if (!stmt && !prepare(pair ?
-            "SELECT word,basescore,userscore,customorder FROM ngram WHERE context=?" :
-            "SELECT word,basescore,userscore,customorder FROM ngram WHERE context='' AND word>? AND word<?",&stmt))
+            "SELECT word,basescore,userscore,nullif(customorder,-3) FROM ngram WHERE context=? AND "
+            "(customorder IS NULL OR customorder>=-1 OR customorder=-3 AND (userscore>0 OR basescore IS NOT NULL))" :
+            "SELECT word,basescore,userscore,nullif(customorder,-3) FROM ngram WHERE context='' AND word>? AND word<? AND "
+            "(customorder IS NULL OR customorder>=-1 OR customorder=-3 AND (userscore>0 OR basescore IS NOT NULL))",&stmt))
         {
             valid = false;
             return;
@@ -303,7 +326,7 @@ public:
             visit(word,e);
         }
         api.reset(stmt);
-        valid = ok && rc == SQLITE_DONE;
+        valid = valid && ok && rc == SQLITE_DONE; // 回呼也會讀取詞庫。
     }
     bool addPhrase(Buffer& buffer);
 private:
@@ -346,6 +369,11 @@ public:
         // BEGIN 不會鎖定資料庫。第一次讀取才會遇到其他程式的鎖定，失敗時結束交易，讓呼叫端再試一次。
         int current = number("PRAGMA data_version");
         if (current < 0) { execute("ROLLBACK"); return false; }
+        if (version != current)
+        {
+            removed.clear();
+            removedRead = false;
+        }
         if (version != current || cache.size()>4096) cache.clear();
         version = current;
         return true;
@@ -556,6 +584,12 @@ struct Graph
     size_t skipped = 0;
     bool phonetic = false;
 
+    // 測試使用的詞庫沒有移除的詞。
+    template<class Dictionary>
+    static auto blocked(Dictionary& model, const Text& word, int) -> decltype(model.blocked(word)) { return model.blocked(word); }
+    template<class Dictionary>
+    static bool blocked(Dictionary&, const Text&, long) { return false; }
+
     // 罕用讀音的扣分加倍。
     static double deduction(double share) { return share < rareReading ? 2*share : share; }
 
@@ -669,6 +703,7 @@ struct Graph
                 offset += width;
                 if (offset == word.size())
                 {
+                    if (blocked(model,word,0)) return;
                     // 沒有前文的詞沒有讀音資料，所以加上各字的扣分。學過或匯入的詞不扣分。
                     double reading = 0;
                     const Entry original = e;
@@ -721,7 +756,7 @@ struct Graph
                         if (!(j==end ? out : layers[j]).choices.count(word.substr(offset,width))) return;
                         offset += width;
                     }
-                    if (offset != word.size()) return;
+                    if (offset != word.size() || blocked(model,word,0)) return;
                     // 讀音對照有這個詞，所以沒有讀音的學習紀錄也適用於這個讀音。
                     const auto known = ignored.find({start,word});
                     if (known != ignored.end()) add(model,out,start,word,known->second);

@@ -255,6 +255,55 @@ namespace DIMEUnitTests
                 }
         }
 
+        // LIME can remove a phrase. The mark -2 of one reading removes the text for all keys. Both cores have the same rule.
+        TEST_METHOD(ARemovedPhraseIsNoCandidate)
+        {
+            Profile profile;
+            { Smart::Model first({}, {}, false); Assert::IsTrue(bool(first)); }
+            Connection db(profile.lime());
+            const auto result = [&](const Text& prefix)
+            {
+                Smart::Model model;
+                Smart::Buffer text;
+                text.phonetic = prefix.empty();
+                const std::vector<std::pair<Smart::Words, Text>> units = { {{L"添",L"天"}, L"wu0"}, {{L"器",L"氣"}, L"fu4"} };
+                for (const auto& [words, key] : units)
+                {
+                    Smart::Unit unit{ words };
+                    unit.key = prefix + key;
+                    unit.selected = Smart::revise(model, text, words, {}, unit.key);
+                    text.append(std::move(unit));
+                }
+                Smart::options(text, model);
+                Text list = text.text() + L"|";
+                for (const auto& item : text.menu) list += item.word + L" ";
+                Assert::IsTrue(bool(model));
+                return list;
+            };
+            for (const Text prefix : { L"", L"#d/" })
+            {
+                db.run("DELETE FROM ngram WHERE context='@other'");
+                Assert::AreEqual(size_t(0), result(prefix).find(L"天氣|天氣 "), result(prefix).c_str());
+                // Another mark does not remove the text.
+                for (const char* mark : { "-3", "-9", "NULL" })
+                {
+                    db.run(std::string(u8"INSERT OR REPLACE INTO ngram VALUES('@other','天氣',NULL,1,") + mark + ")");
+                    Assert::AreEqual(size_t(0), result(prefix).find(L"天氣|天氣 "), result(prefix).c_str());
+                }
+                db.run(u8"INSERT OR REPLACE INTO ngram VALUES('@other','天氣',NULL,1,-2)");
+                const Text list = result(prefix);
+                Assert::AreEqual(Text::npos, list.find(L"天氣 ", list.find(L'|')), list.c_str());
+                // The characters stay.
+                Assert::AreNotEqual(Text::npos, result(prefix).find(L"氣 "), result(prefix).c_str());
+            }
+            // A row with a mark of a later version has no effect. A replaced phrase counts as a phrase without a mark.
+            db.run(u8"INSERT OR REPLACE INTO ngram VALUES('','甲乙丙',NULL,5,-9),('','甲乙丁',NULL,5,-3)");
+            Smart::Model model;
+            Assert::AreEqual(0, model.lookup(L"", L"甲乙丙").uses);
+            Assert::AreEqual(5, model.lookup(L"", L"甲乙丁").uses);
+            Assert::AreEqual(0, model.lookup(L"", L"甲乙丁").order);
+        }
+
         // The mark of an added phrase is not a use. The Enter that sends the text counts one use, as after a selection.
         TEST_METHOD(AddedPhraseCountsOneUseWhenTheTextIsSent)
         {
