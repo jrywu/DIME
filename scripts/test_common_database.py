@@ -32,10 +32,10 @@ import time
 import zipfile
 
 import test_backup_commands as commands
-from test_backup_commands import ROOT, Computer, check, items
+from test_backup_commands import ROOT, Computer, check, difference, items
 
 # The LIME tables that DIME fills from its own source. The table of LIME gets the second name.
-KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi"}
+KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi", "phonetic": "lime_phonetic"}
 ANDROID = ("databases/lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
 OLD_ANDROID = ("/databases/lime.db", "/shared_prefs.bak", "preferences/lime_prefs.json")
 IOS = ("lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
@@ -132,7 +132,7 @@ class Phone:
     def __init__(self, root, name, tools, database=None):
         self.home = root / name
         (self.home / "temp").mkdir(parents=True)
-        self.database, self.learning = self.home / "lime.db", self.home / "learning.sqlite"
+        self.database = self.home / "lime.db"
         if database:
             shutil.copyfile(database, self.database)
         else:
@@ -157,15 +157,15 @@ class Phone:
         return result.code, lines
 
     def convert(self):
-        return self.call("lime_convert_files", self.database, self.learning)
+        return self.call("lime_convert_files", self.database)
 
     def merge(self, package):
-        return self.call("lime_merge_files", self.database, self.learning, package, self.home / "temp")
+        return self.call("lime_merge_files", self.database, package, self.home / "temp")
 
     def backup(self, package):
         settings = self.home / "lime_prefs.json"
         settings.write_text("{}")
-        return self.call("lime_package_write", self.database, self.learning, settings, package)
+        return self.call("lime_package_write", self.database, settings, package)
 
 
 class Client:
@@ -495,10 +495,10 @@ def group_restore(root, options):
               supplied == (one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")))
         check(f"{name}: the settings stay", b"FontSize=33" in a.settings("dayi"))
         check(f"{name}: the open applications keep their generation", a.generation() == generation)
-        check(f"{name}: the report has a line for each table", {"ngram", "cj", "dayi", "phonetic", "custom", "related"} <= set(items(report, "rows", "done")), report)
+        check(f"{name}: the report has a line for each table", {"ngram", "cj", "dayi", "lime_phonetic", "custom", "related"} <= set(items(report, "rows", "done")), report)
         message = report["message"]
         check(f"{name}: the message is a complete result", "已併入 LIME 的資料" in message and "只還原了一部分" not in message
-              and "=" not in message.replace("BeforeRestore", ""), message)
+              and "=" not in message.replace("BeforeRestore", "") and "lime_" not in message, message)
         if not number:
             print("INFO message:", message)
         # A second restore changes nothing.
@@ -510,7 +510,7 @@ def group_restore(root, options):
         code, report = a.json("--backup", copy)
         check(f"{name}: backup of DIME", code == 0, report)
         code, report = b.json("--restore", copy)
-        check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.database() == a.database(), report)
+        check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.content() == a.content(), difference(b.content(), a.content()))
 
 
 def group_pairs(root, options):
@@ -632,12 +632,12 @@ def group_trip(root, options):
         # A positive number and -1 are the same mark: an added phrase. The merge writes -1.
         return [r[:3] + (-1 if (r[3] or 0) > 0 else r[3],) for r in rows(path, query)] == wanted
 
-    check("trip: LIME has the learning of both", same(phone.learning), rows(phone.learning, query))
+    check("trip: LIME has the learning of both", same(phone.database), rows(phone.database, query))
     check("trip: the Windows Dayi table does not go to LIME", rows(phone.database, "SELECT code,word FROM dayi") == [("1f", "詩")])
     code, lines = phone.backup(second)
     check("trip: backup of LIME", code == 0, (code, lines))
     with zipfile.ZipFile(second) as file:
-        check("trip: the backup of LIME has its format", {"databases/lime.db", "databases/learning.sqlite", "manifest.json"} <= set(file.namelist()), file.namelist())
+        check("trip: the backup of LIME has its format", {"databases/lime.db", "manifest.json"} <= set(file.namelist()), file.namelist())
     for name, computer in (("the first computer", a), ("a new computer", b)):
         if computer is b:
             shutil.copyfile(options.seed, b.local / "lime.db")
@@ -653,7 +653,7 @@ def group_trip(root, options):
     phone.backup(second := root / "from-lime-2.limedb")
     code, report = a.json("--restore", second)
     check("trip: a second trip changes no row of DIME", code == 0 and a.database() == before, report)
-    check("trip: LIME still has the learning of both", same(phone.learning))
+    check("trip: LIME still has the learning of both", same(phone.database), rows(phone.database, query))
 
 
 def group_states(root, options):

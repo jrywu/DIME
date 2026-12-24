@@ -103,6 +103,12 @@ def add_emoji(db):
     db.execute("INSERT INTO emoji_fts(emoji_fts) VALUES('rebuild')")
 
 
+def add_schema_number(db):
+    """Write the number of the common schema. Without it, lime-core changes each new personal database one more time."""
+    key, number = re.search(r'const COMMON_SCHEMA: .* = \("(\w+)", (\d+)\);', (SCHEMA.parent / 'common.rs').read_text('utf-8-sig')).groups()
+    db.execute('INSERT OR REPLACE INTO metadata VALUES(?,?)', (key, number))
+
+
 def add(db, folder):
     statements = [s for name in ('schema.sql', 'desktop.sql')
                   for s in (SCHEMA / name).read_text('utf-8-sig').split(';') if 'EXISTS' in s and ' VIRTUAL ' not in s]
@@ -136,6 +142,7 @@ def add(db, folder):
         if ' INDEX ' in sql:
             db.execute(sql)
     add_emoji(db)
+    add_schema_number(db)
     db.execute('COMMIT')
 
 

@@ -12,6 +12,7 @@ The language model is not final. Make this file again when an input changes. See
 | `ngram_schema` in `metadata` | 3, the version of `ngram` |
 | `ngram_data` in `metadata` | 1, the version of the supplied model rows |
 | `related_rows` in `metadata` | 93301, the number of supplied rows in `related` |
+| `common_schema` in `metadata` | 1, the version of the common tables. Without it, the first start changes the database |
 
 DIME needs the first two values to accept the file.
 
@@ -35,7 +36,7 @@ DIME needs the first two values to accept the file.
 | `im` | 61 | The name, the version, the number of rows, and the key names of the input tables | The same as the table |
 | `emoji_data` | 1,914 | The emoji with their names and tags: `src/rust/txt/emoji_rows.txt`, from Unicode 17.0 and emojibase-data 17.0.0. `emoji_fts` has the search index of these rows. | `installer/Emoji-LICENSE.txt` |
 | `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3. The installer supplies the text of this license as [GPL-3.0.txt](../installer/GPL-3.0.txt). |
-| `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
+| `metadata`, `android_metadata` | 5, 1 | Version numbers and the locale | None necessary |
 
 These data sets help to select the codes and the order of `cj`:
 
@@ -117,4 +118,4 @@ The present file has these inputs:
 | `cangjie-more-codes.tsv` | SHA-256 `72f06be3d5ee6f12c1b5e67d10dab96a338851777cd5a734f9d24b0406a456a6` |
 | `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `c2bd0db1f7cd084aa79a687d98d38ebce4df998c56d255b24e4684506e7c20aa` |
+| Result | SHA-256 `dfe065b558044d8205289c5641f651bf8e554488f24a1ed05e48348cbe5bea16` |
