@@ -4,7 +4,7 @@
 |---|---|
 | Date of the test and of the decision | 2026-12-24 |
 | Product | DIME 2.0, before its release |
-| Tested code | First test: DIME commit `bf51e9b`, lime-core commit `d1a5536`. Test after the change: DIME commit `7213d66`, lime-core commit `81f733f` |
+| Tested code | First test: DIME commit `bf51e9b`, lime-core commit `d1a5536`. Simulation after the change: DIME commit `7213d66`, lime-core commit `81f733f`. Real session and DIMETests after the change: DIME commit `65edc83`, lime-core commit `81f733f` |
 | Input methods | 大易, 大易 二碼, 倉頡, 行列 30, 注音 |
 | Test text | 1,694 sentences with 40,206 Chinese characters |
 | State | The test, the decision and the change of DIME are complete. The results after the change are in [section 5.4](#54-applications-that-refuse-the-shift). |
@@ -120,6 +120,8 @@ A client sent real key events to `CDIME`, the DIME session, in a virtual machine
 | 注音 | 13 | 552 | 8,832 | 0 |
 
 - The simulation and the real session gave the same text at all places.
+- The check was repeated after the change, with the same numbers and no different text.
+- A second check after the change used an application that refuses the shift. It compared 1,668 texts for each method (注音: 1,656) at the lengths 8, 16 and 64. No text was different.
 - The user record is empty in this check. In 二碼, Enter teaches DIME the text. In a first check, DIME learned 「章」 for `ks` in one part of a sentence and used it in the next part. This changed one preview character. The final text was the same. The client now removes the learned rows after each part.
 - An early form of the client ran on a PC with a high load. It stopped two times because DIME did not take a key. This did not occur in the virtual machine. The cause is not known.
 
