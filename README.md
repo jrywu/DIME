@@ -1,4 +1,4 @@
-﻿# DIME 輸入法
+# DIME 輸入法
 
 <p>
   <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣上放著一個印有 DIME 的藍色鍵帽" width="128" height="128" /><br />
@@ -73,7 +73,7 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
    ---
    <!-- DOWNLOAD_START -->     
      <details>
-     <summary><b>最新開發版本 DIME v2.0.907 (更新日期: 2026-12-24)</b></summary>
+     <summary><b>最新開發版本 DIME v2.0.927 (更新日期: 2026-12-24)</b></summary>
    <!-- DOWNLOAD_END -->
        
    [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-Universal.zip)
@@ -104,14 +104,14 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
 
    <!-- CHECKSUM_START -->
      <details>     
-     <summary><b>最新開發版本 DIME v2.0.907 SHA-256 CHECKSUM (更新日期: 2026-12-24)</b></summary>
+     <summary><b>最新開發版本 DIME v2.0.927 SHA-256 CHECKSUM (更新日期: 2026-12-24)</b></summary>
    
     | 檔案 | SHA-256 CHECKSUM |
     |------|----------------|
-    | DIME-Universal.exe | `0F4DB331C0D9A2237C68EC5B81843F85F0D0CB458B3D21C15F6B7B53A7E7FDCD` |
-    | DIME-Universal.zip | `618A591B537C0F3240C81577BA179CDE0A3AA27693EC200F415D018C8DBD0D32` |
-    | DIME-64bit.msi | `9389C512F53A0B5F19E5EC7A0C9FB406A1548C897B939C4591A23363152C86A5` |
-    | DIME-32bit.msi | `CFE5E959CBBE2A8CE0A840FF587D466A4A1AB8218845F5C6BDB72A591CC21539` |
+    | DIME-Universal.exe | `7C76EDE1705D11FC33483CCCBE8378A19908579705FD6814D10CF225623B41AC` |
+    | DIME-Universal.zip | `C329DC0365E36635299079408016E7F1C9B2239F7E01A40BA29B892E581F7786` |
+    | DIME-64bit.msi | `1B7DD9532402993F0ED9B8765C13A29935DDA2B79521057A75698EB5D9BBA433` |
+    | DIME-32bit.msi | `D7CD954F312E408DB5A36C5FA32383267FD171A46EC1B6B6DC96E6220328B761` |
    <!-- CHECKSUM_END -->
      </details>
    
