@@ -1,0 +1,67 @@
+﻿# Plan: the version after DIME 2.0 (lime-core 0.6.1, 繁簡, emoji)
+
+Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). DIME 2.0 does not change. Nothing is pushed.
+
+[TCSC_EMOJI_DIME_NEEDS.md](TCSC_EMOJI_DIME_NEEDS.md) has the state of DIME before this work. The rules of lime-core are in `docs/DESIGN_EMOJI.md`, `docs/DESIGN_HAN.md`, and `docs/DESIGN_FILTERS.md` of its branch `main`.
+
+"Rust build" means a build with `DimeRustSession=true`. The installer contains this build. "C++ build" means the default build of the project. It is the reference and has no lime-core.
+
+## Step 1: lime-core 0.6.1
+
+| Work | Reason |
+|---|---|
+| Move `src/rust` from `81f733f` to the tag `v0.6.1` (`f51fc67`) | |
+| `scripts/test_common_database.py` gives the number 3 to `build_related_base.py --into` | Each supplied table of pairs has a number since 0.4.0. The numbers 1 and 2 are in use. |
+| The C++ core does not offer a phrase with the mark -2, and it does not read a row with an unknown mark | lime-core has this rule for whole words since 0.6.0. Without the change, the two cores give different candidates for the same database. |
+| No change for a full buffer | `3728bbb` already follows the rule. lime-core now refuses the same cases, so the two checks agree. A test covers this. |
+| The license text names the program too | Each build of lime-core contains the OpenCC table, and not only the file `TCSC.cin`. |
+
+## Step 2: 繁簡 through lime-core
+
+- **Rust build:** `GetSCFromTC` calls `lime_han_convert_utf16`. It reads no file. After an error, DIME sends the original text. The callers do not change.
+- **C++ build:** it reads `TCSC.cin` as before, but it looks up complete characters. The file gets the 66 rows above U+FFFF. So both builds give the same text for each character.
+- **Length:** a character above U+FFFF can become one of one unit. The callers use the length of the result.
+- **Installer:** it no longer installs `TCSC.cin`. `OpenCC-LICENSE.txt` stays.
+- **Own `TCSC.cin` of a user:** the Rust build does not read it. DIME does not change or delete the file. The backup still contains it. See question 1.
+
+## Step 3: emoji
+
+### Rules
+
+| Point | Rule |
+|---|---|
+| Setting | `EmojiCandidate`, one switch for each input method, off at first. Each input method has its own config file and its own page, so this fits the present settings. The switch is in the group with the other options of the candidate list. |
+| Text of the search | The first candidate. In 智慧選字, the word at the insertion point that the text shows. Always the 繁體 text. |
+| Order | lime-core gives it: the emoji of the whole word, then those of the first character, and in each group the last used one first |
+| Number | At most 8, as in LIME |
+| Place | After all words. The selection keys of the words do not change. |
+| No emoji | Letter flags, keycaps, and each emoji that the emoji font of this Windows does not have. Also no emoji with a Big5 filter, for a code with a wildcard, for symbols, and in the C++ build. |
+| One candidate | DIME sends a single word directly, as before. The emoji do not count here. |
+| Pick | DIME sends the emoji. It learns no word from it, and no association list follows. In 智慧選字, the emoji replaces the word in the text. It ends the context. |
+| Use | Counted when the application gets the emoji. Not counted in a password field, in a private window, in an app container, or if DIME cannot read the field. |
+| Drawing | One color. DIME draws an emoji with the font Segoe UI Emoji in the size of the candidate font. So the check of the font and the picture agree for each font of the user. |
+
+### Parts
+
+1. **lime-core:** `lime_model_emoji_use` and `lime_model_emoji_recent` in `model.h`. `LIME_CORE_EMOJI_FILTERS.md` section 2.3 has their design, but 0.6.1 does not have them. This needs a new version of lime-core. The commit stays local, on a branch of the submodule.
+2. **Data:** `emoji.bin` is a resource of `DIME.dll` (281 KB).
+3. **Session:** one for each process. A thread of the thread pool opens it at the first code after the setting is on. Until it is ready, the list has no emoji. The keys never wait.
+4. **Candidate list:** a mark on each emoji. The windows measure and draw an emoji with its own font. A long text is never cut inside a character.
+5. **Setting:** config file, settings page, command line.
+
+### Tests
+
+- Without a window, on the PC: the tests of lime-core.
+- In the VM `DIME-limedb-test` only: DIMETests for both builds, the pictures of the two windows (light, dark, 100% and 200%), the settings page, and real keys.
+
+## Open questions for the owner
+
+DIME uses the proposal until there is an answer.
+
+| No. | Question | Proposal |
+|---:|---|---|
+| 1 | What occurs with an own `TCSC.cin` of a user? DIME 2.0 reads a copy that is newer than the installed file. | DIME ignores it and keeps the file. Then all users get the same maintained table. The other way: DIME reads the own file first and asks lime-core for the other characters. |
+| 2 | The place of the emoji. A 注音 syllable can have more than 50 characters, so the emoji are then on the last page. | After all words. The other way: the last place of the first page, but then one word moves to the next page. |
+| 3 | Does the association list (聯想字詞) also show emoji? | No. It appears after each character, and DIME picks from it with Shift. |
+| 4 | Is the switch for each input method, or one for all? | For each input method, as all other options |
+| 5 | Is a new version of lime-core with the two functions acceptable? | Yes, they add functions and change nothing |
