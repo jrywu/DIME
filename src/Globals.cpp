@@ -314,6 +314,17 @@ BOOL RegisterWindowClass()
     return TRUE;
 }
 
+// Windows keeps the classes of an unloaded DLL. Without this, a second load of DIME.dll in the same process can fail.
+// A class that still has a window stays, and this has no effect here.
+void UnregisterWindowClass()
+{
+    for (ATOM* atom : { &AtomCandidateWindow, &AtomCandidateShadowWindow, &AtomCandidateScrollBarWindow, &AtomNotifyWindow, &AtomNotifyShadowWindow })
+    {
+        CBaseWindow::_UninitWindowClass(*atom);
+        *atom = 0;
+    }
+}
+
 //---------------------------------------------------------------------
 // defined full width characters for Double/Single byte conversion
 //---------------------------------------------------------------------

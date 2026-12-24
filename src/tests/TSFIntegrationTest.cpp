@@ -858,6 +858,64 @@ namespace DIMEIntegratedTests
 
             Logger::WriteMessage("SUCCESS: Multiple activation cycles completed without leaks\n");
         }
+
+        // An application can unload DIME.dll and load it again. Windows keeps the window classes of an unloaded DLL,
+        // so DIME must remove them. A copy with another name is a module of its own: no other test keeps it loaded.
+        TEST_METHOD(DllLoadsAgainAfterAnUnload)
+        {
+            wchar_t file[MAX_PATH] = {}, copy[MAX_PATH] = {};
+            const HMODULE original = LoadLibraryW(L"DIME.dll");
+            if (!original)
+            {
+                Logger::WriteMessage("SKIP: DIME.dll not found\n");
+                return;
+            }
+            GetModuleFileNameW(original, file, MAX_PATH);
+            FreeLibrary(original);
+            GetTempPathW(MAX_PATH, copy);
+            wcscat_s(copy, (L"DimeReload" + std::to_wstring(GetCurrentProcessId()) + L".dll").c_str());
+            Assert::IsTrue(!!CopyFileW(file, copy, FALSE));
+
+            const wchar_t* const classes[] = { L"DIME.CandidateWindow", L"DIME.CandidateShadowWindow", L"DIME.CandidateScrollBarWindow",
+                                               L"DIME.NotifyWindow", L"DIME.NotifyShadowWindow" };
+            HMODULE loaded = nullptr;
+            DWORD error = 0;
+            const auto present = [&] {
+                int count = 0;
+                WNDCLASSEXW type = { sizeof(type) };
+                for (const auto name : classes) count += GetClassInfoExW(loaded, name, &type) != 0;
+                return count;
+            };
+            int good = 0, removed = 0;
+            for (int i = 0; i < 20; ++i)
+            {
+                loaded = LoadLibraryW(copy);
+                if (!loaded) { error = GetLastError(); break; }
+                good += present() == ARRAYSIZE(classes);
+                FreeLibrary(loaded);
+                removed += !GetModuleHandleW(copy) && !present();
+            }
+
+            // A window that stays after the unload keeps its class. The DLL must load again also in this case.
+            HWND window = nullptr;
+            bool again = false;
+            if (error == 0 && (loaded = LoadLibraryW(copy)) != nullptr)
+            {
+                window = CreateWindowExW(0, classes[3], nullptr, WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, loaded, nullptr);
+                if (window) SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(DefWindowProcW));
+                FreeLibrary(loaded);
+                loaded = LoadLibraryW(copy);
+                again = loaded && present() == ARRAYSIZE(classes);
+                if (window) DestroyWindow(window);
+                if (loaded) FreeLibrary(loaded);
+            }
+            DeleteFileW(copy);
+            Assert::AreEqual(DWORD(0), error, L"A load after an unload failed");
+            Assert::AreEqual(20, good, L"The classes after a load");
+            Assert::AreEqual(20, removed, L"The classes after an unload");
+            Assert::IsNotNull(window);
+            Assert::IsTrue(again, L"The DLL did not load, because a window still used a class");
+        }
     };
 }
 
