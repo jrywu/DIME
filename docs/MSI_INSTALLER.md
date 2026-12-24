@@ -148,8 +148,14 @@ For each of System32\DIME.dll and SysWOW64\DIME.dll that exists:
 
 4. Launch uninst.exe /S and wait (up to 2 minutes)
         If the registry key is gone, delete uninst.exe.
-        If the uninstaller stopped early or still runs, keep uninst.exe
-        and write one line to the MSI log. Do not stop the process.
+        If the uninstaller stopped early or still runs, write one line
+        to the MSI log. Do not stop the process.
+
+5. At the end of the installation (`RemoveOldUninstaller` in the commit action
+   `CleanupDimeDllBak`), remove what the old uninstaller left:
+        uninst.exe, the registry key in both views, the shortcut Uninstall.lnk,
+        and DIME.dll in the system folders
+        A file that is in use goes away at the next restart.
 ```
 
 NSIS then:
@@ -158,6 +164,15 @@ NSIS then:
 - Falls through to `lbContinueUninstall`
 - Removes registry keys, `$INSTDIR`, shortcuts — full cleanup
 - Exits silently (no `lbNeedReboot` path reached)
+
+The old uninstaller uses the same folder as the new version. A later start of it
+deletes the new files, so its entry must not stay. Step 5 runs in the commit phase:
+if the installation fails, the user still has the old entry. The step also removes
+an entry that an earlier installer left. It deletes the registry key only if
+`UninstallString` is `uninst.exe` in the folder `DIME` of Program Files.
+
+Known limit: if the old uninstaller still runs after 2 minutes, it can delete new
+files. The MSI log has a line about this. A repair of DIME brings the files back.
 
 The baks from the old inode remain at their unique paths, loaded by running
 processes, and are cleaned up by `CleanupDimeDllBak` in the commit phase.
