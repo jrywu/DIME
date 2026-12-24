@@ -106,6 +106,7 @@
     <ClInclude Include="ScrollBarWindow.h" />
     <ClInclude Include="ShadowWindow.h" />
     <ClInclude Include="stdafx.h" />
+    <ClInclude Include="TableDatabase.h" />
     <ClInclude Include="TableDictionaryEngine.h" />
     <ClInclude Include="TfInputProcessorProfile.h" />
     <ClInclude Include="TfTextLayoutSink.h" />
@@ -175,6 +176,7 @@
     <ClCompile Include="StartComposition.cpp">
       <PreprocessorDefinitions Condition="'$(DiagnosticLogging)'=='true'">DEBUG_PRINT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ClCompile Include="TableDatabase.cpp" />
     <ClCompile Include="TableDictionaryEngine.cpp" />
     <ClCompile Include="DIME.cpp">
       <PreprocessorDefinitions Condition="'$(DiagnosticLogging)'=='true'">DEBUG_PRINT;%(PreprocessorDefinitions)</PreprocessorDefinitions>

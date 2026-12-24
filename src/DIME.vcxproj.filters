@@ -229,6 +229,9 @@
     <ClInclude Include="ShadowWindow.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TableDatabase.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TableDictionaryEngine.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -317,6 +320,9 @@
     </ClCompile>
     <ClCompile Include="TipCandidateList.cpp">
       <Filter>Source Files\UI\Candidate</Filter>
+    </ClCompile>
+    <ClCompile Include="TableDatabase.cpp">
+      <Filter>Source Files\TextService\IMInterface\Dictionary</Filter>
     </ClCompile>
     <ClCompile Include="TableDictionaryEngine.cpp">
       <Filter>Source Files\TextService\IMInterface\Dictionary</Filter>

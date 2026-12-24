@@ -45,6 +45,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 namespace Smart { class Model; }
 namespace LimeStore { struct DayiTwoKeyTable; }
 class CDIME;
+class CTableDatabase;
+
+// 隨附的碼表由 lime.db 提供對應。無法使用 lime.db 時，改讀 file 指定的 .cin 檔案，結果相同。
+struct SuppliedTable
+{
+    enum class Filter { None, Big5, FourCodes, Phonetic }; // FourCodes 是行列的四碼模式。Phonetic 使用注音字集。
+    std::shared_ptr<CTableDatabase> database;
+    std::wstring table, file;
+    IME_MODE mode = IME_MODE::IME_MODE_NONE;
+    Filter filter = Filter::None;
+    int charset = 2;
+};
+
 class CTableDictionaryEngine
 {
 public:
@@ -84,7 +97,11 @@ public:
     // 已有碼表時只讀取版本，不讀取 Windows 碼表。installed 是 Windows 提供的檔案，source 是個人目錄的副本。
     static void BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale);
     // 關閉 lime.db，並釋放查詢過的對應。
-    void ReleaseDayiTable() { _dayiModel.reset(); _personal.reset(); _installed.reset(); _dayiPages.clear(); _dayiText.clear(); }
+    void ReleaseDayiTable()
+    {
+        _dayiModel.reset(); _personal.reset(); _installed.reset(); _dayiPages.clear(); _dayiText.clear();
+        _supplied.reset(); _fallback.reset(); _fallbackFilter.reset(); _fallbackFile.reset(); _shares.reset();
+    }
     // Big5 引擎使用主引擎的碼表，並篩選查詢結果。
     void ShareDayiTable(CTableDictionaryEngine& main);
 #ifdef DIME_RUST_STORE
@@ -96,6 +113,13 @@ public:
     bool HasDayiTable() const { return (_dayiMain ? _dayiMain : this)->_dayiModel != nullptr; }
     // 內建的倉頡碼表沒有檔案。這個內容只有字根名稱和選字鍵，對應由 lime.db 提供。呼叫端負責釋放。
     static CFile* CreateCangjieFile();
+    // 建立只有字根名稱和選字鍵的檔案，供使用隨附碼表的引擎讀取。lime.db 和 .cin 檔案都無法使用時回傳 nullptr。呼叫端負責釋放。
+    static CFile* CreateSuppliedFile(const SuppliedTable& source);
+    // 改由 lime.db 提供對應。使用 CreateSuppliedFile 的檔案，先呼叫 ParseConfig。
+    void UseSuppliedTable(SuppliedTable source);
+    const SuppliedTable* Supplied() const { return _supplied.get(); }
+    // 每個注音讀音佔該字字頻的估計比例
+    double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength);
     // 開啟倉頡碼表。個人詞庫沒有碼表，或程序不能讀取個人詞庫時，讀取安裝資料夾的詞庫。
     // active 為 false 時只讀取現有的檔案，供反查使用。
     bool PrepareCangjieTable(bool active);
@@ -125,6 +149,14 @@ public:
     static UINT MaxCodeLength(_In_reads_opt_(count) const WCHAR* text, size_t count);
 
 private:
+    std::unique_ptr<SuppliedTable> _supplied;
+    // 無法使用 lime.db 時才載入 .cin 檔案。候選字可能指向檔案的內容，所以保留到停用輸入法時。
+    std::unique_ptr<CFile> _fallbackFile, _fallbackFilter;
+    std::unique_ptr<CTableDictionaryEngine> _fallback;
+    CTableDictionaryEngine* Fallback();
+    std::unique_ptr<CReadingShares> _shares;
+    // 隨附的碼表只有一個區段。
+    bool SearchesText() const { return _supplied || _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT; }
     bool _hasDayiShortcuts = false;
     bool _cangjie = false;                   // 使用 lime.db 的倉頡碼表。
     std::shared_ptr<Smart::Model> _personal; // 個人詞庫。升級加入倉頡碼表後，由安裝資料夾的詞庫改用這個詞庫。
@@ -142,6 +174,7 @@ private:
     struct DayiRow { CStringRange code, word; };
     enum class DayiSearch { Exact, Shortcut, Pattern, Word };
     bool FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst = false);
+    bool FindSuppliedRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows);
     std::shared_ptr<Smart::Model> InstalledCangjie();
     void FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst);
     DayiRow KeepDayiRow(int id, const WCHAR* code, size_t codeLength, const WCHAR* word, size_t wordLength);

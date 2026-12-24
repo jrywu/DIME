@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <deque>
 #include <unordered_set>
 #include "DIME.h"
+#include "TableDatabase.h"
 #ifdef DIME_RUST_STORE
 #include "SmartSelection.h"
 #endif
@@ -75,7 +76,7 @@ CTableDictionaryEngine::CTableDictionaryEngine(LCID locale, _In_ CFile *pDiction
 
 VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings)
 {
-    if ((_hasDayiShortcuts || IsCangjieTable()) && _searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT)
+    if ((_supplied || _hasDayiShortcuts || IsCangjieTable()) && SearchesText())
     {
         CDIMEArray<CCandidateListItem> candidates;
         CollectWord(pKeyCode, &candidates);
@@ -110,13 +111,14 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 {
     const UINT firstMain = pItemList->Count();
     std::vector<DayiRow> rows;
-    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Exact, *pKeyCode, rows))
+    if (SearchesText() && FindDayiRows(DayiSearch::Exact, *pKeyCode, rows))
     {
         for (const auto& row : rows)
             if (auto* item = pItemList->Append()) { item->_ItemString = row.word; item->_FindKeyCode = row.code; }
         AppendDayiShortcuts(*pKeyCode, pItemList, firstMain);
         return;
     }
+    if (auto* table = Fallback()) return table->CollectWord(pKeyCode, pItemList);
     PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
@@ -179,7 +181,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 {
     if (IsCangjieTable()) wordFreqTableDictionaryEngine = nullptr;
     std::vector<DayiRow> rows;
-    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows, commonFirst))
+    if (SearchesText() && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows, commonFirst))
     {
         // 和下方掃描檔案的規則相同，只有字元完全相同才算重複。
         std::unordered_set<std::wstring> seen;
@@ -198,6 +200,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
         }
         return;
     }
+    if (auto* table = Fallback()) return table->CollectWordForWildcard(pKeyCode, pItemList, wordFreqTableDictionaryEngine);
     PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
@@ -256,6 +259,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 VOID CTableDictionaryEngine::CollectWordFromConvertedStringForWildcard(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
     // 目前沒有呼叫端。這個查詢仍然掃描檔案。
+    if (auto* table = Fallback()) return table->CollectWordFromConvertedStringForWildcard(pString, pItemList);
     PrepareScan();
     CDictionaryResult* pdret = nullptr;
 	CDictionarySearch dshSearch(_locale, _pDictionaryFile, pString, _keywordDelimiter);
@@ -290,12 +294,13 @@ VOID CTableDictionaryEngine::CollectWordFromConvertedStringForWildcard(_In_ CStr
 VOID CTableDictionaryEngine::CollectWordFromConvertedString(_In_ CStringRange *pString, _Inout_ CDIMEArray<CCandidateListItem> *pItemList)
 {
     std::vector<DayiRow> rows;
-    if (_searchSection == SEARCH_SECTION::SEARCH_SECTION_TEXT && FindDayiRows(DayiSearch::Word, *pString, rows))
+    if (SearchesText() && FindDayiRows(DayiSearch::Word, *pString, rows))
     {
         for (const auto& row : rows)
             if (auto* item = pItemList->Append()) { item->_ItemString = row.word; item->_FindKeyCode = row.code; }
         return;
     }
+    if (auto* table = Fallback()) return table->CollectWordFromConvertedString(pString, pItemList);
     PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pString, _keywordDelimiter);
@@ -352,7 +357,6 @@ void CTableDictionaryEngine::ScanDayiShortcuts(Visit visit) const
     }
 }
 
-#ifdef DIME_RUST_STORE
 // 碼表使用 ASCII 字碼。LIME 的字碼使用小寫，Windows TTS 碼表使用大寫。
 static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
 {
@@ -365,6 +369,7 @@ static bool DayiCode(const WCHAR* text, size_t length, std::wstring& code)
     return true;
 }
 
+#ifdef DIME_RUST_STORE
 namespace
 {
     // 匯入時逐行解析已載入的內容，不在每一行檢查檔案是否更新。
@@ -647,9 +652,12 @@ void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)
 CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, const WCHAR* code, size_t codeLength,
     const WCHAR* word, size_t wordLength)
 {
-    // 倉頡字碼最多五碼。還原資料可以改變倉頡碼表，所以不覆寫內容不同的固定位置。
+    // 倉頡和行列字碼最多五碼。還原資料或升級可以改變碼表，所以不覆寫內容不同的固定位置。
     constexpr size_t pageRows = 256, maxPages = 4096;
-    const size_t codeSize = _cangjie ? 5 : 4, rowSize = codeSize + 2;
+    const bool replaceable = _cangjie || _supplied;
+    const size_t codeSize = replaceable ? 5 : 4, rowSize = codeSize + 2;
+    // 隨附的碼表使用小寫字碼，和 .cin 檔案相同。
+    const auto cased = [&](WCHAR ch) { return _supplied ? ch : static_cast<WCHAR>(towupper(ch)); };
     DayiRow row;
     const size_t page = size_t(id) / pageRows;
     const auto differs = [&] {
@@ -657,24 +665,24 @@ CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, cons
         const WCHAR* slot = _dayiPages[page].get() + size_t(id) % pageRows * rowSize;
         if (!*slot) return false;
         for (size_t i = 0; i < codeSize; ++i)
-            if (slot[i] != (i < codeLength ? towupper(code[i]) : 0)) return true;
+            if (slot[i] != (i < codeLength ? cased(code[i]) : 0)) return true;
         for (size_t i = 0; i < rowSize - codeSize; ++i)
             if (slot[codeSize + i] != (i < wordLength ? word[i] : 0)) return true;
         return false;
     };
-    if (codeLength <= codeSize && wordLength <= rowSize - codeSize && (!_cangjie || (page < maxPages && !differs())))
+    if (codeLength <= codeSize && wordLength <= rowSize - codeSize && (!replaceable || (page < maxPages && !differs())))
     {
         if (page >= _dayiPages.size()) _dayiPages.resize(page + 1);
         if (!_dayiPages[page]) _dayiPages[page] = std::make_unique<WCHAR[]>(pageRows * rowSize);
         WCHAR* slot = _dayiPages[page].get() + size_t(id) % pageRows * rowSize;
-        for (size_t i = 0; i < codeLength; ++i) slot[i] = towupper(code[i]);
+        for (size_t i = 0; i < codeLength; ++i) slot[i] = cased(code[i]);
         wmemcpy(slot + codeSize, word, wordLength);
         row.code.Set(slot, codeLength);
         row.word.Set(slot + codeSize, wordLength);
         return row;
     }
     std::wstring text(code, codeLength);
-    for (auto& ch : text) ch = towupper(ch);
+    for (auto& ch : text) ch = cased(ch);
     text.append(word, wordLength);
     const std::wstring& kept = *_dayiText.insert(std::move(text)).first;
     row.code.Set(kept.c_str(), codeLength);
@@ -685,6 +693,7 @@ CTableDictionaryEngine::DayiRow CTableDictionaryEngine::KeepDayiRow(int id, cons
 // 查詢 lime.db。無法使用資料庫時回傳 false，呼叫端改為掃描檔案。
 bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
 {
+    if (_supplied) return FindSuppliedRows(search, text, rows);
 #ifdef DIME_RUST_STORE
     if (_dayiMain)
     {
@@ -729,6 +738,132 @@ bool CTableDictionaryEngine::FindDayiRows(DayiSearch search, const CStringRange&
     UNREFERENCED_PARAMETER(search); UNREFERENCED_PARAMETER(text); UNREFERENCED_PARAMETER(rows); UNREFERENCED_PARAMETER(commonFirst);
 #endif
     return false;
+}
+
+namespace
+{
+    class SuppliedFile final : public CFile
+    {
+    public:
+        explicit SuppliedFile(const std::wstring& text)
+        {
+            auto* buffer = new WCHAR[text.size()];
+            wmemcpy(buffer, text.data(), text.size());
+            _pReadBuffer = buffer;
+            _fileSize = text.size() * sizeof(WCHAR);
+        }
+        const WCHAR* GetReadBufferPointer(_Inout_opt_ BOOL* fileReloaded = nullptr) override
+        {
+            if (fileReloaded) *fileReloaded = FALSE;
+            return _pReadBuffer;
+        }
+    };
+}
+
+CFile* CTableDictionaryEngine::CreateSuppliedFile(const SuppliedTable& source)
+{
+    try
+    {
+        std::wstring text;
+        if (!source.database || !source.database->Header(source.table.c_str(), text))
+        {
+            // 對應在 %chardef 之後。前面是字根名稱和選字鍵。
+            CFile file;
+            if (!file.CreateFile(source.file.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return nullptr;
+            const WCHAR* content = file.GetReadBufferPointer();
+            if (!content) return nullptr;
+            text.assign(content, file.GetFileSize() / sizeof(WCHAR));
+            const size_t end = text.find(L"%chardef");
+            if (end == std::wstring::npos) return nullptr;
+            text.erase(end);
+            // 沒有對應時不使用索引。
+            const size_t sorted = text.find(L"%sorted");
+            if (sorted != std::wstring::npos) text.erase(sorted, text.find(L'\n', sorted) - sorted);
+            text += L"%chardef begin\n%chardef end\n";
+        }
+        return new SuppliedFile(text);
+    }
+    catch (...) { return nullptr; }
+}
+
+void CTableDictionaryEngine::UseSuppliedTable(SuppliedTable source)
+{
+    _supplied = std::make_unique<SuppliedTable>(std::move(source));
+}
+
+CTableDictionaryEngine* CTableDictionaryEngine::Fallback()
+{
+    if (!_supplied || _fallback) return _fallback.get();
+    try
+    {
+        const bool phonetic = _supplied->filter == SuppliedTable::Filter::Phonetic;
+        std::unique_ptr<CFile> file(phonetic ? new CPhoneticFile(_supplied->charset) : new CFile()), filter;
+        if (!file->CreateFile(_supplied->file.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return nullptr;
+        if (_supplied->filter == SuppliedTable::Filter::Big5 || _supplied->filter == SuppliedTable::Filter::FourCodes)
+            filter = std::make_unique<CMemoryFile>(file.get(), _supplied->filter == SuppliedTable::Filter::FourCodes);
+        auto engine = std::make_unique<CTableDictionaryEngine>(_locale, filter ? filter.get() : file.get(), _dictionaryType);
+        engine->ParseConfig(_supplied->mode);
+        _fallbackFile = std::move(file);
+        _fallbackFilter = std::move(filter);
+        _fallback = std::move(engine);
+    }
+    catch (...) {}
+    return _fallback.get();
+}
+
+bool CTableDictionaryEngine::FindSuppliedRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows)
+{
+    try
+    {
+        std::wstring key;
+        rows.clear();
+        if (search == DayiSearch::Word) key.assign(text.Get() ? text.Get() : L"", text.Get() ? text.GetLength() : 0);
+        else if (!DayiCode(text.Get(), text.GetLength(), key)) return true;
+        const auto keeps = [&](const CTableDatabase::Row& row) {
+            switch (_supplied->filter)
+            {
+            case SuppliedTable::Filter::None: return true;
+            case SuppliedTable::Filter::Phonetic: return CPhoneticFile::Keeps(*row.word, _supplied->charset);
+            default: return CMemoryFile::KeepsRow(row.code, row.codeLength, row.word, row.wordLength,
+                _supplied->filter == SuppliedTable::Filter::FourCodes);
+            }
+        };
+        const auto find = [&](CTableDatabase::Search kind, const std::wstring& value, auto wanted) {
+            return _supplied->database && _supplied->database->Rows(_supplied->table.c_str(), kind, value, [&] { rows.clear(); },
+                [&](const CTableDatabase::Row& row) {
+                    if (keeps(row) && wanted(row)) rows.push_back(KeepDayiRow(row.id, row.code, row.codeLength, row.word, row.wordLength));
+                });
+        };
+        const auto kind = search == DayiSearch::Word ? CTableDatabase::Search::Word :
+            search == DayiSearch::Pattern ? CTableDatabase::Search::Pattern : CTableDatabase::Search::Exact;
+        return find(kind, key, [](const CTableDatabase::Row&) { return true; });
+    }
+    catch (...) { rows.clear(); }
+    return false;
+}
+
+double CTableDictionaryEngine::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength)
+{
+    if (!_supplied) return _pDictionaryFile->ReadingShare(value, length, key, keyLength);
+    try
+    {
+        if (!_shares)
+        {
+            auto shares = std::make_unique<CReadingShares>();
+            if (_supplied->database && _supplied->database->Rows(_supplied->table.c_str(), CTableDatabase::Search::Pattern, L"*",
+                [&] { shares->Clear(); }, [&](const CTableDatabase::Row& row) {
+                    if (CPhoneticFile::Keeps(*row.word, _supplied->charset))
+                        shares->Add(std::wstring(row.code, row.codeLength), row.word, row.wordLength);
+                }))
+            {
+                shares->Finish();
+                _shares = std::move(shares);
+            }
+        }
+        if (_shares) return _shares->Share(value, length, key, keyLength);
+    }
+    catch (...) {}
+    return Fallback() ? _fallbackFile->ReadingShare(value, length, key, keyLength) : 1;
 }
 
 void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
