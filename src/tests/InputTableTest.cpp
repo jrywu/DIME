@@ -209,6 +209,7 @@ namespace DIMEUnitTests
                 result[L"簡碼"] = input.words(L"/", false, true);
                 result[L"詞"] = input.words(L",,jk", true);
                 result[L"行列 反查"] = input.codes(L"一");
+                result[L"行列 相容漢字反查"] = input.codes(L"\xF9BA"); // 了
                 CStringRange word, codes;
                 Assert::IsTrue(!!input.engine.GetArraySpeicalCodeFromConvertedText(&word.Set(L"痕", 1), &codes), L"特別碼");
                 result[L"特別碼"] = Text(codes.Get(), codes.GetLength());

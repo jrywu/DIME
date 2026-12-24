@@ -828,15 +828,21 @@ bool CTableDictionaryEngine::FindSuppliedRows(DayiSearch search, const CStringRa
                 _supplied->filter == SuppliedTable::Filter::FourCodes);
             }
         };
-        const auto find = [&](CTableDatabase::Search kind, const std::wstring& value, auto wanted) {
+        const auto find = [&](CTableDatabase::Search kind, const std::wstring& value) {
             return _supplied->database && _supplied->database->Rows(_supplied->table.c_str(), kind, value, [&] { rows.clear(); },
                 [&](const CTableDatabase::Row& row) {
-                    if (keeps(row) && wanted(row)) rows.push_back(KeepDayiRow(row.id, row.code, row.codeLength, row.word, row.wordLength));
+                    if (keeps(row)) rows.push_back(KeepDayiRow(row.id, row.code, row.codeLength, row.word, row.wordLength));
                 });
         };
         const auto kind = search == DayiSearch::Word ? CTableDatabase::Search::Word :
             search == DayiSearch::Pattern ? CTableDatabase::Search::Pattern : CTableDatabase::Search::Exact;
-        return find(kind, key, [](const CTableDatabase::Row&) { return true; });
+        if (!find(kind, key)) return false;
+        // 碼表沒有相容漢字，例如 U+F9BA 時，使用一般的漢字「了」查詢。和掃描檔案時相同，只使用 Windows 視為相同的字。
+        WCHAR same = 0;
+        if (search == DayiSearch::Word && rows.empty() && key.size() == 1 && key[0] >= 0xF900 && key[0] <= 0xFAFF &&
+            FoldStringW(MAP_FOLDCZONE, key.c_str(), 1, &same, 1) == 1 && same != key[0] &&
+            CompareStringW(_locale, 0, key.c_str(), 1, &same, 1) == CSTR_EQUAL) return find(kind, std::wstring(1, same));
+        return true;
     }
     catch (...) { rows.clear(); }
     return false;
