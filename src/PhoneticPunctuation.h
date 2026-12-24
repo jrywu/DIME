@@ -2,14 +2,16 @@
 #include <windows.h>
 #include "File.h"
 #include "TableDictionaryEngine.h"
+#include "TableDatabase.h"
 
-// 只轉換 UTF-8 編碼。字根與候選字由共用的 CIN 引擎讀取。
+// 先從 lime.db 讀取全部對應。無法使用 lime.db 時讀取 UTF-8 檔案。字根與候選字由共用的 CIN 引擎查詢。
 class PhoneticPunctuation final : public CFile
 {
 public:
-    explicit PhoneticPunctuation(const std::wstring& file, LCID locale)
+    explicit PhoneticPunctuation(const std::wstring& file, LCID locale, CTableDatabase* database = nullptr)
         : dictionary(locale, this, DICTIONARY_TYPE::CIN_DICTIONARY)
     {
+        if (database && read(*database)) return;
         HANDLE h = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) return;
@@ -72,6 +74,36 @@ public:
 
     _T_RadicalMap radicals;
 private:
+    bool read(CTableDatabase& database)
+    {
+        try
+        {
+            std::wstring text, rows;
+            if (!database.Header(L"phonetic_symbol", text)) return false;
+            const auto quoted = [](const WCHAR* value, size_t length) {
+                std::wstring result = L"\"";
+                for (size_t i = 0; i < length; ++i)
+                {
+                    if (value[i] == L'"' || value[i] == L'\\') result += L'\\';
+                    result += value[i];
+                }
+                return result + L'"';
+            };
+            if (!database.Rows(L"phonetic_symbol", CTableDatabase::Search::Pattern, L"*", [&] { rows.clear(); },
+                [&](const CTableDatabase::Row& row) {
+                    rows += quoted(row.code, row.codeLength) + L'\t' + quoted(row.word, row.wordLength) + L'\n';
+                })) return false;
+            text.insert(text.rfind(L"%chardef end"), rows);
+            auto* buffer = new WCHAR[text.size()];
+            wmemcpy(buffer, text.data(), text.size());
+            _pReadBuffer = buffer;
+            _fileSize = text.size() * sizeof(WCHAR);
+            dictionary.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     _T_RadicalMap extra;
     CTableDictionaryEngine dictionary;
 };

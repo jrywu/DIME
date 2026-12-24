@@ -183,6 +183,7 @@ extern ATOM AtomNotifyWindow;
 extern ATOM AtomNotifyShadowWindow;
 
 BOOL RegisterWindowClass();
+void UnregisterWindowClass();
 
 extern LONG dllRefCount;
 

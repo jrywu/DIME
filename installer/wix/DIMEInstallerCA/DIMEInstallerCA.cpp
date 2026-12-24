@@ -670,6 +670,28 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
     RegCloseKey(hKey);
 }
 
+// Scrub PFRO for the live files in dir that match pattern.
+static void ScrubFilesInDir(const wchar_t* dir, const wchar_t* pattern)
+{
+    wchar_t path[MAX_PATH + 280] = {};
+    lstrcpynW(path, dir, MAX_PATH);
+    lstrcatW(path, L"\\");
+    const int start = lstrlenW(path);
+    lstrcatW(path, pattern);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW(path, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return;
+    do
+    {
+        // Skip bak files: a live .cin file has no dot-suffix after ".cin".
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || wcsstr(fd.cFileName, L".cin.")) continue;
+        lstrcpynW(path + start, fd.cFileName, MAX_PATH);
+        if (lstrlenW(path) < MAX_PATH) ScrubPendingFileRenameOperation(path);
+    }
+    while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+}
+
 // ============================================================================
 // CopyAndPosixReplace
 //
@@ -885,9 +907,8 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
     }
 
     // Extend the same scrub + rename + copy-back pattern to all .cin files in
-    // INSTALLDIR.  INSTALLDIR is derived from the first DLL token by stripping
-    // two path components (arch subdir + filename).  .cin files live directly
-    // in INSTALLDIR, not in a subdirectory.
+    // INSTALLDIR and in its folder Tables.  INSTALLDIR is derived from the first
+    // DLL token by stripping two path components (arch subdir + filename).
     if (n >= 2 && tokens[1] && tokens[1][0])
     {
         wchar_t installDir[MAX_PATH] = {};
@@ -901,8 +922,11 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
         while (p > installDir && *p != L'\\') --p;
         if (*p == L'\\') *p = L'\0';
 
-        if (installDir[0])
+        const int rootLength = lstrlenW(installDir);
+        const wchar_t* const cinDirs[] = { L"", L"\\Tables" };
+        for (int di = 0; rootLength && di < 2; ++di)
         {
+            lstrcpynW(installDir + rootLength, cinDirs[di], MAX_PATH - rootLength);
             wchar_t cinPattern[MAX_PATH + 8] = {};
             lstrcpynW(cinPattern, installDir, MAX_PATH);
             lstrcatW(cinPattern, L"\\*.cin");
@@ -1388,24 +1412,14 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
 
         if (installDir[0])
         {
-            // Scrub PFRO for all *.cin files in installDir
-            wchar_t cinPattern[MAX_PATH + 8] = {};
-            lstrcpynW(cinPattern, installDir, MAX_PATH);
-            lstrcatW(cinPattern, L"\\*.cin");
+            // Scrub PFRO for all *.cin files in installDir and in its folder Tables
+            ScrubFilesInDir(installDir, L"*.cin");
+            wchar_t tablesDir[MAX_PATH + 8] = {};
+            lstrcpynW(tablesDir, installDir, MAX_PATH);
+            lstrcatW(tablesDir, L"\\Tables");
+            ScrubFilesInDir(tablesDir, L"*.cin");
             WIN32_FIND_DATAW fd = {};
-            HANDLE hFind = FindFirstFileW(cinPattern, &fd);
-            if (hFind != INVALID_HANDLE_VALUE)
-            {
-                do {
-                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-                    wchar_t cinPath[MAX_PATH] = {};
-                    lstrcpynW(cinPath, installDir, MAX_PATH);
-                    lstrcatW(cinPath, L"\\");
-                    lstrcatW(cinPath, fd.cFileName);
-                    ScrubPendingFileRenameOperation(cinPath);
-                } while (FindNextFileW(hFind, &fd));
-                FindClose(hFind);
-            }
+            HANDLE hFind = INVALID_HANDLE_VALUE;
 
             // Scrub PFRO for DLL bak files in each arch subdir
             const wchar_t* archDirs[] = { L"amd64", L"arm64", L"x86" };
@@ -2244,6 +2258,10 @@ static void CleanupBaks(MSIHANDLE hInstall, bool removal)
         lstrcpynW(dimeDir, pf, MAX_PATH);
         lstrcatW(dimeDir, L"\\DIME");
         CleanupCinBaksInDir(dimeDir);
+        wchar_t tablesDir[MAX_PATH + 16] = {};
+        lstrcpynW(tablesDir, dimeDir, MAX_PATH);
+        lstrcatW(tablesDir, L"\\Tables");
+        CleanupCinBaksInDir(tablesDir);
 
         // Scrub PendingFileRenameOperations for every live file in the DIME dir.
         // When a .cin is locked without FILE_SHARE_DELETE during an upgrade,
@@ -2256,29 +2274,11 @@ static void CleanupBaks(MSIHANDLE hInstall, bool removal)
         // In a removal the entries stay, because Windows must delete these files.
         if (!removal)
         {
-            wchar_t cinPattern2[MAX_PATH + 8] = {};
-            lstrcpynW(cinPattern2, dimeDir, MAX_PATH);
-            lstrcatW(cinPattern2, L"\\*");
-            WIN32_FIND_DATAW cfd = {};
-            HANDLE hCinFind = FindFirstFileW(cinPattern2, &cfd);
-            if (hCinFind != INVALID_HANDLE_VALUE)
-            {
-                do
-                {
-                    if (cfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-                    // Skip bak files — live .cin files have no dot-suffix after ".cin"
-                    if (wcsstr(cfd.cFileName, L".cin.")) continue;
-                    wchar_t cinFull[MAX_PATH + 16] = {};
-                    lstrcpynW(cinFull, dimeDir, MAX_PATH);
-                    lstrcatW(cinFull, L"\\");
-                    lstrcatW(cinFull, cfd.cFileName);
-                    ScrubPendingFileRenameOperation(cinFull);
-                }
-                while (FindNextFileW(hCinFind, &cfd));
-                FindClose(hCinFind);
-            }
+            ScrubFilesInDir(dimeDir, L"*");
+            ScrubFilesInDir(tablesDir, L"*");
         }
 
+        RemoveDirectoryW(tablesDir);
         RemoveDirectoryW(dimeDir);
     }
 }
@@ -2349,6 +2349,14 @@ UINT __stdcall CleanupDimeDllBakUninstall(MSIHANDLE hInstall)
         lstrcatW(dir, subDirs[i]);
         if (!DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.")) continue;
         MoveFileExW(dir, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        found = true;
+    }
+    wchar_t tables[MAX_PATH + 16] = {};
+    lstrcpynW(tables, root, MAX_PATH);
+    lstrcatW(tables, L"\\Tables");
+    if (DeleteFilesAtRestart(tables, L"*.cin.*", L".cin."))
+    {
+        MoveFileExW(tables, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
         found = true;
     }
     if (DeleteFilesAtRestart(root, L"*.cin.*", L".cin.")) found = true;

@@ -51,6 +51,8 @@ jobs:
     if: needs.check-changes.outputs.should-run == 'true'
     runs-on: windows-latest
     strategy:
+      # Show the result of each configuration, also after a failure.
+      fail-fast: false
       matrix:
         platform: [Win32, x64]
         configuration: [Debug, Release]
@@ -115,6 +117,25 @@ jobs:
           $name = '${{ matrix.platform }}-${{ matrix.configuration }}'
           $dll = 'bin\${{ matrix.platform }}\${{ matrix.configuration }}\DIMETests.dll'
           New-Item -ItemType Directory -Force TestResults | Out-Null
+
+          # Some tests load DIME.dll by its name or make its COM object. They skip without a registered DIME.dll.
+          $dime = Resolve-Path '${{ matrix.configuration }}\${{ matrix.platform }}'
+          $system = if ($arch -eq 'x86') { 'SysWOW64' } else { 'System32' }
+          $register = Start-Process "$env:windir\$system\regsvr32.exe" "/s `"$dime\DIME.dll`"" -Wait -PassThru
+          if ($register.ExitCode) { throw "DIME.dll did not register: $($register.ExitCode)." }
+          $env:PATH = "$dime;$env:PATH"
+
+          # The tests need an empty temporary profile, as in scripts/test_isolated_profile.ps1.
+          $root = Join-Path $env:RUNNER_TEMP "DimeTestProfile-$name"
+          $env:USERPROFILE = $root
+          $env:APPDATA = "$root\AppData\Roaming"
+          $env:LOCALAPPDATA = "$root\AppData\Local"
+          $env:TEMP = $env:TMP = "$root\Temp"
+          New-Item -ItemType Directory -Force "$env:APPDATA\DIME", $env:LOCALAPPDATA, $env:TEMP | Out-Null
+          Copy-Item ..\installer\Array.cin "$env:APPDATA\DIME"
+          # Two tests compare the Big5 copy of this Windows table.
+          Copy-Item "$env:ProgramW6432\Windows NT\TableTextService\TableTextServiceDaYi.txt" "$env:APPDATA\DIME"
+
           vstest.console.exe $dll /Platform:$arch /ListTests > "TestResults\$name-list.log"
           if ($LASTEXITCODE) { throw 'Test discovery failed.' }
           vstest.console.exe $dll /Platform:$arch /ResultsDirectory:TestResults "/Logger:trx;LogFileName=$name.trx"
@@ -143,6 +164,12 @@ jobs:
           rustup default $env:RUST_VERSION
           if ($LASTEXITCODE) { throw 'The Rust toolchain was not selected.' }
           rustc --version
+      # The scripts build with --offline. A new runner has no packages.
+      - name: Get the Rust packages
+        shell: pwsh
+        run: |
+          cargo fetch --locked --manifest-path src/rust/Cargo.toml
+          if ($LASTEXITCODE) { throw 'The Rust packages did not download.' }
       - name: Compare C++ and Rust
         shell: pwsh
         run: |

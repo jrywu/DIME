@@ -382,27 +382,45 @@ namespace
         while (line < end && *line != L' ' && *line != L'\t') ++line;
         while (line < end && (*line == L' ' || *line == L'\t')) ++line;
         if (line < end && *line == L'"') ++line;
-        if (line == end) return false;
-        const WCHAR ch = *line;
-        if ((ch >= 0x3105 && ch <= 0x3129) || ch == L'ˇ' || ch == L'ˊ' || ch == L'ˋ' || ch == L'˙')
-            return true;
-        // ExtA 包含標準字集。CP950 的相容漢字 U+FA0C 和 U+FA0D 位於 CJK 區段之外。
-        if (scope == 1 &&
-            ((ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇'))
-            return true;
-        static const PhoneticBig5 big5;
-        return big5.contains[ch];
+        return line < end && CPhoneticFile::Keeps(*line, scope);
     }
 }
 
-// 字頻包含同一個字的各種讀音。以各讀音在碼表的候選名次倒數估計比例。
-// 智慧選字載入碼表時建立索引。切換模式後也可以在首次查詢時補建。
-double CPhoneticFile::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength)
+bool CPhoneticFile::Keeps(WCHAR ch, int scope)
 {
-    if (!value || !key || !keyLength || !length || length > 2 || !_pReadBuffer) return 1;
-    if (!_ranked) BuildReadingIndex();
-    auto found = _readings.find(std::wstring(value,length));
-    if (found == _readings.end()) return 1;
+    if (scope == 2) return true;
+    if ((ch >= 0x3105 && ch <= 0x3129) || ch == L'ˇ' || ch == L'ˊ' || ch == L'ˋ' || ch == L'˙')
+        return true;
+    // ExtA 包含標準字集。CP950 的相容漢字 U+FA0C 和 U+FA0D 位於 CJK 區段之外。
+    if (scope == 1 &&
+        ((ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇'))
+        return true;
+    static const PhoneticBig5 big5;
+    return big5.contains[ch];
+}
+
+void CReadingShares::Add(const std::wstring& code, PCWSTR value, size_t length)
+{
+    const size_t width = length && IS_HIGH_SURROGATE(*value) ? 2 : 1;
+    if (length != width) return;
+    if (code != _last) { _rank = 0; _last = code; }
+    _items[std::wstring(value,width)].emplace_back(code,1.0 / ++_rank);
+}
+
+void CReadingShares::Finish()
+{
+    for (auto it = _items.begin(); it != _items.end();)
+    {
+        if (it->second.size() == 1) it = _items.erase(it);
+        else ++it;
+    }
+}
+
+double CReadingShares::Share(PCWSTR value, size_t length, PCWSTR key, size_t keyLength) const
+{
+    if (!value || !key || !keyLength || !length || length > 2) return 1;
+    const auto found = _items.find(std::wstring(value,length));
+    if (found == _items.end()) return 1;
     double sum = 0, weight = 0;
     for (const auto& item : found->second)
     {
@@ -413,16 +431,22 @@ double CPhoneticFile::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size
     return weight > 0 ? weight / sum : 1;
 }
 
+// 智慧選字載入碼表時建立索引。切換模式後也可以在首次查詢時補建。
+double CPhoneticFile::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength)
+{
+    if (!_pReadBuffer) return 1;
+    if (!_ranked) BuildReadingIndex();
+    return _readings.Share(value, length, key, keyLength);
+}
+
 void CPhoneticFile::BuildReadingIndex()
 {
     try
     {
-        decltype(_readings) readings;
+        CReadingShares readings;
         auto p = _pReadBuffer;
         const auto end = p + _fileSize / sizeof(WCHAR);
         bool mapping = false;
-        std::wstring last;
-        unsigned rank = 0;
         while (p < end)
         {
             const auto line = p;
@@ -445,16 +469,10 @@ void CPhoneticFile::BuildReadingIndex()
             ++start;
             const size_t width = IS_HIGH_SURROGATE(*start) ? 2 : 1;
             if (size_t(stop-start) <= width || start[width] != L'"') continue;
-            std::wstring code(line+1,split);
-            if (code != last) { rank = 0; last = code; }
-            readings[std::wstring(start,width)].emplace_back(code,1.0 / ++rank);
+            readings.Add(std::wstring(line+1,split),start,width);
         }
-        for (auto it = readings.begin(); it != readings.end();)
-        {
-            if (it->second.size() == 1) it = readings.erase(it);
-            else ++it;
-        }
-        _readings.swap(readings);
+        readings.Finish();
+        _readings = std::move(readings);
         _ranked = true;
     }
     catch (...) { _ranked = false; }
@@ -463,7 +481,7 @@ void CPhoneticFile::BuildReadingIndex()
 BOOL CPhoneticFile::SetupReadBuffer()
 {
     _ranked = false;
-    _readings.clear();
+    _readings.Clear();
     if (!CFile::SetupReadBuffer()) return FALSE;
     if (_scope == 2)
     {
@@ -771,11 +789,15 @@ BOOL CMemoryFile::FilterLine(const WCHAR* lineStart, DWORD_PTR lineLen)
         valEnd = q;
     }
 
-    DWORD_PTR valLen = (DWORD_PTR)(valEnd - valStart);
-    if (_fourCodeArray && valLen)
+    return KeepsRow(key, keyEnd - key, valStart, (DWORD_PTR)(valEnd - valStart), _fourCodeArray);
+}
+
+bool CMemoryFile::KeepsRow(const WCHAR* key, DWORD_PTR length, const WCHAR* valStart, DWORD_PTR valLen, bool fourCodeArray)
+{
+    const WCHAR* keyEnd = key + length;
+    if (fourCodeArray && valLen)
     {
         // 行列的 w+數字和 hg+數字用來輸入符號。
-        const auto length = keyEnd - key;
         if ((length == 2 && towupper(key[0]) == L'W') ||
             (length == 3 && towupper(key[0]) == L'H' && towupper(key[1]) == L'G'))
         {

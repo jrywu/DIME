@@ -42,7 +42,6 @@ void Font::Use(bool emoji)
 #include <memory>
 #include <mutex>
 #include "SmartSelection.h"
-#include "resource.h"
 #include "rust/include/lime_emoji.h"
 #pragma comment(lib, "usp10.lib")
 
@@ -50,7 +49,8 @@ namespace Emoji
 {
 namespace
 {
-// Other programs also count uses. Read them again if the last read is older than this time.
+// Other programs also count uses. Read them again if the last read is older than this time. After an error, open the data
+// again after the same time. An upgrade can replace the installed lime.db at the moment of the first attempt.
 constexpr ULONGLONG RefreshAfter = 60000;
 constexpr size_t RecentLimit = 200;
 constexpr size_t LongestWord = 100;
@@ -172,14 +172,11 @@ private:
 
 LimeEmoji* Open()
 {
-    HMODULE module = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&Open), &module)) return nullptr;
-    HRSRC found = FindResourceW(module, MAKEINTRESOURCEW(IDR_EMOJI_DATA), RT_RCDATA);
-    HGLOBAL loaded = found ? LoadResource(module, found) : nullptr;
-    const auto* data = loaded ? static_cast<const uint8_t*>(LockResource(loaded)) : nullptr;
-    LimeEmoji* session = nullptr;
-    if (!data || lime_emoji_open(data, SizeofResource(module, found), &session).code != LIME_OK) return nullptr;
+    // The installed lime.db always has the rows of this version. The personal one of an earlier version has none.
+    // The session keeps a copy of the rows, so the file does not stay open.
+    const std::wstring path = Smart::installedDatabase();
+    auto* session = path.empty() ? nullptr : static_cast<LimeEmoji*>(Smart::Model(path, std::wstring(), true).openEmoji());
+    if (!session) return nullptr;
     FontCheck font;
     const auto answer = [](void* context, const LimeEmojiRow* row) -> int32_t {
         // An exception must not go through lime-core.
@@ -239,7 +236,7 @@ void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
 // The caller holds the lock of the store.
 void Start(Store& store)
 {
-    if (store.running || store.failed) return;
+    if (store.running || (store.failed && GetTickCount64() - store.read < RefreshAfter)) return;
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Work), &module)) return;
     store.running = TrySubmitThreadpoolCallback(Work, module, nullptr) != FALSE;

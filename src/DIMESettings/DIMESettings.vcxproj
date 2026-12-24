@@ -128,6 +128,7 @@
     <ClCompile Include="..\File.cpp" />
     <ClCompile Include="..\Globals.cpp" />
     <ClCompile Include="..\SetupCompositionProcesseorEngine.cpp" />
+    <ClCompile Include="..\TableDatabase.cpp" />
     <ClCompile Include="..\TableDictionaryEngine.cpp" />
     <ClCompile Include="..\TfInputProcessorProfile.cpp" />
     <ClCompile Include="Backup.cpp" />

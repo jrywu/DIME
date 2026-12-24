@@ -65,6 +65,9 @@
     <ClCompile Include="..\Globals.cpp">
       <Filter>Source Files\DIME</Filter>
     </ClCompile>
+    <ClCompile Include="..\TableDatabase.cpp">
+      <Filter>Source Files\DIME</Filter>
+    </ClCompile>
     <ClCompile Include="..\TableDictionaryEngine.cpp">
       <Filter>Source Files\DIME</Filter>
     </ClCompile>

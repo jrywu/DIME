@@ -11,6 +11,7 @@
     %ProgramFiles%\DIME\x86\DIME.dll     x86 WOW64 (always; registered via SysWOW64\regsvr32)
     %ProgramFiles%\DIME\DIMESettings.exe
     %ProgramFiles%\DIME\*.cin
+    %ProgramFiles%\DIME\Tables\Array*.cin
 
   ProgramFiles64Folder is never subject to WOW64 FS redirection in a 64-bit MSI.
 -->
@@ -621,30 +622,36 @@
         <Component Id="CmpCin_TCFreq" Guid="*">
           <File Source="$(var.InstallerSourceDir)\TCFreq.cin" KeyPath="yes" />
         </Component>
-        <Component Id="CmpCin_ArrayPhrase" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-Phrase.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_ArrayExtB" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-Ext-B.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_ArrayExtCD" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-Ext-CD.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_ArrayExtEF" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-Ext-EF.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_Array" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_Array40" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array40.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_ArrayShortcode" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-shortcode.cin" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpCin_ArraySpecial" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Array-special.cin" KeyPath="yes" />
-        </Component>
+        <!-- The tables of 行列.  DIME reads them only if it cannot read lime.db.
+             They have their own folder: DIME 1.3 copies a newer file from the main
+             folder over the file of the user, and a program can still use the old
+             DIME.dll after an upgrade. -->
+        <Directory Id="DirDIMETables" Name="Tables">
+          <Component Id="CmpCin_ArrayPhrase" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-Phrase.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_ArrayExtB" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-Ext-B.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_ArrayExtCD" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-Ext-CD.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_ArrayExtEF" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-Ext-EF.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_Array" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_Array40" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array40.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_ArrayShortcode" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-shortcode.cin" KeyPath="yes" />
+          </Component>
+          <Component Id="CmpCin_ArraySpecial" Guid="*">
+            <File Source="$(var.InstallerSourceDir)\Array-special.cin" KeyPath="yes" />
+          </Component>
+        </Directory>
 
         <!-- Start Menu shortcuts -->
         <Component Id="CmpShortcuts" Guid="{4E6F8B0C-2D4E-6F8A-0B1C-5D7F9B1C3E5F}">

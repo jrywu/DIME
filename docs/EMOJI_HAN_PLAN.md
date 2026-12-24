@@ -45,8 +45,8 @@ Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). DIME 2.0 does not
 
 ### Parts
 
-1. **lime-core:** `lime_model_emoji_use` and `lime_model_emoji_recent` in `model.h`. `LIME_CORE_EMOJI_FILTERS.md` section 2.3 has their design, but 0.6.1 does not have them. This needs a new version of lime-core. The commit stays local, on a branch of the submodule.
-2. **Data:** `emoji.bin` is a resource of `DIME.dll` (281 KB).
+1. **lime-core:** `lime_model_emoji_use`, `lime_model_emoji_recent`, and `lime_model_emoji_open` in `model.h`. The branch `jrywu/emoji-in-lime-db` has them. It starts from `jrywu/one-engine-next`, so it has the version after 0.7.0.
+2. **Data:** the table `emoji_data` of `lime.db`. `scripts/add_input_tables.py` writes its rows. The owner has the rule: one engine, one `lime.db`.
 3. **Session:** one for each process. A thread of the thread pool opens it at the first code after the setting is on. Until it is ready, the list has no emoji. The keys never wait.
 4. **Candidate list:** a mark on each emoji. The windows measure and draw an emoji with its own font. A long text is never cut inside a character.
 5. **Setting:** config file, settings page, command line.
@@ -66,4 +66,4 @@ DIME uses the proposal until there is an answer.
 | 2 | The place of the emoji. A 注音 syllable can have more than 50 characters, so the emoji are then on the last page. | After all words. The other way: the last place of the first page, but then one word moves to the next page. |
 | 3 | Does the association list (聯想字詞) also show emoji? | No. It appears after each character, and DIME picks from it with Shift. |
 | 4 | Is the switch for each input method, or one for all? | For each input method, as all other options |
-| 5 | Is a new version of lime-core with the two functions acceptable? | Yes, they add functions and change nothing |
+| 5 | Is a new version of lime-core with the three functions acceptable? | Yes, they add functions and change nothing |

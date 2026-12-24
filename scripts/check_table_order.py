@@ -23,18 +23,19 @@ LIBRARIES = ('user32 gdi32 advapi32 shell32 ole32 oleaut32 uuid comdlg32 comctl3
              'synchronization')
 
 
-def build(folder):
+def build(folder, root=ROOT, client='table_order'):
+    """Build a client of src/tests/RustParity. The root can be the folder of another version of DIME."""
     folder.mkdir(parents=True, exist_ok=True)
     folder = folder.resolve()
-    names = [node.get('Include') for node in tree.parse(ROOT / 'src/tests/DIMETests.vcxproj').iter() if node.tag.endswith('ClCompile')]
-    sources = [ROOT / 'src' / name[2:].lstrip('\\') for name in names if name and name.startswith('..\\')]
-    sources.append(ROOT / 'src/tests/RustParity/table_order.cpp')
+    names = [node.get('Include') for node in tree.parse(root / 'src/tests/DIMETests.vcxproj').iter() if node.tag.endswith('ClCompile')]
+    sources = [root / 'src' / name[2:].lstrip('\\') for name in names if name and name.startswith('..\\')]
+    sources.append(ROOT / f'src/tests/RustParity/{client}.cpp')
     subprocess.run(['rustc', '--edition', '2024', '--crate-name', 'lime_core', '--crate-type', 'staticlib', '--target',
                     'x86_64-pc-windows-msvc', '-C', 'opt-level=3', '-C', 'target-feature=+crt-static',
-                    str(ROOT / 'src/rust/src/lib.rs'), '-o', str(folder / 'lime_core.lib')], check=True)
+                    str(root / 'src/rust/src/lib.rs'), '-o', str(folder / 'lime_core.lib')], check=True)
     options = ['/nologo /O2 /MT /MP4 /std:c++17 /EHsc /utf-8 /W3 /DUNICODE /D_UNICODE /DNDEBUG /DDIME_UNIT_TESTING /DLIME_UNIT_TESTING',
-               '/DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION /DDIME_TWO_CODE', f'/I"{ROOT / "src"}"',
-               *(f'"{source}"' for source in sources), f'/Fo"{folder}\\\\"', f'/Fe"{folder}\\table_order.exe"', '/link /SUBSYSTEM:CONSOLE',
+               '/DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION /DDIME_TWO_CODE', f'/I"{root / "src"}"',
+               *(f'"{source}"' for source in sources), f'/Fo"{folder}\\\\"', f'/Fe"{folder}\\{client}.exe"', '/link /SUBSYSTEM:CONSOLE',
                f'"{folder}\\lime_core.lib"', ' '.join(f'{name}.lib' for name in LIBRARIES.split())]
     (folder / 'build.rsp').write_text('\n'.join(options), 'utf-8-sig')
     finder = Path(os.environ['ProgramFiles(x86)']) / 'Microsoft Visual Studio/Installer/vswhere.exe'

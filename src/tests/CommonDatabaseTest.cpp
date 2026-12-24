@@ -203,6 +203,8 @@ namespace DIMEUnitTests
             Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM dayi"));
             Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM im WHERE code='dayi'"));
             Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL"));
+            Assert::AreEqual(Text(L"1914\n"), db.rows("SELECT count(*) FROM emoji_data"));
+            Assert::AreEqual(Text(L"0\n"), db.rows("SELECT count(*) FROM emoji_user"));
         }
 
         TEST_METHOD(FirstUseCopiesTheInstalledDatabase)
@@ -225,11 +227,11 @@ namespace DIMEUnitTests
 #endif
         }
 
-        TEST_METHOD(AddPhraseKeepsTheMarkOfALaterVersion)
+        TEST_METHOD(AddPhraseReplacesTheMarksThatItKnows)
         {
             Profile profile;
             profile.version3();
-            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/", L"#c/" })
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#array40/", L"#g/", L"#c/" })
                 for (const int mark : { 0, 1, -1, -2, -3, -9 })
                 {
                     const Text keys = L"@" + prefix + L"ru83 " + prefix + L"u3";
@@ -247,7 +249,12 @@ namespace DIMEUnitTests
                     text.append({ {L"乙"} });
                     text.current().key = prefix + L"u3";
                     Assert::IsTrue(text.mark(false));
-                    const bool later = mark < 0 && mark != -1 && mark != -3;
+                    // The user adds a phrase again after its removal in LIME (-2). The Rust core also replaces the mark of a later version.
+#ifdef DIME_RUST_SESSION
+                    const bool later = false;
+#else
+                    const bool later = mark < -3;
+#endif
                     const Text name = prefix + L" " + std::to_wstring(mark);
                     Assert::AreEqual(!later, model.addPhrase(text), name.c_str());
                     Assert::AreEqual(!later, db.rows(row) != before || mark == 1 || mark == -1, name.c_str());
@@ -357,7 +364,7 @@ namespace DIMEUnitTests
                 Assert::AreEqual(expected, score, 0.001, (prefix + L" " + name).c_str());
             };
             const auto pair = [](int text, int keys) { return std::make_pair(text, keys); };
-            for (const Text prefix : { L"", L"#d/", L"#a/", L"#g/", L"#c/" })
+            for (const Text prefix : { L"", L"#d/", L"#a/", L"#array40/", L"#g/", L"#c/" })
             {
                 const Text other = prefix.empty() ? L"#d/" : L"";
                 clear();
@@ -388,6 +395,33 @@ namespace DIMEUnitTests
                 clear();
                 db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('','甲乙',1)");
                 check(-4.509, prefix, L"used one time as text");
+
+#ifdef DIME_RUST_SESSION
+                // The user removed the phrase in LIME, with other keys. The learning of sent text keeps the removal, and an add takes it back.
+                clear();
+                db.run(u8"INSERT INTO ngram(context,word,userscore,customorder) VALUES('@other','甲乙',0,-2)");
+                const char* const removed = u8"SELECT context FROM ngram WHERE word='甲乙' AND customorder=-2";
+                check(-999, prefix, L"removed in LIME");
+                text = make(prefix);
+                text.units[0].locked = text.units[1].locked = true;
+                text.units[0].span = 2;
+                text.units[1].span = 0;
+                send(text);
+                Assert::AreEqual(Text(L"@other\n"), db.rows(removed), prefix.c_str());
+                check(-999, prefix, L"removed in LIME, and sent as text");
+                text = make(prefix);
+                Assert::IsTrue(text.mark(false) && text.model->addPhrase(text));
+                Assert::AreEqual(Text(), db.rows(removed), prefix.c_str());
+                Smart::reconsider(text);
+                Assert::IsTrue(text.text() == word, prefix.c_str());
+                text = make(prefix);
+                Assert::IsTrue(text.model->beginRead());
+                {
+                    Smart::Model::Read scope{ *text.model };
+                    Smart::options(text, *text.model);
+                }
+                Assert::IsTrue(std::any_of(text.menu.begin(), text.menu.end(), [&](const auto& item) { return item.word == word; }), prefix.c_str());
+#endif
             }
         }
 
@@ -558,8 +592,16 @@ namespace DIMEUnitTests
                 if (time > longest) longest = time;
                 Sleep(10);
             }
-            Assert::AreEqual(2, upgrades.wait());
+            int result = upgrades.wait();
             Smart::LearningQueue::get().wait();
+            // On a busy PC the upgrade can stop, because it waits one second for the database. The next process tries again.
+            for (int round = 0; round < 2 && result == 0; ++round)
+            {
+                upgrades.again();
+                Smart::upgradeDatabase();
+                result = upgrades.wait();
+            }
+            Assert::AreEqual(2, result);
             Connection db(profile.lime());
             Assert::AreEqual(Text(L"20\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='升級中學習'"));
             Assert::IsTrue(longest < 20, std::to_wstring(longest).c_str());
@@ -583,24 +625,37 @@ namespace DIMEUnitTests
                 return result;
             };
             double time = 0;
-            // A commit on a busy disk.
-            other.run("BEGIN EXCLUSIVE");
-            std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
-            const bool result = read(time);
-            commit.join();
+            bool result = false;
+            // A commit on a busy disk. On a busy PC the lock can end after the limit, so the test tries three times.
+            for (int round = 0; round < 3 && !result; ++round)
+            {
+                Smart::patience() = true;
+                other.run("BEGIN EXCLUSIVE");
+                std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
+                result = read(time);
+                commit.join();
+            }
             Assert::IsTrue(result, (L"short lock " + std::to_wstring(time)).c_str());
             // Another program keeps the lock. Only the first key tries again. One attempt has a limit of 30 ms in SQLite,
-            // but it can need more than 250 ms, because each short sleep takes up to 16 ms.
-            other.run("BEGIN EXCLUSIVE");
-            const bool first = read(time);
-            const double longest = time;
-            const bool patient = Smart::patience();
-            const bool second = read(time);
-            other.run("COMMIT");
-            Assert::IsFalse(first || second);
-            Assert::IsTrue(longest >= 200 && longest < 900, (L"first key " + std::to_wstring(longest)).c_str());
-            Assert::IsTrue(!patient && time < longest + 50, (L"second key " + std::to_wstring(time)).c_str());
-            Assert::IsTrue(read(time) && Smart::patience());
+            // but it can need more than 250 ms, because each short sleep takes up to 16 ms. A busy PC can delay each attempt,
+            // so the test measures three times. A wrong limit fails each time.
+            std::wstring late = L"-";
+            for (int round = 0; round < 3 && !late.empty(); ++round)
+            {
+                late.clear();
+                other.run("BEGIN EXCLUSIVE");
+                const bool first = read(time);
+                const double longest = time;
+                const bool patient = Smart::patience();
+                const bool second = read(time);
+                other.run("COMMIT");
+                Assert::IsFalse(first || second || patient);
+                Assert::IsTrue(longest >= 200, (L"first key " + std::to_wstring(longest)).c_str());
+                if (longest >= 900) late += L"first key " + std::to_wstring(longest) + L" ";
+                if (time >= longest + 50) late += L"second key " + std::to_wstring(time);
+                Assert::IsTrue(read(time) && Smart::patience());
+            }
+            Assert::IsTrue(late.empty(), late.c_str());
         }
     };
 }

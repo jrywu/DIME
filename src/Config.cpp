@@ -630,6 +630,10 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 // then apply mode-specific overrides via SetIMEModeDefaults().
 // Used by the CLI --reset command so that global settings like FontSize are
 // also restored even when a config file already exists on disk.
+// LoadConfig() uses it too. Each input method has its own settings file, but all
+// of them use the same static members. Without this reset, a line that is missing
+// from the file keeps the value of the previous input method.
+// _appPermissionSet stays: it is for the folder of all settings files.
 //
 //----------------------------------------------------------------------------
 void CConfig::ResetAllDefaults(IME_MODE imeMode)
@@ -695,6 +699,8 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	// Reverse conversion (clear to empty)
 	_reverseConverstionCLSID    = CLSID_NULL;
 	_reverseConversionGUIDProfile = CLSID_NULL;
+	// Do not free the text here. Another thread can read it, and the parser also replaces the pointer only.
+	_reverseConversionDescription = nullptr;
 	// Apply mode-specific overrides on top of global defaults
 	SetIMEModeDefaults(imeMode);
 }
@@ -713,6 +719,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	PACL pOldDACL = NULL, pNewDACL = NULL;
 	PSECURITY_DESCRIPTOR pSD = NULL;
 	BOOL bRET = FALSE;
+	BOOL read = FALSE;	// the settings in memory are from the file
 
 	if (PathFileExists(_pwszINIFileName))
 	{
@@ -728,9 +735,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 		{
 			bRET = TRUE;
 
-			// Set IME-specific defaults before parsing
-			// Valid config values will override defaults; corrupted values are skipped keeping defaults
-			SetIMEModeDefaults(imeMode);
+			// Set all defaults of this input method before parsing
+			// Valid config values will override defaults; missing or corrupted values keep the defaults
+			ResetAllDefaults(imeMode);
+			// The settings in memory are no longer from a file. If this file cannot be opened, the next call reads its file again.
+			_configIMEMode = IME_MODE::IME_MODE_NONE;
 
 			CFile* iniDictionaryFile;
 			iniDictionaryFile = new (std::nothrow) CFile();
@@ -767,6 +776,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 							: IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM;
 					}
 				}
+				read = iniDictionaryFile->LoadedText() != nullptr;
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed
 				delete iniDictionaryFile;
 				SetDefaultTextFont();
@@ -776,10 +786,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
 			// Here, the read right is granted once to "ALL APPLICATION PACKAGES" when loaded in desktop mode, so as all metro apps can at least read the user settings in config.ini.
+			// WriteConfig below writes the settings in memory. Without a successful read, these are the defaults and would replace the settings of the user.
 #ifdef DIMESettings
-			if (!_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #else
-			if (!CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && !CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #endif
 			{
 				EXPLICIT_ACCESS ea;
@@ -814,8 +825,10 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	}
 	else
 	{
-		// Config file doesn't exist - set IME-specific defaults
-		SetIMEModeDefaults(imeMode);
+		// Config file doesn't exist - set all defaults of this input method, because WriteConfig saves them below
+		ResetAllDefaults(imeMode);
+		// The settings in memory are no longer from the file of the previous input method. Read that file again at the next change.
+		_configIMEMode = IME_MODE::IME_MODE_NONE;
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
 		// so the combo shows the correct selection when settings first open.
 		_colorMode = Global::isWindows1809OrLater

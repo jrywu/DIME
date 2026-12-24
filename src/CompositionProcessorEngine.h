@@ -52,6 +52,10 @@ namespace DIMEUnitTests { class TableDictionaryEngineTest; }
 namespace DIMEIntegratedTests { class TSFCoreLogicIntegrationTest; class DayiTwoCodeTest; }
 #endif
 
+// 將安裝的碼表複製到使用者資料夾。舊副本不是 DIME 隨附的碼表時，先另存，避免遺失使用者自行修改的檔案。
+// 無法另存或沒有寫入權限時，保留使用者的檔案並傳回 false。
+bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy);
+
 class CCompositionProcessorEngine
 {
 #ifdef DIME_UNIT_TESTING
@@ -124,8 +128,8 @@ public:
     WCHAR GetVirtualKey(DWORD_PTR dwIndex);
     double PhoneticReadingShare(const CCandidateListItem& item) const
     {
-        auto file = GetDictionaryFile();
-        return file ? file->ReadingShare(item._ItemString.Get(),item._ItemString.GetLength(),
+        auto table = _pTableDictionaryEngine[(UINT)Global::imeMode];
+        return table ? table->ReadingShare(item._ItemString.Get(),item._ItemString.GetLength(),
             item._FindKeyCode.Get(),item._FindKeyCode.GetLength()) : 1;
     }
 
@@ -206,7 +210,6 @@ private:
 
     bool _dayiTableChecked = false; // 使用 Dayi.cin 時，每次啟用只檢查一次 lime.db 的大易碼表。
     PhoneticPunctuation* _punctuation = nullptr;
-    int _phoneticScope = -1;
     __int64 _phoneModified = -1;
     bool _useImportedPhone = false;
     CFile* _pTableDictionaryFile[IM_SLOTS];
@@ -244,7 +247,11 @@ private:
 
     CTableDictionaryEngine* _pBig5TableDictionaryEngine[IM_SLOTS];
 
-    CFile* GetDictionaryFile() const;
+    // 開啟一個隨附的碼表。使用者在個人資料夾中有自己的檔案時，只使用該檔案。回傳 false 表示沒有可用的碼表。
+    // 重新載入使用者改過的檔案時，updated 設為 true。
+    bool SetupTable(CFile*& file, CTableDictionaryEngine*& engine, LPCWSTR table, LPCWSTR name, IME_MODE imeMode, LCID locale, bool* updated = nullptr);
+    CTableDictionaryEngine* CreateSuppliedEngine(CFile*& file, SuppliedTable source, LCID locale);
+    std::shared_ptr<CTableDatabase> _tables;
     void SetupBig5Engine(IME_MODE imeMode, LCID locale);
 
     BOOL _isKeystrokeSort;

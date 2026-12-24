@@ -273,6 +273,7 @@ Ensure all required dictionary files are placed in the `installer/` directory:
 
 ```
 installer/
+├── lime.db                # 初始詞庫，倉頡、行列、注音的碼表
 ├── Array.cin              # 行列 30 主碼表
 ├── Array40.cin            # 行列 40 主碼表
 ├── Array-Ext-B.cin        # 行列 CJK Ext-B
@@ -282,9 +283,14 @@ installer/
 ├── Array-shortcode.cin    # 行列簡碼
 ├── Array-special.cin      # 行列特別碼
 ├── bpmf-ext.cin           # 注音碼表
+├── bpmf-punctuations.cin  # 注音標點碼表
 ├── TCFreq.cin             # 常用字頻率表
 └── TCSC.cin               # 繁簡轉換表（只供沒有 lime-core 的組建使用，不隨 DIME 安裝）
 ```
+
+行列和注音的 `.cin` 檔案是備用碼表。`lime.db` 有相同的內容。更改這些檔案後，請執行 `python scripts/add_input_tables.py` 更新 `lime.db`。詳見 [LIME_DB_SEED.md](LIME_DB_SEED.md)。
+
+The `.cin` files of 行列 and 注音 are the fallback tables. `lime.db` has the same content. After a change of these files, run `python scripts/add_input_tables.py` to update `lime.db`. See [LIME_DB_SEED.md](LIME_DB_SEED.md).
 
 請保留 `installer/` 中隨附碼表的 UTF-16LE 編碼與位元組順序記號（BOM）。
 

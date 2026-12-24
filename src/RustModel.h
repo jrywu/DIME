@@ -23,19 +23,13 @@ class Model
         ~Rows() { lime_model_free_rows(owner); }
     };
 
-    // 較新的版本為這個詞加上了標記，例如停用。無法讀取時也回傳 true。
-    // 一個 Pair 可以放入全部字碼和整個詞。method 必須符合第一個字碼的字首，核心才會使用原來的字碼。
-    bool reserved(const Text& reading, const Text& word)
+    // 使用者重新加入在 LIME 移除的詞時，lime_model_add 會取消所有字碼的移除標記。
+    bool reserved(const Text&, const Text&) { return false; }
+
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, LimeStore::TableVisit visit, void* context)
     {
-        using LimeStore::PhraseMethod;
-        using LimeStore::PhraseState;
-        const Text keys = reading.substr(1), prefix = keys.substr(0,3);
-        const auto method = prefix == L"#d/" ? PhraseMethod::Dayi : prefix == L"#a/" ? PhraseMethod::Array :
-            prefix == L"#e/" ? PhraseMethod::DayiTwoKey : prefix == L"#g/" ? PhraseMethod::Other :
-            prefix == L"#c/" ? PhraseMethod::Cangjie : PhraseMethod::Phonetic;
-        const LimeStore::Pair unit{view(keys), view(word)};
-        const auto state = lime_model_phrase_state(store, method, &unit, 1);
-        return state != PhraseState::None && state != PhraseState::Added;
+        const LimeStore::TableSource source{view(table), LimeStore::TableOrder::Table, 1};
+        return static_cast<int>(lime_model_table_rows(store, &source, 1, search, view(text), visit, context));
     }
 
     bool storePhrase(const Text& reading, const Text& word, int expected)
@@ -159,6 +153,31 @@ public:
         return lime_model_cj_rows(store, search, view(text), call, &state) != 0 && !state.failed;
     }
 
+    // 隨附的行列和注音碼表。1 可以使用，0 沒有完整的碼表，-1 無法讀取。
+    int tableState(const Text& table) { return tableRows(table, LimeStore::TableSearch::Exact, {}, nullptr, nullptr); }
+    // 依碼表原有的順序列出對應。回傳值不是 1 時，不得使用已列出的對應。
+    template<class Visit>
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit)
+    {
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        auto call = [](void* context, const LimeStore::TableRow* row) -> int {
+            auto& state = *static_cast<State*>(context);
+            try { state.visit(*row); }
+            catch (...) { state.failed = true; }
+            return !state.failed;
+        };
+        const int result = tableRows(table, search, text, call, &state);
+        return state.failed ? -1 : result;
+    }
+    // 碼表的說明欄位，例如字根名稱。
+    bool tableInfo(const Text& table, const Text& title, Text& value)
+    {
+        value.clear();
+        return lime_model_table_info(store, view(table), view(title), [](void* context, LimeStore::Text text) {
+            try { static_cast<Text*>(context)->assign(text.data, text.size); } catch (...) {}
+        }, &value) == 1;
+    }
+
     // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。
     template<class Visit>
     bool dayiTwoKeys(unsigned rule, const Text& code, Visit visit)
@@ -167,6 +186,8 @@ public:
             [](void* context, LimeStore::Text word) { (*static_cast<Visit*>(context))(word); }, &visit) != 0;
     }
 
+    // A LimeEmoji* with the rows of the table emoji_data, or null. It does not need the model later. Close it with lime_emoji_close.
+    void* openEmoji() { return lime_model_emoji_open(store); }
     // The table emoji_user. The result is false for a database without this table.
     bool countEmoji(const Text& emoji, long long seconds) { return lime_model_emoji_use(store, view(emoji), seconds) != 0; }
     // The last used emoji come first.

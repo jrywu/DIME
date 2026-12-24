@@ -24,10 +24,6 @@
   <ItemGroup>
     <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
-  <!-- The data of the emoji search. LoadResource gives it without a copy. -->
-  <ItemGroup Condition="'$(DimeRustSession)'=='true'">
-    <ResourceCompile Include="$(MSBuildThisFileDirectory)Emoji.rc" />
-  </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>DIME_RUST_STORE;$(RustSelectionDefine)$(RustTestDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>

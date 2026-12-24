@@ -1,7 +1,0 @@
-﻿// The data of the emoji search. Only the build with lime-core contains it, see RustStore.props.
-#pragma code_page(65001)
-#include <windows.h>
-#include "resource.h"
-
-LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
-IDR_EMOJI_DATA RCDATA "rust\\src\\emoji\\emoji.bin"

@@ -26,7 +26,6 @@
 #define IDI_DOUBLE_SINGLE_BYTE_OFF      25
 #define IDI_CANGJIE                     26
 #define IDS_CANGJIE_DESCRIPTION         27
-#define IDR_EMOJI_DATA                  28
 
 #define IDB_DIME_DAYI_SETTINGS			1000
 #define IDB_DIME_ARRAY_SETTINGS			1001

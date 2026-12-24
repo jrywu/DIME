@@ -282,11 +282,20 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin',
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin'
+    )) {
+        Assert-FileExists "$base\$cin" $ctx
+    }
+    # The tables of 行列 are in their own folder. DIME 1.3 can still run after an upgrade, and it copies a newer file from
+    # the main folder over the file of the user.
+    # An older version has them in the main folder.
+    $tables = if (Test-Path "$base\Tables") { "$base\Tables" } else { $base }
+    foreach ($cin in @(
         'Array-Phrase.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin',
         'Array.cin', 'Array40.cin', 'Array-shortcode.cin', 'Array-special.cin'
     )) {
-        Assert-FileExists "$base\$cin" $ctx
+        Assert-FileExists "$tables\$cin" $ctx
+        if ($tables -ne $base) { Assert-FileAbsent "$base\$cin" $ctx }
     }
 
     # The 繁簡 table is a part of DIME.dll. An upgrade removes the file of an earlier version.
@@ -1245,7 +1254,7 @@ function Invoke-ScenarioG($installers) {
     } else {
         "$env:ProgramFiles\DIME\amd64\DIME.dll"
     }
-    $cinPath = "$env:ProgramFiles\DIME\Array.cin"
+    $cinPath = "$env:ProgramFiles\DIME\bpmf-ext.cin"
 
     # G1 — DLL locked with permissive sharing (FILE_SHARE_READ|WRITE|DELETE — OS loader flags)
     # Lock is held in a child process so RM kills the child (not the test runner) if needed.
@@ -1285,7 +1294,7 @@ function Invoke-ScenarioG($installers) {
     Assert-InstalledClean $OldVersion 'G2-OldInstalled'
 
     if (-not (Test-Path $cinPath)) {
-        Write-Skip 'G2' "Array.cin not found at expected path; skipping locked-CIN test"
+        Write-Skip 'G2' "bpmf-ext.cin not found at expected path; skipping locked-CIN test"
     } else {
         $g2Proc = Start-ExclusiveLockChild $cinPath 'Open' 'ReadWriteDelete'
         if ($null -eq $g2Proc) {
@@ -1353,7 +1362,7 @@ function Invoke-ScenarioG($installers) {
             }
         }
     } else {
-        Write-Skip 'G3' 'Array.cin not found; skipping restrictive-lock canary'
+        Write-Skip 'G3' 'bpmf-ext.cin not found; skipping restrictive-lock canary'
     }
     Remove-AllDimeInstalls
 }

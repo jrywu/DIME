@@ -5,6 +5,7 @@
 #include "CppUnitTest.h"
 #include "Config.h"
 #include "Globals.h"
+#include <memory>
 #include <thread>
 #include <vector>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <sstream>
 #include <sys/stat.h>
 #include <shlwapi.h>
+#include <aclapi.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -232,6 +234,288 @@ namespace DIMEUnitTests
                 CConfig::ResetAllDefaults(mode);
                 Assert::AreEqual(length, CConfig::SmartBufferLimit(), L"The reset button");
             }
+        }
+
+        // Write a settings file with only these lines, as an old version or a user can leave it.
+        static void WriteShortFile(IME_MODE mode, const wchar_t* lines)
+        {
+            FILE* file = nullptr;
+            _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"w, ccs=UTF-16LE");
+            Assert::IsNotNull(file);
+            fwprintf_s(file, L"[Config]\n%s", lines);
+            fclose(file);
+        }
+
+        // Read the lines of the settings file. DIME shares the lines that this function skips: the permission is
+        // for the folder of all settings files, and the other two are flags for the running program.
+        static std::vector<std::wstring> SettingLines(IME_MODE mode)
+        {
+            std::vector<std::wstring> lines;
+            FILE* file = nullptr;
+            _wfopen_s(&file, GetConfigFilePath(mode).c_str(), L"r, ccs=UTF-16LE");
+            Assert::IsNotNull(file, L"The settings file");
+            wchar_t line[512];
+            while (fgetws(line, _countof(line), file))
+                if (!wcsstr(line, L"AppPermissionSet") && !wcsstr(line, L"LoadTableMode") && !wcsstr(line, L"ReloadReverseConversion"))
+                    lines.emplace_back(line, wcscspn(line, L"\r\n"));
+            fclose(file);
+            return lines;
+        }
+
+        // 繁簡 is on in 行列. The next input method must not take this value.
+        TEST_METHOD(HanConvert_DoesNotGoToTheNextInputMethod)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            const auto useArray = [array] {
+                WriteShortFile(array, L"DoHanConvert = 1\n");
+                CConfig::LoadConfig(array);
+                Assert::IsTrue(CConfig::GetDoHanConvert() != FALSE, L"行列 has 繁簡 on");
+            };
+            std::wstring wrong;
+
+            useArray();
+            WriteShortFile(IME_MODE::IME_MODE_PHONETIC, L"DoBeep = 0\n");
+            CConfig::LoadConfig(IME_MODE::IME_MODE_PHONETIC);
+            if (CConfig::GetDoHanConvert()) wrong += L"[注音, file without the line] ";
+
+            // Each user has this case after the upgrade to 2.0.
+            useArray();
+            DeleteConfigFile(IME_MODE::IME_MODE_CANGJIE);
+            CConfig::LoadConfig(IME_MODE::IME_MODE_CANGJIE);
+            if (CConfig::GetDoHanConvert()) wrong += L"[倉頡, no file] ";
+            for (const auto& line : SettingLines(IME_MODE::IME_MODE_CANGJIE))
+                if (line == L"DoHanConvert = 1") wrong += L"[倉頡, the new file] ";
+
+            // The value of 行列 stays.
+            CConfig::LoadConfig(array);
+            if (!CConfig::GetDoHanConvert()) wrong += L"[行列 lost its value] ";
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // Give each setting of one input method another value. Then load each other input method.
+        TEST_METHOD(Settings_DoNotGoToTheNextInputMethod)
+        {
+            const IME_MODE modes[] = { IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC,
+                IME_MODE::IME_MODE_CANGJIE, IME_MODE::IME_MODE_GENERIC };
+            std::vector<std::wstring> defaults[5];
+            for (int i = 0; i < 5; ++i)
+            {
+                CConfig::SetIMEMode(modes[i]);
+                CConfig::ResetAllDefaults(modes[i]);
+                CConfig::_reverseConversionDescription = nullptr;
+                CConfig::WriteConfig(modes[i], FALSE);
+                defaults[i] = SettingLines(modes[i]);
+            }
+
+            const auto change = [](IME_MODE mode) {
+                CConfig::SetIMEMode(mode);
+                CConfig::ResetAllDefaults(mode);
+                for (BOOL* value : { &CConfig::_autoCompose, &CConfig::_spaceAsPageDown, &CConfig::_spaceAsFirstCandSelkey,
+                    &CConfig::_arrowKeySWPages, &CConfig::_clearOnBeep, &CConfig::_doBeep, &CConfig::_doBeepNotify,
+                    &CConfig::_doBeepOnCandi, &CConfig::_activatedKeyboardMode, &CConfig::_horizontalCandidate,
+                    &CConfig::_makePhrase, &CConfig::_phoneticPunctuation, &CConfig::_showNotifyDesktop, &CConfig::_doHanConvert,
+                    &CConfig::_fontItalic, &CConfig::_customTablePriority, &CConfig::_dayiArticleMode, &CConfig::_dayiTwoCode,
+                    &CConfig::_dayiTwoCodeLiveList, &CConfig::_arrayAutoCommit, &CConfig::_arrayForceSP, &CConfig::_arrayNotifySP,
+                    &CConfig::_arraySingleQuoteCustomPhrase, &CConfig::_fullCodeAutoCommit })
+                    *value = !*value;
+                CConfig::_preselectCandidate = 2;
+                CConfig::_smartBufferMode = 3;
+                CConfig::_maxCodes = 7;
+                CConfig::_imeShiftMode = static_cast<IME_SHIFT_MODE>(1);
+                CConfig::_doubleSingleByteMode = DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_DOUBLE;
+                CConfig::_shiftEnglishDigitMode = static_cast<IME_SHIFT_ENGLISH_DIGIT_MODE>(
+                    (int)CConfig::_shiftEnglishDigitMode ? 0 : 1);
+                CConfig::_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::ALWAYS_SHIFTED;
+                CConfig::_arrayScope = ARRAY_SCOPE::ARRAY30_BIG5;
+                CConfig::_numericPad = static_cast<NUMERIC_PAD>(1);
+                CConfig::_phoneticKeyboardLayout = static_cast<PHONETIC_KEYBOARD_LAYOUT>(1);
+                CConfig::_charsetScope = 1;
+                CConfig::_fontSize = 20;
+                CConfig::_fontWeight = FW_BOLD;
+                CConfig::SetFontFaceName(const_cast<WCHAR*>(L"標楷體"));
+                CConfig::_colorMode = IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM;
+                for (COLORREF* color : { &CConfig::_itemColor, &CConfig::_phraseColor, &CConfig::_numberColor, &CConfig::_itemBGColor,
+                    &CConfig::_selectedColor, &CConfig::_selectedBGColor, &CConfig::_lightItemColor, &CConfig::_lightPhraseColor,
+                    &CConfig::_lightNumberColor, &CConfig::_lightItemBGColor, &CConfig::_lightSelectedColor,
+                    &CConfig::_lightSelectedBGColor, &CConfig::_darkItemColor, &CConfig::_darkPhraseColor, &CConfig::_darkNumberColor,
+                    &CConfig::_darkItemBGColor, &CConfig::_darkSelectedColor, &CConfig::_darkSelectedBGColor })
+                    *color = 0x123456;
+                CConfig::_reverseConverstionCLSID = Global::DIMECLSID;
+                CConfig::_reverseConversionGUIDProfile = Global::DIMEPhoneticGuidProfile;
+                CConfig::_reverseConversionDescription = _wcsdup(L"reverse");
+                CConfig::WriteConfig(mode, FALSE);
+                CConfig::LoadConfig(mode);
+            };
+
+            std::wstring wrong;
+            for (int next = 0; next < 5; ++next)
+                for (int before = 0; before < 5; ++before)
+                    for (bool file : { true, false })
+                    {
+                        if (before == next) continue;
+                        change(modes[before]);
+                        if (file) WriteShortFile(modes[next], L"NoSetting = 0\n");
+                        else DeleteConfigFile(modes[next]);
+                        CConfig::LoadConfig(modes[next]);
+                        if (file) CConfig::WriteConfig(modes[next], FALSE);
+                        const auto lines = SettingLines(modes[next]);
+                        Assert::AreEqual(defaults[next].size(), lines.size());
+                        for (size_t i = 0; i < lines.size(); ++i)
+                            if (lines[i] != defaults[next][i] && wrong.find(lines[i]) == std::wstring::npos)
+                                wrong += L"[" + std::to_wstring(before) + L">" + std::to_wstring(next) + (file ? L" line: " : L" file: ") + lines[i] + L"] ";
+                    }
+            CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
+            CConfig::_reverseConversionDescription = nullptr;
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // Deny one access right to everyone for this file or folder. The destructor puts the former permission back.
+        class Denied
+        {
+        public:
+            Denied(const std::wstring& path, DWORD rights) : _path(path)
+            {
+                BYTE everyone[SECURITY_MAX_SID_SIZE];
+                DWORD size = sizeof(everyone);
+                Assert::IsTrue(CreateWellKnownSid(WinWorldSid, nullptr, everyone, &size) != FALSE);
+                EXPLICIT_ACCESSW access = {};
+                access.grfAccessPermissions = rights;
+                access.grfAccessMode = DENY_ACCESS;
+                access.grfInheritance = NO_INHERITANCE;
+                access.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                access.Trustee.ptstrName = reinterpret_cast<LPWSTR>(everyone);
+                PACL denied = nullptr;
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, GetNamedSecurityInfoW(_path.c_str(), SE_FILE_OBJECT,
+                    DACL_SECURITY_INFORMATION, nullptr, nullptr, &_former, nullptr, &_descriptor));
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, SetEntriesInAclW(1, &access, _former, &denied));
+                const DWORD result = SetNamedSecurityInfoW(&_path[0], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                    nullptr, nullptr, denied, nullptr);
+                LocalFree(denied);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, result);
+            }
+            ~Denied()
+            {
+                SetNamedSecurityInfoW(&_path[0], SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, _former, nullptr);
+                LocalFree(_descriptor);
+            }
+            Denied(const Denied&) = delete;
+            Denied& operator=(const Denied&) = delete;
+        private:
+            std::wstring _path;
+            PACL _former = nullptr;
+            PSECURITY_DESCRIPTOR _descriptor = nullptr;
+        };
+
+        // Open the settings file without sharing, as another program does while it writes the file.
+        static std::unique_ptr<void, decltype(&CloseHandle)> Lock(IME_MODE mode)
+        {
+            HANDLE file = CreateFileW(GetConfigFilePath(mode).c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE, L"The lock of the settings file");
+            return { file, &CloseHandle };
+        }
+
+        // The state of the settings in a new process.
+        static void NewProcess()
+        {
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            CConfig::_appPermissionSet = FALSE;
+            CConfig::_initTimeStamp = {};
+        }
+
+        static bool HasLine(IME_MODE mode, const wchar_t* line)
+        {
+            for (const auto& each : SettingLines(mode)) if (each == line) return true;
+            return false;
+        }
+
+        // 行列, 注音 with a locked file, 行列 again. The 繁簡 key then writes the file of 行列.
+        TEST_METHOD(LockedFile_KeepsTheSettingsOfThePreviousInputMethod)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY, phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(array, L"DoHanConvert = 1\nFontSize = 20\n");
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            CConfig::LoadConfig(array);
+            CConfig::_appPermissionSet = TRUE;
+            Assert::AreEqual<UINT>(20, CConfig::GetFontSize());
+            {
+                const auto lock = Lock(phonetic);
+                // DIME calls this function for each key. It must return each time.
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(phonetic);
+                Assert::IsFalse(CConfig::GetDoHanConvert() != FALSE, L"注音 does not take 繁簡 from 行列");
+
+                CConfig::LoadConfig(array);
+                std::wstring wrong;
+                if (CConfig::GetFontSize() != 20) wrong += L"[FontSize in memory] ";
+                if (!CConfig::GetDoHanConvert()) wrong += L"[DoHanConvert in memory] ";
+                CConfig::SetDoHanConvert(CConfig::GetDoHanConvert() ? FALSE : TRUE);
+                CConfig::WriteConfig(array, FALSE);
+                if (!HasLine(array, L"FontSize = 20")) wrong += L"[FontSize in the file] ";
+                if (!HasLine(array, L"DoHanConvert = 0")) wrong += L"[DoHanConvert in the file] ";
+                Assert::IsTrue(wrong.empty(), wrong.c_str());
+            }
+            CConfig::LoadConfig(phonetic);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize(), L"注音 after the lock");
+        }
+
+        // A new process cannot open the file. It must not start the step that writes the file.
+        TEST_METHOD(LockedFile_IsNotWrittenByANewProcess)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const auto lock = Lock(phonetic);
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(phonetic);
+                Assert::IsFalse(CConfig::GetAppPermissionSet() != FALSE, L"The permission step ran without the settings");
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The file after the lock");
+
+            // The next call reads the file and then does the permission step.
+            CConfig::LoadConfig(phonetic);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+            Assert::IsTrue(CConfig::GetAppPermissionSet() != FALSE, L"The permission step after a successful read");
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The file after the permission step");
+        }
+
+        // The lock can end between the read and the write. Here the process can write the file but cannot read it.
+        TEST_METHOD(UnreadableFile_IsNotWrittenByANewProcess)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC;
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const Denied read(GetConfigFilePath(phonetic), FILE_READ_DATA);
+                CConfig::LoadConfig(phonetic);
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"), L"The defaults are in the file");
+        }
+
+        // A process without write permission uses the settings and continues.
+        TEST_METHOD(NoWritePermission_KeepsTheSettings)
+        {
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC, cangjie = IME_MODE::IME_MODE_CANGJIE;
+            const std::wstring path = GetConfigFilePath(phonetic);
+            WriteShortFile(phonetic, L"FontSize = 18\n");
+            NewProcess();
+            {
+                const Denied write(path, FILE_WRITE_DATA | FILE_APPEND_DATA);
+                Assert::IsTrue(CConfig::LoadConfig(phonetic) != FALSE);
+                Assert::IsFalse(CConfig::LoadConfig(phonetic) != FALSE, L"The second call has no new settings");
+                Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+                CConfig::WriteConfig(phonetic, FALSE);
+            }
+            Assert::IsTrue(HasLine(phonetic, L"FontSize = 18"));
+
+            // No file, and the folder does not permit a new one.
+            DeleteConfigFile(cangjie);
+            {
+                const Denied add(path.substr(0, path.rfind(L'\\')), FILE_ADD_FILE);
+                for (int i = 0; i < 3; ++i) CConfig::LoadConfig(cangjie);
+                Assert::IsFalse(PathFileExistsW(GetConfigFilePath(cangjie).c_str()) != FALSE);
+            }
+            CConfig::LoadConfig(cangjie);
+            Assert::IsTrue(PathFileExistsW(GetConfigFilePath(cangjie).c_str()) != FALSE, L"DIME makes the missing file");
         }
 
         TEST_METHOD(Issue128_129_Settings)

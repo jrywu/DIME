@@ -6,11 +6,11 @@
 </p>
 
 [![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
-[![Windows](https://img.shields.io/badge/Windows-8%20%7C%2010%20%7C%2011-blue)](https://github.com/jrywu/DIME)
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)](https://github.com/jrywu/DIME)
 [![Test](https://github.com/jrywu/DIME/workflows/Test/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/DIME_tests.yml)
 [![Build](https://github.com/jrywu/DIME/workflows/Build/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/build_installer.yml)
 
-DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文輸入法，包含大易、行列、注音、倉頡、自建輸入法。
+DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸入法，包含大易、行列、注音、倉頡、自建輸入法。DIME 2.0 需要 Windows 10 以上版本，Windows 8 請使用 v1.3。
 
 ## 功能特色
 
@@ -23,9 +23,9 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
   - 載入自訂 `Dayi.cin` 後，DIME 只使用碼表中的取碼方式，不會自動加入三碼簡碼。
 - **行列輸入法 (行列30/行列40)**
   - 標準行列輸入法 (內建行列最新碼表)
-  - 支援 Unicode CJK Ext-A~G (行列30)
+  - 支援 Unicode CJK Ext-A~J (行列30)
 - **注音輸入法**
-  - 支援標準/許氏 鍵盤排列
+  - 支援標準/倚天 鍵盤排列
   - 支援標準字集、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源與授權](#碼表來源與授權)
 - **倉頡輸入法 (倉頡三代)**
   - 內建倉頡三代碼表，收錄 CJK 擴充區的漢字
@@ -38,9 +38,13 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
 - **支持字根反查**
   - 支持Widnows TSF 標準反查界面，可與Windows 內建輸入法互相反查
 - **輕量化設計**
-  - 100% 原生 C++ 開發，無第三方外部程式碼、函式庫或二進位檔案相依性
+  - 以原生程式碼開發。輸入法和設定程式使用 C++，智慧選字、詞庫存取及備份使用 [lime-core](https://github.com/jrywu/lime-core) 的 Rust 核心
+  - 不必另外安裝執行環境。資料庫使用 Windows 內建的 SQLite（`winsqlite3.dll`）
+  - 備份功能使用的開源 Rust 套件列於 [Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)
 - **隱私保護**
-  - 不學習使用者輸入內容，不連線網路，無任何隱私疑慮
+  - 不連線網路，也不傳送您輸入的內容
+  - DIME 會記住您選過和自行新增的字詞，使用大易二碼模式時也會記住送出的文字。這些紀錄只存在您電腦上的個人詞庫，可以[刪除](#刪除學習紀錄)
+  - 在密碼欄位和瀏覽器的私密視窗中不學習。應用程式若未標示欄位用途，DIME 可能無法辨識
 - **開源專案**
   - 程式碼完全公開，歡迎檢視、使用與貢獻
 
@@ -161,11 +165,11 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
     >
     > ✅ **100% 開源**：所有原始碼公開於 [GitHub](https://github.com/jrywu/DIME)，任何人都可以檢視和審查
     >
-    > ✅ **無外部依賴**：使用純 C++ 開發，不包含任何第三方程式庫、外部程式碼或可疑的二進位檔案
+    > ✅ **來源透明**：使用 C++ 和 Rust 開發。第三方程式碼與資料的來源及授權都列在 [Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)
     >
     > ✅ **可驗證完整性**：請務必從[DIME GitHub 頁面下載安裝包](https://github.com/jrywu/DIME) 並比對 SHA-256 CHECKSUM，以確認下載的檔案未經竄改（見步驟 3）
     >
-    > ✅ **無網路連線**：不會連接網路，不會收集或傳送任何使用者資料
+    > ✅ **無網路連線**：輸入法和設定程式不連線網路，也不傳送任何使用者資料。安裝檔已包含所有檔案
     >
     > ✅ **社群驗證**：開源社群可以驗證程式碼的安全性
 
@@ -203,7 +207,7 @@ DIME 安裝完成後會自動新增以下五種輸入法：DIME大易、DIME行�
 
 ### 全新設計選字視窗與提示視窗 (v1.3.553+)
 
-DIME 選字視窗與提示視窗採用與 Windows 11 一致的現代化 UI 風格，外觀及互動行為完整融入系統，同時向下相容 Windows 7 至 Windows 10：
+DIME 選字視窗與提示視窗採用與 Windows 11 一致的現代化 UI 風格，外觀及互動行為完整融入系統，也適用於 Windows 10：
 
 - **圓角外框**：視窗四角圓角設計，搭配全方位柔和陰影，在各種背景下皆清晰易讀。
 - **深色模式**：自動跟隨系統深色／淺色模式即時切換配色，無需手動設定。
@@ -476,7 +480,7 @@ Shift+數字鍵的輸出對照：
 | Unicode ExtA | 27,214 | 27,256 | 35,564 | CJK 基本區、擴充 A 區，以及標準字集的全部漢字。 |
 | Unicode ExtAB | 70,433 | 81,259 | 97,925 | CJK 基本區、擴充 A、B 區及相容漢字。 |
 
-三個選項共用 `bpmf-ext.cin`。DIME 載入「標準字集」或「Unicode ExtA」時，會先在記憶體中篩選碼表。「Unicode ExtAB」使用完整碼表。
+三個選項共用 `lime.db` 中的注音碼表。選擇「標準字集」或「Unicode ExtA」時，DIME 查詢後只列出該字集的候選字。「Unicode ExtAB」列出碼表的全部候選字。
 
 「標準字集」依 Windows CP950 的編碼計算，包含 5,401 個常用字、7,652 個次常用字及 7 個倚天擴充字。相容漢字「兀、嗀」與「兀、嗀」分別計算。Unicode ExtA 包含標準字集的全部字元，因此也收錄相容漢字「兀」（`U+FA0C`）與「嗀」（`U+FA0D`）。
 
@@ -508,6 +512,8 @@ Shift+數字鍵的輸出對照：
 
 | 設定 | 適用 | 說明 |
 |------|------|------|
+| 二碼模式 | 大易 | 只輸入首碼和末碼就轉換成字。預設關閉。按 Enter 時，DIME 也會學習送出的文字。 |
+| 即時選字 | 大易二碼模式 | 持續顯示候選字。關閉後，按 **↓** 才開啟候選清單。 |
 | 地址鍵輸入符號 | 大易 | 啟用後可用地址鍵輸入全形符號 |
 | 空白鍵為第一選字鍵 | 大易、自建 | 以空白鍵選擇第一個候選字 |
 | 打滿四碼自動上字 | 行列 30、40 Big5 | 打完第四碼就自動查字，不必先按空白鍵。預設關閉。詳見[滿碼自動上字](#滿碼自動上字)。 |
@@ -535,7 +541,7 @@ Shift+數字鍵的輸出對照：
 
 使用智慧選字時，「打字時同步組字」和「提示聯想字詞」會暫停並隱藏。切回手動選字或聯想預選時，這兩個選項會重新顯示，並保留原來的設定。
 
-使用智慧選字時，DIME 會在上字後自動記住你從候選清單選定的字詞。直接接受建議或取消組字時，DIME 不會記錄。各輸入法共用本機的字詞使用次數。DIME 也會分別記住各輸入法的字碼和前一個詞，供下次選字時參考。若應用程式將欄位標示為密碼或私人輸入，DIME 會停用學習及新增詞語。瀏覽器的私密視窗不一定會標示個別欄位。
+使用智慧選字時，DIME 會在上字後自動記住你從候選清單選定的字詞。直接接受建議或取消組字時，DIME 不會記錄。大易二碼模式例外：按 **Enter** 送出的文字，即使沒有選字也會記錄。各輸入法共用本機的字詞使用次數。DIME 也會分別記住各輸入法的字碼和前一個詞，供下次選字時參考。若應用程式將欄位標示為密碼，DIME 不組字，按鍵直接送到應用程式。若欄位標示為私人輸入，例如瀏覽器的私密視窗，DIME 照常組字，但停用學習及新增詞語。應用程式若未標示欄位用途，DIME 可能無法辨識。
 
 ### 滿碼自動上字
 
@@ -656,7 +662,7 @@ usa 美國
 | 自建主碼表 | 載入或更新自建輸入法主碼表 |
 | 聯想詞彙表 | 載入所有輸入法共用的聯想詞彙表 |
 
-> **自訂碼表提示：** 若要客製化碼表內容，可直接編輯內建的 .cin 檔案（位於 `%ProgramFiles%\DIME\` 目錄），編輯存檔後點選對應按鈕重新載入即可生效。碼表格式請參考[自訂碼表格式](#自訂碼表格式-cin)說明。
+> **自訂碼表提示：** 若要客製化碼表內容，可將內建的 .cin 檔案複製到自己的資料夾再編輯，存檔後點選對應按鈕載入。行列碼表位於 `%ProgramFiles%\DIME\Tables\`，注音碼表位於 `%ProgramFiles%\DIME\`。碼表格式請參考[自訂碼表格式](#自訂碼表格式-cin)說明。
 
 ### 備份與還原
 
@@ -877,11 +883,12 @@ c	3v
 
 | 碼表 | 來源與授權 |
 |------|------------|
-| 行列30、行列40、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。 |
+| 行列30、擴充字集、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（葉光哲，gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。DIME 只在行列輸入法使用行列詞庫。 |
+| 行列40（`Array40.cin`） | 取自 [gontera/array40](https://github.com/gontera/array40)，著作權為葉光哲（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。 |
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
 | 繁簡轉換表（DIME 程式的一部分） | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
-| 表情符號資料（DIME 程式的一部分） | 取自 [Unicode](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) 17.0（Unicode License v3，Copyright © 1991-2026 Unicode, Inc.）及 [emojibase](https://github.com/milesj/emojibase) 17.0.0（MIT 授權，Copyright (c) 2017-2019 Miles Johnson），並經修改：刪去有膚色的表情符號，並合併名稱與標籤。[授權全文](installer/Emoji-LICENSE.txt)隨 DIME 安裝。 |
+| 表情符號資料（在 `lime.db` 中） | 取自 [Unicode](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) 17.0（Unicode License v3，Copyright © 1991-2026 Unicode, Inc.）及 [emojibase](https://github.com/milesj/emojibase) 17.0.0（MIT 授權，Copyright (c) 2017-2019 Miles Johnson），並經修改：刪去有膚色的表情符號，並合併名稱與標籤。[授權全文](installer/Emoji-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
@@ -920,27 +927,40 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | 檔案 | 說明 |
 |------|------|
 | `DIMESettings.exe` | DIME 設定程式 |
-| `Array.cin` | 行列30 主碼表 |
-| `Array40.cin` | 行列40 主碼表 |
-| `Array-Ext-B.cin` | 行列30 CJK Ext-B 擴充碼表 |
-| `Array-Ext-CD.cin` | 行列30 CJK Ext-CD 擴充碼表 |
-| `Array-Ext-EF.cin` | 行列30 CJK Ext E-J 擴充碼表 |
-| `Array-Phrase.cin` | 行列詞庫 |
-| `Array-shortcode.cin` | 行列簡碼表 |
-| `Array-special.cin` | 行列特別碼表 |
-| `lime.db` | 智慧選字的初始詞庫、倉頡主碼表，以及與 LIME 共用的資料表 |
-| `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
+| `lime.db` | 智慧選字的初始詞庫，倉頡、行列及注音的碼表，表情符號資料，以及與 LIME 共用的資料表 |
+| `Tables\Array.cin` | 行列30 主碼表（備用） |
+| `Tables\Array40.cin` | 行列40 主碼表（備用） |
+| `Tables\Array-Ext-B.cin` | 行列30 CJK Ext-B 擴充碼表（備用） |
+| `Tables\Array-Ext-CD.cin` | 行列30 CJK Ext-CD 擴充碼表（備用） |
+| `Tables\Array-Ext-EF.cin` | 行列30 CJK Ext E-J 擴充碼表（備用） |
+| `Tables\Array-Phrase.cin` | 行列詞庫（備用） |
+| `Tables\Array-shortcode.cin` | 行列簡碼表（備用） |
+| `Tables\Array-special.cin` | 行列特別碼表（備用） |
+| `Phrase-LICENSE.txt` | 詞庫、行列碼表及行列詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
 | `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
 | `OpenCC-LICENSE.txt` | 繁簡轉換表的來源與授權全文 |
 | `Emoji-LICENSE.txt` | 表情符號資料的來源與授權全文 |
-| `bpmf-ext.cin` | 注音主碼表 |
-| `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
+| `bpmf-ext.cin` | 注音主碼表（備用） |
+| `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
-| `uninst.exe` | 移除程式 |
+
+行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
 
 ### 智慧選字的個人詞庫
 
-在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](#備份與還原)。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
+在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](#備份與還原)。
+
+#### 刪除學習紀錄
+
+DIME 目前無法單獨清除學習紀錄，也無法刪除個別新增的詞。您可以刪除整份個人詞庫。這也會刪除自行新增的詞和倉頡的選字次數。
+
+1. 登出 Windows 再登入，讓程式不再使用個人詞庫。
+2. 刪除 `%LOCALAPPDATA%\DIME` 資料夾中的 `lime.db`。若有 `Phrase.db`，也請一併刪除。
+3. 下次使用時，DIME 會建立新的初始詞庫。
+
+這個資料夾中的自動備份 `BeforeRestore-*.limedb`，以及您自己建立的備份檔，也包含學習紀錄。不再需要時，請一併刪除。移除 DIME 時，安裝程式會保留個人詞庫。
+
+#### 個人詞庫的檔名與更新
 
 v1.3.730 及更早版本的檔名是 `Phrase.db`。升級後，安裝程式將個人詞庫改名為 `lime.db`，內容和學習紀錄不變。安裝時已登入的使用者，在下次登入 Windows 時完成改名。改名完成前，DIME 沿用 `Phrase.db`。若 `lime.db` 已存在，安裝程式不覆寫它。
 
@@ -964,14 +984,12 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **主碼表：**
 
-使用者目錄中的主碼表有兩種來源。
-- **從 Program Files 複製**：首次使用行列輸入法時，DIME 會從安裝目錄複製對應的主碼表。注音直接讀取安裝目錄中的 `bpmf-ext.cin`。倉頡讀取 `lime.db`。
-- **從設定頁面載入**：使用者可透過各輸入法設定頁面的「載入主碼表」按鈕載入任意 .cin 檔案，載入時會自動轉換編碼（UTF-8 → UTF-16）並重新命名為該輸入法的固定檔名（見下表）
+內建的行列、注音和倉頡碼表在 `lime.db`，不會複製到使用者目錄。使用者可透過各輸入法設定頁面的「載入主碼表」按鈕載入任意 .cin 檔案，載入時會自動轉換編碼（UTF-8 → UTF-16）並重新命名為該輸入法的固定檔名（見下表）
 
 | 檔案 | 說明 |
 |------|------|
 | `Dayi.cin` | 大易主碼表 |
-| `Array.cin` / `Array40.cin` | 行列30/40主碼表 |
+| `Array.cin` / `Array40.cin` | 使用者匯入的行列30/40主碼表 |
 | `Phone.cin` | 使用者匯入的注音主碼表 |
 | `Cangjie.cin` | 使用者匯入的倉頡主碼表 |
 | `Generic.cin` | 自建輸入法主碼表 |
@@ -987,7 +1005,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **Big5 過濾快取：**
 
-開啟 Big5 候選字過濾時，DIME 會自動產生 `*-Big5.cin` 或 `*-Big5.txt` 快取檔案（例如 `Array-Big5.cin`、`TableTextServiceDaYi-Big5.txt`），儲存過濾後的碼表以避免每次載入時重新過濾。當來源碼表更新時會自動重建。
+開啟 Big5 候選字過濾時，DIME 會自動產生 `*-Big5.cin` 或 `*-Big5.txt` 快取檔案（例如 `Array-Big5.cin`、`TableTextServiceDaYi-Big5.txt`），儲存過濾後的碼表以避免每次載入時重新過濾。內建的行列碼表不需要這個檔案。當來源碼表更新時會自動重建。
 
 **自建詞庫：**
 
@@ -1032,7 +1050,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **行列專用碼表：**
 
-首次使用行列輸入法時，會自動從安裝目錄複製：
+使用者匯入的行列碼表使用下列檔名：
 
 | 檔案 | 說明 |
 |------|------|
@@ -1044,6 +1062,10 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 | `Array-shortcode.cin` | 行列簡碼 |
 | `Array-special.cin` | 行列特別碼 |
 | `Array40.cin` | 行列40 碼表(當選用行列40) |
+
+每個檔案只取代同名的內建碼表，其他碼表仍使用內建版本。DIME 不修改也不刪除這些檔案，更新 DIME 後仍使用您的碼表。若要改回內建碼表，請刪除或移走對應的檔案。
+
+2.0 以前的版本會將內建碼表複製到這個資料夾。DIME 依檔案內容辨識這些副本，不會讀取它們，而是使用內建的新碼表。
 
 
 **詞頻與簡繁轉換表：**
@@ -1067,7 +1089,7 @@ DIME 是開源專案，歡迎開發者 fork 並基於 DIME 建立衍生專案或
 DIME is an open-source project. Developers are welcome to fork and build derivative projects or software based on DIME.
 
 **專案特色 / Project Highlights:**
-- ✅ **100% 原生 C++** / 100% Native C++ - 無外部依賴 / No external dependencies
+- ✅ **原生程式碼** / Native code - C++ 輸入法與 Rust 核心 [lime-core](https://github.com/jrywu/lime-core)，不必另外安裝執行環境 / C++ input method and the Rust core lime-core, with no runtime to install
 - ✅ **BSD 3-Clause 授權** / BSD 3-Clause License - 商業與非商業皆可使用 / Free for commercial and non-commercial use
 - ✅ **多平台支援** / Multi-platform Support - x86/x64/ARM64EC 單一程式碼基底 / Single codebase for all platforms
 - ✅ **完整的 TSF 實作** / Complete TSF Implementation - Windows Text Services Framework 標準實作 / Standard Windows TSF implementation

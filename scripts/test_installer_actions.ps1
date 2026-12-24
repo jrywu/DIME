@@ -1,5 +1,6 @@
 ﻿# Tests custom actions of the installer without an installation.
 #   Log: the actions write their lines to the log of Windows Installer, and they open no other file for it.
+#   The tables in the folder Tables: the same work as for the DLL. MoveLockedDimeDll is not a part of this test.
 #   DeleteDirectoryRecursive: it deletes a link in the folder, and the target of the link keeps its files.
 #   EarlyRenameForValidate: no thread runs after Windows Installer unloads the DLL.
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
@@ -207,25 +208,34 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         if ($kind -eq 'install') { Set-Content "$folder\DIME.dll" 'live' }
         $root = "$work\$kind\DIME"
         foreach ($name in 'lime.db', 'Array.cin', 'TCSC.cin', 'TCFreq.cin') { Set-Content "$root\$name" 'live' }
+        # The tables of 行列 have their own folder. This test uses one renamed table.
+        New-Item -ItemType Directory "$root\Tables" | Out-Null
+        if ($kind -eq 'install') { Set-Content "$root\Tables\Array.cin" 'live' }
+        $usedTable = "$root\Tables\Array.cin.2.0.1.0.00000000000000CC"
+        Set-Content $usedTable 'used'
+        Set-Content "$root\Tables\Array.cin.2.0.0.0.00000000000000DD" 'free'
+        $holder = [IO.File]::Open($usedTable, 'Open', 'Read', 'ReadWrite')
         # Windows writes some entries with a number. The new TCSC.cin replaces the old file at the restart.
         $keep = "*2\??\$folder\other.dll", '', "*1\??\$root\TCSC.cin", '', "*1\??\$root\new.tmp", "!\??\$root\TCSC.cin", "\??\$root\old.tmp", "*1!\??\$root\TCFreq.cin"
-        $entries = @("*1\??\$root\lime.db", '', "\??\$($root.ToUpper())\Array.cin", '') + $keep
+        $entries = @("*1\??\$root\lime.db", '', "\??\$($root.ToUpper())\Array.cin", '') + $(if ($kind -eq 'install') { "\??\$root\Tables\Array.cin", '' }) + $keep
         New-Item $restartKey -Force | Out-Null
         New-ItemProperty $restartKey PendingFileRenameOperations -PropertyType MultiString -Value $entries | Out-Null
         Clear-Content "$work\pending.txt"
         $env:DIME_TEST_PROGRAMS = "$work\$kind"
         & .\driver.exe $kind $used
         $code = $LASTEXITCODE
+        $holder.Dispose()
         $env:DIME_TEST_PROGRAMS = $null
         $pending = @(Get-Content "$work\pending.txt")
-        $expected = if ($kind -eq 'remove') { @($used, $folder, "$work\$kind\DIME") } else { @() }
+        $expected = if ($kind -eq 'remove') { @($used, $folder, $usedTable, "$root\Tables", $root) } else { @() }
         Check "${kind}: the action is successful" ($code -eq 0) "exit $code"
         Check "${kind}: a free file is deleted at once" (!(Test-Path "$folder\DIME.dll.2.0.0.0.00000000000000BB")) ''
+        Check "${kind}: a free renamed table is deleted at once" (!(Test-Path "$root\Tables\Array.cin.2.0.0.0.00000000000000DD")) ''
         Check "${kind}: the deletions at restart are correct" (($pending -join '|') -eq ($expected -join '|')) ($pending -join '|')
         $entries = if ($kind -eq 'remove') { $entries } else { $keep }
         $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
         Check "${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($entries -join '|')) ($found -join '|')
-        if ($kind -eq 'install') { Check 'install: the live DLL stays' (Test-Path "$folder\DIME.dll") '' }
+        if ($kind -eq 'install') { Check 'install: the live DLL and the live table stay' ((Test-Path "$folder\DIME.dll") -and (Test-Path "$root\Tables\Array.cin")) '' }
     }
 
     if (Test-Path $MakeNsis) {

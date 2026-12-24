@@ -1,6 +1,6 @@
 ﻿# Emoji in the candidate list
 
-The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after the words of the candidate list. lime-core has the data and the search (`include/lime_emoji.h`). The C++ build has no emoji.
+The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after the words of the candidate list. `lime.db` has the data, and lime-core has the search (`include/lime_emoji.h`). The C++ build has no emoji.
 
 [EMOJI_HAN_PLAN.md](EMOJI_HAN_PLAN.md) has the open questions for the owner. This document describes the present code.
 
@@ -46,11 +46,20 @@ DIME counts no use in these cases:
 
 Another process sees a new use after at most 60 seconds and one more list. The order can be old for this time.
 
+## Data
+
+- The table `emoji_data` of the installed `lime.db` has 1,914 emoji of Unicode 17.0 with their names and tags. `emoji_fts` has the search index of SQLite for the same rows. lime-core does not use this index, but `PRAGMA integrity_check` compares it with the rows. LIME 6 searches with it.
+- `scripts/add_input_tables.py` writes the rows from `src/rust/txt/emoji_rows.txt`. Its option `--check` compares them.
+- `lime_model_emoji_open` makes the search words from the rows. A test of lime-core compares the result with `emoji.bin`, the data file for a program without `lime.db`. All rows, words, and places are the same.
+- DIME reads only the installed file. Its rows always belong to the installed version. The personal `lime.db` of an earlier version has no rows, and DIME does not add them.
+- The two tables make `lime.db` 0.55 MB larger. `DIME.dll` does not contain the data.
+- DIME closes the file after the read. If the file cannot open, the list has no emoji, and DIME tries again after 60 seconds.
+
 ## Threads
 
 - `Emoji::Prepare` starts at the beginning of a composition when the setting is on. A thread of the thread pool opens the data, checks all emoji with the font, and reads the uses. The font check takes most of the time. It took 3 ms to 200 ms on the development PC.
 - Until this work is complete, `Emoji::Find` returns no emoji. The keys do not wait.
-- One session serves the whole process. `emoji.bin` (281 KB) is a resource of `DIME.dll`.
+- One session serves the whole process. It keeps its data in memory (281 KB), and only in a process that uses the setting.
 - After the first list, a search takes about 0.003 ms (median in the test VM, maximum 0.04 ms).
 
 ## Drawing

@@ -1,6 +1,6 @@
 ﻿表情符號資料的來源與授權
 
-DIME 程式含有表情符號的清單、名稱和搜尋字詞。資料由 lime-core 整理，來源如下：
+lime.db 含有表情符號的清單、名稱和搜尋字詞。資料由 lime-core 整理，來源如下：
 
 1. Unicode 17.0 的 emoji-test.txt：表情符號、順序、分類和版本。
    https://unicode.org/Public/17.0.0/emoji/emoji-test.txt
@@ -13,7 +13,7 @@ DIME 程式含有表情符號的清單、名稱和搜尋字詞。資料由 lime-
 lime-core 修改了這份資料：刪去有膚色的表情符號和單獨的組成部分，並將名稱與標籤合併為搜尋字詞。
 DIME 不附表情符號的字型。畫面使用 Windows 的 Segoe UI Emoji。
 
-The DIME programs contain a list of emoji with names and search words. lime-core made this data from the two sources above.
+lime.db contains a list of emoji with names and search words. lime-core made this data from the two sources above.
 Changes: the data has no emoji with a skin tone and no component. The names and the tags are one list of search words, with small letters and without accents.
 
 ============================================================

@@ -81,6 +81,8 @@ const Reason REASONS[] = {
     { L"unknown-scores", L"無法確認 ",                          L" 筆次數是不是學習紀錄，因此保留目前的次數" },
     { L"only-in-tables", L"",                                   L" 筆紀錄只在 LIME 的碼表中，沒有加入學習紀錄" },
     { L"unknown-mark",   L"較新的版本標記了 ",                  L" 個詞，這個版本不認得標記，因此沒有加入" },
+    { L"unknown-column", L"",                                   L" 筆資料含有這個版本不認得的欄位，只還原了其他欄位" },
+    { L"unknown-table",  L"備份檔有 ",                          L" 筆資料來自這個版本不認得的詞表，因此改用內建的順序" },
     { L"not-usable",     L"",                                   L" 筆資料無法使用，因此沒有加入" },
     { L"wrong-type",     L"",                                   L" 筆資料的格式不正確，因此沒有加入" },
 };
@@ -253,7 +255,8 @@ std::wstring rowsText(const Entries& entries)
         else if (entry.status == Status::Kept && entry.name != L"ngram") kept.push_back(label(entry));
         else if (entry.status == Status::Ignored) unknown.push_back(label(entry));
         else if (entry.status == Status::Failed)
-            failed += L"\n　" + label(entry) + (has(entry, L"other-columns") ? L"：缺少必要的欄位" : L"：" + entry.detail);
+            failed += L"\n　" + label(entry) + (has(entry, L"other-columns") ? L"：缺少必要的欄位" :
+                has(entry, L"newer-list") ? L"：備份檔來自較新的版本，因此保留目前的內容" : L"：" + entry.detail);
         if (entry.status == Status::Partial)
             for (const auto& word : words(entry.detail))
                 for (const auto& reason : REASONS)
@@ -490,7 +493,8 @@ bool complete(const Entries& entries)
 
 bool partial(const Entries& entries)
 {
-    return count(entries, Part::Rows, Status::Partial) != 0 || interrupted(entries);
+    // Part::Rows 的 Ignored 是這個版本不認得的資料表。
+    return count(entries, Part::Rows, Status::Partial) || count(entries, Part::Rows, Status::Ignored) || interrupted(entries);
 }
 }
 #endif

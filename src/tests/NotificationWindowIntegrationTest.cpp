@@ -536,11 +536,13 @@ namespace DIMEIntegratedTests
             }
             if (registered)
             {
-                CBaseWindow::_UninitWindowClass(Global::AtomCandidateWindow);
-                CBaseWindow::_UninitWindowClass(Global::AtomCandidateShadowWindow);
-                CBaseWindow::_UninitWindowClass(Global::AtomCandidateScrollBarWindow);
-                CBaseWindow::_UninitWindowClass(Global::AtomNotifyWindow);
-                CBaseWindow::_UninitWindowClass(Global::AtomNotifyShadowWindow);
+                // A later test must not use an old atom. Windows can find a class of an unloaded DIME.dll with it.
+                for (ATOM* atom : { &Global::AtomCandidateWindow, &Global::AtomCandidateShadowWindow, &Global::AtomCandidateScrollBarWindow,
+                                    &Global::AtomNotifyWindow, &Global::AtomNotifyShadowWindow })
+                {
+                    CBaseWindow::_UninitWindowClass(*atom);
+                    *atom = 0;
+                }
             }
 
             Assert::IsTrue(!!registered);
