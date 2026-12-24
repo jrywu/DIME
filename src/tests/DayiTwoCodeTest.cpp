@@ -2356,5 +2356,29 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(active);
         }
 #endif
+
+        TEST_METHOD(ShiftUsesTheSavedHintSetting)
+        {
+            ListWindows windows;
+            Host host;
+            const auto save = [](bool shown)
+            {
+                CConfig::SetShowNotifyDesktop(shown);
+                CConfig::WriteConfig(IME_MODE::IME_MODE_DAYI, FALSE);
+                // Another program saved this value. The memory of DIME has the other value, and the focus does not change.
+                CConfig::SetShowNotifyDesktop(!shown);
+                CConfig::_initTimeStamp.st_mtime = 0;
+            };
+            const auto hint = [&] { return host.ime->_pUIPresenter->_pNotifyWnds[size_t(NOTIFY_TYPE::NOTIFY_CHN_ENG)] != nullptr; };
+
+            save(true);
+            host.Press(VK_SHIFT, true);
+            Assert::IsTrue(!!CConfig::GetShowNotifyDesktop());
+            Assert::IsTrue(hint(), L"The first Shift does not show the hint");
+            save(false);
+            host.Press(VK_SHIFT, true);
+            Assert::IsFalse(!!CConfig::GetShowNotifyDesktop());
+            Assert::IsFalse(hint(), L"The first Shift shows the hint that the user switched off");
+        }
     };
 }
