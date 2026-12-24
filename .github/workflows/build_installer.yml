@@ -87,7 +87,7 @@ jobs:
 
           $arguments = @(
             "modify",
-            "--installPath", $vsInstallPath,
+            "--installPath", "`"$vsInstallPath`"",
             "--quiet",
             "--norestart",
             "--nocache"
@@ -96,11 +96,19 @@ jobs:
             $arguments += @("--add", $component)
           }
 
-          & $setup @arguments
-          if ($LASTEXITCODE -eq 3010) {
+          # setup.exe is a window program. PowerShell waits for it only with Start-Process -Wait.
+          $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+          Write-Host "Visual Studio Installer exit code: $($process.ExitCode)"
+          if ($process.ExitCode -eq 3010) {
             Write-Host "Visual Studio Installer requested a reboot; continuing on the hosted runner."
-          } elseif ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+          } elseif ($process.ExitCode -ne 0) {
+            throw "Visual Studio Installer failed with exit code $($process.ExitCode)."
+          }
+          $missing = $components | Where-Object {
+            -not (& $vsWhere -latest -version '[18.0,19.0)' -products * -requires $_ -property installationPath)
+          }
+          if ($missing) {
+            throw "Visual Studio components are missing: $($missing -join ', ')"
           }
 
           $vcToolsRoot = Join-Path $vsInstallPath "VC\Tools\MSVC"
