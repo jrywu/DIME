@@ -238,8 +238,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	{
 		if (CConfig::GetPhoneticPunctuation() && !_punctuation)
         {
-            StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\bpmf-punctuations.cin", pwszProgramFiles);
-            _punctuation = new (std::nothrow) PhoneticPunctuation(pwszCINFileName, locale);
+            _punctuation = new (std::nothrow) PhoneticPunctuation(InstalledTable(L"bpmf-punctuations.cin"), locale, _tables.get());
         }
         if (!CConfig::GetPhoneticPunctuation())
         {
@@ -258,17 +257,25 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				_useImportedPhone = modified != -1 && !CPhoneticFile::IsLegacyTable(pwszCINFileName);
 			}
 		}
-		if (scope != 0 || !_useImportedPhone)
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\bpmf-ext.cin", pwszProgramFiles);
-		if (_pTableDictionaryFile[slot] && (_phoneticScope != scope ||
-			_wcsicmp(pwszCINFileName, _pTableDictionaryFile[slot]->GetFileName()) != 0))
+		const bool imported = scope == 0 && _useImportedPhone;
+		const auto* supplied = _pTableDictionaryEngine[slot] ? _pTableDictionaryEngine[slot]->Supplied() : nullptr;
+		if (_pTableDictionaryFile[slot] && (imported ? supplied != nullptr : !supplied || supplied->charset != scope))
 		{
 			delete _pTableDictionaryEngine[slot];
 			_pTableDictionaryEngine[slot] = nullptr;
 			delete _pTableDictionaryFile[slot];
 			_pTableDictionaryFile[slot] = nullptr;
 		}
-		_phoneticScope = scope;
+		if (!imported)
+		{
+			if (!_pTableDictionaryEngine[slot])
+				_pTableDictionaryEngine[slot] = CreateSuppliedEngine(_pTableDictionaryFile[slot], { _tables, L"phonetic",
+					InstalledTable(L"bpmf-ext.cin"), imeMode, SuppliedTable::Filter::Phonetic, scope }, locale);
+			*pwszCINFileName = L'\0'; // The table is ready.
+			// 智慧選字需要讀音的比例。先準備，避免第一次按鍵等待。
+			if (_pTableDictionaryEngine[slot] && imeMode == Global::imeMode && CConfig::GetPreselectCandidate() == 2)
+				_pTableDictionaryEngine[slot]->ReadingShare(L"\x4E00", 1, L"u", 1);
+		}
 	}
 	else if (imeMode == IME_MODE::IME_MODE_GENERIC) //phone.cin in personal roaming profile
 	{
@@ -312,9 +319,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		if (_pTableDictionaryFile[(UINT)imeMode] == nullptr)
 		{
 			//create CFile object
-			_pTableDictionaryFile[(UINT)imeMode] = imeMode == IME_MODE::IME_MODE_PHONETIC &&
-				!(_phoneticScope == 0 && _useImportedPhone)
-				? new (std::nothrow) CPhoneticFile(_phoneticScope, CConfig::GetPreselectCandidate()==2) : new (std::nothrow) CFile();
+			_pTableDictionaryFile[(UINT)imeMode] = new (std::nothrow) CFile();
 			if ((_pTableDictionaryFile[(UINT)imeMode]) && 
 				(_pTableDictionaryFile[(UINT)imeMode])->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 			{
@@ -1492,17 +1497,6 @@ BOOL CCompositionProcessorEngine::GetSCFromTC(CStringRange* stringToConvert, CSt
 	}
 	convertedString->Set(pwch, lenToConvert);
 	return TRUE;
-}
-
-//+---------------------------------------------------------------------------
-//
-// GetDictionaryFile
-//
-//----------------------------------------------------------------------------
-
-CFile* CCompositionProcessorEngine::GetDictionaryFile() const
-{
-	return _pTableDictionaryFile[(UINT)Global::imeMode];
 }
 
 
