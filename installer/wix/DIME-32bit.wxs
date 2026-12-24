@@ -430,6 +430,9 @@
         <Component Id="CmpOpenCcLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
         </Component>
+        <Component Id="CmpEmojiLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\Emoji-LICENSE.txt" KeyPath="yes" />
+        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
@@ -510,6 +513,7 @@
       <ComponentRef Id="CmpPhraseLicense" />
       <ComponentRef Id="CmpGplLicense" />
       <ComponentRef Id="CmpOpenCcLicense" />
+      <ComponentRef Id="CmpEmojiLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />
