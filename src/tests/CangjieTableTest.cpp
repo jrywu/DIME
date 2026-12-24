@@ -17,6 +17,8 @@
 #include "../File.h"
 #include "../TableDictionaryEngine.h"
 #include "../CompositionProcessorEngine.h"
+#include "../ReverseCodeNames.h"
+#include "../ReverseConversionProvider.h"
 #include <ShlObj.h>
 #include "../SmartSelection.h"
 
@@ -206,7 +208,51 @@ namespace DIMEUnitTests
         }
 
     public:
+        TEST_METHOD(ReverseLookupShowsTheNamesOfTheKeys)
+        {
+            wchar_t two[] = L"2⇡", sun[] = L"日", empty[] = L"";
+            const std::map<wchar_t, wchar_t*> names = { {L'W', two}, {L'A', sun}, {L'E', empty} };
+            same(L"2⇡|日日", ReverseCodeNames({ L"w", L"AA" }, names));
+            // A digit without a name shows itself.
+            same(L"2⇡0|日", ReverseCodeNames({ L"w0", L"a" }, names));
+            // A code with another key without a name is there only if the character has no better code.
+            same(L"日", ReverseCodeNames({ L",", L"a", L"e", L"" }, names));
+            same(L",|日e", ReverseCodeNames({ L",", L"ae" }, names));
+            same(L"", ReverseCodeNames({}, names));
+        }
+
 #ifdef DIME_RUST_STORE
+        // An added row has a basescore below 0. It never takes the place of another row.
+        TEST_METHOD(AddedRowsComeLast)
+        {
+            Profile profile;
+            {
+                Connection db(profile.seed());
+                db.run(u8"INSERT INTO cj(code,word,score,basescore) VALUES('aa','車',0,-1),('ab','丶',0,-1),('ab','门',0,-1),"
+                    u8"(',','天',0,-1),(',','，',0,-1);INSERT INTO ngram VALUES('','丶',-7,0,NULL)");
+            }
+            Input input;
+            same(L"明丶门", input.words(L"ab"));
+            same(L"日: 曰: 𩩪:ABBB 𪂇:AHAF 明:B 晶:BC 旦:M 車:A 丶:B 门:B ", input.live(L"a"));
+            same(L"日明旦晶曰𪂇𩩪車丶门", input.words(L"a*"));
+            CConfig::SetPreselectCandidate(2);
+            same(L"明门", input.words(L"ab"));
+            const auto shown = [&](const wchar_t* word) {
+                CDIMEArray<CCandidateListItem> found;
+                input.engine.GetReverseConversionResults(cangjie, word, &found);
+                auto* result = new CReverseConversionList();
+                result->SetResultList(&found, input.engine.GetRadicalMap(cangjie));
+                BSTR text = nullptr;
+                Assert::AreEqual(S_OK, result->GetString(0, &text));
+                const Text names = text;
+                SysFreeString(text);
+                result->Release();
+                return names;
+            };
+            same(L"一大", shown(L"天"));
+            same(L",", shown(L"，"));
+        }
+
         TEST_METHOD(CodesPatternsAndWords)
         {
             Profile profile;
@@ -432,7 +478,7 @@ namespace DIMEUnitTests
             Assert::IsTrue(input.words(L"*b").substr(0, 20).find(L"明") != Text::npos);
             Connection db(profile.seed());
             same(L"0", db.text("SELECT count(*) FROM cj WHERE coalesce(score,0)<>0"));
-            same(L"0", db.text("SELECT count(*) FROM cj WHERE code='' OR length(code)>5 OR code GLOB '*[^a-z]*'"));
+            same(L"0", db.text("SELECT count(*) FROM cj WHERE code='' OR length(code)>5 OR code GLOB '*[^a-z]*' AND basescore>=0"));
         }
 #else
         TEST_METHOD(CppCoreNeedsTheTableOfTheUser)
