@@ -684,8 +684,10 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
         else if (_pCompositionProcessorEngine->GetVirtualKeyLength())
         {
             // 各輸入法的字碼分開儲存，避免同一組按鍵與注音讀音混用。
+            // 學習時會清除同一組字碼下其他字的次數，因此行列 30 和行列 40 也須分開。
             unit.key = Global::imeMode == IME_MODE::IME_MODE_DAYI ? L"#d/" :
-                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" :
+                Global::imeMode == IME_MODE::IME_MODE_ARRAY ?
+                    (CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5 ? L"#array40/" : L"#a/") :
                 Global::imeMode == IME_MODE::IME_MODE_CANGJIE ? L"#c/" : L"#g/";
             for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
                 unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));

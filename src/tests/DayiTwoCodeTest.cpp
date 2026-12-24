@@ -2546,6 +2546,51 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(std::any_of(rows.begin(), rows.end(), [](const Text& row) { return row.find(L"#c/a") != Text::npos; }), L"The key has the prefix of 倉頡");
         }
 
+        // 行列 30 and 行列 40 have the code fjz, and 契 is in both lists. A correction in one must not clear the uses of the other.
+        TEST_METHOD(ArrayTablesKeepTheirOwnSelections)
+        {
+            wchar_t roaming[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, FALSE);
+            const fs::path copy = fs::path(roaming) / L"DIME\\Array40.cin";
+            const bool existed = fs::exists(copy);
+            for (const auto name : {L"Array.cin", L"Array40.cin"})
+                fs::copy_file(InstallerDirectory() / name, profile->root / L"programs\\DIME" / name, fs::copy_options::overwrite_existing);
+            std::vector<Text> rows;
+            {
+                Host host(true, L"", false, IME_MODE::IME_MODE_ARRAY);
+                const auto select = [&](ARRAY_SCOPE scope, const wchar_t* wanted) {
+                    CConfig::SetArrayScope(scope);
+                    Assert::IsTrue(!!host.engine->SetupDictionaryFile(IME_MODE::IME_MODE_ARRAY, 0x0404));
+                    host.Type(L"fjz ");
+                    host.Press(VK_DOWN);
+                    UINT count = 0, place = 0;
+                    if (host.ime->_pUIPresenter) host.ime->_pUIPresenter->GetCount(&count);
+                    for (; place < count; ++place)
+                    {
+                        CComBSTR word;
+                        if (SUCCEEDED(host.ime->_pUIPresenter->GetString(place, &word)) && word && !wcscmp(word, wanted)) break;
+                    }
+                    Assert::IsTrue(place < count, wanted);
+                    const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
+                    host.Type(key);
+                    Same(wanted, host.Value());
+                    host.Press(VK_RETURN);
+                    Same(wanted, host.store.text);
+                    host.Clear();
+                };
+                select(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, L"契");
+                select(ARRAY_SCOPE::ARRAY40_BIG5, L"抰");
+                rows = Rows();
+                CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+            }
+            std::error_code error;
+            if (!existed) fs::remove(copy, error);
+            Text all;
+            for (const auto& row : rows) all += row + L"\n";
+            for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz=抰:1"})
+                Assert::IsTrue(std::find(rows.begin(), rows.end(), wanted) != rows.end(), all.c_str());
+        }
+
         TEST_METHOD(CangjieFullBuffer)
         {
             for (const auto release : {Release::FirstPart, Release::Refused, Release::Converted})
