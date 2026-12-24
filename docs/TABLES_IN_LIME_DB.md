@@ -127,13 +127,13 @@ The size of the installed `.cin` files does not change. DIME no longer makes cop
 |---|---:|---:|
 | Median time of a key, 手動選字, 行列 | 7.4 ms | 8.5 ms |
 | Median time of a key, 手動選字, 注音 | 9.6 ms | 10.2 ms |
-| Median time of a key, 智慧選字, 行列 | 9.9 ms | 8.7 ms |
-| Median time of a key, 智慧選字, 注音 | 6.5 ms | 6.3 ms |
+| Median time of a key, 智慧選字, 行列 | 9.4 ms | 8.6 ms |
+| Median time of a key, 智慧選字, 注音 | 6.1 ms | 6.2 ms |
 | Start of DIME and first key, 手動選字, 行列 | 17 ms | 19 ms |
 | Start of DIME and first key, 手動選字, 注音 | 21 ms | 22 ms |
-| Start of DIME and first key, 智慧選字, 注音 | 34 ms | 67 ms |
+| Start of DIME and first key, 智慧選字, 注音 | 34 ms | 68 ms |
 | Memory of the test program after all inputs | 53 to 54 MB | 50 to 51 MB |
 
 - 手動選字: the user of this test has no personal `lime.db`. DIME opens the installed `lime.db` for each read. This adds about 1 ms to a key.
-- 智慧選字: the measurement used the first build of this work, 2.0.941. All 48 sentences are the same in both versions.
-- With 智慧選字, 注音 reads all rows of its table one time at the start, because it needs the share of each reading. This adds about 33 ms to the start. It adds no time to a key.
+- 智慧選字: all 96 sentences are the same in both versions.
+- With 智慧選字, 注音 reads all rows of its table one time at the start, because it needs the share of each reading. This adds about 34 ms to the start. It adds no time to a key.
