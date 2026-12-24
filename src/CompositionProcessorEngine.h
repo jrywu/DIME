@@ -245,6 +245,11 @@ private:
     CTableDictionaryEngine* _pBig5TableDictionaryEngine[IM_SLOTS];
 
     CFile* GetDictionaryFile() const;
+    // 開啟一個隨附的碼表。使用者在個人資料夾中有自己的檔案時，只使用該檔案。回傳 false 表示沒有可用的碼表。
+    // 重新載入使用者改過的檔案時，updated 設為 true。
+    bool SetupTable(CFile*& file, CTableDictionaryEngine*& engine, LPCWSTR table, LPCWSTR name, IME_MODE imeMode, LCID locale, bool* updated = nullptr);
+    CTableDictionaryEngine* CreateSuppliedEngine(CFile*& file, SuppliedTable source, LCID locale);
+    std::shared_ptr<CTableDatabase> _tables;
     void SetupBig5Engine(IME_MODE imeMode, LCID locale);
 
     BOOL _isKeystrokeSort;

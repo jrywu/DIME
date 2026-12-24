@@ -40,6 +40,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "KeyHandlerEditSession.h"
 #include <bcrypt.h>
 #include "DIMESettings/SuppliedTables.h"
+#include "TableDatabase.h"
+#include <map>
+
+static std::wstring InstalledTable(LPCWSTR name);
 
 
 //+---------------------------------------------------------------------------
@@ -118,6 +122,14 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 		: imeMode != IME_MODE::IME_MODE_PHONETIC && CConfig::GetBig5Filter();
 	if (!needsBig5) return;
 
+	if (_pTableDictionaryEngine[slot] && _pTableDictionaryEngine[slot]->Supplied())
+	{
+		SuppliedTable source = *_pTableDictionaryEngine[slot]->Supplied();
+		source.filter = CConfig::FourCodeMode(imeMode) ? SuppliedTable::Filter::FourCodes : SuppliedTable::Filter::Big5;
+		_pBig5TableDictionaryEngine[slot] = CreateSuppliedEngine(_pBig5TableDictionaryFile[slot], std::move(source), locale);
+		return;
+	}
+
 	// lime.db 提供大易或倉頡的對應時，不建立篩選後的內容。符號查詢需要時才建立。
 	const bool database = _pTableDictionaryEngine[slot] &&
 		(_pTableDictionaryEngine[slot]->HasDayiTable() || _pTableDictionaryEngine[slot]->IsCangjieTable());
@@ -167,7 +179,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	WCHAR* pwszCINFileName = new (std::nothrow) WCHAR[MAX_PATH];
 	WCHAR* pwszCINFileNameProgramFiles = new (std::nothrow) WCHAR[MAX_PATH];
 
-	struct _stat programFilesTimeStamp = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, appDataTimeStamp = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	struct _stat appDataTimeStamp = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
 	if (!pwszTTSFileName)  goto ErrorExit;
 	if (!pwszCINFileName)  goto ErrorExit;
@@ -190,6 +202,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		//DIME roaming profile is not exist. Create one.
 		CreateDirectory(pwszCINFileName, NULL);
 	}
+	if (!_tables) _tables = std::make_shared<CTableDatabase>();
 	// load main table file now
 	if (imeMode == IME_MODE::IME_MODE_DAYI) //dayi.cin in personal roaming profile
 	{
@@ -203,46 +216,23 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	}
 	else if (imeMode == IME_MODE::IME_MODE_ARRAY) //array.cin in personal roaming profile
 	{
-		BOOL cinFound = FALSE, wstatFailed = TRUE, updated = TRUE;
-
-		if (CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5)
+		const bool array40 = CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5;
+		bool updated = false;
+		SetupTable(_pTableDictionaryFile[(UINT)imeMode], _pTableDictionaryEngine[(UINT)imeMode], array40 ? L"array40" : L"array",
+			array40 ? L"Array40.cin" : L"Array.cin", imeMode, locale, &updated);
+		if (updated)
 		{
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array40.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array40.cin");
+			SetupBig5Engine(imeMode, locale);
+			big5EngineRebuilt = true;
+			// Reload Keystroke and CandidateListRage when table is updated
+			SetupKeystroke(Global::imeMode);
+			CConfig::LoadConfig(Global::imeMode);
+			SetupConfiguration(Global::imeMode);
+#ifndef DIMESettings
+			SetupCandidateListRange(Global::imeMode);
+#endif
 		}
-		else
-		{
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array.cin");
-		}
-		if (PathFileExists(pwszCINFileNameProgramFiles))
-			_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-		if (PathFileExists(pwszCINFileName))
-			wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-		updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-		if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-			CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-		if (!PathFileExists(pwszCINFileName)) //failed back to try preload array.cin in program files.
-		{
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles,
-				(CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5) ? L"\\DIME\\Array40.cin" : L"\\DIME\\Array.cin");
-			if (PathFileExists(pwszCINFileName)) // failed to find Array.cin in program files either
-			{
-				cinFound = TRUE;
-			}
-		}
-		else
-		{
-			cinFound = TRUE;
-		}
-
-		if (PathFileExists(pwszCINFileName) && _pTableDictionaryFile[(UINT)imeMode] &&
-			CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pTableDictionaryFile[(UINT)imeMode]->GetFileName(), -1) != CSTR_EQUAL)
-		{ // cin filename is different. force reload the cin file
-			delete _pTableDictionaryFile[(UINT)imeMode];
-			_pTableDictionaryFile[(UINT)imeMode] = nullptr;
-		}
+		*pwszCINFileName = L'\0'; // The table is ready.
 	}
 	else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
 	{
@@ -485,264 +475,15 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	}
 
 
-	// now load Array unicode ext-b, ext-cd, ext-e , special code and short-code table
-	if (imeMode == IME_MODE::IME_MODE_ARRAY) //array-special.cin and array-shortcode.cin in personal roaming profile
+	// now load Array unicode ext-b, ext-cd, ext-e , phrase, special code and short-code table
+	if (imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
 	{
-		BOOL wstatFailed = TRUE, updated = TRUE;
-		if (CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
-		{
-			//Ext-B
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-Ext-B.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-B.cin");
-
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-B.cin");
-			else if (_pArrayExtBDictionaryFile &&
-				CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pArrayExtBDictionaryFile->GetFileName(), -1) != CSTR_EQUAL)
-			{ // cin filename is different. force reload the cin file
-				delete _pArrayExtBDictionaryFile;
-				_pArrayExtBDictionaryFile = nullptr;
-			}
-
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArrayExtBDictionaryFile == nullptr)
-				{
-					_pArrayExtBDictionaryFile = new (std::nothrow) CFile();
-					if (_pArrayExtBDictionaryFile && 
-						_pArrayExtBDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						if (_pArrayExtBTableDictionaryEngine)
-							delete _pArrayExtBTableDictionaryEngine;
-						_pArrayExtBTableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArrayExtBDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArrayExtBTableDictionaryEngine)
-							_pArrayExtBTableDictionaryEngine->ParseConfig(imeMode); // to release the file handle
-					}
-				}
-				else if (_pArrayExtBTableDictionaryEngine && _pArrayExtBDictionaryFile->IsFileUpdated())
-				{
-					_pArrayExtBTableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-			//Ext-CD
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-Ext-CD.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-CD.cin");
-
-			wstatFailed = TRUE; updated = TRUE;
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-CD.cin");
-			else if (_pArrayExtCDDictionaryFile &&
-				CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pArrayExtCDDictionaryFile->GetFileName(), -1) != CSTR_EQUAL)
-			{ // cin filename is different. force reload the cin file
-				delete _pArrayExtCDDictionaryFile;
-				_pArrayExtCDDictionaryFile = nullptr;
-			}
-
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArrayExtCDDictionaryFile == nullptr)
-				{
-					_pArrayExtCDDictionaryFile = new (std::nothrow) CFile();
-					if (_pArrayExtCDDictionaryFile && 
-						_pArrayExtCDDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						if (_pArrayExtCDTableDictionaryEngine)
-							delete _pArrayExtCDTableDictionaryEngine;
-						_pArrayExtCDTableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArrayExtCDDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArrayExtCDTableDictionaryEngine)
-							_pArrayExtCDTableDictionaryEngine->ParseConfig(imeMode); // to release the file handle
-					}
-				}
-				else if (_pArrayExtCDTableDictionaryEngine && _pArrayExtCDDictionaryFile->IsFileUpdated())
-				{
-					_pArrayExtCDTableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-
-			//Ext-EFG
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-Ext-EF.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-EF.cin");
-
-			wstatFailed = TRUE; updated = TRUE;
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Ext-EF.cin");
-			else if (_pArrayExtEDictionaryFile &&
-				CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pArrayExtEDictionaryFile->GetFileName(), -1) != CSTR_EQUAL)
-			{ // cin filename is different. force reload the cin file
-				delete _pArrayExtEDictionaryFile;
-				_pArrayExtEDictionaryFile = nullptr;
-			}
-
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArrayExtEDictionaryFile == nullptr)
-				{
-					_pArrayExtEDictionaryFile = new (std::nothrow) CFile();
-					if (_pArrayExtEDictionaryFile && 
-						_pArrayExtEDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						_pArrayExtETableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArrayExtEDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArrayExtETableDictionaryEngine)
-							_pArrayExtETableDictionaryEngine->ParseConfig(imeMode); // to release the file handle
-					}
-				}
-				else if (_pArrayExtETableDictionaryEngine && _pArrayExtEDictionaryFile->IsFileUpdated())
-				{
-					_pArrayExtETableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-			//Array-phrase
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-Phrase.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Phrase.cin");
-
-			wstatFailed = TRUE; updated = TRUE;
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-phrase.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-Phrase.cin");
-
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArrayPhraseDictionaryFile == nullptr)
-				{
-					_pArrayPhraseDictionaryFile = new (std::nothrow) CFile();
-					if (_pArrayPhraseDictionaryFile &&
-						_pArrayPhraseDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						if (_pArrayPhraseTableDictionaryEngine)
-							delete _pArrayPhraseTableDictionaryEngine;
-						_pArrayPhraseTableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArrayPhraseDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArrayPhraseTableDictionaryEngine)
-							_pArrayPhraseTableDictionaryEngine->ParseConfig(imeMode);// to release the file handle
-					}
-				}
-				else if (_pArrayPhraseTableDictionaryEngine && _pArrayPhraseDictionaryFile->IsFileUpdated())
-				{
-					_pArrayPhraseTableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-			//Special
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-special.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-special.cin");
-
-			wstatFailed = TRUE; updated = TRUE;
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-special.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-special.cin");
-			else if (_pArraySpecialCodeDictionaryFile && 
-				CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pArraySpecialCodeDictionaryFile->GetFileName(), -1) != CSTR_EQUAL)
-			{ //indicate the previous table is built with system preload file in program files, and now user provides their own.
-				delete _pArraySpecialCodeDictionaryFile;
-				_pArraySpecialCodeDictionaryFile = nullptr;
-			}
-
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArraySpecialCodeDictionaryFile == nullptr)
-				{
-					_pArraySpecialCodeDictionaryFile = new (std::nothrow) CFile();
-					if (_pArraySpecialCodeDictionaryFile && 
-						_pArraySpecialCodeDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						if (_pArraySpecialCodeTableDictionaryEngine)
-							_pArraySpecialCodeTableDictionaryEngine;
-						_pArraySpecialCodeTableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArraySpecialCodeDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArraySpecialCodeTableDictionaryEngine)
-							_pArraySpecialCodeTableDictionaryEngine->ParseConfig(imeMode); // to release the file handle
-					}
-				}
-				else if (_pArraySpecialCodeTableDictionaryEngine && _pArraySpecialCodeDictionaryFile->IsFileUpdated())
-				{
-					_pArraySpecialCodeTableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-			//Short-code
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Array-shortcode.cin");
-			StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-shortcode.cin");
-
-			wstatFailed = TRUE; updated = TRUE;
-			if (PathFileExists(pwszCINFileNameProgramFiles))
-				_wstat(pwszCINFileNameProgramFiles, &programFilesTimeStamp);
-			if (PathFileExists(pwszCINFileName))
-				wstatFailed = _wstat(pwszCINFileName, &appDataTimeStamp) == -1;
-			updated = difftime(programFilesTimeStamp.st_mtime, appDataTimeStamp.st_mtime) > 0;
-			if (!PathFileExists(pwszCINFileName) || (!wstatFailed && updated))
-				CopySuppliedTable(pwszCINFileNameProgramFiles, pwszCINFileName);
-
-			if (!PathFileExists(pwszCINFileName)) //failed back to preload array-shortcode.cin in program files.
-				StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\DIME\\Array-shortcode.cin");
-			else if (_pArrayShortCodeDictionaryFile &&
-				CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pArrayShortCodeDictionaryFile->GetFileName(), -1) != CSTR_EQUAL)
-			{ //indicate the previous table is built with system preload file in program files, and now user provides their own.
-				delete _pArrayShortCodeDictionaryFile;
-				_pArrayShortCodeDictionaryFile = nullptr;
-			}
-			if (PathFileExists(pwszCINFileName))
-			{
-				if (_pArrayShortCodeDictionaryFile == nullptr)
-				{
-					_pArrayShortCodeDictionaryFile = new (std::nothrow) CFile();
-					if (_pArrayShortCodeDictionaryFile && 
-						_pArrayShortCodeDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-					{
-						if (_pArrayShortCodeTableDictionaryEngine)
-							delete _pArrayShortCodeTableDictionaryEngine;
-						_pArrayShortCodeTableDictionaryEngine =
-							new (std::nothrow) CTableDictionaryEngine(locale, _pArrayShortCodeDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-						if (_pArrayShortCodeTableDictionaryEngine)
-							_pArrayShortCodeTableDictionaryEngine->ParseConfig(imeMode);// to release the file handle
-					}
-				}
-				else if (_pArrayShortCodeTableDictionaryEngine && _pArrayShortCodeDictionaryFile->IsFileUpdated())
-				{
-					_pArrayShortCodeTableDictionaryEngine->ParseConfig(imeMode); // parse config to reload dictionary
-				}
-			}
-		}
-
-
+		SetupTable(_pArrayExtBDictionaryFile, _pArrayExtBTableDictionaryEngine, L"array_ext_b", L"Array-Ext-B.cin", imeMode, locale);
+		SetupTable(_pArrayExtCDDictionaryFile, _pArrayExtCDTableDictionaryEngine, L"array_ext_cd", L"Array-Ext-CD.cin", imeMode, locale);
+		SetupTable(_pArrayExtEDictionaryFile, _pArrayExtETableDictionaryEngine, L"array_ext_ej", L"Array-Ext-EF.cin", imeMode, locale);
+		SetupTable(_pArrayPhraseDictionaryFile, _pArrayPhraseTableDictionaryEngine, L"array_phrase", L"Array-Phrase.cin", imeMode, locale);
+		SetupTable(_pArraySpecialCodeDictionaryFile, _pArraySpecialCodeTableDictionaryEngine, L"array_special", L"Array-special.cin", imeMode, locale);
+		SetupTable(_pArrayShortCodeDictionaryFile, _pArrayShortCodeTableDictionaryEngine, L"array_shortcode", L"Array-shortcode.cin", imeMode, locale);
 	}
 
 	// now load Dayi custom table
@@ -1456,41 +1197,130 @@ static bool IsSuppliedTable(const std::string& content)
 	return false;
 }
 
-// 將使用者的碼表另存，例如 TCSC.cin 存為 TCSC.old.cin。這個名稱已有其他內容時，依序使用 TCSC.old.2.cin、TCSC.old.3.cin 等名稱。
-// DIME 不讀取另存的檔案。傳回 true 表示內容已另存。
-static bool SaveUserTable(LPCWSTR copy, const std::string& content)
+// 隨附的 .cin 檔案只在無法使用 lime.db 時讀取，DIME 不會複製到使用者資料夾。行列的檔案放在 Tables 資料夾，
+// 所以升級時仍在執行的舊版 DIME 找不到較新的檔案，不會覆寫使用者的檔案。
+static std::wstring InstalledTable(LPCWSTR name)
 {
-	const std::wstring base(copy, wcslen(copy) - wcslen(L".cin"));
-	for (int number = 1; number < 100; ++number)
-	{
-		const std::wstring name = base + (number == 1 ? L".old" : L".old." + std::to_wstring(number)) + L".cin";
-		std::string saved;
-		const bool made = CopyFile(copy, name.c_str(), TRUE) != FALSE;
-		if (!made && GetLastError() != ERROR_FILE_EXISTS) return false;
-		const bool read = ReadSmallFile(name.c_str(), saved);
-		if (read && saved == content) return true;
-		if (made) // 另一個程式同時更新了副本，或寫入不完整。
-		{
-			// 無法讀取時不刪除，因為另一個程式可能已確認這個檔案的內容。
-			if (read) DeleteFile(name.c_str());
-			return false;
-		}
-	}
-	return false;
+	WCHAR programs[MAX_PATH] = {};
+	if (!GetEnvironmentVariable(L"ProgramW6432", programs, MAX_PATH)) GetEnvironmentVariable(L"ProgramFiles", programs, MAX_PATH);
+	const std::wstring folder = std::wstring(programs) + L"\\DIME\\", path = folder + L"Tables\\" + name;
+	return PathFileExists(path.c_str()) ? path : folder + name;
 }
 
+// 使用者資料夾中有使用者自己的碼表。以前的 DIME 複製到這裡的隨附碼表不算。
+static bool IsOwnTable(const std::wstring& path)
+{
+	WIN32_FILE_ATTRIBUTE_DATA data = {};
+	if (!GetFileAttributesEx(path.c_str(), GetFileExInfoStandard, &data) || (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
+	struct Known { FILETIME time; DWORD size; bool own; };
+	static std::map<std::wstring, Known> files; // 檔案沒有改變時，不再計算雜湊值。
+	static SRWLOCK guard = SRWLOCK_INIT;
+	AcquireSRWLockExclusive(&guard);
+	bool own = false;
+	try
+	{
+		const auto found = files.find(path);
+		if (found != files.end() && found->second.size == data.nFileSizeLow && CompareFileTime(&found->second.time, &data.ftLastWriteTime) == 0)
+			own = found->second.own;
+		else
+		{
+			std::string content;
+			if (ReadSmallFile(path.c_str(), content)) // 無法讀取時使用隨附的碼表，下次再檢查。
+			{
+				own = !IsSuppliedTable(content);
+				files[path] = { data.ftLastWriteTime, data.nFileSizeLow, own };
+			}
+		}
+	}
+	catch (...) {}
+	ReleaseSRWLockExclusive(&guard);
+	return own;
+}
+
+CTableDictionaryEngine* CCompositionProcessorEngine::CreateSuppliedEngine(CFile*& file, SuppliedTable source, LCID locale)
+{
+	const IME_MODE imeMode = source.mode;
+	file = CTableDictionaryEngine::CreateSuppliedFile(source);
+	auto* engine = file ? new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY) : nullptr;
+	if (!engine)
+	{
+		delete file;
+		file = nullptr;
+		return nullptr;
+	}
+	engine->ParseConfig(imeMode);
+	engine->UseSuppliedTable(std::move(source));
+	return engine;
+}
+
+bool CCompositionProcessorEngine::SetupTable(CFile*& file, CTableDictionaryEngine*& engine, LPCWSTR table, LPCWSTR name,
+	IME_MODE imeMode, LCID locale, bool* updated)
+{
+	WCHAR folder[MAX_PATH] = {};
+	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
+	const std::wstring path = std::wstring(folder) + L"\\DIME\\" + name;
+	const bool own = IsOwnTable(path);
+	if (file && engine && (own ? file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0 :
+		engine->Supplied() && engine->Supplied()->table == table))
+	{
+		if (own && file->IsFileUpdated())
+		{
+			engine->ParseConfig(imeMode); //parse config to reload updated dictionary
+			if (updated) *updated = true;
+		}
+		return true;
+	}
+	if (engine && engine == _pPhraseTableDictionaryEngine) _pPhraseTableDictionaryEngine = nullptr;
+	delete engine;
+	engine = nullptr;
+	delete file;
+	file = nullptr;
+	if (!own)
+	{
+		engine = CreateSuppliedEngine(file, { _tables, table, InstalledTable(name), imeMode }, locale);
+		return engine != nullptr;
+	}
+	file = new (std::nothrow) CFile();
+	if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+		engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
+	if (!engine)
+	{
+		delete file;
+		file = nullptr;
+		return false;
+	}
+	engine->ParseConfig(imeMode);
+	return true;
+}
+
+// 更新使用者資料夾中的副本。先將舊的副本改名，例如 TCSC.cin 改為 TCSC.old.cin。這個名稱已有檔案時，依序使用 TCSC.old.2.cin、
+// TCSC.old.3.cin 等名稱。改名後，其他程式無法覆寫舊的內容。DIME 提供過的碼表和已另存的內容不需要保留，複製成功後才刪除。
+// DIME 不讀取另存的檔案。
 bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy)
 {
 	// 檔案不存在時，不覆寫其他程式同時建立的檔案。
 	if (!PathFileExists(copy)) return CopyFile(installed, copy, TRUE) != FALSE;
-	// 先確認可以寫入，避免在沒有權限的程式中每次都讀取並比對整個檔案。
+	// 保留唯讀的檔案，以及沒有權限寫入的檔案。
 	const HANDLE file = CreateFile(copy, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
 	if (file == INVALID_HANDLE_VALUE) return false;
 	CloseHandle(file);
-	std::string own, supplied;
-	if (!ReadSmallFile(copy, own) || !ReadSmallFile(installed, supplied)) return false;
-	if (own != supplied && !IsSuppliedTable(own) && !SaveUserTable(copy, own)) return false;
-	return CopyFile(installed, copy, FALSE) != FALSE;
+	const std::wstring base(copy, wcslen(copy) - wcslen(L".cin"));
+	const auto name = [&](int number) { return base + (number == 1 ? L".old" : L".old." + std::to_wstring(number)) + L".cin"; };
+	int number = 1;
+	while (!MoveFile(copy, name(number).c_str()))
+		if (GetLastError() != ERROR_ALREADY_EXISTS || ++number == 100) return false;
+	const std::wstring moved = name(number);
+	std::string own, saved;
+	bool keep = !ReadSmallFile(moved.c_str(), own) || !((ReadSmallFile(installed, saved) && saved == own) || IsSuppliedTable(own));
+	for (int other = 1; keep && !own.empty() && other < number; ++other)
+		keep = !ReadSmallFile(name(other).c_str(), saved) || saved != own;
+	if (!CopyFile(installed, copy, TRUE) && !PathFileExists(copy))
+	{
+		MoveFile(moved.c_str(), copy);
+		return false;
+	}
+	if (!keep) DeleteFile(moved.c_str());
+	return true;
 }
 
 #ifndef DIMESettings
