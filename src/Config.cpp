@@ -970,7 +970,8 @@ BOOL CConfig::TableHasCodes(_In_ LPCWSTR path)
 	{
 		if (swscanf_s(line, L"%[^ \t\r\n]%*[ \t]%[^\r\n]", key, (unsigned)_countof(key), value, (unsigned)_countof(value)) != 2) continue;
 		if (_wcsicmp(key, L"%chardef") == 0) codes = _wcsnicmp(value, L"begin", 5) == 0;
-		else found = codes;
+		// A comment or a control line is not a code. The dictionary parser and the character set filter also skip them.
+		else found = codes && *key != L'#' && *key != L'%';
 	}
 	fclose(file);
 	return found;

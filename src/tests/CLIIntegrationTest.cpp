@@ -996,8 +996,9 @@ public:
     // A table without codes must not replace a good table.
     TEST_METHOD(LoadMain_TableWithoutCodes_KeepsTheOldTable)
     {
-        const std::wstring good = MakeTempCIN(L"loadmain_good", "%chardef begin\na 0x4E00\n%chardef end\n");
-        const char* const contents[] = { "", "\n\n", "%ename x\n%keyname begin\na A\n%keyname end\n", "%chardef begin\n%chardef end\na 0x4E00\n" };
+        const std::wstring good = MakeTempCIN(L"loadmain_good", "%chardef begin\n# comment line\na 0x4E00\n%chardef end\n");
+        const char* const contents[] = { "", "\n\n", "%ename x\n%keyname begin\na A\n%keyname end\n", "%chardef begin\n%chardef end\na 0x4E00\n",
+            "%chardef begin\n# a 0x4E00\n#a 0x4E00\n%chardef end\n", "%chardef begin\n%keyname end\n%chardef end\n" };
         FILE* nul = OpenNullOut();
         for (const wchar_t* mode : { L"generic", L"cangjie" })
         {
