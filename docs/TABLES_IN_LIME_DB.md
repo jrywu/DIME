@@ -8,7 +8,8 @@ The rule of the owner: one engine, one model, one `lime.db`, and one learned con
 
 - Ten `.cin` files are also ten tables of `lime.db`. No code and no place changes.
 - `src/rust/src/reader.rs` of lime-core is the one search function for these tables. DIME, the one engine, and LIME use the same file.
-- The supplied `.cin` files stay in the installation. DIME reads them if it cannot read a table in `lime.db`. The lists are the same.
+- The supplied `.cin` files stay in the installation. DIME reads them if it cannot read a table in `lime.db`. The lists of candidates for a code are the same.
+- The reverse lookup of some symbols is different. The file search uses a comparison of Windows, which sees some symbols as equal, for example `Τ` and `τ`. `lime.db` finds only the same symbol, so the new result is more exact.
 - A `.cin` file of the user stays a file outside the database and comes first, as for 倉頡 and 大易.
 - DIME never changes and never deletes a table file of the user in `%APPDATA%\DIME`.
 
@@ -22,6 +23,8 @@ DIME looks for each of the ten tables alone:
 4. The installed `.cin` file
 
 If a database is missing, damaged, or busy, or if it does not have the table, DIME uses the next source. After an error, DIME waits 2 seconds before it tries this database again. So a locked database does not delay each key.
+
+DIME closes the installed `lime.db` after each read. An open file would make the next upgrade or removal need a restart. With 手動選字, a user can have no personal `lime.db`, so DIME always uses the installed file. Only a program in a sandbox keeps the file open, because it cannot use the personal `lime.db`.
 
 `src/TableDatabase.cpp` reads steps 2 and 3. `CreateSuppliedEngine` in `src/SetupCompositionProcesseorEngine.cpp` connects the steps. The C++ build has no lime-core and starts at step 4.
 
@@ -97,9 +100,13 @@ The `.cin` files stay in the repository and in the installer.
 
 **The installed 行列 files are in the folder `Tables`.** DIME 1.3.x copies an installed `Array*.cin` over the own file of the user if the installed file is newer. It saves no copy. A program can keep the old DLL open after the upgrade. This old code looks for the files directly in `%ProgramFiles%\DIME`. There it finds nothing to copy, so the own file is safe. The two 注音 files keep their place, because no version copies them.
 
+This occurs in practice. In a test VM, Explorer, SearchHost, and Edge WebView kept the DLL of 1.3.644. After the upgrade to 2.0.940, which has the files directly in `%ProgramFiles%\DIME`, this old code replaced an own `Array.cin` before the new DLL could save it. With the folder `Tables`, the file did not change.
+
+**A program with the old DLL after the upgrade.** The old code uses the copies in `%APPDATA%\DIME`. 行列 and 注音 then give the same texts as before the upgrade. The copies are missing if the user did not use the method before the upgrade. 行列 then uses the table of Windows and gives only a part of the texts, and 注音 gives no Chinese text. Start the program again to correct this. The program does not stop with an error.
+
 **The upgrade.** The renewal of lime-core adds the rows to the personal `lime.db` in short transactions, as for `cj`. Until a table is complete, DIME reads it from the installed `lime.db`.
 
-**A restored LIME backup** can have rows of LIME in `array` and `phonetic`. The renewal keeps them under the names `lime_array` and `lime_phonetic`, as `lime_cj`.
+**A restored LIME backup** can have rows of LIME in `array` and `phonetic`. The renewal keeps them under the names `lime_array` and `lime_phonetic`, as `lime_cj`. It keeps `array_shortcode` and `array_special` of a package as `lime_array_shortcode` and `lime_array_special`.
 
 **The backup** does not contain the supplied tables. It contains the own `.cin` files, the settings, and the learned data.
 
@@ -111,3 +118,22 @@ The `.cin` files stay in the repository and in the installer.
 | Each MSI file | | about 4.9 MB more |
 
 The size of the installed `.cin` files does not change. DIME no longer makes copies of the 行列 files in `%APPDATA%\DIME`. They have up to 5.1 MB.
+
+## 5. The time and the memory
+
+`scripts/test_table_upgrade_vm.ps1` types with real keys in a VM. The table compares 2.0.940 with this work.
+
+| Measurement | 2.0.940 | This work |
+|---|---:|---:|
+| Median time of a key, 手動選字, 行列 | 7.4 ms | 8.5 ms |
+| Median time of a key, 手動選字, 注音 | 9.6 ms | 10.2 ms |
+| Median time of a key, 智慧選字, 行列 | 9.9 ms | 8.7 ms |
+| Median time of a key, 智慧選字, 注音 | 6.5 ms | 6.3 ms |
+| Start of DIME and first key, 手動選字, 行列 | 17 ms | 19 ms |
+| Start of DIME and first key, 手動選字, 注音 | 21 ms | 22 ms |
+| Start of DIME and first key, 智慧選字, 注音 | 34 ms | 67 ms |
+| Memory of the test program after all inputs | 53 to 54 MB | 50 to 51 MB |
+
+- 手動選字: the user of this test has no personal `lime.db`. DIME opens the installed `lime.db` for each read. This adds about 1 ms to a key.
+- 智慧選字: the measurement used the first build of this work, 2.0.941. All 48 sentences are the same in both versions.
+- With 智慧選字, 注音 reads all rows of its table one time at the start, because it needs the share of each reading. This adds about 33 ms to the start. It adds no time to a key.
