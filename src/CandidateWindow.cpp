@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIConstants.h"
 #include "BaseWindow.h"
 #include "CandidateWindow.h"
+#include "Emoji.h"
 #include <memory> // Include for smart pointers
 
 #define NO_ANIMATION
@@ -1126,6 +1127,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
         _pVScrollBarWnd->_SetSelectionHighlight(rcEmpty, -1, 0);
     }
 
+    Emoji::Font emojiFont(dcHandle);
     for (;
 		(currentPageIndex < _candidateList.Count()) && (indexInPage < candidateListPageCnt);
 		currentPageIndex++, indexInPage++)
@@ -1215,15 +1217,33 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
 		int itemLength = (int)pItemList->_ItemString.GetLength();
 		if (itemLength > MAX_CAND_ITEM_LENGTH) // if the length of item text > MAX_CAND_ITEM_LENGTH (13) , truncate the item text as "First 6 chars of itemtext"+"..."+"last 6 chars of itemtext"
 		{
-			StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, pItemList->_ItemString.Get(), 6);
+			// Do not cut a surrogate pair.
+			const WCHAR* text = pItemList->_ItemString.Get();
+			const int head = IS_HIGH_SURROGATE(text[5]) ? 5 : 6;
+			const int rest = IS_LOW_SURROGATE(text[itemLength - 6]) ? 5 : 6;
+			StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, text, head);
             StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, L"…", 1);
-			StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, (pItemList->_ItemString.Get() + itemLength - 6), 6);
-			itemLength = MAX_CAND_ITEM_LENGTH;
+			StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, text + itemLength - rest, rest);
+			itemLength = head + 1 + rest;
 		}
 		else
 			StringCchCopyN(itemText, MAX_CAND_ITEM_LENGTH + 3, pItemList->_ItemString.Get(), itemLength);
 
-		if (itemLength > (int)_wndWidth)
+		int emojiOffset = 0;
+		if (pItemList->_IsEmoji)
+		{
+			// The number of code units says nothing about the width of an emoji.
+			emojiFont.Use(true);
+			TEXTMETRIC metric = {};
+			if (GetTextMetrics(dcHandle, &metric)) emojiOffset = (int)_TextMetric.tmAscent - (int)metric.tmAscent;
+			GetTextExtentPoint32(dcHandle, itemText, itemLength, &size);
+			if (_cxTitle < (int)size.cx + (leftPadding + cxLine))
+			{
+				_cxTitle = size.cx + (leftPadding + cxLine);
+				_wndWidth = 1 + size.cx / cxLine;
+			}
+		}
+		else if (itemLength > (int)_wndWidth)
 		{
 			GetTextExtentPoint32(dcHandle, pItemList->_ItemString.Get(), (int)pItemList->_ItemString.GetLength(), &size);
 			if (_cxTitle < (int)size.cx + (leftPadding + cxLine))
@@ -1233,7 +1253,8 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
 			}
 		}
 
-		ExtTextOut(dcHandle, (leftPadding + cxLine), indexInPage * cyLine + cyOffset, isSelected ? 0 : ETO_OPAQUE, &rc, itemText, (DWORD)itemLength, NULL);
+		ExtTextOut(dcHandle, (leftPadding + cxLine), indexInPage * cyLine + cyOffset + emojiOffset, isSelected ? 0 : ETO_OPAQUE, &rc, itemText, (DWORD)itemLength, NULL);
+		emojiFont.Use(false);
 		if (isSelected) SetBkMode(dcHandle, OPAQUE); // restore for next row
 	
     }
@@ -1403,6 +1424,7 @@ void CCandidateWindow::_AddString(_Inout_ CCandidateListItem *pCandidateItem, _I
     {
         pLI->_FindKeyCode.Set(pwchWildcard.release(), itemWildcard);
     }
+    pLI->_IsEmoji = pCandidateItem->_IsEmoji;
     return;
 }
 
@@ -1519,6 +1541,12 @@ DWORD CCandidateWindow::_GetSelectedCandidateString(_Inout_opt_ const WCHAR **pp
         *ppwchCandidateString = pItemList->_ItemString.Get();
     }
     return (DWORD)pItemList->_ItemString.GetLength();
+}
+
+bool CCandidateWindow::_IsEmojiSelected()
+{
+    return _currentSelection >= 0 && (UINT)_currentSelection < _candidateList.Count() &&
+        _candidateList.GetAt(_currentSelection)->_IsEmoji;
 }
 
 // +-------------------------------------------------------------------------- -

@@ -307,6 +307,24 @@ public:
 	static BOOL GetDayiTwoCode() { return _dayiTwoCode; }
 	static void SetDayiTwoCodeLiveList(BOOL enabled) { _dayiTwoCodeLiveList = enabled; }
 	static BOOL GetDayiTwoCodeLiveList() { return _dayiTwoCodeLiveList; }
+	// 候選字清單的表情符號。設定值保留使用者的選擇，ShowsEmoji 判斷這個組建和字集是否可以使用。
+	static void SetEmojiCandidate(BOOL enabled) { _emojiCandidate = enabled; }
+	static BOOL GetEmojiCandidate() { return _emojiCandidate; }
+	static bool HasEmoji()
+	{
+#ifdef DIME_EMOJI
+		return true;
+#else
+		return false; // The C++ core has no emoji.
+#endif
+	}
+	static bool ShowsEmoji(IME_MODE mode)
+	{
+		// Big5 has no emoji.
+		const bool big5 = mode == IME_MODE::IME_MODE_ARRAY ? IsArrayBig5(_arrayScope) :
+			mode != IME_MODE::IME_MODE_PHONETIC && GetBig5Filter();
+		return HasEmoji() && _emojiCandidate && !big5;
+	}
 	static bool HasTwoCodeMode()
 	{
 #ifdef DIME_TWO_CODE
@@ -435,6 +453,7 @@ private:
 	static BOOL _doHanConvert;
 
 	static BOOL _dayiArticleMode;  // Article mode: input full-shaped symbols with address keys
+	static BOOL _emojiCandidate;
 	static BOOL _dayiTwoCode;
 	static BOOL _dayiTwoCodeLiveList;
 

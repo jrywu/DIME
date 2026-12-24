@@ -1,5 +1,7 @@
 ﻿# Plan: the version after DIME 2.0 (lime-core 0.6.1, 繁簡, emoji)
 
+State on 2026-12-24: steps 1, 2, and 3 are written. [EMOJI_CANDIDATES.md](EMOJI_CANDIDATES.md) describes the emoji code. The open questions at the end still need the owner.
+
 Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). DIME 2.0 does not change. Nothing is pushed.
 
 [TCSC_EMOJI_DIME_NEEDS.md](TCSC_EMOJI_DIME_NEEDS.md) has the state of DIME before this work. The rules of lime-core are in `docs/DESIGN_EMOJI.md`, `docs/DESIGN_HAN.md`, and `docs/DESIGN_FILTERS.md` of its branch `main`.

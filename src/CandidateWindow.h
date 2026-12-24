@@ -101,6 +101,7 @@ public:
     DWORD _GetCandidateString(_In_ int iIndex, _Inout_opt_ const WCHAR **ppwchCandidateString);
     DWORD _GetSelectedCandidateString(_Inout_opt_ const WCHAR **ppwchCandidateString);
 	DWORD _GetSelectedCandidateKeyCode(_Inout_opt_ const WCHAR **ppwchCandidateString);
+    bool _IsEmojiSelected();
 
     BOOL _MoveSelection(_In_ int offSet, _In_ BOOL isNotify);
     BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false, bool inlinePreview = false);

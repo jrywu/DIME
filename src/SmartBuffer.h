@@ -25,6 +25,7 @@ struct Unit
     ArrayInput arrayInput = ArrayInput::None;
     bool twoKey = false;   // 大易二碼模式的字。
     bool boundary = false; // 使用者在這個字後面設定的詞界。
+    bool emoji = false;    // 使用者選出的表情符號。送出文字時計算使用次數。
 
     // 簡碼的空格保留原來的選字鍵，選定後才從可修改的候選清單移除。
 #ifdef DIME_RUST_SESSION
@@ -121,6 +122,7 @@ struct Buffer
     unsigned menuSelection() const;
     void choose(unsigned index);
     void erase();
+    void replace(size_t start, size_t count, Unit unit); // 用一個單元取代一個詞，插入點在它的位置。
 #else
     // TSF 以 UTF-16 碼元計算位置，候選項可能包含多個字或代理對。
     size_t caretOffset() const

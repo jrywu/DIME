@@ -75,6 +75,7 @@
     <ClInclude Include="ButtonWindow.h" />
     <ClInclude Include="CandidateWindow.h" />
     <ClInclude Include="DayiTwoCode.h" />
+    <ClInclude Include="Emoji.h" />
     <ClInclude Include="HorizontalCandidateWindow.h" />
     <ClInclude Include="Compartment.h" />
     <ClInclude Include="CompositionProcessorEngine.h" />
@@ -123,6 +124,7 @@
     <ClCompile Include="ButtonWindow.cpp" />
     <ClCompile Include="CandidateHandler.cpp" />
     <ClCompile Include="DayiTwoCode.cpp" />
+    <ClCompile Include="Emoji.cpp" />
     <ClCompile Include="CandidateWindow.cpp" />
     <ClCompile Include="HorizontalCandidateWindow.cpp" />
     <ClCompile Include="Config.cpp" />

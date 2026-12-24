@@ -109,6 +109,19 @@ inline void Buffer::erase()
     if (pos<units.size()) units.erase(units.begin()+pos);
 }
 
+inline void Buffer::replace(size_t start, size_t count, Unit unit)
+{
+    if (!count || start>=units.size() || count>units.size()-start) return;
+    splitAt(start);
+    splitAt(start+count);
+    menu.clear();
+    unmark();
+    graph.reset();
+    units[start] = std::move(unit);
+    units.erase(units.begin()+start+1,units.begin()+start+count);
+    cursor = start;
+}
+
 inline bool Buffer::eraseNext()
 {
     Session::Edit edit(*this);

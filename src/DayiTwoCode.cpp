@@ -429,19 +429,20 @@ HRESULT CDIME::_SelectTwoKey(TfEditCookie ec, ITfContext* context)
     const int selected = _pUIPresenter->_GetCandidateSelection();
     if (selected < 0) return S_OK;
     auto composition = _pComposition;
+    const bool emoji = _pUIPresenter->_IsEmojiSelected();
     const size_t start = _smart.menu.empty() ? _smart.target() :
         size_t(selected) < _smart.menu.size() ? _smart.menu[selected].start : 0;
     const auto before = _smart.graph;
     HRESULT result;
     {
         Smart::PreviewEdit guard(_smart);
-        _smart.choose(UINT(selected));
+        if (!_ReplaceWithEmoji()) _smart.choose(UINT(selected));
         _smart.opened = false;
         _RescoreTwoKey(false);
         result = guard.finish(_ShowTwoKey(ec, context));
     }
     // 選字立即學習，不等到送出文字。
-    if (result == S_OK && composition == _pComposition && !_smart.empty() &&
+    if (!emoji && result == S_OK && composition == _pComposition && !_smart.empty() &&
         !_IsSecureMode() && _SmartLearningAllowed(ec, context))
     {
         try
@@ -504,7 +505,8 @@ HRESULT CDIME::_ShowTwoKey(TfEditCookie ec, ITfContext* context)
         item->_ItemString.Set(word.c_str(), word.size());
     }
     auto* keys = _pCompositionProcessorEngine->TwoCode().SelectionKeys();
-    _pUIPresenter->_SetCandidateText(&list, keys, FALSE, _pCompositionProcessorEngine->GetCandidateWindowWidth());
+    _pUIPresenter->_SetCandidateText(&list, keys, FALSE, _pCompositionProcessorEngine->GetCandidateWindowWidth(), false,
+        show ? _SmartEmoji(_smart.target()) : std::vector<std::wstring>());
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
     // 清單從第一頁開始。選定的字在其他頁時，標示第一個候選字。
     const unsigned selected = _smart.menuSelection();

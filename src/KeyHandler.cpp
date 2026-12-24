@@ -401,8 +401,12 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
 			if (SUCCEEDED(hr))
 			{
 				_pUIPresenter->_ClearCandidateList();
+				// 第一個候選字還需要輸入其他字碼時，清單只有預覽，不列出表情符號。
+				const bool exact = !smartRow && !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
+					!pCompositionProcessorEngine->IsArrayShortCode() && !candidateList.GetAt(0)->_FindKeyCode.GetLength();
 				_pUIPresenter->_SetCandidateText(&candidateList, _pCompositionProcessorEngine->GetCandidateListIndexRange(),
-							TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
+							TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth(), false,
+							exact ? _EmojiFor(candidateList) : std::vector<std::wstring>());
 				
                 
 				_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
@@ -833,8 +837,12 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
         _candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
         _isCandidateWithWildcard = isWildcardSearch;
         _pUIPresenter->_ClearCandidateList();
+        // 只有一個候選字時直接上字。智慧選字在使用者打開清單時才列出表情符號。
+        const bool lists = nCount > 1 && !preview && !symbols && !isWildcardSearch && !isArrayPhraseEnding &&
+            !pCompositionProcessorEngine->IsEscapeInput() && !pCompositionProcessorEngine->HasPhoneticPunctuation();
         _pUIPresenter->_SetCandidateText(&candidateList, pCompositionProcessorEngine->GetCandidateListIndexRange(),
-            TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
+            TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth(), false,
+            lists ? _EmojiFor(candidateList) : std::vector<std::wstring>());
         if (symbols)
         {
             _SetSmartArrayInput(candidateList, Smart::ArrayInput::Symbol);

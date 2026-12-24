@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "SmartSelection.h"
+#include "Emoji.h"
 
 
 //+---------------------------------------------------------------------------
@@ -154,7 +155,8 @@ HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
         item->_ItemString.Set(word.c_str(),word.size());
     }
     _pUIPresenter->_SetCandidateText(&list,_pCompositionProcessorEngine->GetCandidateListIndexRange(),
-        FALSE,_pCompositionProcessorEngine->GetCandidateWindowWidth());
+        FALSE,_pCompositionProcessorEngine->GetCandidateWindowWidth(),false,
+        reveal ? _SmartEmoji(_smart.cursor) : std::vector<std::wstring>());
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
     _pUIPresenter->_SetCandidateSelection(_smart.menuSelection(),FALSE);
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
@@ -173,6 +175,99 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
     if (!_smart.empty() && _pUIPresenter && !_pUIPresenter->InlinePreview())
         return _RestoreSmart(ec,context);
     return _HandleCancel(ec,context);
+}
+
+std::vector<std::wstring> CDIME::_EmojiFor(const std::wstring& word) const
+{
+#ifdef DIME_EMOJI
+    if (CConfig::ShowsEmoji(Global::imeMode) && !_isGameMode && !_IsSecureMode())
+    {
+        try { return Emoji::Find(word); }
+        catch (...) {}
+    }
+#endif
+    word;
+    return {};
+}
+
+std::vector<std::wstring> CDIME::_EmojiFor(CDIMEArray<CCandidateListItem>& words) const
+{
+    if (!words.Count()) return {};
+    const auto& first = words.GetAt(0)->_ItemString;
+    return first.Get() ? _EmojiFor(std::wstring(first.Get(), first.GetLength())) : std::vector<std::wstring>();
+}
+
+// 插入點所在的詞的表情符號。清單標示的詞就是文字中的詞。
+std::vector<std::wstring> CDIME::_SmartEmoji(size_t target)
+{
+    _emojiStart = target;
+    _emojiCount = 0;
+    if (target >= _smart.units.size() || _smart.units[target].punctuation) return {};
+    const auto selected = _smart.menuSelection();
+    if (selected < _smart.menu.size())
+    {
+        const auto& option = _smart.menu[selected];
+        _emojiStart = option.start;
+        _emojiCount = option.indices.size();
+        return _EmojiFor(option.word);
+    }
+    _emojiCount = 1;
+    return _EmojiFor(_smart.units[target].value());
+}
+
+// 使用者選出表情符號時，用它取代這個詞。它不是字，所以不學習，後面的字也不使用它前面的文字。
+bool CDIME::_ReplaceWithEmoji()
+{
+#ifdef DIME_EMOJI
+    if (!_pUIPresenter || !_pUIPresenter->_IsEmojiSelected()) return false;
+    const WCHAR* text = nullptr;
+    const auto length = _pUIPresenter->_GetSelectedCandidateString(&text);
+    if (!text || !length) return false;
+    Smart::Unit unit;
+    unit.words.emplace_back(text, length);
+    unit.punctuation = unit.locked = unit.emoji = true;
+    unit.span = 1;
+    unit.twoKey = _smart.twoKey;
+    _smart.replace(_emojiStart, _emojiCount, std::move(unit));
+    return true;
+#else
+    return false;
+#endif
+}
+
+std::vector<std::wstring> CDIME::_PickedEmoji(const Smart::Buffer& buffer)
+{
+    std::vector<std::wstring> result;
+    for (const auto& unit : buffer.units)
+        if (unit.emoji) result.push_back(unit.value());
+    return result;
+}
+
+// 送出清單中選出的表情符號。它沒有聯想字詞，下一個字也不使用它選字。
+HRESULT CDIME::_CommitEmoji(TfEditCookie ec, ITfContext* context)
+{
+    const WCHAR* text = nullptr;
+    const auto length = _pUIPresenter->_GetSelectedCandidateString(&text);
+    if (!text || !length || length >= MAX_COMMIT_LENGTH || !_pComposition) return S_FALSE;
+    const std::wstring emoji(text, length);
+    ITfRange* range = nullptr;
+    bool allowed = false;
+    if (SUCCEEDED(_pComposition->GetRange(&range)) && range)
+    {
+        allowed = _PreselectionAllowed(ec, context, range);
+        range->Release();
+    }
+    CStringRange value;
+    const HRESULT hr = _AddComposingAndChar(ec, context, &value.Set(emoji.c_str(), emoji.size()));
+    if (hr != S_OK) return hr;
+    _ClearAutoSpace();
+    _ForgetPreviousCommit();
+    _HandleComplete(ec, context);
+    _DeleteCandidateList(TRUE, context);
+#ifdef DIME_EMOJI
+    if (allowed) Emoji::Count({ emoji });
+#endif
+    return S_OK;
 }
 
 // 把自訂詞庫中，可以接在最後一個字前面的詞寫入詞庫。
@@ -267,9 +362,11 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, 
     }
     Smart::Words choices;
     Smart::Pairs pairs;
+    std::vector<std::wstring> emoji;
     const int generation = _smart.dataGeneration;
     if (_SmartLearningAllowed(ec,context))
     {
+        emoji = _PickedEmoji(_smart);
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
         _AddCangjiePicks(_smart,pairs);
@@ -281,6 +378,9 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, 
     }
     _DeleteCandidateList(TRUE,context);
     HRESULT result = _HandleComplete(ec,context);
+#ifdef DIME_EMOJI
+    if (result == S_OK) Emoji::Count(std::move(emoji));
+#endif
     if (result == S_OK && (!choices.empty() || !pairs.empty()))
     {
         try { Smart::remember(std::move(choices),std::move(pairs),generation); }
@@ -388,6 +488,9 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
             auto pairs = Smart::contextChoices(prefix);
             auto words = Smart::corrections(prefix);
             _AddCangjiePicks(prefix,pairs);
+#ifdef DIME_EMOJI
+            Emoji::Count(_PickedEmoji(prefix));
+#endif
             if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs),prefix.dataGeneration);
         }
         catch (...) {}
@@ -440,7 +543,7 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
         _smart.unmark();
         if (_pUIPresenter && !_pUIPresenter->InlinePreview())
         {
-            _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
+            if (!_ReplaceWithEmoji()) _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
             if (!_IsSecureMode()) Smart::reconsider(_smart);
         }
         if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2)
@@ -480,7 +583,7 @@ HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContex
         }
         if (_pUIPresenter->InlinePreview()) return _CommitSmart(ec,pContext);
         Smart::PreviewEdit edit(_smart);
-        _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
+        if (!_ReplaceWithEmoji()) _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
         if (!_IsSecureMode()) Smart::reconsider(_smart);
         return edit.finish(_RestoreSmart(ec,pContext));
     }
@@ -516,6 +619,8 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 
 	if (!_IsComposing())
 		_StartComposition(pContext);
+
+	if (_pUIPresenter->_IsEmojiSelected()) return _CommitEmoji(ec, pContext);
 
 	candidateLen = _pUIPresenter->_GetSelectedCandidateString(&pCandidateString);
 

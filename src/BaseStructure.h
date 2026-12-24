@@ -439,12 +439,14 @@ struct CCandidateListItem
     CStringRange _ItemString;
     CStringRange _FindKeyCode;
 	int _WordFrequency = 0;
+	bool _IsEmoji = false; // The windows draw this item with the emoji font. DIME learns no word from it.
 
 	CCandidateListItem& operator =( const CCandidateListItem& rhs)
 	{
 		_ItemString = rhs._ItemString;
 		_FindKeyCode = rhs._FindKeyCode;
 		_WordFrequency = rhs._WordFrequency;
+		_IsEmoji = rhs._IsEmoji;
 		return *this;
 	}
 };

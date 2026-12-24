@@ -93,6 +93,7 @@ BOOL CConfig::_fullCodeAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
+BOOL CConfig::_emojiCandidate = FALSE;
 BOOL CConfig::_dayiTwoCode = FALSE;
 BOOL CConfig::_dayiTwoCodeLiveList = TRUE;
 BOOL CConfig::_customTableChanged = FALSE;
@@ -411,6 +412,7 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"PreselectCandidate = %d\n", _preselectCandidate);
 			fwprintf_s(fp, L"HorizontalCandidate = %d\n", _horizontalCandidate ? 1 : 0);
 			fwprintf_s(fp, L"MakePhrase = %d\n", _makePhrase ? 1 : 0);
+			fwprintf_s(fp, L"EmojiCandidate = %d\n", _emojiCandidate ? 1 : 0);
 			fwprintf_s(fp, L"SmartBufferMode = %d\n", _smartBufferMode);
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
             {
@@ -582,6 +584,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
+	_emojiCandidate = FALSE;
 	_dayiTwoCode = FALSE;
 	_dayiTwoCodeLiveList = TRUE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
@@ -655,6 +658,7 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;
+	_emojiCandidate               = FALSE;
 	_dayiTwoCode                  = FALSE;
 	_dayiTwoCodeLiveList          = TRUE;
 	_charsetScope                 = 0;

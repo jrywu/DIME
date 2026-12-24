@@ -19,6 +19,8 @@
 #include "../UIPresenter.h"
 #include "../CompositionProcessorEngine.h"
 #include "../SmartSelection.h"
+#include "../Emoji.h"
+#include <gdiplus.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 namespace fs = std::filesystem;
@@ -2589,6 +2591,362 @@ namespace DIMEIntegratedTests
                     L" p95=" + std::to_wstring(times[times.size() * 95 / 100]) + L" max=" + std::to_wstring(times.back()) + L"\n").c_str());
             }
         }
+
+#ifdef DIME_EMOJI
+        // The emoji of the candidate list. docs/EMOJI_CANDIDATES.md describes the rules.
+        struct EmojiOn
+        {
+            EmojiOn()
+            {
+                Uses(true);
+                Emoji::Reset();
+                CConfig::SetEmojiCandidate(TRUE);
+                Emoji::Prepare();
+                Assert::IsTrue(Emoji::Wait(), L"The data must open");
+            }
+            ~EmojiOn() { CConfig::SetEmojiCandidate(FALSE); Emoji::Reset(); Uses(true); }
+            // The rows of the table emoji_user, after all writes.
+            static Text Uses(bool clear = false)
+            {
+                Emoji::Wait();
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                sqlite3_stmt* stmt = nullptr;
+                Text result;
+                if (fs::exists(profile->Lime()) && api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK)
+                {
+                    if (clear) api.exec(db, "DELETE FROM emoji_user", nullptr, nullptr, nullptr);
+                    if (api.prepare_v2(db, "SELECT value||use_count FROM emoji_user ORDER BY value", -1, &stmt, nullptr) == SQLITE_OK)
+                        while (api.step(stmt) == SQLITE_ROW) result += Text(static_cast<const wchar_t*>(api.column_text16(stmt, 0))) + L" ";
+                    api.finalize(stmt);
+                }
+                api.close(db);
+                return result;
+            }
+        };
+        // The places of the emoji in the open list.
+        static std::vector<UINT> EmojiPlaces(Host& host)
+        {
+            std::vector<UINT> places;
+            for (UINT i = 0; host.List() && i < host.List()->_candidateList.Count(); ++i)
+                if (host.List()->_candidateList.GetAt(i)->_IsEmoji) places.push_back(i);
+            return places;
+        }
+        static Text ListItem(Host& host, UINT place)
+        {
+            const auto& item = host.List()->_candidateList.GetAt(place)->_ItemString;
+            return Text(item.Get(), item.GetLength());
+        }
+        static void PickPlace(Host& host, UINT place)
+        {
+            host.ime->_pUIPresenter->_SetCandidateSelection(int(place), FALSE);
+            host.Press(VK_RETURN);
+        }
+
+        TEST_METHOD(EmojiSearchAndFont)
+        {
+            Emoji::Reset();
+            Assert::IsTrue(Emoji::Find(L"飛機").empty(), L"A key must not wait for the data");
+            Assert::IsTrue(Emoji::Wait());
+            const auto plane = Emoji::Find(L"飛機");
+            Assert::AreEqual(Emoji::Limit, plane.size());
+            const auto at = std::find(plane.begin(), plane.end(), L"\u2708\uFE0F");
+            Assert::IsTrue(at - plane.begin() < 4, L"The emoji of the whole word come first");
+            for (const wchar_t* word : { L"日本", L"臺灣", L"國旗", L"一" })
+                for (const auto& emoji : Emoji::Find(word)) Assert::IsTrue(Emoji::CanDraw(emoji), word);
+            Assert::IsTrue(Emoji::Find(L"國旗").empty(), L"No flag of a country");
+            Assert::IsTrue(Emoji::Find(L"").empty());
+            Assert::IsTrue(Emoji::Find(L"\xD800").empty());
+            Assert::IsTrue(Emoji::Find(Text(150, L'國')).empty());
+
+            for (const wchar_t* emoji : { L"\U0001F600", L"\u2764\uFE0F", L"\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", L"\U0001F6A9" })
+                Assert::IsTrue(Emoji::CanDraw(emoji), emoji);
+            // A flag of letters, a keycap, the flag of England, an unused code, and two emoji that make no sequence.
+            for (const wchar_t* emoji : { L"\U0001F1F9\U0001F1FC", L"1\uFE0F\u20E3", L"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
+                                          L"\U0001FAFF", L"\U0001F600\U0001F600", L"" })
+                Assert::IsFalse(Emoji::CanDraw(emoji), emoji);
+        }
+
+        // One of the words is sent alone. The emoji have the places after all words.
+        TEST_METHOD(EmojiFollowTheWords)
+        {
+            for (const int selection : { 0, 1 })
+            {
+                CangjieHost host(selection);
+                host.Type(L"k ");
+                const UINT words = host.Count();
+                Assert::IsTrue(words > 1 && words < 9);
+                Assert::IsTrue(EmojiPlaces(host).empty(), L"The setting is off at first");
+                host.ime->_DeleteCandidateList(TRUE, host.context);
+                host.Clear();
+                {
+                    EmojiOn on;
+                    const auto wanted = Emoji::Find(L"大");
+                    Assert::AreEqual(Emoji::Limit, wanted.size());
+                    host.Type(L"k ");
+                    const auto places = EmojiPlaces(host);
+                    Assert::AreEqual(wanted.size(), places.size());
+                    Assert::AreEqual(words, places[0]);
+                    Assert::AreEqual(UINT(words + wanted.size()), host.Count());
+                    for (size_t i = 0; i < places.size(); ++i) Same(wanted[i].c_str(), host.At(places[i]));
+                    Same(L"大", host.At(0));
+
+                    // The selection key of the second emoji.
+                    const wchar_t key[] = { wchar_t(L'1' + words + 1), 0 };
+                    host.Type(key);
+                    Same(wanted[1].c_str(), host.store.text);
+                    Assert::IsFalse(host.Composing());
+                    Assert::AreEqual(0u, host.Count(), L"No association list follows an emoji");
+                    Assert::AreEqual(ULONG(0), host.ime->_previousCommit.length, L"The next word does not use the emoji");
+                    Same((wanted[1] + L"1 ").c_str(), EmojiOn::Uses());
+                    Same(L"", CangjieHost::Scores());
+                    SameRows({});
+
+                    // The used emoji comes first.
+                    host.Clear();
+                    host.Type(L"k ");
+                    Same(wanted[1].c_str(), host.At(words));
+                    // A code after the list sends the marked word.
+                    host.Type(L"hqi ");
+                    Same(L"大", host.store.text.substr(0, 1));
+                    Same((wanted[1] + L"1 ").c_str(), EmojiOn::Uses());
+                }
+            }
+        }
+
+        TEST_METHOD(EmojiOnlyForACompleteWord)
+        {
+            CangjieHost host(0);
+            EmojiOn on;
+            const auto places = [&](const wchar_t* code) {
+                host.Type(code);
+                Assert::IsTrue(host.Count() > 1, code);
+                const auto result = EmojiPlaces(host).size();
+                host.ime->_DeleteCandidateList(TRUE, host.context);
+                host.Clear();
+                return result;
+            };
+            Assert::AreEqual(Emoji::Limit, places(L"k "));
+            Assert::AreEqual(size_t(0), places(L"yrmm? "));
+            const BOOL saved = CConfig::GetBig5Filter();
+            CConfig::SetBig5Filter(TRUE);
+            const auto filtered = places(L"k ");
+            CConfig::SetBig5Filter(saved);
+            Assert::AreEqual(size_t(0), filtered, L"Big5 has no emoji");
+        }
+
+        TEST_METHOD(EmojiReplacesTheSmartWord)
+        {
+            for (const BOOL convert : { FALSE, TRUE })
+            {
+                CangjieHost host(2);
+                EmojiOn on;
+                host.Type(L"hqi oan k ");
+                Same(L"我們大", host.Value());
+                Assert::IsTrue(EmojiPlaces(host).empty(), L"The list is not open");
+                host.Press(VK_DOWN);
+                auto places = EmojiPlaces(host);
+                Assert::AreEqual(Emoji::Limit, places.size());
+                const auto emoji = ListItem(host, places[2]);
+                PickPlace(host, places[2]);
+                Same((L"我們" + emoji).c_str(), host.Value());
+                Assert::IsTrue(host.Composing());
+                Same(L"", EmojiOn::Uses(), L"The application does not have the text yet");
+                host.Type(L"l ");
+                Same((L"我們" + emoji + L"中").c_str(), host.Value());
+                // The emoji is one character for the keys. Its list has no other word.
+                host.Press(VK_LEFT);
+                Assert::AreEqual(size_t(2), host.ime->_smart.cursor);
+                host.Press(VK_DOWN);
+                Assert::AreEqual(1u, host.Count());
+                host.Press(VK_ESCAPE);
+                Same((L"我們" + emoji + L"中").c_str(), host.Value());
+                CConfig::SetDoHanConvert(convert);
+                host.Press(VK_RETURN);
+                CConfig::SetDoHanConvert(FALSE);
+                Same(((convert ? L"我们" : L"我們") + emoji + L"中").c_str(), host.store.text);
+                Same((emoji + L"1 ").c_str(), EmojiOn::Uses());
+                for (const auto& row : Rows()) Assert::IsTrue(row.find(emoji) == Text::npos, row.c_str());
+            }
+        }
+
+        // The emoji belong to the phrase at the insertion point, and they replace all of it.
+        TEST_METHOD(EmojiReplacesAPhrase)
+        {
+            CangjieHost host(2);
+            EmojiOn on;
+            host.Type(L"nohto dvii ");
+            Same(L"飛機", host.Value());
+            host.Press(VK_DOWN);
+            Same(L"飛機", host.At(host.ime->_smart.menuSelection()));
+            const auto places = EmojiPlaces(host);
+            Assert::IsTrue(!places.empty());
+            const auto wanted = Emoji::Find(L"飛機");
+            Same(wanted[0].c_str(), ListItem(host, places[0]));
+            PickPlace(host, places[0]);
+            Same(wanted[0].c_str(), host.Value());
+            Assert::AreEqual(size_t(1), host.ime->_smart.units.size());
+            host.Type(L"hqi oan ");
+            Same((wanted[0] + L"我們").c_str(), host.Value());
+            host.Press(VK_BACK);
+            host.Press(VK_BACK);
+            Same(wanted[0].c_str(), host.Value());
+            host.Press(VK_BACK);
+            Assert::IsFalse(host.Composing());
+            Same(L"", host.store.text);
+            Same(L"", EmojiOn::Uses(), L"The user removed the emoji");
+        }
+
+        TEST_METHOD(EmojiInTwoCodeMode)
+        {
+            Host host;
+            EmojiOn on;
+            const auto code = host.Code(L"大");
+            host.Type(code.c_str());
+            Same(L"大", host.Value());
+            auto places = EmojiPlaces(host);
+            Assert::AreEqual(Emoji::Limit, places.size());
+            const auto emoji = ListItem(host, places[0]);
+            Same(Emoji::Find(L"大")[0].c_str(), emoji);
+            host.ime->_pUIPresenter->_SetCandidateSelection(int(places[0]), FALSE);
+            host.ime->_pUIPresenter->Finalize();
+            Same(emoji.c_str(), host.Value());
+            Same(emoji.c_str(), host.store.text);
+            Assert::IsTrue(host.Composing());
+            host.Type(code.c_str());
+            Same((emoji + L"大").c_str(), host.Value());
+            Assert::IsTrue(!EmojiPlaces(host).empty());
+            host.Press(VK_RETURN);
+            Same((emoji + L"大").c_str(), host.store.text);
+            Same((emoji + L"1 ").c_str(), EmojiOn::Uses());
+            for (const auto& row : Rows()) Assert::IsTrue(row.find(emoji) == Text::npos, row.c_str());
+        }
+
+        // The user can pick an emoji in a private field, but DIME does not count it.
+        TEST_METHOD(EmojiInAPrivateFieldDoesNotCount)
+        {
+            for (const int selection : { 0, 2 })
+            {
+                CangjieHost host(selection);
+                EmojiOn on;
+                host.store.scopes = { IS_PRIVATE };
+                host.Type(L"k ");
+                if (selection == 2) host.Press(VK_DOWN);
+                const auto places = EmojiPlaces(host);
+                Assert::IsTrue(!places.empty());
+                const auto emoji = ListItem(host, places[0]);
+                PickPlace(host, places[0]);
+                if (selection == 2) host.Press(VK_RETURN);
+                Same(emoji.c_str(), host.store.text);
+                Same(L"", EmojiOn::Uses());
+                SameRows({});
+            }
+        }
+
+        // The windows draw the emoji with the emoji font. DIME_TEST_PICTURE_DIR gets the pictures.
+        TEST_METHOD(EmojiPictures)
+        {
+            ListWindows windows;
+            ULONG_PTR token = 0;
+            Gdiplus::GdiplusStartupInput input;
+            Gdiplus::GdiplusStartup(&token, &input, nullptr);
+            const auto horizontal = CConfig::GetHorizontalCandidate();
+            const auto color = CConfig::GetColorMode();
+            const UINT size = CConfig::GetFontSize();
+            for (const BOOL wide : { FALSE, TRUE })
+                for (const auto theme : { IME_COLOR_MODE::IME_COLOR_MODE_LIGHT, IME_COLOR_MODE::IME_COLOR_MODE_DARK })
+                    for (const UINT points : { 12u, 24u })
+                    {
+                        CangjieHost host(0);
+                        EmojiOn on;
+                        CConfig::SetHorizontalCandidate(wide);
+                        CConfig::SetColorMode(theme);
+                        CConfig::SetFontSize(points);
+                        CConfig::SetDefaultTextFont();
+                        host.Type(L"k ");
+                        const auto places = EmojiPlaces(host);
+                        Assert::AreEqual(Emoji::Limit, places.size());
+                        // Move as the arrow keys do. They keep the pages.
+                        host.List()->_MoveSelection(int(places[1]) - host.ime->_pUIPresenter->_GetCandidateSelection(), FALSE);
+                        const Text name = Text(L"emoji-") + (wide ? L"horizontal" : L"vertical") +
+                            (theme == IME_COLOR_MODE::IME_COLOR_MODE_DARK ? L"-dark-" : L"-light-") + std::to_wstring(points);
+                        const auto withEmoji = Paint(host, name);
+                        // Without the mark, the candidate font draws the same text in another way.
+                        for (const UINT place : places) host.List()->_candidateList.GetAt(place)->_IsEmoji = false;
+                        Assert::IsTrue(withEmoji != Paint(host, L""), name.c_str());
+                    }
+            CConfig::SetHorizontalCandidate(horizontal);
+            CConfig::SetColorMode(color);
+            CConfig::SetFontSize(size);
+            CConfig::SetDefaultTextFont();
+            Gdiplus::GdiplusShutdown(token);
+        }
+        // Draw the list into a bitmap. The result has all pixels.
+        static std::vector<DWORD> Paint(Host& host, const Text& name)
+        {
+            const HWND window = host.List()->_GetWnd();
+            RECT rect = {};
+            HDC screen = GetDC(window), dc = CreateCompatibleDC(screen);
+            // The first painting finds the width of the list.
+            for (int round = 0; round < 2; ++round)
+            {
+                GetClientRect(window, &rect);
+                PAINTSTRUCT paint = {};
+                paint.rcPaint = rect;
+                HBITMAP bitmap = CreateCompatibleBitmap(screen, max(1L, rect.right), max(1L, rect.bottom));
+                HGDIOBJ old = SelectObject(dc, bitmap);
+                host.List()->_OnPaint(dc, &paint);
+                host.List()->_ResizeWindow();
+                SelectObject(dc, old);
+                DeleteObject(bitmap);
+            }
+            GetClientRect(window, &rect);
+            BITMAPINFO info = { { sizeof(BITMAPINFOHEADER), rect.right, -rect.bottom, 1, 32, BI_RGB } };
+            void* bits = nullptr;
+            HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            Assert::IsTrue(bitmap && rect.right > 0 && rect.bottom > 0,
+                (name + L" " + std::to_wstring(rect.right) + L" x " + std::to_wstring(rect.bottom) + L" " + std::to_wstring(IsWindow(window))).c_str());
+            HGDIOBJ old = SelectObject(dc, bitmap);
+            PAINTSTRUCT paint = {};
+            paint.rcPaint = rect;
+            host.List()->_OnPaint(dc, &paint);
+            GdiFlush();
+            const auto* first = static_cast<const DWORD*>(bits);
+            std::vector<DWORD> pixels(first, first + size_t(rect.right) * rect.bottom);
+            SelectObject(dc, old);
+            WCHAR folder[MAX_PATH] = {};
+            if (!name.empty() && GetEnvironmentVariableW(L"DIME_TEST_PICTURE_DIR", folder, MAX_PATH))
+            {
+                const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
+                Gdiplus::Bitmap image(bitmap, nullptr);
+                Assert::IsTrue(image.Save((Text(folder) + L"\\" + name + L".png").c_str(), &png) == Gdiplus::Ok, name.c_str());
+            }
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(window, screen);
+            return pixels;
+        }
+
+        // The search runs in the thread of the keys.
+        TEST_METHOD(EmojiSearchTime)
+        {
+            EmojiOn on;
+            LARGE_INTEGER start, end, second;
+            QueryPerformanceFrequency(&second);
+            std::vector<double> times;
+            for (int round = 0; round < 20; ++round)
+                for (const wchar_t* word : { L"大", L"飛機", L"我們", L"一", L"日本", L"龘" })
+                {
+                    QueryPerformanceCounter(&start);
+                    Emoji::Find(word);
+                    QueryPerformanceCounter(&end);
+                    times.push_back(1000.0 * (end.QuadPart - start.QuadPart) / second.QuadPart);
+                }
+            std::sort(times.begin(), times.end());
+            Logger::WriteMessage((L"Emoji search ms: median=" + std::to_wstring(times[times.size() / 2]) + L" max=" + std::to_wstring(times.back()) + L"\n").c_str());
+            Assert::IsTrue(times[times.size() / 2] < 5);
+        }
+#endif
 #else
         TEST_METHOD(CppCoreHasNoTwoCodeMode)
         {

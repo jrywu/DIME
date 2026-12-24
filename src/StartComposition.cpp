@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Globals.h"
 #include "EditSession.h"
 #include "DIME.h"
+#include "Emoji.h"
 
 //+---------------------------------------------------------------------------
 //
@@ -138,6 +139,10 @@ void CDIME::_StartComposition(_In_ ITfContext *pContext, bool reloadConfig)
 {
 	debugPrint(L"CDIME::_StartComposition()\n");
 	if (reloadConfig) _LoadConfig();// update config upon start composition
+#ifdef DIME_EMOJI
+	// The data is then ready before the user has typed the complete code.
+	if (CConfig::ShowsEmoji(Global::imeMode) && !_IsSecureMode()) Emoji::Prepare();
+#endif
     CStartCompositionEditSession* pStartCompositionEditSession = new (std::nothrow) CStartCompositionEditSession(this, pContext);
 
     if (pContext && pStartCompositionEditSession)
