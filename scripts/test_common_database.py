@@ -764,9 +764,17 @@ def group_measure(root, options):
         print(f"{name:34}{value[0]:11.2f}{value[1]:8.2f}{value[2]:11.2f}{value[3]:8.3f}{value[4]:8.3f}{value[5]:9.2f}{value[6]:9.1f}")
     print("INFO upgrade", variants["this DIME, after the upgrade"][1])
     traces = [v[4] for v in variants.values()]
-    # This version gives phrases with keys a larger score, so compare only the text and the candidates.
-    old, new = ([[item.split("/")[0] for item in line.split(" ")] for line in trace.splitlines()] for trace in traces[:2])
-    check("the candidates are the same before the upgrade", old == new and len(traces[0]) > 800)
+    # This version gives phrases with keys 0.75 more. The best path can also change, and then the difference is smaller.
+    # Each line has the text and then the candidates in the form word/score.
+    old, new = ([line.split(" ") for line in trace.splitlines()] for trace in traces[:2])
+    words = lambda trace: [[line[0]] + [item.rpartition("/")[0] for item in line[1:]] for line in trace]
+    same = words(old) == words(new)
+    check("the candidates are the same before the upgrade", same and len(traces[0]) > 800)
+    pairs = [(before, after) for lines in zip(old, new) for before, after in zip(lines[0][1:], lines[1][1:])] if same else []
+    scores = [(before, after, float(after.rpartition("/")[2]) - float(before.rpartition("/")[2])) for before, after in pairs]
+    wrong = [score for score in scores if not -0.0001 <= score[2] <= 0.7501]
+    check("each score is from 0 to 0.75 larger", len(scores) > 100 and not wrong, wrong[:5])
+    print("INFO scores", len(scores), "larger", sorted(round(score[2], 4) for score in scores if abs(score[2]) > 0.0001))
     check("an existing profile without learning has the candidates of a new user after the upgrade", traces[2] == traces[3] and len(traces[2]) > 800)
     old = table["earlier DIME"]
     for name in names[1:]:
