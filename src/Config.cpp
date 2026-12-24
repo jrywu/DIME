@@ -627,6 +627,10 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 // then apply mode-specific overrides via SetIMEModeDefaults().
 // Used by the CLI --reset command so that global settings like FontSize are
 // also restored even when a config file already exists on disk.
+// LoadConfig() uses it too. Each input method has its own settings file, but all
+// of them use the same static members. Without this reset, a line that is missing
+// from the file keeps the value of the previous input method.
+// _appPermissionSet stays: it is for the folder of all settings files.
 //
 //----------------------------------------------------------------------------
 void CConfig::ResetAllDefaults(IME_MODE imeMode)
@@ -691,6 +695,8 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	// Reverse conversion (clear to empty)
 	_reverseConverstionCLSID    = CLSID_NULL;
 	_reverseConversionGUIDProfile = CLSID_NULL;
+	// Do not free the text here. Another thread can read it, and the parser also replaces the pointer only.
+	_reverseConversionDescription = nullptr;
 	// Apply mode-specific overrides on top of global defaults
 	SetIMEModeDefaults(imeMode);
 }
@@ -724,9 +730,9 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 		{
 			bRET = TRUE;
 
-			// Set IME-specific defaults before parsing
-			// Valid config values will override defaults; corrupted values are skipped keeping defaults
-			SetIMEModeDefaults(imeMode);
+			// Set all defaults of this input method before parsing
+			// Valid config values will override defaults; missing or corrupted values keep the defaults
+			ResetAllDefaults(imeMode);
 
 			CFile* iniDictionaryFile;
 			iniDictionaryFile = new (std::nothrow) CFile();
@@ -810,8 +816,8 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	}
 	else
 	{
-		// Config file doesn't exist - set IME-specific defaults
-		SetIMEModeDefaults(imeMode);
+		// Config file doesn't exist - set all defaults of this input method, because WriteConfig saves them below
+		ResetAllDefaults(imeMode);
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
 		// so the combo shows the correct selection when settings first open.
 		_colorMode = Global::isWindows1809OrLater
