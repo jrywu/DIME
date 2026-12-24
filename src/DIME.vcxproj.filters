@@ -274,6 +274,9 @@
     <ClInclude Include="DIME.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ReverseCodeNames.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ReverseConversionProvider.h">
       <Filter>Header Files</Filter>
     </ClInclude>

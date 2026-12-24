@@ -15,11 +15,12 @@ import select_cangjie_codes as selection
 
 # code, word, basescore
 ROWS = [('a', '日', 90), ('a', '曰', 5), ('ab', '明', 80), ('jqa', '𣋀', 0), ('xi', '、', 0)]
-FREE = {'one': [('za', '※'), ('za', '\u3000'), ('jq', '车'), ('a', '㕬'), ('xi', '丶'), ('jqb', '輸')], 'two': [('a', '㕬')]}
+FREE = {'one': [('za', '※'), ('za', '\u3000'), ('jq', '车'), ('a', '㕬'), ('xi', '丶')], 'two': [('a', '㕬')],
+        'marks': [('.', '。'), (',', '，'), (',', '、'), ('(', '【'), ('(', '（')]}
 
 
-def choose(pairs, rows=ROWS, known=frozenset('日明丶')):
-    selected, others = selection.select({'group': pairs}, FREE, rows, known)
+def choose(pairs):
+    selected, others = selection.select({'group': pairs}, FREE, {row[:2] for row in ROWS})
     return selected, [row[3] for row in others]
 
 
@@ -30,20 +31,16 @@ class Selection(unittest.TestCase):
     def test_pair_without_a_free_source_stays_out(self):
         self.assertEqual(choose([('a', '晿')]), ([], [selection.NO_LICENSE]))
 
-    def test_punctuation_keys_stay_out(self):
-        self.assertEqual(choose([('!', '！'), ("'", '、')]), ([], [selection.PUNCTUATION] * 2))
+    def test_punctuation_keys_come_last_in_the_order_of_the_source(self):
+        rows, reasons = choose([(',', '、'), ('za', '※'), (',', '，'), ('.', '。'), ('jq', '车')])
+        self.assertEqual([row[:2] for row in rows], [('jq', '车'), ('za', '※'), (',', '，'), (',', '、'), ('.', '。')])
+        self.assertEqual(reasons, [])
+        self.assertEqual([row[1] for row in choose([('(', '【'), ('(', '（')])[0]], ['（', '【'])
 
-    def test_live_list_keeps_its_first_candidate(self):
-        # 车 with the code jq would come before the code jqa, but 輸 with the code jqb comes after it.
-        self.assertEqual(choose([('jq', '车'), ('jqb', '輸')]), ([('jqb', '輸', 'one')], [selection.PREVIEW]))
-
-    def test_live_list_with_big5_characters_also_keeps_it(self):
-        rows = [('hla', '㐀', 0), ('hlc', '欣', 9)]
-        selected, others = selection.select({'group': [('hlb', '日')]}, {'one': [('hlb', '日')]}, rows, set())
-        self.assertEqual((selected, others[0][3]), ([], selection.PREVIEW))
-
-    def test_sentence_keeps_its_candidate(self):
-        self.assertEqual(choose([('xi', '丶')]), ([], [selection.SENTENCE]))
+    def test_effect_on_a_list_is_no_reason(self):
+        # The search keeps an added row behind the other rows.
+        self.assertEqual(choose([('jq', '车'), ('xi', '丶')]), ([('jq', '车', 'one'), ('xi', '丶', 'one')], []))
+        self.assertEqual(selection.first_candidates([('jqa', '𣋀', 0), ('jq', '车', -1)])['jq'], ('jqa', '𣋀'))
 
     def test_symbols_keep_the_order_of_the_source(self):
         self.assertEqual([row[1] for row in choose([('za', '\u3000'), ('za', '※')])[0]], ['※', '\u3000'])
@@ -64,6 +61,9 @@ class Selection(unittest.TestCase):
         line = '们 們 1 0 0 0 0 0 0 0 0 ols,olis olis NA 0'
         self.assertEqual(selection.libcangjie(f'# x\n{line}\n', 12), [('ols', '们'), ('olis', '们')])
         self.assertEqual(selection.libcangjie(line, 13), [('olis', '们')])
+        self.assertEqual(selection.libcangjie(line, 14), [])
+        self.assertEqual(selection.libcangjie('， ， 1 0 0 0 0 0 0 0 0 zxab zxab , 0', 14), [(',', '，')])
+        self.assertEqual(selection.libcangjie('# # 1 0 0 0 0 0 0 0 0 NA NA # 0', 14), [])
         self.assertEqual(selection.unihan('U+94FC\tkCangjie\tCDT\nU+94FC\tkFenn\t1\n'), [('cdt', '铼')])
 
 
@@ -71,7 +71,7 @@ class BuildStep(unittest.TestCase):
     CONTENT = 'code\tcode3r\tword\trelated\tscore\tbasescore\na\t\t日\t\t0\t90\n'.encode()
 
     def test_rows_come_last_with_the_lowest_value(self):
-        self.assertEqual(seed.add_codes(self.CONTENT, [('a', '㕬')]), self.CONTENT + 'a\t\t㕬\t\t0\t0\n'.encode())
+        self.assertEqual(seed.add_codes(self.CONTENT, [('a', '㕬')]), self.CONTENT + 'a\t\t㕬\t\t0\t-1\n'.encode())
         self.assertEqual(seed.add_codes(self.CONTENT, []), self.CONTENT)
 
     def test_repeated_pair_is_an_error(self):
@@ -82,9 +82,9 @@ class BuildStep(unittest.TestCase):
     def test_file_format(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'more.tsv'
-            path.write_text('code\tword\tsource\nzxaa\t\u3000\tx\n', 'utf-8-sig')
-            self.assertEqual(seed.read_more_codes(path), [('zxaa', '\u3000')])
-            for line in ('!\t！\tx', 'abcdef\t日\tx', 'a\t日月\tx', 'a\t日'):
+            path.write_text('code\tword\tsource\nzxaa\t\u3000\tx\n!\t！\tx\n~\t～\tx\n', 'utf-8-sig')
+            self.assertEqual(seed.read_more_codes(path), [('zxaa', '\u3000'), ('!', '！'), ('~', '～')])
+            for line in ('!!\t！\tx', 'A\t日\tx', '1\t日\tx', 'abcdef\t日\tx', 'a\t日月\tx', 'a\t日'):
                 path.write_text(f'code\tword\tsource\n{line}\n', 'utf-8-sig')
                 with self.assertRaises(SystemExit):
                     seed.read_more_codes(path)
@@ -118,16 +118,18 @@ class Comparison(unittest.TestCase):
             return comparison.compare(self.ROWS, self.ROWS + rows)
 
     def test_row_at_the_end(self):
-        numbers, faults = self.faults(('a', '㕬', 0), ('za', '※', 0))
+        numbers, faults = self.faults(('a', '㕬', -1), ('za', '※', -1), ('jq', '车', -1), ('q', '曰', -1), ('!', '日', -1))
         self.assertEqual(faults, [])
-        self.assertEqual((numbers['Added rows'], numbers['Codes with a longer list'], numbers['New codes']), (2, 1, 1))
+        self.assertEqual((numbers['Added rows'], numbers['Codes with a longer list'], numbers['New codes']), (5, 1, 4))
+        self.assertEqual(numbers['Characters with more codes'], 1)
 
     def test_changes_are_faults(self):
-        self.assertIn('first candidate of a code', self.faults(('a', '㕬', 91))[1][0])
-        self.assertIn('order of the present candidates', self.faults(('a', '㕬', 6))[1][0])
-        self.assertIn('live list', self.faults(('jq', '车', 0))[1][0])
-        self.assertIn('reverse lookup', self.faults(('q', '曰', 7))[1][0])
-        self.assertIn('pattern', self.faults(('qb', '㕬', 81))[1][0])
+        for text, row in (('its sign', ('a', '㕬', 0)), ('first candidate of a code', ('a', '㕬', 91)),
+                          ('order of the present candidates', ('a', '㕬', 6)), ('first candidate in the live list', ('jq', '车', 0)),
+                          ('place of a present candidate in the live list', ('aa', '㕬', 0)),
+                          ('reverse lookup', ('q', '曰', 7)), ('pattern', ('qb', '㕬', 81))):
+            with self.subTest(text):
+                self.assertIn(text, '\n'.join(self.faults(row)[1]))
 
 
 class SuppliedFiles(unittest.TestCase):
@@ -140,7 +142,8 @@ class SuppliedFiles(unittest.TestCase):
             cls.info = dict(db.execute("SELECT title,desc FROM im WHERE code='cj'"))
 
     def test_seed_has_the_codes_at_the_end(self):
-        self.assertEqual(self.rows[-len(self.pairs):], [(code, word, 0, 0) for code, word in self.pairs])
+        self.assertEqual(self.rows[-len(self.pairs):], [(code, word, 0, -1) for code, word in self.pairs])
+        self.assertEqual(sum(row[3] < 0 for row in self.rows), len(self.pairs))
         self.assertEqual(int(self.info['amount']), len(self.rows))
 
     def test_no_pair_is_there_two_times(self):

@@ -7,7 +7,7 @@
 #   --cj         The file cj.tsv of scripts/pack_lime_tables.py in lime-core: the rows of the table cj with the base scores
 #                from the language model. The script stops if its pairs are not the pairs of the commit in --tables.
 #   --more       The additional codes of cj, from scripts/select_cangjie_codes.py. The default is
-#                Tables/cangjie-more-codes.tsv. Their rows come after all other rows of cj, with the basescore 0.
+#                Tables/cangjie-more-codes.tsv. Their rows come after all other rows of cj, with the basescore -1.
 #   --tables     The commit of lime-core with data/ and the scripts for cj and related. The default is TABLES below.
 #   --ngram-data The version of the supplied model rows. The default is the number in the model, or 1. A release with
 #                other rows needs a larger number than the last release. --previous checks this against the last seed.
@@ -36,6 +36,8 @@ CORE = ROOT / 'src' / 'rust'
 TABLES = '259a265'
 MORE_CODES = ROOT / 'Tables' / 'cangjie-more-codes.tsv'
 MORE_COLUMNS = ('code', 'word', 'source')
+# The basescore of an added row. src/reader.rs and src/cj.rs of lime-core keep these rows behind the other ones.
+ADDED = -1
 MORE_SOURCE = '; more codes: libcangjie (public domain), Cangjie5 (MIT), Unihan (Unicode License V3)'
 CJ_SOURCE = '; basescore: DIME 智慧選字詞庫 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/'
 # Only these tables can have rows. The Windows table dayi must never be in this file.
@@ -68,19 +70,19 @@ def read_more_codes(path):
     if rows[0] != MORE_COLUMNS or any(len(row) != 3 for row in rows):
         raise SystemExit(f'{path.name} has other columns')
     pairs = [row[:2] for row in rows[1:]]
-    # DIME has only letters as 倉頡 keys.
-    if any(not re.fullmatch('[a-z]{1,5}', code) or len(word) != 1 for code, word in pairs):
+    # DIME has only letters as 倉頡 keys. A punctuation key has effect only in LIME.
+    if any(not re.fullmatch('[a-z]{1,5}|[!-/:-@[-`{-~]', code) or len(word) != 1 for code, word in pairs):
         raise SystemExit(f'{path.name} has a code or a word with another form')
     return pairs
 
 
 def add_codes(content, pairs):
-    """Put the pairs behind all rows of cj.tsv. With the basescore 0 and the last places, they come after the other
-    candidates in each list, and no first candidate changes."""
+    """Put the pairs behind all rows of cj.tsv, with the sign of an added row. So they come after the other candidates in
+    each list, and no first candidate changes."""
     present = {(fields[0], fields[2]) for fields in (line.split('\t') for line in content.decode('utf-8-sig').split('\n')[1:-1])}
     if len(set(pairs)) != len(pairs) or present & set(pairs):
         raise SystemExit('an additional code of cj is there two times')
-    return content + ''.join(f'{code}\t\t{word}\t\t0\t0\n' for code, word in pairs).encode('utf-8')
+    return content + ''.join(f'{code}\t\t{word}\t\t0\t{ADDED}\n' for code, word in pairs).encode('utf-8')
 
 
 def take_values(folder, file, more):

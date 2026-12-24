@@ -9,7 +9,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from select_cangjie_codes import first_candidates, in_big5
+from select_cangjie_codes import in_big5
 
 
 def read(path):
@@ -30,6 +30,24 @@ def lists(rows, key):
     return result
 
 
+def reverse_codes(rows):
+    """The codes for each word in the reverse lookup. A code with a punctuation key is there only if the word has no other code."""
+    result = {}
+    for word, codes in lists(rows, 3).items():
+        result[word] = [code for code in codes if code.isalpha()] or codes
+    return result
+
+
+def live_lists(rows):
+    """The words for each incomplete code. The live list has the order: the added rows last, code, basescore, _id. DIME shows
+    a word only one time."""
+    result = {}
+    for _, code, _, word, _, _, base in sorted(rows, key=lambda row: (row[6] < 0, row[1], -row[6], row[0])):
+        for size in range(1, len(code) + 1):
+            result.setdefault(code[:size], {})[word] = None
+    return {code: list(words) for code, words in result.items()}
+
+
 def patterns(codes, amount=400):
     """Patterns with * and ? from the codes, always the same ones."""
     source = random.Random(1)
@@ -46,15 +64,19 @@ def compare(old, new):
     if new[:len(old)] != old:
         faults.append('a present row has another place or another value')
     added = new[len(old):]
+    if any(row[6] >= 0 for row in added):
+        faults.append('an added row does not have its sign, a basescore below 0')
     before, after = lists(old, 1), lists(new, 1)
     first = [code for code in before if after.get(code, [None])[0] != before[code][0]]
     moved = [code for code in before if after.get(code, [])[:len(before[code])] != before[code]]
-    codes_before, codes_after = lists(old, 3), lists(new, 3)
+    codes_before, codes_after = reverse_codes(old), reverse_codes(new)
     reverse = [word for word in codes_before if codes_after.get(word, [])[:len(codes_before[word])] != codes_before[word]]
-    preview = []
+    preview, places, checked = [], [], 0
     for keep in (lambda word: True, in_big5):
-        one, two = (first_candidates([(row[1], row[3], row[6]) for row in rows if keep(row[3])]) for rows in (old, new))
-        preview += [code for code in one if one[code][1] != two[code][1]]
+        one, two = (live_lists([row for row in rows if keep(row[3])]) for rows in (old, new))
+        preview += [code for code in one if one[code][0] != two[code][0]]
+        checked = max(checked, len(one))
+        places += [code for code in one if two[code][:len(one[code])] != one[code]]
     wild = []
     ranked = [sorted(rows, key=lambda row: (-row[6], row[0])) for rows in (old, new)]
     for pattern in patterns(before):
@@ -63,7 +85,7 @@ def compare(old, new):
             wild.append(pattern)
     for name, found in (('first candidate of a code', first), ('order of the present candidates', moved),
                         ('first codes in the reverse lookup', reverse), ('first candidate in the live list', preview),
-                        ('first candidate of a pattern', wild)):
+                        ('place of a present candidate in the live list', places), ('first candidate of a pattern', wild)):
         if found:
             faults.append(f'{name}: {len(found)} changes, for example {found[:5]}')
     numbers = {
@@ -74,7 +96,9 @@ def compare(old, new):
         'Codes with a longer list': sum(len(after[code]) > len(before[code]) for code in before),
         'New characters and symbols': len(codes_after.keys() - codes_before.keys()),
         'Characters with more codes': sum(len(codes_after[word]) > len(codes_before[word]) for word in codes_before),
+        'Incomplete codes, checked': checked,
         'Incomplete codes with another first candidate in the live list': len(preview),
+        'Incomplete codes with another place of a present candidate': len(places),
         'Patterns with `*` or `?`, checked': len(patterns(before)),
         'Patterns with another first candidate': len(wild),
     }

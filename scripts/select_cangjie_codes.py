@@ -1,5 +1,6 @@
 # Purpose: select the additional codes of the table cj (倉頡三代) from a list of LIME, and write them into
-#   Tables/cangjie-more-codes.tsv. scripts/build_lime_db.py puts these rows behind all other rows of cj.
+#   Tables/cangjie-more-codes.tsv. scripts/build_lime_db.py puts these rows behind all other rows of cj, with the
+#   basescore -1. This value is the sign of an added row.
 # Use: python scripts/select_cangjie_codes.py --pairs <file> --libcangjie <table.txt> --unihan <Unihan.zip>
 #        [--seed installer/lime.db] [--output <file>] [--report <file>]
 #   --pairs      The list of LIME: groups with a line "== <group> (<number>)", and then "<code> <word>" with tabs between
@@ -25,10 +26,9 @@ SHA256 = {
     'libcangjie': 'a8921c7ece9e1445b4f19aa514b0b0c7545a8d53201d17ad4ab6e1e416f133f7',
     'unihan': '4c93ea9c1f636451729a840978f1667a53886af37ba854fdcce109721c63d43e',
 }
+# LIME shows these marks before the other marks of the same key.
+FIRST_MARKS = '（）｛｝『』「」'
 NO_LICENSE = 'no source with a clear free license'
-PUNCTUATION = 'the code is a punctuation key'
-PREVIEW = 'another first candidate in the live list of an incomplete code'
-SENTENCE = '智慧選字 can select it in place of a present candidate'
 
 
 def checked(path, name):
@@ -61,9 +61,11 @@ def cangjie5(text):
 
 
 def libcangjie(text, column):
-    """Column 12 has the codes of version 3, and column 13 has the codes of version 5."""
-    rows = [line.split(' ') for line in text.splitlines() if line and not line.startswith('#')]
-    return [(code, row[0]) for row in rows if len(row) >= 14 for code in row[column - 1].split(',') if code != 'NA']
+    """Column 12 has the codes of version 3, column 13 has the codes of version 5, and column 14 has the short code. The short
+    code can be the comma, so it is one code."""
+    rows = [line.split(' ') for line in text.splitlines() if line and not line.startswith('# ')]
+    return [(code, row[0]) for row in rows if len(row) >= 14
+            for code in ([row[13]] if column == 14 else row[column - 1].split(',')) if code != 'NA']
 
 
 def unihan(text):
@@ -80,25 +82,13 @@ def in_big5(word):
 
 
 def first_candidates(rows):
-    """The first candidate for each start of a code, in the order of the live list: code, basescore, place."""
+    """The first candidate for each start of a code, in the order of the live list: the added rows last, code, basescore,
+    place."""
     first = {}
-    for code, word, _ in sorted(rows, key=lambda row: (row[0], -row[2])):
+    for code, word, _ in sorted(rows, key=lambda row: (row[2] < 0, row[0], -row[2])):
         for size in range(1, len(code) + 1):
             first.setdefault(code[:size], (code, word))
     return first
-
-
-def changes_preview(code, word, lists):
-    """Tell if the live list for a start of this code gets another first word. The live list has the order of the codes, so
-    a new code can come before the present ones. A digit key types a word of this list."""
-    for keep, first in lists:
-        if not keep(word):
-            continue
-        for size in range(1, len(code) + 1):
-            present = first.get(code[:size])
-            if present and present[1] != word and code < present[0]:
-                return True
-    return False
 
 
 def order(pair):
@@ -107,13 +97,9 @@ def order(pair):
     return code, not in_big5(word), compatibility, not 0x4E00 <= ord(word) <= 0x9FFF, ord(word)
 
 
-def select(groups, sources, rows, known):
-    """rows: code, word, basescore of the present table, sorted by _id. known: the characters of the language model.
+def select(groups, sources, present):
+    """present: the pairs (code, word) of the table.
     Return the selected rows (code, word, source) and the pairs with a reason (group, code, word, reason)."""
-    present = {(code, word) for code, word, _ in rows}
-    codes = {code for code, _, _ in rows}
-    lists = [(lambda word: True, first_candidates(rows)),
-             (in_big5, first_candidates([row for row in rows if in_big5(row[1])]))]
     places = {name: set(pairs) for name, pairs in sources.items()}
     selected, others = {}, []
     for group, pairs in groups.items():
@@ -121,22 +107,17 @@ def select(groups, sources, rows, known):
             if (code, word) in present:
                 raise SystemExit(f'the table already has {code} {word}')
             source = next((name for name, found in places.items() if (code, word) in found), None)
-            if not re.fullmatch('[a-z]{1,5}', code):
-                reason = PUNCTUATION
-            elif not source:
-                reason = NO_LICENSE
-            elif changes_preview(code, word, lists):
-                reason = PREVIEW
-            elif code in codes and word in known:
-                reason = SENTENCE
-            else:
+            if source:
                 selected[code, word] = source
-                continue
-            others.append((group, code, word, reason))
+            else:
+                others.append((group, code, word, NO_LICENSE))
     # The symbols keep the order of their source. The other rows are sorted by code, and then the common characters come first.
+    # The punctuation keys come last. The marks of one key keep the order of their source, after the marks in FIRST_MARKS.
     symbols = [pair for pair in dict.fromkeys(next(iter(sources.values()))) if pair in selected and pair[0][0] == 'z']
-    rest = sorted(selected.keys() - set(symbols), key=order)
-    return [(*pair, selected[pair]) for pair in rest + symbols], others
+    marks = [pair for pairs in sources.values() for pair in pairs if pair in selected and not pair[0].isalpha()]
+    marks = sorted(dict.fromkeys(marks), key=lambda pair: (pair[0], pair[1] not in FIRST_MARKS))
+    rest = sorted(selected.keys() - set(symbols) - set(marks), key=order)
+    return [(*pair, selected[pair]) for pair in rest + symbols + marks], others
 
 
 def main():
@@ -163,11 +144,11 @@ def main():
         'libcangjie 1.4.0 data/table.txt, version 5': libcangjie(table, 13),
         'Cangjie5 c9b64e7 Cangjie5_TC.txt': cangjie5(core('cangjie5/Cangjie5_TC.txt')),
         'Unihan 18.0.0 kCangjie': unihan(readings),
+        'libcangjie 1.4.0 data/table.txt, short code': [pair for pair in libcangjie(table, 14) if not pair[0].isalpha()],
     }
     with contextlib.closing(sqlite3.connect(f'{args.seed.resolve().as_uri()}?mode=ro', uri=True)) as db:
-        rows = db.execute('SELECT code,word,basescore FROM cj ORDER BY _id').fetchall()
-        known = set().union(*(word for word, in db.execute('SELECT DISTINCT word FROM ngram')))
-    selected, others = select(read_pairs(args.pairs.read_text('utf-8-sig')), sources, rows, known)
+        present = set(db.execute('SELECT code,word FROM cj'))
+    selected, others = select(read_pairs(args.pairs.read_text('utf-8-sig')), sources, present)
     lines = ['\t'.join(MORE_COLUMNS), *('\t'.join(row) for row in selected)]
     args.output.write_bytes(('\n'.join(lines) + '\n').encode('utf-8-sig'))
     if args.report:
@@ -176,8 +157,7 @@ def main():
     print(f'selected: {len(selected)}')
     for name in sources:
         print(f'  {name}: {sum(source == name for *_, source in selected)}')
-    for reason in (NO_LICENSE, PUNCTUATION, PREVIEW, SENTENCE):
-        print(f'not selected, {reason}: {sum(row[3] == reason for row in others)}')
+    print(f'not selected, {NO_LICENSE}: {len(others)}')
 
 
 if __name__ == '__main__':
