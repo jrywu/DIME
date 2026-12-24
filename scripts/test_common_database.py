@@ -14,7 +14,8 @@ scores of the user. The group "lime-table" checks that the tables of a LIME user
 the word pairs of a LIME user from a text file stay. The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
 the data of the user. The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
 this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
-process. The script needs only the Python standard library. The exit code is the number of failed checks.
+process. The script needs only the Python standard library, and its SQLite must have FTS4. Some Conda versions of
+Python do not have it. The exit code is the number of failed checks.
 """
 import argparse
 import ctypes
