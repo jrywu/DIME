@@ -235,6 +235,12 @@ If a `lime.db-journal` or `lime.db-wal` file exists without `lime.db`, step 5 re
 - It renames through the open handle with a file name that has no path. The target cannot be in a different folder.
 - It does not use `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`. That operation follows links as SYSTEM during startup. It cannot check for an existing `lime.db` at that time. It also sets the reboot-pending flag, which the Burn bundle must not get.
 
+These other methods were rejected:
+
+- DIME renames the file on its first use. The owner decided against it.
+- The action opens the databases of the users with SQLite as SYSTEM.
+- Active Setup starts `msiexec /fu`, a scheduled task runs as SYSTEM, or `rundll32` loads the custom action DLL.
+
 The action writes one line for each user to the [log of Windows Installer](#log-of-the-custom-actions). It always returns success. A failure for one user does not stop the installation.
 
 ### Behavior of DIME until the rename is complete
