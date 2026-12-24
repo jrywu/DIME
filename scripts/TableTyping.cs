@@ -1,10 +1,12 @@
 ﻿// Type codes with real keys through the installed DIME 行列 and 注音, and write the text of each code.
 // scripts/test_table_upgrade_vm.ps1 compiles and starts this program in a test VM.
-// Use: TableTyping.exe <file with the inputs> <output file> [<folder for the signals>]
+// Use: TableTyping.exe <file with the inputs> <output file> [<folder for the signals> [open]]
 // Each line of the inputs has the name of the method (array or phonetic), a tab, and the keys. A tilde is Enter.
 // The output starts with the file of the DLL, the time until the first key is complete, and the memory of the process.
+// It also has the times of the other keys for each method.
 // With a folder for signals, the program writes the file ready after the first run and keeps the DLL loaded. After the
 // file go exists, it starts DIME again in a new thread of the same process and types all inputs again.
+// With the word open after the folder, the program keeps its window and DIME open until the file go exists, and then ends.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -35,6 +37,7 @@ class TableTyping
     TextBox editor;
     Window host;
     TaskCompletionSource<double> released;
+    readonly Dictionary<string, List<double>> times = new Dictionary<string, List<double>>();
 
     static byte Code(char key)
     {
@@ -100,12 +103,24 @@ class TableTyping
                 process.Refresh();
                 lines.Add(String.Format("#first\t{0}\t{1:F1} ms\t{2:F1} MB", active, time, (process.PrivateMemorySize64 - memory) / 1048576.0));
             }
-            for (int i = 1; i < part[1].Length; ++i) await Key(part[1][i]);
+            if (!times.ContainsKey(active)) times[active] = new List<double>();
+            for (int i = 1; i < part[1].Length; ++i)
+            {
+                double before = Clock.Elapsed.TotalMilliseconds;
+                await Key(part[1][i]);
+                times[active].Add(Clock.Elapsed.TotalMilliseconds - before);
+            }
             await Task.Delay(15);
             lines.Add(input + "\t" + editor.Text.Replace("\r\n", ""));
             await Key('\x1b');
             await Key('\x1b');
             editor.Clear();
+        }
+        foreach (var pair in times)
+        {
+            pair.Value.Sort();
+            Func<double, double> at = delegate(double share) { return pair.Value[(int)((pair.Value.Count - 1) * share)]; };
+            lines.Add(String.Format("#keys\t{0}\t{1} keys\tmedian {2:F1} ms\t95% {3:F1} ms\tlongest {4:F1} ms", pair.Key, pair.Value.Count, at(0.5), at(0.95), at(1)));
         }
         process.Refresh();
         lines.Add(String.Format("#memory\t{0:F1} MB", process.PrivateMemorySize64 / 1048576.0));
@@ -115,7 +130,7 @@ class TableTyping
         GC.KeepAlive(profiles);
     }
 
-    static bool Run(string[] inputs, string output)
+    static bool Run(string[] inputs, string output, string open = null)
     {
         bool done = false;
         var thread = new Thread(delegate() {
@@ -130,6 +145,11 @@ class TableTyping
                 try { await run.Type(inputs, lines); done = true; }
                 catch (Exception error) { lines.Add("#error\t" + error.Message); Console.Error.WriteLine(error); }
                 File.WriteAllLines(output, lines, new UTF8Encoding(false));
+                if (open != null)
+                {
+                    File.WriteAllText(Path.Combine(open, "ready"), "open");
+                    for (int i = 0; i < 6000 && !File.Exists(Path.Combine(open, "go")); ++i) await Task.Delay(100);
+                }
                 run.host.Close();
             };
             run.host.Closed += delegate { Dispatcher.CurrentDispatcher.InvokeShutdown(); };
@@ -146,6 +166,7 @@ class TableTyping
     {
         string[] inputs = File.ReadAllLines(arguments[0]);
         if (arguments.Length < 3) return Run(inputs, arguments[1]) ? 0 : 1;
+        if (arguments.Length > 3) return Run(inputs, arguments[1], arguments[2]) ? 0 : 1;
         IntPtr held = IntPtr.Zero;
         bool done = Run(inputs, arguments[1]);
         // Windows can unload the DLL with its last thread. A reference of the process keeps the old code loaded.

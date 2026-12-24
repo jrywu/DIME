@@ -8,17 +8,22 @@
 #   v2      The earlier 2.0 with an own Array.cin, which it saves as Array.old.cin, then the new DIME.
 #           Backup and restore in both directions. The open programs start again first: old code of 1.3.x in Explorer or in
 #           SearchHost can write over the own file before the earlier 2.0 saves it.
+#   lime    A backup of LIME with its own rows in array and phonetic. DIME must keep its own texts.
+#   held    An upgrade while a program uses DIME, then a repair and a removal with this program still open. No program may
+#           keep the installed lime.db open. Also a locked Tables\Array.cin in a removal, and a new installation after it.
 #   files   No lime.db, and a damaged lime.db. DIME must read the .cin files.
 #   time    The time until the first key is complete and the memory, for the earlier 2.0 and the new DIME.
+#   smart   The time of a key with 智慧選字, for the earlier 2.0 and the new DIME, and the texts of both.
 # Use:
-#   test_table_upgrade_vm.ps1 -Computer <VM computer name> -Work <folder> [-Only own,copies,open,v2,files,time]
+#   test_table_upgrade_vm.ps1 -Computer <VM computer name> -Work <folder> [-Only own,copies,open,v2,lime,held,files,time,smart]
 # <folder> has old.msi (1.3.x), v2.msi (the earlier 2.0), new.msi, TableTyping.exe (compiled from scripts\TableTyping.cs),
-# and inputs.txt with the inputs. The code zxzv must be free in the supplied Array.cin. The report is <Work>\report.txt.
+# lime-backup.limedb (a ZIP file with databases/lime.db; only for lime), inputs.txt with the inputs, and
+# sentences.txt with inputs of complete sentences (only for smart). The code zxzv must be free in the supplied Array.cin. The report is <Work>\report.txt.
 # The script stops when -Computer is not the name of this computer. This prevents a run on the host PC.
 param(
     [Parameter(Mandatory)][string]$Computer,
     [Parameter(Mandatory)][string]$Work,
-    [string[]]$Only = @('own', 'copies', 'open', 'v2', 'files', 'time')
+    [string[]]$Only = @('own', 'copies', 'open', 'v2', 'lime', 'held', 'files', 'time', 'smart')
 )
 $ErrorActionPreference = 'Stop'
 if ($env:COMPUTERNAME -ne $Computer) { throw "This computer is $env:COMPUTERNAME. Run the script only in the test VM." }
@@ -34,19 +39,19 @@ function Test-That([string]$text, [bool]$ok, [string]$detail = '') {
     Write-Line ("{0}  {1}{2}" -f $(if ($ok) { 'ok    ' } else { 'FAILED' }), $text, $(if ($detail) { ": $detail" }))
 }
 function Get-Product { Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'DIME*' -and $_.PSChildName -like '{*' } }
-function Invoke-Msi([string]$verb, [string]$item, [string]$name) {
-    $run = Start-Process msiexec.exe -Wait -PassThru -ArgumentList $verb, "`"$item`"", '/qn', '/norestart', '/l*v', "`"$out\$name.log`""
+function Invoke-Msi([string]$verb, [string]$item, [string]$name, [string[]]$more = @()) {
+    $run = Start-Process msiexec.exe -Wait -PassThru -ArgumentList (@($verb, "`"$item`"", '/qn', '/norestart', '/l*v', "`"$out\$name.log`"") + $more)
     Test-That "msiexec $verb $name" ($run.ExitCode -in 0, 3010) "exit code $($run.ExitCode), installed $((Get-Product).DisplayVersion -join ' ')"
 }
 function Clear-Dime {
     foreach ($product in @(Get-Product)) { Invoke-Msi '/x' $product.PSChildName "remove-$($product.DisplayVersion)" }
     foreach ($folder in $roaming, $local, "$programs\lime.db.keep") { if (Test-Path $folder) { Remove-Item $folder -Recurse -Force } }
 }
-function Invoke-Typing([string]$name) {
-    $run = Start-Process "$Work\TableTyping.exe" -Wait -PassThru -ArgumentList "`"$Work\inputs.txt`"", "`"$out\$name.txt`""
+function Invoke-Typing([string]$name, [string]$inputs = 'inputs.txt') {
+    $run = Start-Process "$Work\TableTyping.exe" -Wait -PassThru -ArgumentList "`"$Work\$inputs`"", "`"$out\$name.txt`""
     $lines = @(Get-Content "$out\$name.txt" -Encoding UTF8)
     Test-That "typing $name" ($run.ExitCode -eq 0) (@($lines -like '#module*DIME.dll*' | ForEach-Object { $_.Split("`t")[2] }) + @($lines -like '#error*') -join ' ')
-    $lines | Where-Object { $_ -like '#first*' } | ForEach-Object { Write-Line "        $_" }
+    $lines | Where-Object { $_ -like '#first*' -or $_ -like '#keys*' } | ForEach-Object { Write-Line "        $_" }
 }
 function Get-Texts([string]$name) { @(Get-Content "$out\$name.txt" -Encoding UTF8 | Where-Object { $_ -notlike '#*' }) }
 function Test-Same([string]$one, [string]$other, [switch]$ArrayOnly, [switch]$WithoutOwn) {
@@ -74,6 +79,11 @@ function Add-OwnTable {
     [IO.File]::WriteAllText("$roaming\Array.cin", $changed, [Text.Encoding]::Unicode)
     (Get-Item "$roaming\Array.cin").LastWriteTimeUtc = (Get-Item "$programs\Array.cin").LastWriteTimeUtc.AddDays(1)
     (Get-FileHash "$roaming\Array.cin").Hash
+}
+function Set-Mode([int]$mode) {
+    # 0 is 手動選字, and 2 is 智慧選字.
+    New-Item -ItemType Directory -Force $roaming | Out-Null
+    foreach ($method in 'Array', 'Phone') { [IO.File]::WriteAllText("$roaming\${method}Config.ini", "[Config]`r`nPreselectCandidate = $mode`r`nDoBeep = 0`r`n", [Text.Encoding]::Unicode) }
 }
 function Write-Loaded([string]$text) {
     # An open program with the DLL of 1.3.x can still copy a newer installed file.
@@ -172,6 +182,59 @@ try {
         Invoke-Settings '--restore' "$out\from-new.limedb"
         Invoke-Typing 'v2-back'; Test-Same 'v2-first' 'v2-back'
     }
+    if ('lime' -in $Only) {
+        Write-Line '== lime: a restored backup of LIME'
+        Clear-Dime; Invoke-Msi '/i' "$Work\new.msi" 'lime-new'; Invoke-Typing 'lime-before'
+        Invoke-Settings '--restore' "$Work\lime-backup.limedb"
+        Invoke-Typing 'lime-after'; Test-Same 'lime-before' 'lime-after'
+        Copy-Item "$local\lime.db" "$out\lime-after.db" -Force
+    }
+    if ('held' -in $Only) {
+        # With 手動選字, the user has no personal lime.db. With 智慧選字, the renewal adds the tables to it after the upgrade.
+        foreach ($mode in 0, 2) {
+            Write-Line "== held: an upgrade, a repair, and a removal with an open program that uses DIME, PreselectCandidate = $mode"
+            Clear-Dime; Invoke-Msi '/i' "$Work\v2.msi" 'held-v2'; Set-Mode $mode; Invoke-Typing 'held-v2'
+            if ($mode) { Test-That 'the user has a personal lime.db' (Test-Path "$local\lime.db") }
+            Invoke-Msi '/i' "$Work\new.msi" 'held-new'
+            $signals = "$out\signals"; Remove-Item $signals -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $signals | Out-Null
+            # The program types at once, so the personal lime.db does not have the tables.
+            $held = Start-Process "$Work\TableTyping.exe" -PassThru -ArgumentList "`"$Work\inputs.txt`"", "`"$out\held-open.txt`"", "`"$signals`"", 'open'
+            for ($i = 0; $i -lt 1200 -and !(Test-Path "$signals\ready"); ++$i) { Start-Sleep -Milliseconds 100 }
+            Test-Same 'held-v2' 'held-open'
+            Get-Content "$out\held-open.txt" -Encoding UTF8 | Where-Object { $_ -like '#keys*' } | ForEach-Object { Write-Line "        $_" }
+            Start-Sleep 30
+            try { [IO.File]::Open("$programs\lime.db", 'Open', 'Read', 'None').Dispose(); $free = $true } catch { $free = $false }
+            Test-That 'no program keeps the installed lime.db open' $free
+            foreach ($step in 'repair', 'removal') {
+                # msiexec /f ignores /norestart and restarts the computer if a file is in use.
+                if ($step -eq 'repair') { Invoke-Msi '/i' @(Get-Product)[0].PSChildName "held-$step" 'REINSTALL=ALL', 'REINSTALLMODE=amus' }
+                else { Invoke-Msi '/x' @(Get-Product)[0].PSChildName "held-$step" }
+                $lines = @(Select-String "$out\held-$step.log" -Pattern '2329 2: 32 .*lime\.db' | ForEach-Object Line) # 32 is a sharing violation.
+                Test-That "the $step does not wait for lime.db" ($lines.Count -eq 0) ($lines -join ' / ')
+            }
+            Test-That 'the removal deleted lime.db' (!(Test-Path "$programs\lime.db"))
+            Set-Content "$signals\go" ''
+            if (!$held.WaitForExit(60000)) { Stop-Process $held -Force }
+        }
+
+        Write-Line '== held: a locked Tables\Array.cin'
+        Invoke-Msi '/i' "$Work\new.msi" 'locked-new'
+        # This script holds the file. Without this property, Windows Installer closes the script.
+        $stay = 'MSIRESTARTMANAGERCONTROL=Disable'
+        $lock = [IO.File]::Open("$programs\Tables\Array.cin", 'Open', 'Read', 'Read')
+        Invoke-Msi '/x' @(Get-Product)[0].PSChildName 'locked-removal' $stay
+        Write-Line "        after the removal: $((Get-ChildItem $programs -Recurse -Name -ErrorAction SilentlyContinue) -join ' ')"
+        # An installer without the folder Tables in its actions left such an entry.
+        $manager = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+        $entries = @((Get-ItemProperty $manager).PendingFileRenameOperations) + "\??\$programs\Tables\Array.cin", ''
+        Set-ItemProperty $manager PendingFileRenameOperations $entries -Type MultiString
+        Invoke-Msi '/i' "$Work\new.msi" 'locked-again' $stay
+        $lock.Dispose()
+        $entries = @((Get-ItemProperty $manager).PendingFileRenameOperations)
+        $live = @(Get-ChildItem $programs -Recurse -File | Where-Object { $_.Name -notlike '*.cin.*' -and $_.Name -notlike '*.dll.*' } | Where-Object { "\??\$($_.FullName)" -in $entries })
+        Test-That 'Windows deletes no installed file at the next restart' ($live.Count -eq 0) ($live.FullName -join ' ')
+        Test-That 'the folder Tables has its eight files' (@(Get-ChildItem "$programs\Tables\*.cin" | Where-Object Extension -eq '.cin').Count -eq 8)
+    }
     if ('files' -in $Only) {
         Write-Line '== files: no lime.db, then a damaged lime.db'
         Clear-Dime; Invoke-Msi '/i' "$Work\new.msi" 'files-new'; Invoke-Typing 'files-database'
@@ -193,6 +256,23 @@ try {
                 Write-Line "        $(@(Get-Content "$out\time-$version-$_.txt" -Encoding UTF8 | Where-Object { $_ -like '#memory*' }) -join ' ')"
             }
         }
+    }
+    if ('smart' -in $Only) {
+        # The two versions run in turns, so that a slow moment of the VM does not count for one version only.
+        foreach ($round in 1..2) {
+            foreach ($version in 'v2', 'new') {
+                Write-Line "== smart: $version with 智慧選字, round $round"
+                Clear-Dime; Invoke-Msi '/i' "$Work\$version.msi" "smart-$version"
+                Set-Mode 2
+                # The first run also makes the database of the user, and the renewal can work at the same time.
+                foreach ($run in 1..4) {
+                    Invoke-Typing "smart-$version-$round-$run" 'sentences.txt'
+                    if ($run -eq 1) { Start-Sleep 30 }
+                }
+            }
+            1..4 | ForEach-Object { Test-Same "smart-v2-$round-$_" "smart-new-$round-$_" }
+        }
+        Write-Line "        texts: $(@(Get-Texts 'smart-new-2-4' | ForEach-Object { $_.Split("`t")[2] }) -join ' / ')"
     }
 }
 catch { Test-That 'the script ran to its end' $false "$_ $($_.ScriptStackTrace)" }
