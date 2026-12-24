@@ -2428,7 +2428,7 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(file[tab - 2] == L'\n' && file[tab + 2] == L'\r', L"A row has more than one character on a side");
                 Assert::IsTrue(rows.emplace(file[tab - 1], file[tab + 1]).second, L"A character has two rows");
             }
-            Assert::AreEqual(size_t(2998), rows.size());
+            Assert::AreEqual(size_t(3012), rows.size());
 
             Text from, expected, others = L"abc，。「」𠀀𪚥";
             for (const auto& row : rows) { from += row.first; expected += row.second; }

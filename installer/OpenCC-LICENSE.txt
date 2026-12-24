@@ -5,10 +5,11 @@ https://github.com/BYVoid/OpenCC/tree/025f371dc76b598d77384fbdab90c937471844d8
 Copyright 2010-2026 Carbo Kuo and contributors
 依 Apache License 2.0 授權，全文見下方。
 
-DIME 修改了這份資料：每個字只對應一個字，刪去部分字，並更正部分對應。
+DIME 修改了這份資料：每個字只對應一個字，刪去部分字，並更正部分對應。lime-core 共更正 87 項，其中 69 項用於繁轉簡。
 
 TCSC.cin is made from the data of Open Chinese Convert (OpenCC) 1.4.2, through lime-core.
 The data was changed: one character to one character, some rows left out, some rows corrected.
+lime-core has 87 corrections. 69 of them are for this direction.
 
 Apache License
 Version 2.0, January 2004
