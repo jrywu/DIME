@@ -4,7 +4,7 @@ State on 2026-12-25: a design. No code exists. The owner decides if this work co
 
 The rule of the owner: one engine, one model, one `lime.db`, and one learned context for DIME and LIME.
 
-Sources: `docs/DESIGN_MACOS_DESKTOP.md` and `docs/DESIGN_ONE_DATABASE.md` of lime-core (branch `jrywu/macos-plan`), and the code of DIME on this branch. The branches `jrywu/one-engine` and `jrywu/one-database` of lime-core had no plan at this time. Compare this document with their plans before the work starts.
+Sources: `docs/DESIGN_MACOS_DESKTOP.md` and `docs/DESIGN_ONE_DATABASE.md` of lime-core (branch `jrywu/macos-plan`), and the code of DIME on this branch. `docs/DESIGN_ONE_ENGINE.md` of the branch `jrywu/one-engine` did not exist at this time. Compare section 2 with it before the work starts.
 
 ## The answer in short
 
@@ -54,7 +54,7 @@ We measured the growth in a copy of `installer/lime.db`. The file grows from 25.
 **Files without a table**
 
 - `TCSC.cin`: the 繁簡 data is in the code of lime-core. This branch uses it already. No table is necessary.
-- `TCFreq.cin`: its source and its license are unknown. It gets no table. The base score of the character in `ngram` replaces it. This changes the order of some `*` and `?` lists. The owner must see a comparison first.
+- `TCFreq.cin`: its source and its license are unknown. It gets no table. An order from `ngram` replaces it: for each character, the sum of `10^basescore` of all words that contain the character. The comparison exists: `txt/character-counts-report.md` on the branch `jrywu/character-counts`. This order is a little better than `TCFreq.cin` in all four input methods. The base score of the character alone is worse, so do not use it. 85 to 94 percent of the first ten characters stay the same.
 - `Generic.cin`, `Phrase.cin`, and the files of 自建詞庫 belong to the user. They stay files.
 
 **License.** `array_phrase` serves only 行列. No import and no search may use it for `ngram`, `related`, the next words, or another input method. A test in lime-core checks this. `lime.db` and the notices name gontera/array30 and gontera/array40.
@@ -68,7 +68,7 @@ The `.cin` files stay in the repository. The seed script and the tests read them
 | Search in DIME today | Function of lime-core |
 |---|---|
 | Exact code: `CollectWord` | New: exact |
-| `*` and `?`: `CollectWordForWildcard` | New: pattern, with the order from `ngram` |
+| `*` and `?`: `CollectWordForWildcard` | New: pattern, with the sums from `ngram` |
 | Reverse lookup: `CollectWordFromConvertedString` | New: word |
 | 字集查詢範圍: the engines for Extensions B, CD, and EF, one after the other | New: the same functions with a list of tables |
 | Big5 filter: `CMemoryFile` and its `-Big5.cin` files | New: filter for the characters |
@@ -80,21 +80,31 @@ The `.cin` files stay in the repository. The seed script and the tests read them
 | 注音標點, also with the additional `e` for 倚天 | New: exact in `phonetic_symbol` |
 | 智慧選字: `ReadingShare` | New: the share of a reading in `phonetic` |
 
-One function can answer most rows of this table: `lime_model_table_rows`. Its input is a list of tables, the type of the search (exact, codes, pattern, word), a filter, and the text. Each result has the code, the word, the place, and the number of its table. `lime_model_cj_rows` is the example to follow.
+One function answers these rows. The plan for one engine also has one reader for all input tables, so only one function is written. DIME needs these points:
+
+1. Input: a list of tables in their order, the type of the search, a filter for the characters, and the text.
+2. Types: exact, exact without the tone (`code3r`), codes (a pattern in the order of the codes), pattern (a pattern in the order of the sums), and word (all codes of a word).
+3. Each result has the code, the word, the place, and the number of its table. An empty place of 簡碼 is a result.
+4. The order of a table is `basescore`, the largest value first, and then `_id`. Tables with `position` use it. Only `cj` and `cj5` put the selected rows first, and only for a list. 智慧選字 always gets the order of the table.
+5. The result tells three states: complete, table missing or not finished, and database busy. DIME then reads the installed `lime.db`.
+6. The same reader works with a read-only connection.
+7. The names of tables come from a fixed list. `array_phrase` is only available with its own type.
+
+The present readers do not fit. `Mapping` in `src/table.rs` serves 連打: it reads `score` first in each table, and it has only exact searches. `lime_model_cj_rows` has the types, but only for `cj`.
 
 **What stays in C++**
 
 - The parser and the search for `.cin` and TTS files. The files of the user need them.
 - The rules around the list: 自建詞優先, removal of repeated words, the options for 特別碼, and the hints. They move later with the desktop session of `v0.9.0`.
-- The complete C++ build, as the reference. It reads the `.cin` files.
+- The C++ build, as long as the tests need it as the reference. It reads the `.cin` files.
 
 **What lime-core lacks now**
 
 1. The names and the columns of eight tables. `EXTRA` knows only `array_shortcode` and an old form of `array_special`.
-2. The search function above. Today it searches only `cj` and `dayi` for DIME, and all tables only inside 連打.
+2. The function above. Today lime-core searches only `cj` and `dayi` for DIME, and all tables only inside 連打.
 3. The filters of DIME. The Big5 filter of DIME asks Windows for code page 950 and for the type of a symbol. The 四碼 mode has its own, smaller set. lime-core needs both as fixed data, because macOS has no such function. A test must compare each character.
 4. A general renewal of supplied tables, and `removed_tables`. Today only `cj` has a renewal.
-5. The order of a wildcard list by the model.
+5. The order of a wildcard list by the sums from `ngram`. The query needed 0.12 to 0.14 s in Python for all words, so one calculation for each process is enough. It must not delay a key.
 6. The share of a reading.
 
 **Two indexes.** A reverse lookup without an index on `word` needs 1.5 ms in `array` and 7.2 ms in `phonetic`. An index makes the file larger. Decide this after a measurement with the hint for the codes.
@@ -115,7 +125,7 @@ One function can answer most rows of this table: `lime_model_table_rows`. Its in
 - An earlier version of DIME copies the files again if they are missing. So a return to 2.0 works.
 - 注音 has no copy. `Phone.cin` is a file of the user, or the old table that DIME knows already.
 
-**A defect of today.** If an installed 行列 file is newer than the own file, DIME overwrites the own file without a copy. This is true for 1.3.x and 2.0. In the new design DIME never writes to an own file, so the defect goes away.
+**A defect of today.** If an installed 行列 file is newer than the own file, DIME overwrites the own file without a copy. This is true for 1.3.x. The final build of 2.0 corrects it. In the new design DIME never writes to an own file.
 
 **Upgrade from 1.3.x.** The user has no `lime.db`. DIME copies the installed file, as 2.0 does. The learned phrases go into it as today.
 
@@ -147,7 +157,7 @@ S is less than about 200 lines of code, M is about 200 to 800 lines. The numbers
 | 8 | Own files: known copies, load buttons, `DIMESettings` commands, backup, text of the settings | DIME | M |
 | 9 | Upgrade from 1.3.x and 2.0, LIME rows in `array` and `phonetic`, damaged files, app containers | Both | M |
 | 10 | Remove the `.cin` files from both WiX files, the NSIS file, and their tests | DIME | S |
-| 11 | The order from `ngram` instead of `TCFreq.cin`, after the comparison for the owner | Both | S |
+| 11 | The sums from `ngram` instead of `TCFreq.cin` | Both | S |
 
 - Steps 5, 6, and 7 can each go into a build alone. The `.cin` files stay in the installer until step 10.
 - Steps 5 to 7 change no list. Each difference from step 1 is a defect. Only step 11 changes an order.
@@ -199,11 +209,15 @@ What it costs to wait: little. 2.0 already has version 105 with the empty tables
 
 **Recommendation.** Release 2.0 with the `.cin` files. Do steps 1 to 11 in the version after it. If the owner wants the rule of one database in 2.0, wait for `v0.8.0` and `v0.9.0`, and plan a new complete test of 2.0. A half change, with some tables in the database and the others in files, is possible after each step. It is safe, but it does not fulfil the rule.
 
-## Questions for the owner
+## Answers and the open question
 
-1. Before or after 2.0? We recommend after.
-2. Does an own `.cin` file stay outside the database for good? We recommend yes, as for 倉頡 and 大易.
-3. May DIME delete the copies in `%APPDATA%\DIME` that it made itself? We recommend yes. The check uses the SHA-256.
-4. Does the C++ build stay as the reference after the change? We recommend yes, until the desktop session of lime-core is in use.
-5. Is about 15 MB more for each user acceptable? The alternative is to read the supplied tables only from the installed `lime.db`. It saves the space and the renewal, but it departs from the rule of one database.
-6. Must 2.0 save an own 行列 file before it overwrites it? This is a small correction in DIME alone. It does not depend on this design.
+The coordinator gave these answers for the plan. The owner can change them.
+
+- An own `.cin` file stays outside the database and comes first.
+- DIME deletes a copy in `%APPDATA%\DIME` only if its SHA-256 is that of a supplied version.
+- The C++ build stays only as long as the tests need it, because the rule is one engine.
+- 15 MB more for each user is acceptable. The coordinator tells the owner.
+- The sums from `ngram` replace `TCFreq.cin`.
+- DIME 2.0 keeps a copy of an own 行列 file before it overwrites it. The release worker of 2.0 makes this correction. This branch gets it from the branch of 2.0.
+
+**Open for the owner:** this work before or after the release of 2.0. We recommend after.
