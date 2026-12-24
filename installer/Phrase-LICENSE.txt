@@ -68,12 +68,16 @@ lime.db 是 DIME 和 LIME 共用的資料庫，另含下列資料：
 由上述語言模型產生。DIME 選出詞對，將機率換算成整數，並調低部分數值。授權與語言模型相同，為 CC BY 4.0。
 
 倉頡三代碼表（資料表 cj）
-DIME 將原始資料轉為資料表、重新排列候選字、移除符號和重複的字碼，並加入部分字碼。這些專案的作者未製作、審查或認可本產品。
+DIME 將原始資料轉為資料表、重新排列候選字、移除重複的字碼，並加入部分字碼。這些專案的作者未製作、審查或認可本產品。
 Cangjie3-Plus，MIT 授權，授權全文見下方「Cangjie3-Plus 倉頡三代碼表」。
 https://github.com/Arthurmcarthur/Cangjie3-Plus/tree/41ff4f3dcd44d286052ee2c7fde569af54be0182
 libcangjie 1.4.0 的 data/table.txt（部分字碼），公眾領域。
 https://gitlab.freedesktop.org/cangjie/libcangjie
 作者聲明：The data in the table.txt file is hereby placed under the Public Domain
+Cangjie5（部分字碼），MIT 授權，著作權聲明及授權全文見下方「Cangjie5 倉頡五代碼表」。
+https://github.com/Jackchows/Cangjie5/tree/c9b64e77951cba48bdfa5de8eaedd1a908666b9b
+Unicode Unihan Database 18.0.0 的 kCangjie（部分字碼），Unicode License V3，授權全文見下方「Unicode Unihan Database」。
+https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip
 常用字清單用於挑選字碼：數位發展部 2026 CNS11643中文標準交換碼全字庫，政府資料開放授權條款。
 https://data.gov.tw/dataset/5961
 部分字碼依維基教科書「倉頡輸入法」說明的規則推導，字的部件取自 BabelStone 的 IDS.TXT（Andrew West，Unicode 16.0，2025-06-27）。該檔案允許任何人自由使用。
@@ -178,6 +182,72 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Cangjie5 倉頡五代碼表
+https://github.com/Jackchows/Cangjie5
+MIT License
+
+Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂）
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Unicode Unihan Database
+https://www.unicode.org/license.txt
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
 
 DIMESettings.exe 的備份與還原功能使用下列 Rust 套件。DIME 依 MIT 授權使用這些套件。
 

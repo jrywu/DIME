@@ -6,6 +6,8 @@
 #   --model      A database of scripts/build_phrase_db.py, without learning
 #   --cj         The file cj.tsv of scripts/pack_lime_tables.py in lime-core: the rows of the table cj with the base scores
 #                from the language model. The script stops if its pairs are not the pairs of the commit in --tables.
+#   --more       The additional codes of cj, from scripts/select_cangjie_codes.py. The default is
+#                Tables/cangjie-more-codes.tsv. Their rows come after all other rows of cj, with the basescore 0.
 #   --tables     The commit of lime-core with data/ and the scripts for cj and related. The default is TABLES below.
 #   --ngram-data The version of the supplied model rows. The default is the number in the model, or 1. A release with
 #                other rows needs a larger number than the last release. --previous checks this against the last seed.
@@ -32,6 +34,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / 'src' / 'rust'
 # The data for cj and the scripts are on the branch jrywu/cangjie-tables of lime-core.
 TABLES = '259a265'
+MORE_CODES = ROOT / 'Tables' / 'cangjie-more-codes.tsv'
+MORE_COLUMNS = ('code', 'word', 'source')
+MORE_SOURCE = '; more codes: libcangjie (public domain), Cangjie5 (MIT), Unihan (Unicode License V3)'
 CJ_SOURCE = '; basescore: DIME 智慧選字詞庫 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/'
 # Only these tables can have rows. The Windows table dayi must never be in this file.
 FILLED = {'android_metadata', 'cj', 'im', 'keyboard', 'metadata', 'ngram', 'related'}
@@ -56,19 +61,46 @@ def plain_model(source, target):
         return row[0] if row else None
 
 
-def take_values(folder, file):
-    """Replace cj.tsv in the folder with the file, and give the im rows another version. DIME replaces the values in a
-    personal database only if this version changes."""
+def read_more_codes(path):
+    """The pairs of code and word. Do not strip a line, because the full-width space is one of the words."""
+    lines = path.read_bytes().decode('utf-8-sig').replace('\r\n', '\n').rstrip('\n').split('\n')
+    rows = [tuple(line.split('\t')) for line in lines]
+    if rows[0] != MORE_COLUMNS or any(len(row) != 3 for row in rows):
+        raise SystemExit(f'{path.name} has other columns')
+    pairs = [row[:2] for row in rows[1:]]
+    # DIME has only letters as 倉頡 keys.
+    if any(not re.fullmatch('[a-z]{1,5}', code) or len(word) != 1 for code, word in pairs):
+        raise SystemExit(f'{path.name} has a code or a word with another form')
+    return pairs
+
+
+def add_codes(content, pairs):
+    """Put the pairs behind all rows of cj.tsv. With the basescore 0 and the last places, they come after the other
+    candidates in each list, and no first candidate changes."""
+    present = {(fields[0], fields[2]) for fields in (line.split('\t') for line in content.decode('utf-8-sig').split('\n')[1:-1])}
+    if len(set(pairs)) != len(pairs) or present & set(pairs):
+        raise SystemExit('an additional code of cj is there two times')
+    return content + ''.join(f'{code}\t\t{word}\t\t0\t0\n' for code, word in pairs).encode('utf-8')
+
+
+def take_values(folder, file, more):
+    """Replace cj.tsv in the folder with the file and the additional codes, and give the im rows another version. DIME
+    replaces the rows in a personal database only if this version changes."""
     def rows(path):
         lines = path.read_text('utf-8-sig').splitlines()
         return lines[0], sorted((*fields[:4], fields[4]) for fields in (line.split('\t') for line in lines[1:]))
 
     if rows(folder / 'cj.tsv') != rows(file):
         raise SystemExit(f'{file.name} has other pairs than the table cj of the commit in --tables')
-    (folder / 'cj.tsv').write_bytes(file.read_bytes())
+    content = add_codes(file.read_bytes(), more)
+    (folder / 'cj.tsv').write_bytes(content)
     path = folder / 'im.tsv'
     text = path.read_bytes().decode('utf-8-sig')
-    for title, addition in (('version', f'-{sha256(file)[:8]}'), ('source', CJ_SOURCE)):
+    text, count = re.subn(r'(?m)^(cj\tamount\t)(\d+)', lambda match: f'{match[1]}{int(match[2]) + len(more)}', text)
+    if count != 1:
+        raise SystemExit(f'im.tsv has {count} rows for amount')
+    version = hashlib.sha256(content).hexdigest()[:8]
+    for title, addition in (('version', f'-{version}'), ('source', CJ_SOURCE + (MORE_SOURCE if more else ''))):
         text, count = re.subn(rf'(?m)^(cj\t{title}\t[^\t\r\n]+)', lambda match: match[1] + addition, text)
         if count != 1:
             raise SystemExit(f'im.tsv has {count} rows for {title}')
@@ -110,6 +142,7 @@ def main():
     parser.add_argument('--model', type=Path, required=True)
     parser.add_argument('--keyboards', type=Path, required=True)
     parser.add_argument('--cj', type=Path, required=True)
+    parser.add_argument('--more', type=Path, default=MORE_CODES)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--document', type=Path)
     parser.add_argument('--tables', default=TABLES)
@@ -121,6 +154,7 @@ def main():
     document = args.document or (None if args.output else ROOT / 'docs' / 'LIME_DB_SEED.md')
     args.output = args.output or ROOT / 'installer' / 'lime.db'
     sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
+    more = read_more_codes(args.more)
     commit = git('rev-parse', f'{args.tables}^{{commit}}').decode().strip()
     date = args.date or git('show', '-s', '--format=%cs', commit).decode().strip()
     with tempfile.TemporaryDirectory(prefix='dime-seed-') as folder:
@@ -131,7 +165,7 @@ def main():
         number = plain_model(args.model, model)
         # The related rows depend on the content of the model only.
         run(folder / 'core/scripts/build_cangjie_tables.py', folder / 'cj')
-        take_values(folder / 'cj', args.cj)
+        take_values(folder / 'cj', args.cj, more)
         run(folder / 'core/scripts/build_related_table.py', args.model.resolve(), folder / 'related')
         related = folder / 'related' / 'related.tsv'
         if args.related_sha256 and sha256(related) != args.related_sha256.lower():
@@ -153,6 +187,7 @@ def main():
             'Language model': f'`{args.model.name}`, SHA-256 `{sha256(args.model)}`',
             'Scripts and data for `cj` and `related`': f'lime-core `{commit[:7]}`',
             '`cj.tsv`': f'SHA-256 `{sha256(args.cj)}`',
+            '`cangjie-more-codes.tsv`': f'SHA-256 `{sha256(args.more)}`',
             '`related.tsv`': f'SHA-256 `{related}`',
             '`lime.db` of LIME': f'SHA-256 `{sha256(args.keyboards)}`',
             'Result': f'SHA-256 `{sha256(args.output)}`'})
