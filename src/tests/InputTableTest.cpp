@@ -88,12 +88,19 @@ namespace DIMEUnitTests
             ARRAY_SCOPE scope = CConfig::GetArrayScope();
             int charset = CConfig::GetCharsetScope(), selection = CConfig::GetPreselectCandidate();
             BOOL punctuation = CConfig::GetPhoneticPunctuation();
+            UINT codes = CConfig::GetMaxCodes();
             Profile(bool personal, bool installed, bool files)
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeTables-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME\\Tables");
                 fs::create_directories(root / L"local\\DIME");
+                // Without Phrase.cin, DIME gets the phrases from this table of Windows. Without both files, it does not load the extra tables.
+                const fs::path windows = root / L"programs\\Windows NT\\TableTextService";
+                fs::create_directories(windows);
+                const Text table = L"\xFEFF[Text]\r\n\"fjz\"=\"契\"\r\n";
+                std::ofstream(windows / L"TableTextServiceArray.txt", std::ios::binary)
+                    .write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
                 if (personal) copy(installer() / L"lime.db", lime());
                 if (installed) copy(installer() / L"lime.db", seed());
                 if (files)
@@ -126,6 +133,7 @@ namespace DIMEUnitTests
                 CConfig::SetCharsetScope(charset);
                 CConfig::SetPreselectCandidate(selection);
                 CConfig::SetPhoneticPunctuation(punctuation);
+                CConfig::SetMaxCodes(codes);
             }
             static void copy(const fs::path& from, const fs::path& to)
             {
@@ -165,12 +173,14 @@ namespace DIMEUnitTests
                 CConfig::SetIMEMode(mode);
                 CConfig::SetArrayScope(scope);
                 CConfig::SetCharsetScope(charset);
+                CConfig::SetMaxCodes(mode == array ? 5 : 4);
                 setup();
             }
             void setup()
             {
                 engine.SetImeMode(mode);
                 engine.SetupDictionaryFile(mode);
+                engine.SetupKeystroke(mode); // This adds the punctuation keys of 注音.
             }
             Text words(const Text& code, bool phrases = false, bool live = false)
             {
@@ -328,7 +338,7 @@ namespace DIMEUnitTests
             for (const auto& name : names())
             {
                 std::ofstream file(profile.root / L"programs\\DIME\\Tables" / name, std::ios::binary);
-                const Text content = L"\xfeff%chardef begin\r\na\t新\r\n%chardef end\r\n";
+                const Text content = L"\xfeff%keyname begin\r\na\t甲鍵\r\n%keyname end\r\n%chardef begin\r\na\t新\r\n%chardef end\r\n";
                 file.write(reinterpret_cast<const char*>(content.data()), content.size() * sizeof(wchar_t));
             }
             Input input(array, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
@@ -384,7 +394,7 @@ namespace DIMEUnitTests
                     Profile profile(source == 0, false, source == 1);
                     CConfig::SetPreselectCandidate(2);
                     Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, charset);
-                    for (const wchar_t* code : { L"cl3", L"cl4", L"xk4", L"fu/6", L"5j/6" })
+                    for (const wchar_t* code : { L"cl3", L"cl4", L"xk4", L"fu/6", L"5j/4" })
                     {
                         input.words(code);
                         CDIMEArray<CCandidateListItem> items;

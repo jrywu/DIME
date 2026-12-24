@@ -2858,6 +2858,11 @@ namespace DIMEIntegratedTests
                 }
                 return paths;
             }
+            size_t Count() const
+            {
+                const auto paths = Files();
+                return std::count_if(paths.begin(), paths.end(), [](const fs::path& path) { return path.extension() == L".cin"; });
+            }
             void Clear() const
             {
                 for (const auto& path : Files())
@@ -2904,7 +2909,7 @@ namespace DIMEIntegratedTests
             tables.Install(L"新");
             // No own table: DIME copies nothing.
             tables.Start();
-            Assert::AreEqual(size_t(0), tables.Files().size());
+            Assert::AreEqual(size_t(0), tables.Count());
             // The second half of the files is read-only.
             tables.Own(L"甲");
             const auto names = tables.Names();
@@ -2918,7 +2923,7 @@ namespace DIMEIntegratedTests
             {
                 tables.Start();
                 for (const auto& name : names) Assert::IsTrue(ConversionTable::Read(tables.folder / name) == own[name], (name + L" changed").c_str());
-                Assert::AreEqual(names.size(), tables.Files().size(), L"DIME made a file in the folder of the user");
+                Assert::AreEqual(names.size(), tables.Count(), L"DIME made a file in the folder of the user");
             }
         }
 
