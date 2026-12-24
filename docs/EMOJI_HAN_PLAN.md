@@ -1,6 +1,6 @@
 ﻿# Plan: the version after DIME 2.0 (lime-core 0.6.1, 繁簡, emoji)
 
-State on 2026-12-25: steps 1, 2, and 3 are written. The x64 tests of both builds pass in the VM. Next step: the Win32 build and its tests, then the installer build, then real keys, the settings page, and high DPI in the VM. [EMOJI_CANDIDATES.md](EMOJI_CANDIDATES.md) describes the emoji code. The open questions at the end still need the owner.
+State on 2026-12-25: steps 1, 2, and 3 are written. The emoji are in `lime.db`. All DIMETests pass in the VM: x64 and Win32 with lime-core, and the x64 C++ reference. The pictures of the two windows are correct at 100%. Next step: the installer build, then real keys, the settings page, and high DPI in the VM. [EMOJI_CANDIDATES.md](EMOJI_CANDIDATES.md) describes the emoji code. The open questions at the end still need the owner.
 
 Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). DIME 2.0 does not change. Nothing is pushed.
 
