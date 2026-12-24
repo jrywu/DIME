@@ -157,6 +157,9 @@ def main():
             '`lime.db` of LIME': f'SHA-256 `{sha256(args.keyboards)}`',
             'Result': f'SHA-256 `{sha256(args.output)}`'})
         print(f'updated: {document}')
+    # The input tables of 行列 and 注音 come last, because `check` stops if a table without a known source has rows.
+    run(ROOT / 'scripts/add_input_tables.py', '--database', args.output.resolve(), '--output', args.output.resolve(),
+        *(['--document', document.resolve()] if document else []))
 
 
 if __name__ == '__main__':
