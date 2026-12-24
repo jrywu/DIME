@@ -1036,7 +1036,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 | `TCFreq.cin` | 常用字頻率表 (使用萬用字元時以詞頻作排序) |
 | `TCSC.cin` | 繁簡轉換表 |
 
-安裝目錄的 `TCSC.cin` 較新時，DIME 會更新 `%APPDATA%\DIME` 中的副本。若舊副本的內容不同，DIME 會將它另存為 `TCSC.old.cin`。DIME 不讀取這個檔案。
+安裝目錄的 `TCSC.cin` 較新時，DIME 會更新 `%APPDATA%\DIME` 中的副本。若您修改過舊副本，DIME 會先將它另存為 `TCSC.old.cin`。這個名稱已有其他內容時，DIME 會改用 `TCSC.old.2.cin`、`TCSC.old.3.cin` 等名稱。DIME 不讀取另存的檔案。若無法另存，DIME 會保留您的檔案，並改用安裝目錄的 `TCSC.cin`。
 
 
 
