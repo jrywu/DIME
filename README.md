@@ -61,7 +61,7 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    ---
    <!-- DOWNLOAD_START -->     
      <details>
-     <summary><b>最新開發版本 DIME v1.3.730 (更新日期: 2026-12-21)</b></summary>
+     <summary><b>最新開發版本 DIME v1.3.736 (更新日期: 2026-12-24)</b></summary>
    <!-- DOWNLOAD_END -->
        
    [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-Universal.zip)
@@ -92,14 +92,14 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
 
    <!-- CHECKSUM_START -->
      <details>     
-     <summary><b>最新開發版本 DIME v1.3.730 SHA-256 CHECKSUM (更新日期: 2026-12-21)</b></summary>
+     <summary><b>最新開發版本 DIME v1.3.736 SHA-256 CHECKSUM (更新日期: 2026-12-24)</b></summary>
    
     | 檔案 | SHA-256 CHECKSUM |
     |------|----------------|
-    | DIME-Universal.exe | `F325D4A672D33A435760B07A16080D43C9010F1E150FEBF7830D48F5050BB1D4` |
-    | DIME-Universal.zip | `27195E45F4AF136E776B1E22219E6DF345F1292A26322D64277EEAA42DE8CB58` |
-    | DIME-64bit.msi | `B0C3B41CC1CEF16E39BEE2BA7472227FE3C0966B47FBB86BB666BFD24A7D8D0E` |
-    | DIME-32bit.msi | `AF8325FD8692A11D247A13D15CA132F8DC54D33DC2BC3FBD879994DAFD7B0C46` |
+    | DIME-Universal.exe | `1F4CE88F4DCB8604F572323AF8BC68E53211E509B8186D7DF773B89C8A3A2688` |
+    | DIME-Universal.zip | `415EBA1FA309308C8583781A06A92C69B0E122FD47963D84E71D8CB7F3AC5241` |
+    | DIME-64bit.msi | `7140C6470B3375FBEC3159575D587A094A59DF2F78C7389DDBCE081740797BFC` |
+    | DIME-32bit.msi | `49E53929E2D4610CB6BE7474C524B008EE8A0B837E9A7C6FD0967D6A234A8FFE` |
    <!-- CHECKSUM_END -->
      </details>
    
