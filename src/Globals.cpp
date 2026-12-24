@@ -282,7 +282,7 @@ ATOM AtomNotifyShadowWindow;
 
 BOOL RegisterWindowClass()
 {
-    // Candidate and Notify use popup class (no CS_IME, with CS_DROPSHADOW) for DWM shadow
+    // Candidate and Notify use the popup class. CShadowWindow draws their shadow.
     if (!CBaseWindow::_InitPopupWindowClass(CandidateClassName, &AtomCandidateWindow))
     {
         return FALSE;
