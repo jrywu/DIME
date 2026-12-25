@@ -130,18 +130,9 @@ kbd {
 .name img { width: 44px; height: 44px; }
 
 /* First view */
-.hero { overflow: hidden; padding: 80px 0 88px; }
+.hero { overflow: hidden; padding: 84px 0; }
 .hero .frame { display: grid; grid-template-columns: 1fr minmax(0, 1.4fr); align-items: center; gap: 40px; }
-.hero .tag {
-  display: inline-block;
-  padding: 5px 15px;
-  border-radius: 99px;
-  background: var(--tint);
-  color: var(--blue-dark);
-  font-size: 14px;
-  font-weight: 700;
-}
-.hero h1 { margin-top: 22px; font-size: clamp(42px, 5.2vw, 66px); font-weight: 900; line-height: 1.16; }
+.hero h1 { font-size: clamp(42px, 5.2vw, 66px); font-weight: 900; line-height: 1.16; }
 .hero h1 span {
   color: var(--blue);
   background: linear-gradient(var(--mark), var(--mark)) 0 88% / 100% .24em no-repeat;
