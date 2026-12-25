@@ -16,7 +16,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 |---|---|
 | Word of the search | The first candidate. In 智慧選字, the word at the insertion point that the text shows. In 二碼模式, the word of the last code. |
 | Text of the search | Always the 繁體 text, also if DIME sends 簡體 text |
-| Order | First the emoji of the whole word, then those of its first character. In each group, the last used one comes first. |
+| Order | First the emoji of the whole word, then those of its first character. Each group has the supplied order. A use does not move an emoji. |
 | Number | At most 8 |
 | Place | After all words. The selection keys of the words do not change. |
 | Rules of the keys | They use the number of words (`_GetWordCount`). With 「以空白鍵換頁」, Space changes the page only if the words need more than one page. |
@@ -38,15 +38,13 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 
 ## Use count
 
-DIME counts a use when the application gets the emoji. lime-core stores it in the table `emoji_user` of `lime.db`. The table has the emoji, the number of uses, and the time. It has no word and no context.
+DIME counts a use when the application gets the emoji. lime-core stores it in the table `emoji_user` of `lime.db`. The table has the emoji, the number of uses, and the time. It has no word and no context. DIME does not read these rows. LIME sorts by them after the restore of a backup of DIME.
 
 DIME counts no use in these cases:
 
 - The field is a password field or a private window, or DIME cannot read its input scopes. The rule is the same as for the learning of words.
 - The process runs in an app container. It cannot write `lime.db`.
 - The application ends the composition itself. DIME also learns no word then.
-
-Another process sees a new use after at most 60 seconds and one more list. The order can be old for this time.
 
 ## Data
 
@@ -59,7 +57,7 @@ Another process sees a new use after at most 60 seconds and one more list. The o
 
 ## Threads
 
-- `Emoji::Prepare` starts at the beginning of a composition when the setting is on. A thread of the thread pool opens the data, checks all emoji with the font, and reads the uses. The font check takes most of the time. It took 3 ms to 200 ms on the development PC.
+- `Emoji::Prepare` starts at the beginning of a composition when the setting is on. A thread of the thread pool opens the data and checks all emoji with the font. The font check takes most of the time. It took 3 ms to 200 ms on the development PC.
 - Until this work is complete, `Emoji::Find` returns no emoji. The keys do not wait.
 - One session serves the whole process. It keeps its data in memory (281 KB), and only in a process that uses the setting.
 - After the first list, a search takes about 0.003 ms (median in the test VM, maximum 0.04 ms).

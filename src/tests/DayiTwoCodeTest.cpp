@@ -2800,10 +2800,17 @@ namespace DIMEIntegratedTests
                     Same(L"", CangjieHost::Scores());
                     SameRows({});
 
-                    // The used emoji comes first.
+                    // The use moves no emoji, also after the data is opened again.
                     host.Clear();
-                    host.Type(L"k ");
-                    Same(wanted[1].c_str(), host.At(words));
+                    for (const bool again : { false, true })
+                    {
+                        if (again) { Emoji::Reset(); Emoji::Prepare(); Assert::IsTrue(Emoji::Wait()); }
+                        host.Type(L"k ");
+                        for (size_t i = 0; i < wanted.size(); ++i) Same(wanted[i].c_str(), host.At(UINT(words + i)), L"The order of the emoji");
+                        if (again) break;
+                        host.ime->_DeleteCandidateList(TRUE, host.context);
+                        host.Clear();
+                    }
                     // A code after the list sends the marked word.
                     host.Type(L"hqi ");
                     Same(L"大", host.store.text.substr(0, 1));

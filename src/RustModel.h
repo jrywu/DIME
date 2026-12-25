@@ -213,19 +213,6 @@ public:
     void* openScores() { return lime_model_scores_open(store); }
     // The table emoji_user. The result is false for a database without this table.
     bool countEmoji(const Text& emoji, long long seconds) { return lime_model_emoji_use(store, view(emoji), seconds) != 0; }
-    // The last used emoji come first.
-    template<class Visit>
-    bool recentEmoji(size_t limit, Visit visit)
-    {
-        struct State { Visit& visit; bool failed; } state{visit, false};
-        auto call = [](void* context, LimeStore::Text emoji, long long seconds) {
-            auto& state = *static_cast<State*>(context);
-            // An exception must not go through lime-core.
-            try { if (!state.failed) state.visit(Text(emoji.data, emoji.size), seconds); }
-            catch (...) { state.failed = true; }
-        };
-        return lime_model_emoji_recent(store, limit, call, &state) != 0 && !state.failed;
-    }
 
 #ifdef DIME_UNIT_TESTING
     int number(const char* sql) { return lime_model_number(store, sql); }
