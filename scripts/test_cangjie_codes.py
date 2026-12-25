@@ -11,6 +11,7 @@ from pathlib import Path
 
 import build_lime_db as seed
 import compare_cangjie_tables as comparison
+import list_removed_cangjie_codes as removal
 import select_cangjie_codes as selection
 
 # code, word, basescore
@@ -163,6 +164,18 @@ class SuppliedFiles(unittest.TestCase):
         self.assertEqual(path.read_bytes().replace(b'\r\n', b'\n'), content)
         document = (seed.ROOT / 'docs' / 'CANGJIE_COMMON_TABLE.md').read_text('utf-8-sig')
         self.assertIn(hashlib.sha256(content).hexdigest(), document)
+
+    def test_list_of_the_removed_codes(self):
+        table = [(code, word, base) for code, word, _, base in self.rows]
+        rows = removal.removed(removal.read(removal.LEFT_OUT)[1:], table)
+        self.assertEqual(removal.read(removal.OUTPUT), [removal.COLUMNS, *rows])
+        self.assertEqual(len({row[0] for row in rows}), 269)
+
+    def test_removed_character_needs_another_code(self):
+        pair = ('group', 'x', '晿', selection.OUT)
+        for table in ([('a', '日', 0)], [('a', '晿', 0), ('x', '晿', 0)]):
+            with self.assertRaises(SystemExit):
+                removal.removed([pair], table)
 
     def test_no_pair_is_there_two_times(self):
         self.assertEqual(len({row[:2] for row in self.rows}), len(self.rows))

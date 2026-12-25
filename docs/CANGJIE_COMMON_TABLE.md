@@ -14,7 +14,7 @@ LIME sent a list of 1,412 pairs of code and character. LIME has these pairs in i
 | - from the old table of LIME, without a license text | 115 |
 | Left out: only in the edition 94.2 of CNS11643 | 269 |
 
-`txt/cangjie-codes-not-selected.tsv` lists the 269 pairs. A bad effect in a list is no reason to leave a pair out. The rules below prevent such an effect in the code that searches.
+The section [The removed codes](#the-removed-codes-of-cns11643-edition-942) explains the 269 pairs. A bad effect in a list is no reason to leave a pair out. The rules below prevent such an effect in the code that searches.
 
 ## Rule 1: the added rows
 
@@ -82,7 +82,7 @@ We read the license of each source in the source itself on 2026-12-25.
 | [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, `kCangjie` | [Unicode License V3](https://www.unicode.org/license.txt): use, change, and distribution are free with the notice | Yes | Full text of the license |
 | 數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805, `CNS_cangjie.txt` | [政府資料開放授權條款第1版](https://data.gov.tw/license): use, change, and distribution are free with the credit | Yes, 16 pairs | Credit text of the license |
 | [LIME](https://github.com/lime-ime/limeime), `cj_CJK.lime` in `cce963c6a` | No license text | Yes, 115 pairs. The owner decided this. | DIME names the source and says that it has no license text. |
-| CNS11643, edition 94.2 | Not clear. See below. | **No** | |
+| CNS11643, edition 94.2 | Not known. See [The removed codes](#the-removed-codes-of-cns11643-edition-942). | **No** | |
 | [ibus-table-chinese](https://github.com/mike-fabian/ibus-table-chinese), `cangjie3.txt` | Not clear. See below. | **No** | |
 
 **The origin of the libcangjie table.** The first data came from the [earlier libcangjie](https://github.com/wanleung/libcangjie). Its file `tables/COPYING.tables` names 倉頡之友·馬來西亞 as the owner of the copyright and says: "All Cangjie tables included in libcangjie are in the Public Domain." The two statements agree. All selected pairs of version 3 from libcangjie are also in the earlier tables.
@@ -97,14 +97,38 @@ So no pair comes from this package. But 100 of the 113 pairs that LIME proposed 
 
 **The old table of LIME.** The 115 pairs are the 13 pairs above and 102 other pairs. Most of them are symbols. All of them are in the file `cj_CJK.lime` of 2012. 46 of them are already in the file `cj.cin` of OpenVanilla, which LIME has had since 2010. No file has a license text. A single code of a character is a fact, and the owner decided to keep these codes.
 
-**The edition 94.2 of CNS11643.** 269 pairs are only in this older edition. The owner decided on 2026-12-25 to leave them out of DIME and LIME. The reasons are:
+## The removed codes of CNS11643 edition 94.2
 
-- The open data license is from 2015. It covers the data that an agency releases under it. The website uses it for its present data, and no page names the older editions.
-- In 2009, the website had [other terms](https://web.archive.org/web/20090205142015/http://www.cns11643.gov.tw:80/AIDB/copyright.do). They did not permit commercial use of the data alone.
-- The file says "Public Domain", but a person who converted the file wrote this. We found no such statement of the agency.
-- The present data has another code for each of these characters. For example, 晓 had `apku`, and it has `ajpu` now. So these are codes that the agency corrected.
+LIME 6 has 269 codes that are only in the edition 94.2 of CNS11643. The common table does not have them. The owner decided this on 2026-12-25 for DIME and LIME.
 
-The old table of LIME also has these 269 pairs. The selection script looks at the edition 94.2 first, so they do not get the wrong origin.
+**Reasons**
+
+- No license of the agency is known for the edition 94.2:
+  - The open data license is from 2015. It covers the data that an agency releases under it. The website uses it for its present data, and no page names the older editions.
+  - In 2009, the website had [other terms](https://web.archive.org/web/20090205142015/http://www.cns11643.gov.tw:80/AIDB/copyright.do). They did not permit commercial use of the data alone.
+  - The file says "Public Domain", but a person who converted the file wrote this. We found no such statement of the agency.
+- The agency later changed these codes. The present data has other codes for each of the 269 characters, and it has none of the 269 old codes. For example, 晓 had `apku`, and it has `ajpu` now.
+
+**What this means**
+
+- Each of the 269 characters has one or more other codes in the common table. All of them also had a code in the earlier table of DIME.
+- DIME never had the 269 old codes. This is a difference from LIME 6. DIME loses nothing.
+- A user of LIME 6 who types an old code does not find the character. For 195 of the 269 pairs, the old code finds nothing. For the other 74 pairs, the old code finds only other characters.
+
+Some common characters are in the list:
+
+| Character | Old code in LIME 6 | Codes that work now |
+|---|---|---|
+| 機 | `dvio` | `dvii`, `dvik` |
+| 幾 | `vio` | `vihi`, `vik`, `xvik` |
+| 華 | `tmtq` | `tmtj` |
+| 充 | `pihu` | `yihu` |
+| 育 | `pib` | `yib` |
+| 統 | `vfpiu` | `vfyiu` |
+
+[`txt/cangjie-removed-cns-94.2-codes.tsv`](../txt/cangjie-removed-cns-94.2-codes.tsv) lists all 269 characters. Each row has the old code, the codes that work now, and the other characters at the old code. `scripts/list_removed_cangjie_codes.py` makes the list, and it stops if a character has no code.
+
+The old table of LIME also has these 269 pairs. The selection script looks at the edition 94.2 first, so they do not get the wrong origin. `txt/cangjie-codes-not-selected.tsv` is its report.
 
 ## Effect in DIME
 
