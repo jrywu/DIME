@@ -15,7 +15,7 @@ public:
     bool _HandleGridKey(UINT key) override;
     bool _IsGridExpanded() const override { return _expanded; }
     bool _HandleGridWheel(int delta) override;
-    void _SetGridAnchor(const RECT& anchor) override { _anchor = anchor; _anchored = true; }
+    void _SetGridAnchor(const RECT& anchor) override;
     void _OnPaint(HDC dc, PAINTSTRUCT* paint) override;
     void _OnLButtonDown(POINT point) override;
     void _OnLButtonUp(POINT point) override;
@@ -33,8 +33,9 @@ private:
     int _wheelDelta = 0, _lastWheelSelection = -1;
     UINT _wheelColumn = 0;
     std::vector<RECT> _cells;
-    RECT _track = {}, _thumb = {}, _toggle = {}, _anchor = {};
-    bool _expanded = false, _anchored = false;
+    RECT _track = {}, _thumb = {}, _toggle = {};
+    bool _expanded = false;
+    HMONITOR _layoutMonitor = nullptr;
     int _pressedIndex = -1;
     bool _pressed = false;
     POINT _grab = {};

@@ -64,7 +64,7 @@ public:
     virtual bool _HandleGridKey(UINT) { return false; }
     virtual bool _IsGridExpanded() const { return false; }
     virtual bool _HandleGridWheel(int) { return false; }
-    virtual void _SetGridAnchor(const RECT&) {}
+    virtual void _SetGridAnchor(const RECT& anchor) { _anchor = anchor; _anchored = true; }
     // A mouse hook uses this for each message. The result is true for a button that goes down outside the windows of DIME.
     static bool _IsOutsideClick(int code, WPARAM message, LPARAM data);
 
@@ -184,4 +184,8 @@ private:
 
 	int _x;
 	int _y;
+
+    // The text that the list belongs to. The list uses it again when its size changes.
+    RECT _anchor = {};
+    bool _anchored = false;
 };

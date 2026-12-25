@@ -995,6 +995,62 @@ namespace DIMEIntegratedTests
             }
         }
 
+        // The real windows near the corners of the work area, with long phrases. The vertical list gets its width when it paints.
+        TEST_METHOD(Issue162_ListsStayInTheWorkArea)
+        {
+            MONITORINFO monitor = { sizeof(monitor) };
+            Assert::IsTrue(GetMonitorInfoW(MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY), &monitor) != FALSE);
+            const RECT& work = monitor.rcWork;
+            const LONG lineTop = work.bottom - 30;
+            for (const bool horizontal : { false, true })
+                for (const LONG x : { work.left + 40, (work.left + work.right) / 2, work.right - 20 })
+                {
+                    const RECT text = { x - 30, lineTop, x, lineTop + 22 };
+                    ListFixture test(horizontal);
+                    test.list->_ClearList();
+                    test.list->_SetCandStringLength(1);
+                    for (int i = 0; i < 30; ++i)
+                    {
+                        CCandidateListItem item;
+                        const WCHAR phrase[] = L"中華民國國家發展委員會檔案";
+                        item._ItemString.Set(phrase, wcslen(phrase));
+                        test.list->_AddString(&item, FALSE);
+                    }
+                    CComPtr<CDIME> ime;
+                    ime.Attach(new CDIME());
+                    CUIPresenter ui(ime, nullptr);
+                    ui._pCandidateWnd = std::move(test.list);
+                    auto check = [&](const wchar_t* step) {
+                        InvalidateRect(test.window, nullptr, TRUE);
+                        UpdateWindow(test.window);
+                        RECT list = {};
+                        GetWindowRect(test.window, &list);
+                        wchar_t message[200];
+                        swprintf_s(message, L"%s, horizontal %d, text at %ld: list (%ld,%ld,%ld,%ld)", step, horizontal, x,
+                            list.left, list.top, list.right, list.bottom);
+                        const bool inside = list.left >= work.left && list.top >= work.top && list.right <= work.right && list.bottom <= work.bottom;
+                        if (!inside || list.bottom > text.top)
+                        {
+                            test.list = std::move(ui._pCandidateWnd);
+                            Assert::Fail(message);
+                        }
+                    };
+                    RECT place = text;
+                    UINT pages[10] = {};
+                    for (UINT i = 0; i < 10; ++i) pages[i] = i * 3;
+                    ui._pCandidateWnd->_SetPageIndex(pages, 10);
+                    ui._pCandidateWnd->_SetScrollInfo(30, 3);
+                    ui._LayoutChangeNotification(&place);
+                    check(L"One row");
+                    if (horizontal)
+                    {
+                        Assert::IsTrue(ui._pCandidateWnd->_HandleGridKey(VK_DOWN));
+                        check(L"Several rows");
+                    }
+                    test.list = std::move(ui._pCandidateWnd);
+                }
+        }
+
         // Windows sends WM_SETCURSOR with the button message before the button message itself.
         TEST_METHOD(OneClickSelectsOneTime)
         {

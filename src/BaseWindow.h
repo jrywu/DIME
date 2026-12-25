@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -35,15 +35,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define DEFAULT_TIMER_ID 39772
 
 #pragma once
-
-#define RECT_INSIDE      (0x0001)
-#define RECT_OVER_LEFT   (0x0002)
-#define RECT_OVER_TOP    (0x0004)
-#define RECT_OVER_RIGHT  (0x0008)
-#define RECT_OVER_BOTTOM (0x0010)
-#define RECT_TOO_WIDE    (0x0020)
-#define RECT_TOO_TALL    (0x0040)
-#define RECT_ERROR       (0x0080)
 
 
 
@@ -89,6 +80,12 @@ public:
     CBaseWindow* _GetTopmostUIWnd();
 
     HRESULT _GetWindowExtent(_In_ const RECT *prcTextExtent, _In_opt_ RECT *prcCandidateExtent, _Inout_ POINT *pptCandidate);
+
+    // These functions use only their arguments. They do not need a window.
+    static void CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _In_ const RECT *prcWorkArea, _In_ const RECT *prcWindow, _Out_ POINT *ppt);
+    static bool FitStackAroundText(_In_ const RECT& text, _In_ const RECT& work, _In_opt_ const RECT *prcList, _Inout_ RECT *prcStack);
+    static POINT TextPoint(_In_ const RECT& text);
+    static RECT GetTextWorkArea(_In_ const RECT& text, _In_ LONG windowWidth);
 
     HWND _GetWnd() 
     { 
@@ -171,9 +168,7 @@ private:
     void _SetCaptureObject(_In_opt_ CBaseWindow *pUIObj);
     void _SetTimerObject(_In_opt_ CBaseWindow *pUIObj, UINT uElapse = 0, _In_opt_ UINT_PTR timerID = DEFAULT_TIMER_ID);
 
-    void GetWorkAreaFromPoint(_In_ const POINT& ptPoint, _Out_ LPRECT lprcWorkArea);
-    void CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _In_ const RECT *prcWorkArea, _In_ const RECT *prcWindow, _Out_ POINT *ppt);
-    DWORD RectInRect(_In_ const RECT *prcLimit, _In_ const RECT *prcTarget);
+    static void GetWorkAreaFromPoint(_In_ const POINT& ptPoint, _Out_ LPRECT lprcWorkArea);
 
     static LRESULT CALLBACK _WindowProc(_In_ HWND wndHandle, UINT uMsg, _In_ WPARAM wParam, _In_ LPARAM lParam);
 

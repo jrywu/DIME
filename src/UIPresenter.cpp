@@ -1016,6 +1016,7 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 	debugPrint(L"CUIPresenter::_LayoutChangeNotification(), top = %d, bottom = %d, right = %d, left = %d", lpRect->top, lpRect->bottom, lpRect->right, lpRect->left);
 
 	RECT compRect = * lpRect;
+	RECT textLine = compRect;
     RECT candRect = {0, 0, 0, 0};
 	RECT notifyRect = {0, 0, 0, 0};
     POINT candPt = {0, 0};
@@ -1058,7 +1059,9 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
             if (_worksheet.grid && !_worksheet.MatchesFocus())
                 _worksheet = {};
             const RECT placement = _worksheet.grid ? _worksheet.Resolve(compRect) : compRect;
+            textLine = placement;
             _pCandidateWnd->_SetGridAnchor(placement);
+            _pCandidateWnd->_GetClientRect(&candRect); // The list can have a new size on a different monitor.
             _pCandidateWnd->_GetWindowExtent(&placement, &candRect, &candPt);
 			_pCandidateWnd->_Move(candPt.x, candPt.y);
 			_candLocation.x = candPt.x;
@@ -1137,7 +1140,7 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 					_notifyLocation.y = compRect.top - SHADOW_SPREAD / 2;
 					layoutGrowUp = TRUE;
 				}
-				_RestackVisibleSlots(layoutGrowUp);
+				_RestackVisibleSlots(layoutGrowUp, textLine);
 			}
 			debugPrint(L"move notify stack to x = %d, y = %d", _notifyLocation.x, _notifyLocation.y);
 		}
@@ -1708,7 +1711,7 @@ POINT CUIPresenter::_ComputeStackPosForNewSlot(_In_ NOTIFY_TYPE newSlot, _In_ BO
 	return p;
 }
 
-void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp)
+void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp, _In_ const RECT& textLine)
 {
 	// X rule: candidate visible → each slot's RIGHT edge aligned to candidate's
 	// left edge (per-slot x). No candidate → all share _notifyLocation.x.
@@ -1716,16 +1719,34 @@ void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp)
 	//   growUp=false → first slot's TOP at candidate's TOP, stack grows down.
 	//   growUp=true  → first slot's BOTTOM at candidate's BOTTOM, stack grows up.
 	// Y rule (no candidate): anchor y is _notifyLocation.y as set by caller.
+	// If the stack then leaves the work area, or covers the text line or the candidate, FitStackAroundText gives another place.
 	BOOL candVisible = (_pCandidateWnd && _pCandidateWnd->_IsWindowVisible());
-	int candLeft = 0;
-	int anchorY = _notifyLocation.y;
+	RECT cr = { 0,0,0,0 };
+	POINT anchor = _notifyLocation;
 	if (candVisible)
 	{
-		RECT cr = { 0,0,0,0 };
 		_pCandidateWnd->_GetWindowRect(&cr);
-		candLeft = _candLocation.x - SHADOW_SPREAD / 2;
-		anchorY = growUp ? cr.bottom : _candLocation.y;
+		anchor = { cr.left - SHADOW_SPREAD / 2, growUp ? cr.bottom : cr.top };
 	}
+
+	LONG stackWidth = 0;
+	LONG stackHeight = -SHADOW_SPREAD / 2;
+	for (auto& w : _pNotifyWnds)
+	{
+		if (!w || !w->_IsWindowVisible()) continue;
+		stackWidth = max(stackWidth, (LONG)w->_GetWidth());
+		stackHeight += (LONG)w->_GetHeight() + SHADOW_SPREAD / 2;
+	}
+	if (stackHeight < 0) return;
+	RECT stack = { candVisible ? anchor.x - stackWidth : anchor.x, growUp ? anchor.y - stackHeight : anchor.y, 0, 0 };
+	stack.right = stack.left + stackWidth;
+	stack.bottom = stack.top + stackHeight;
+	RECT line = textLine;
+	if (line.bottom <= line.top)
+		line = candVisible ? RECT{ cr.left, cr.top, cr.left, cr.top } : RECT{ anchor.x, anchor.y, anchor.x, anchor.y };
+	const RECT work = CBaseWindow::GetTextWorkArea(line, stackWidth);
+	const bool moved = CBaseWindow::FitStackAroundText(line, work, candVisible ? &cr : nullptr, &stack);
+	if (moved) growUp = stack.top < line.top;
 
 	// Always iterate slots in index order (0 → N). When growing down, slot 0
 	// (CHN_ENG) lands at the top nearest the candidate/composition; when growing
@@ -1738,10 +1759,10 @@ void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp)
 		auto& w = _pNotifyWnds[i];
 		if (!w || !w->_IsWindowVisible()) continue;
 		int h = (int)w->_GetHeight();
-		int slotX = candVisible ? (candLeft - (int)w->_GetWidth())
-		                        : _notifyLocation.x;
-		int slotY = growUp ? (anchorY - h - offset)
-		                   : (anchorY + offset);
+		int slotX = (candVisible && !moved) ? (stack.right - (int)w->_GetWidth())
+		                                    : stack.left;
+		int slotY = growUp ? (stack.bottom - h - offset)
+		                   : (stack.top + offset);
 		if (!_MoveWorksheetIndicator(*w))
 			w->_Move(slotX, slotY);
 		offset += h + SHADOW_SPREAD / 2;
@@ -1826,6 +1847,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// case too — not just the uninitialised case — to avoid reusing a stale
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
+				RECT caretLine = { 0,0,0,0 };
 				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.
                     POINT pt = { info.rcCaret.left, info.rcCaret.bottom };
@@ -1835,6 +1857,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
                         if (refreshLocation || _notifyLocation.x < 0) _notifyLocation.x = pt.x;
                         if (refreshLocation || _notifyLocation.y < 0) _notifyLocation.y = pt.y;
 						caretUpdated = TRUE;
+						caretLine = { pt.x, pt.y - (info.rcCaret.bottom - info.rcCaret.top), pt.x + (info.rcCaret.right - info.rcCaret.left), pt.y };
 					}
 				}
 				else if(parentWndHandle)
@@ -1918,7 +1941,10 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 					           _notifyLocation.x, _notifyLocation.y,
 					           (_pCandidateWnd && _pCandidateWnd->_IsWindowVisible()) ? 1 : 0,
 					           _rectCompRange.top, _candLocation.y);
-					_RestackVisibleSlots(growUp);
+					// The caret gives the line only if it also gave _notifyLocation.
+					const bool candShown = _pCandidateWnd && _pCandidateWnd->_IsWindowVisible();
+					const bool useCaret = caretUpdated && refreshLocation && !candShown;
+					_RestackVisibleSlots(growUp, (useCaret || _rectCompRange.bottom <= _rectCompRange.top) ? caretLine : _rectCompRange);
 				}
 				}
 				//means TextLayoutSink is not working. We need to ProbeComposition to start layout.
