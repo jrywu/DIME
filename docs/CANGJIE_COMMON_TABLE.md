@@ -24,13 +24,13 @@ The section [The removed codes](#the-removed-codes-of-cns11643-edition-942) expl
 
 | Search | Place of the added rows |
 |---|---|
-| One code | Last. The order is `score`, `basescore`, and `_id`, and the present rows have a `basescore` of 0 or more. |
+| One code | Last. The order is `basescore` and `_id`, and the present rows have a `basescore` of 0 or more. |
 | A pattern with `*` or `?` | Last, by the same order |
 | Live list of an incomplete code | Last. First come all present rows in the order of the codes. Then come the added rows in the order of the codes. |
 | 智慧選字 | Last. If the code has a present row, some added rows are left out. See below. |
 | Codes of a character | Last |
 
-- If the user selected an added row, its `score` is above 0. Then it has the usual place of a learned character, and it can come first.
+- A selection does not change the order. DIME keeps the `score` values of LIME for a restore in LIME.
 - 智慧選字 leaves out an added row in two cases:
   - The language model has the word. 智慧選字 could prefer it. This is so for 丶 `xi`, because the model has 丶 but not 、.
   - The word is a Chinese character, and the present rows of the code have only marks or characters newer than Unicode 15. A phrase ends at such a code. With a Chinese character in the list, the phrase would continue, and the text around it could change. This is so for 广 `xi`, 憙 `grp`, 䢏 `iyyj`, and 㷳 `mogf`.
@@ -196,7 +196,7 @@ The live list was checked with all characters and with the Big5 characters only.
 
 The Rust core of DIME gave the same result for all codes and all incomplete codes: the earlier list is always the start of the new list, and only added rows follow. The C++ code of DIME showed all 92,212 codes of the earlier table in the same order, with the candidate list and with 智慧選字.
 
-The database of the test version 2.0.940 got the new table in an upgrade. Before it, the user had learned 300 characters of 倉頡. All scores and all learned words stayed, the first candidate of each learned code stayed, and all 1,143 rows had the sign.
+The database of the test version 2.0.940 got the new table in an upgrade. Before it, the user had learned 300 characters of 倉頡. All scores and all learned words stayed, and all 1,143 rows had the sign.
 
 The tables of 行列 and 注音 have the same rows as before. Only `cj` and its rows in `im` changed.
 

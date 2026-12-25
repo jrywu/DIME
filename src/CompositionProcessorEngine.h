@@ -88,12 +88,6 @@ public:
     void SetImeMode(IME_MODE imeMode) { _imeMode = imeMode; }
     IME_MODE GetImeMode() { return _imeMode; }
 
-    // 記錄倉頡選字次數時使用的資料世代。使用 Cangjie.cin 或不能寫入個人詞庫時回傳 -1。
-    int CangjieGeneration() const {
-        const auto* engine = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_CANGJIE];
-        return Global::imeMode == IME_MODE::IME_MODE_CANGJIE && engine ? engine->CangjieGeneration() : -1;
-    }
-
     _T_RadicalMap* GetRadicalMap(IME_MODE imeMode) {
         if (imeMode == IME_MODE::IME_MODE_PHONETIC && _punctuation && !_punctuation->radicals.empty())
             return &_punctuation->radicals;

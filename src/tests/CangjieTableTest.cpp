@@ -274,18 +274,29 @@ namespace DIMEUnitTests
             same(L"", input.codes(L"龘"));
         }
 
-        TEST_METHOD(SelectionsChangeOnlyTheList)
+        // An earlier version of DIME, or a restored backup of LIME, has counts for selected characters. The order of the table stays,
+        // and the counts stay in the database, because a backup gives them back to LIME.
+        TEST_METHOD(StoredSelectionsKeepTheOrder)
         {
             Profile profile;
-            { Input first; same(L"日曰", first.words(L"a")); }
-            Connection(profile.lime()).run(u8"UPDATE cj SET score=2 WHERE word='曰'");
-            Input input;
-            same(L"曰日", input.words(L"a"));
-            CConfig::SetPreselectCandidate(1);
-            same(L"曰日", input.words(L"a"));
-            // 智慧選字 has its own learning, so the supplied order stays.
-            CConfig::SetPreselectCandidate(2);
-            same(L"日曰", input.words(L"a"));
+            {
+                Input first;
+                same(L"日曰", first.words(L"a"));
+            }
+            Connection db(profile.lime());
+            db.run(u8"UPDATE cj SET score=20 WHERE word IN('曰','𩩪','旦')");
+            const Text counts = db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY _id)");
+            for (const int selection : { 0, 1, 2 })
+            {
+                CConfig::SetPreselectCandidate(selection);
+                Input input;
+                same(L"日曰", input.words(L"a"));
+                same(L"日明旦晶曰𪂇𩩪", input.words(L"a*"));
+                same(L"日: 曰: 𩩪:ABBB 𪂇:AHAF 明:B 晶:BC 旦:M ", input.live(L"a"));
+                same(L"明: 旦: 日: ", input.live(L"a?"));
+            }
+            Assert::IsTrue(counts.size() > 3);
+            same(counts.c_str(), db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY _id)"));
         }
 
         TEST_METHOD(Big5SettingFiltersTheCandidates)
@@ -329,17 +340,15 @@ namespace DIMEUnitTests
             }
             Input input;
             same(L"日曰", input.words(L"a"));
-            Assert::AreEqual(-1, input.engine.CangjieGeneration(), L"The seed takes no selections");
             {
                 Connection db(profile.lime());
                 Assert::AreEqual(L"0", db.text("SELECT count(*) FROM sqlite_master WHERE name='cj'").c_str());
                 Assert::AreEqual(L"40", db.text("SELECT userscore FROM ngram").c_str());
                 db.run(rows);
-                db.run(u8"UPDATE cj SET score=1 WHERE word='曰'");
+                db.run(u8"UPDATE cj SET word='昌' WHERE word='曰'"); // The seed does not have this word.
             }
             input.setup();
-            same(L"曰日", input.words(L"a"));
-            Assert::IsTrue(input.engine.CangjieGeneration() >= 0);
+            same(L"日昌", input.words(L"a"));
         }
 
         // A restore can change the rows while the table is open. An old candidate must not get the new text.
@@ -376,7 +385,6 @@ namespace DIMEUnitTests
             same(L"", input.words(L"a*"));
             same(L"", input.live(L"a"));
             same(L"", input.codes(L"日"));
-            Assert::AreEqual(-1, input.engine.CangjieGeneration());
         }
 
         TEST_METHOD(BusyDatabaseRecovers)
@@ -392,19 +400,19 @@ namespace DIMEUnitTests
             same(L"明", input.words(L"ab"));
         }
 
-        // A selection writes its count in the background. The next code must not be lost.
+        // DIME writes the learned words in the background. The next code must not be lost.
         TEST_METHOD(LockedDatabaseKeepsTheNextCode)
         {
             Profile profile;
             { Input first; same(L"日曰", first.words(L"a")); }
             Connection writer(profile.lime());
-            writer.run(u8"UPDATE cj SET score=2 WHERE word='曰'");
+            writer.run(u8"UPDATE cj SET word='昌' WHERE word='曰'"); // The installed table does not have this word.
             Input input;
             for (int length : { 20, 100, 200, 300, 600 })
             {
                 Text found, next;
                 // On a busy PC a short lock can end after the limit, so the test tries three times.
-                for (int round = 0; round < (length <= 100 ? 3 : 1) && found != L"曰日"; ++round)
+                for (int round = 0; round < (length <= 100 ? 3 : 1) && found != L"日昌"; ++round)
                 {
                     Smart::patience() = Smart::lastPatience() = true;
                     writer.run("BEGIN EXCLUSIVE");
@@ -412,15 +420,15 @@ namespace DIMEUnitTests
                     found = input.words(L"a"), next = input.words(L"ab");
                     end.join();
                 }
-                // A short lock keeps the order of the user. After a long lock, the installed table gives the characters.
-                if (length <= 100) same(L"曰日", found);
+                // After a short lock, the table of the user gives the characters. After a long lock, the installed table does.
+                if (length <= 100) same(L"日昌", found);
                 else Assert::AreEqual(size_t(2), found.size());
                 same(L"明", next);
             }
             Smart::patience() = Smart::lastPatience() = true;
         }
 
-        // An upgrade still fills the table. The installed table is complete, and a selection must not go into the unfinished one.
+        // An upgrade still fills the table. The installed table is complete.
         TEST_METHOD(UnfinishedTableIsNotUsed)
         {
             Profile profile;
@@ -430,31 +438,10 @@ namespace DIMEUnitTests
             {
                 Input input;
                 same(L"日曰", input.words(L"a"));
-                Smart::Model model;
-                Assert::IsTrue(model.learnChoices({}, { { L"^#c/a", L"曰" } }));
-                same(L"0", writer.text(u8"SELECT coalesce(score,0) FROM cj WHERE word='曰'"));
             }
             writer.run("DELETE FROM metadata WHERE key='unfinished_tables'");
             Input input;
             same(L"曰", input.words(L"a"));
-        }
-
-        TEST_METHOD(PickRaisesTheScoreOfOneRow)
-        {
-            Profile profile;
-            Input input;
-            same(L"日曰", input.words(L"a"));
-            const int generation = input.engine.CangjieGeneration();
-            Assert::IsTrue(generation >= 0);
-            Smart::remember({}, {{L"^#c/a", L"曰"}}, generation);
-            Smart::remember({}, {{L"^#c/am", L"日"}}, generation);
-            Smart::remember({}, {{L"^#c/a", L"龘"}}, generation);
-            Smart::LearningQueue::get().wait();
-            same(L"曰日", input.words(L"a"));
-            same(L"日旦", input.words(L"am"));
-            Connection db(profile.lime());
-            same(L"a曰1,am日1", db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY code)"));
-            same(L"0", db.text("SELECT count(*) FROM ngram WHERE userscore<>0"), L"A pick is not a word of the model");
         }
 
         // A file of the user in the test profile. The test sets it aside.
@@ -615,7 +602,6 @@ namespace DIMEUnitTests
             Profile profile;
             Input input;
             Assert::IsNull(CTableDictionaryEngine::CreateCangjieFile());
-            Assert::AreEqual(-1, input.engine.CangjieGeneration());
         }
 #endif
 
@@ -626,7 +612,6 @@ namespace DIMEUnitTests
             Input input;
             same(L"甲", input.words(L"a"));
             same(L"甲:a 乙:ab ", input.codes(L"甲") + input.codes(L"乙"));
-            Assert::AreEqual(-1, input.engine.CangjieGeneration(), L"The scores belong to the built-in table");
 #ifdef DIME_RUST_STORE
             Assert::IsFalse(fs::exists(profile.lime()));
             // The next setup follows the file.

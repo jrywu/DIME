@@ -55,7 +55,7 @@ The file has no row of the Windows Dayi table (大易). DIME reads that table fr
 
 DIME uses `ngram` for 智慧選字 and `cj` for the 倉頡 input method. It keeps the other rows for LIME.
 
-The column `basescore` of `cj` holds the supplied order. The column `score` counts the characters that the user selects from a list. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table.
+The column `basescore` of `cj` holds the supplied order. The column `score` holds the selection counts of LIME. DIME keeps these counts and does not use them for the order. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table.
 
 If a personal database already has `cj`, DIME compares the `version` of `cj` in the table `im` with the version in the installed file. If the versions are different, DIME takes the new `basescore` values and the new pairs. It keeps the selections of the user. It removes an old pair only if the new file does not have this pair and the user did not select it. This step does not depend on `ngram_data`. Each supplied row gets the place (`_id`) that it has in the installed file, so characters with the same code keep the supplied order. The pairs of the user come after them.
 

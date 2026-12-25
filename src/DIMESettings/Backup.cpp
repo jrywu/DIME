@@ -252,6 +252,7 @@ std::wstring rowsText(const Entries& entries)
             if (!phrases.empty() && !pairs.empty() && (phrases != L"0" || pairs != L"0"))
                 text += L"。LIME 碼表中有 " + phrases + L" 個詞和 " + pairs + L" 組相鄰詞的紀錄";
         }
+        else if (entry.name == L"cj" && done) stored.push_back(L"倉頡的選字次數");
         else if (done) (has(entry, L"unused") || entry.name == L"related" || entry.name == L"dictionary" ? stored : merged).push_back(label(entry));
         else if (entry.status == Status::Kept && entry.name != L"ngram") kept.push_back(label(entry));
         else if (entry.status == Status::Ignored) unknown.push_back(label(entry));

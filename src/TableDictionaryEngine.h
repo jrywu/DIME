@@ -126,8 +126,6 @@ public:
     bool PrepareCangjieTable(bool active);
     // 碼表已有常用順序，不需要再依字頻排序。
     bool IsCangjieTable() const { return (_dayiMain ? _dayiMain : this)->_cangjie; }
-    // 選字次數寫入個人詞庫時使用的資料世代。不能記錄次數時回傳 -1。
-    int CangjieGeneration() const;
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 

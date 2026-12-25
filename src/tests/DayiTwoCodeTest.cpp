@@ -2471,20 +2471,17 @@ namespace DIMEIntegratedTests
             // One candidate is sent at once.
             host.Type(L"yrmmr ");
             Same(L"語", host.store.text);
-            Same(L"", CangjieHost::Scores(), L"The user did not select");
+            Same(L"", CangjieHost::Scores());
             host.Clear();
             host.Type(L"a ");
             Same(L"日", host.At(0));
             Same(L"曰", host.At(1));
             host.Type(L"2");
             Same(L"曰", host.store.text);
-            Same(L"a曰1 ", CangjieHost::Scores());
-            // The selected character is the first one from now on.
+            Same(L"", CangjieHost::Scores(), L"A selection does not change the table");
             host.Clear();
             host.Type(L"a ");
-            Same(L"曰", host.At(0));
-            host.Type(L"1");
-            Same(L"a曰2 ", CangjieHost::Scores());
+            Same(L"日", host.At(0));
         }
 
         TEST_METHOD(CangjieContinuedTypingIsNoSelection)
@@ -2508,7 +2505,7 @@ namespace DIMEIntegratedTests
             const wchar_t key[] = {wchar_t(L'0' + (place + 1) % 10), 0};
             host.Type(key);
             Same(L"語", host.store.text);
-            Same(L"yrmmr語1 ", CangjieHost::Scores(), L"The list has the complete code");
+            Same(L"", CangjieHost::Scores());
         }
 
         TEST_METHOD(CangjieExtendedCharacters)
@@ -2553,7 +2550,7 @@ namespace DIMEIntegratedTests
             Same(L"曰", host.Value());
             host.Press(VK_RETURN);
             Same(L"曰", host.store.text);
-            Same(L"a曰1 ", CangjieHost::Scores());
+            Same(L"", CangjieHost::Scores());
             const auto rows = Rows();
             Assert::IsTrue(std::any_of(rows.begin(), rows.end(), [](const Text& row) { return row.find(L"#c/a") != Text::npos; }), L"The key has the prefix of 倉頡");
         }
@@ -3180,6 +3177,80 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(active);
         }
 #endif
+
+        // A file for one test. The destructor removes it.
+        struct TestFile
+        {
+            fs::path path;
+            TestFile(const fs::path& target, const Text& rows) : path(target)
+            {
+                Assert::IsFalse(fs::exists(path), path.c_str());
+                const Text text = L"\xFEFF%selkey 1234567890\r\n%keyname begin\r\na 甲\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
+                std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+            }
+            explicit TestFile(const wchar_t* name) : path(profile->root / L"programs\\DIME" / name)
+            {
+                fs::copy_file(InstallerDirectory() / name, path, fs::copy_options::overwrite_existing);
+            }
+            ~TestFile() { std::error_code error; fs::remove(path, error); }
+        };
+
+        // The user selects the second candidate 20 times. The list keeps the order of the table in all input methods.
+        TEST_METHOD(SelectionsKeepTheOrderOfTheTable)
+        {
+            ArrayTables tables;
+            fs::copy_file(InstallerDirectory() / L"Array.cin", tables.installed / L"Array.cin", fs::copy_options::overwrite_existing);
+            const TestFile phonetic(L"bpmf-ext.cin"), generic(ConversionTable::Folder() / L"Generic.cin", L"a\t甲\r\na\t乙\r\na\t丙\r\n");
+#ifndef DIME_RUST_STORE
+            // Only the Rust build has the installed table of 倉頡.
+            const TestFile own(ConversionTable::Folder() / L"Cangjie.cin", L"a\t日\r\na\t曰\r\n");
+#endif
+            const struct { IME_MODE mode; const wchar_t* code; const wchar_t* second; } inputs[] = {
+                { IME_MODE::IME_MODE_DAYI, L"qc ", L"乭" }, { IME_MODE::IME_MODE_ARRAY, L"q ", L"七" },
+                { IME_MODE::IME_MODE_PHONETIC, L"fu4", L"氣" }, { IME_MODE::IME_MODE_CANGJIE, L"a ", L"曰" },
+                { IME_MODE::IME_MODE_GENERIC, L"a ", L"乙" } };
+            for (const auto& input : inputs)
+                for (const int selection : { 0, 1 })
+                {
+                    if (input.mode == IME_MODE::IME_MODE_DAYI && !fs::exists(WindowsTable())) continue;
+                    const Text name = std::to_wstring(int(input.mode)) + L" " + std::to_wstring(selection);
+                    Text first;
+                    // The second object stands for an application that starts later.
+                    for (int start = 0; start < 2; ++start)
+                    {
+                        Host host(true, L"", false, input.mode, selection);
+                        CConfig::SetDayiTwoCode(FALSE);
+                        CConfig::SetPreselectCandidate(selection);
+                        CConfig::SetAutoCompose(FALSE);
+                        CConfig::SetMakePhrase(FALSE);
+                        CConfig::WriteConfig(input.mode, FALSE);
+                        CConfig::LoadConfig(input.mode);
+                        for (int pick = 0; pick < (start ? 1 : 20); ++pick)
+                        {
+                            host.Clear();
+                            host.Type(input.code);
+                            UINT count = 0;
+                            Assert::IsNotNull(host.ime->_pUIPresenter);
+                            host.ime->_pUIPresenter->GetCount(&count);
+                            Assert::IsTrue(count > 1, name.c_str());
+                            Text list;
+                            for (UINT i = 0; i < count; ++i)
+                            {
+                                CComBSTR word;
+                                Assert::AreEqual(S_OK, host.ime->_pUIPresenter->GetString(i, &word));
+                                list += Text(word, word.Length()) + L" ";
+                                if (i == 1) Same(input.second, Text(word, word.Length()), name.c_str());
+                            }
+                            if (first.empty()) first = list;
+                            Same(first.c_str(), list, name.c_str());
+                            const wchar_t key[] = { host.engine->GetCandidateListIndexRange()->GetAt(1)->Printable, 0 };
+                            host.Type(key);
+                            Same(input.second, host.store.text, name.c_str());
+                            Smart::LearningQueue::get().wait();
+                        }
+                    }
+                }
+        }
 
         // 繁簡. The Rust build converts with lime-core, and it reads TCSC.cin only after an error of lime-core. The other build always
         // reads TCSC.cin: the user folder has a copy of it, and each application process reads it one time.
