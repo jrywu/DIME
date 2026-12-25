@@ -17,6 +17,8 @@ static const int SM_MODE_GENERIC  = 0x8;
 static const int SM_MODE_CANGJIE  = 0x10;
 static const int SM_MODE_ALL      = 0x1F;
 static const int SM_MODE_NON_ARRAY = SM_MODE_DAYI | SM_MODE_PHONETIC | SM_MODE_GENERIC | SM_MODE_CANGJIE;
+// 行列 always uses 5 keys, and a 注音 syllable has its own rule.
+static const int SM_MODE_MAX_CODES = SM_MODE_DAYI | SM_MODE_GENERIC | SM_MODE_CANGJIE;
 
 // ============================================================================
 // Row type — how the renderer draws this row
@@ -118,6 +120,9 @@ inline bool IsRowVisible(const LayoutRow& row, int modeBitmask) {
 
 // The row belongs to this IME and its option applies to the current settings.
 inline bool IsRowShown(const LayoutRow& row, int modeBitmask, const SettingsSnapshot& s) {
+    // 行列 30 always shows the characters while the user types.
+    if (row.id == CTRL_AUTO_COMPOSE && modeBitmask == SM_MODE_ARRAY &&
+        static_cast<ARRAY_SCOPE>(s.arrayScope) != ARRAY_SCOPE::ARRAY40_BIG5) return false;
     return IsRowVisible(row, modeBitmask) && SettingsModel::OptionApplies(row.id, s);
 }
 

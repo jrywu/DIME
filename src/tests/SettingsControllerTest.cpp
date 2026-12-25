@@ -94,7 +94,31 @@ namespace DIMEUnitTests
                 const auto s = MakeSnapshot(preselect, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
                 Assert::AreEqual(preselect != 2, SettingsModel::OptionApplies(CTRL_AUTO_COMPOSE, s));
                 Assert::AreEqual(preselect != 2, SettingsModel::OptionApplies(CTRL_MAKE_PHRASE, s));
+                Assert::AreEqual(preselect != 2, SettingsModel::OptionApplies(CTRL_REVERSE_CONVERSION, s));
             }
+        }
+
+        // 行列 sets these two options itself, so a switch would have no effect.
+        TEST_METHOD(HiddenOption_FixedOptionsOfArray)
+        {
+            int cardCount = 0;
+            const auto cards = GetIMEPageLayout(&cardCount);
+            bool found[2] = {};
+            for (int c = 0; c < cardCount; ++c)
+                for (int r = 0; r < cards[c].rowCount; ++r)
+                {
+                    const auto& row = cards[c].rows[r];
+                    if (row.id != CTRL_MAX_CODES && row.id != CTRL_AUTO_COMPOSE) continue;
+                    const bool codes = row.id == CTRL_MAX_CODES;
+                    found[codes] = true;
+                    const auto array30 = MakeSnapshot(0, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A, FALSE);
+                    const auto array40 = MakeSnapshot(0, ARRAY_SCOPE::ARRAY40_BIG5, FALSE);
+                    Assert::IsFalse(IsRowShown(row, SM_MODE_ARRAY, array30));
+                    Assert::AreEqual(!codes, IsRowShown(row, SM_MODE_ARRAY, array40));
+                    Assert::AreEqual(!codes, IsRowShown(row, SM_MODE_PHONETIC, array30));
+                    for (int mode : { SM_MODE_DAYI, SM_MODE_GENERIC, SM_MODE_CANGJIE }) Assert::IsTrue(IsRowShown(row, mode, array30));
+                }
+            Assert::IsTrue(found[0] && found[1]);
         }
 
         TEST_METHOD(HiddenOption_ArrayAutoCommitNeedsBig5)
