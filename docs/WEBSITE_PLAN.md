@@ -1,7 +1,7 @@
 ﻿# DIME website plan
 
 This document gives the page list of the website and the open points.
-The home page is `docs/website/index.html`. The manual pages do not exist yet.
+The home page is `docs/website/index.html`. The manual pages are in `docs/website/manual/`.
 
 ## Files
 
@@ -9,11 +9,14 @@ The home page is `docs/website/index.html`. The manual pages do not exist yet.
 - The other documents in `docs/` stay in place. They do not become part of the website.
 - `docs/website/assets/lime-logo.png` is an exact copy of `docs/assets/lime-icon.png` from `lime-ime/limeime`. Do not change it.
 - `scripts/crop_website_pictures.py` cuts the pictures of the first view from `txt/website-source/`.
+- `docs/website/licenses/` contains exact copies of `LICENSE.md` and of the license files in `installer/`. `DIME-LICENSE.txt` has a BOM in addition.
+- `scripts/build_manual.py` writes the shared parts of the manual pages and checks all links and pictures.
+- `scripts/crop_manual_pictures.py` cuts the pictures of the manual from `txt/website-source/manual/`.
 - `scripts/capture_website.mjs` takes the pictures in `txt/website-preview/`.
 
 All links between the files of the website are relative. You can move the folder without a change.
 
-## Proposed manual pages
+## Manual pages
 
 The groups follow the manual of LIME.
 
@@ -35,62 +38,27 @@ The groups follow the manual of LIME.
 
 The home page shows pages 01 to 08. A page for developers comes later and is not part of the manual.
 
-## Details that the manual must give
+## Facts that must stay equal
 
-The home page leaves out these details. Put each detail on the page in the table.
+Each fact has one main page. Other pages give only a short sentence and a link.
 
-| No. | Detail |
+| Fact | Main page |
 | --- | --- |
-| 01 | Check that the publisher is 「SignPath Foundation」 before you select 「是」. |
-| 02 | 聯想字 shows the words that often follow the last character. It learns which words the user types one after the other, and how often. |
-| 02 | The switch for 聯想字 in 「輸入設定」 has the name 「提示聯想字詞」. The settings hide it while 智慧選字 is on, and no 聯想字 appear. |
-| 02 | 聯想預選 compares only the first page of the candidate list, and only words with two characters. |
-| 02 | 聯想預選 does not change the selection key of a candidate. Enter sends the highlighted candidate. |
-| 02 | 字根反查 shows nothing while 智慧選字 is on. This comes from the code. Test it before you write it. |
-| 04 | In 倉頡, codes that start with Z give symbols. For example, `zbc` gives ①. |
-| 05 | 行列 30 can use the characters of CJK extensions A to J, and 注音 those of extensions A and B. The computer must have a font for these characters. |
-| 05 | The user selects either 聯想預選 or 智慧選字 for each input method. |
-| 05 | 繁簡轉換 converts each character separately. It does not look at the word. |
-| 07 | From LIME, use a complete backup. |
-| 07 | The backup file is not encrypted. Keep it in a safe place. |
-| 07 | DIME adds the learning records of a LIME backup to the personal data. DIME and LIME share the data only through a backup file. |
-| 11 | See the outline in the next section. |
-| 12 | The home page shows the logo of LIME. Give the source of the logo here, together with the license of LIME. |
+| What DIME records, and when it records nothing | 隱私說明 |
+| How to delete the records | 備份與還原 |
+| The meaning and the default value of each option | 設定 |
+| The keys of 聯想字 and 聯想預選 | 打字與選字 |
+| Licenses, sources and logos | 授權 |
 
-## Outline of page 11, 隱私說明
+The order of the candidates never changes because of use. This also applies to emoji. Only the list of 聯想字 changes its order.
 
-The order follows the privacy page of LIME. The parts about Android and iOS do not apply.
-Do not copy the text of LIME. The page opens with one sentence: DIME works without a network and does not send what you type.
+## Pictures to replace
 
-1. **輸入學習資料**
-   - 智慧選字 records the characters and words that you select from the candidate list, and the words that you add.
-   - 智慧選字 does not record a suggestion that you accept without a change.
-   - In 大易二碼模式, DIME also records the text that you send with Enter.
-   - 倉頡 records how many times you select each character, also without 智慧選字.
-   - DIME records the emoji that you use, so that it can show them first.
-   - 聯想字 records which words you type one after the other, and how often.
-   - DIME records nothing from a password field or a private window. Part 5 gives the details.
-   - DIME keeps these records only in the personal data on your computer.
-2. **使用者詞庫與設定**
-   - The words that you add, the tables that you load and the settings stay on your computer.
-3. **備份檔由您保管**
-   - DIME writes the backup file to the place that you select. DIME does not upload it.
-   - The backup file is not encrypted. It contains words that you typed. Keep it in a safe place.
-   - Before each restore, DIME makes a backup of the present data. It keeps the last five.
-   - DIME and LIME share data only when you restore a backup file. There is no automatic transfer.
-   - LIME can restore a DIME backup only if that version of LIME supports the new format.
-4. **網路使用**
-   - DIME does not connect to the network. It does not send your keys, your text or the learned words.
-5. **密碼欄位和私密視窗**
-   - In a password field, DIME does not compose text, show candidates or learn.
-   - In a private window of a browser, DIME converts text as usual, but it does not learn.
-   - If an application does not mark the purpose of a field, DIME possibly cannot recognize the field or the window.
-6. **刪除資料**
-   - DIME cannot delete only the learning records or one added word. You can delete the complete personal data.
-   - This also deletes the words that you added and the counts of 倉頡.
-   - Give the steps of the section 「刪除學習紀錄」 in the README.
-   - The automatic backups and your own backup files also contain learning records. Delete them if you do not need them.
-   - If you remove DIME, the personal data stays on the computer.
+Make these pictures with the final DIME 2.0, in light and dark. The pictures must not show personal data.
+
+- Settings: 重碼選字方式, 外觀設定, 自建詞庫, 載入碼表, and 備份與還原. The present pictures are light only, and the text in them is small.
+- Input: the candidate list, closed and open. The present pictures are light only.
+- Missing: the Windows question with the publisher SignPath Foundation, the list of 聯想字, 聯想預選, the marked word in 智慧選字, 二碼模式, the symbol table of 注音, the emoji, and the language options of Windows.
 
 ## Differences from the manual of LIME
 
@@ -100,6 +68,7 @@ Do not copy the text of LIME. The page opens with one sentence: DIME works witho
 
 ## Points to complete before publication
 
-- Publish the website only together with the DIME 2.0 that contains the learning of 聯想字. Compare the texts about 聯想字 with that version.
-- Replace the README links in the section 「使用手冊」 and the link 「授權」 with links to the new pages.
+- Publish the website only together with the final DIME 2.0. Compare the texts about 聯想字 with that version.
+- Copy the license files to `docs/website/licenses/` again, and compare the page 授權 with the section 「碼表來源與授權」 of the README.
+- Check that `docs/CODE_SIGNING_POLICY.md` is in `master`. The page 授權 links to it.
 - Check that the latest release is DIME 2.0. The download links always give the latest release.

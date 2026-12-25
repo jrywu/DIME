@@ -297,7 +297,7 @@ article code { padding: 2px 6px; border-radius: 6px; background: var(--tint); fo
 article pre { padding: 18px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: 16px/1.7 Consolas, "Cascadia Mono", var(--font); overflow-x: auto; }
 article h3 + p, article h3 + table { margin-top: 10px; }
 article .logo { width: 96px; height: 96px; border-radius: 22px; }
-article .pages { margin-top: 14px; }
+article .pages { grid-template-columns: repeat(2, 1fr); margin-top: 14px; }
 article .pages a { color: inherit; text-decoration: none; }
 article .pages h3 { margin-top: 0; }
 article figure { margin-top: 26px; }
@@ -346,7 +346,7 @@ figcaption { margin-top: 10px; color: var(--text-soft); font-size: 15px; }
   .actions { margin-top: 28px; }
   .part { padding: 56px 0; }
   .cards { gap: 14px; margin-top: 28px; }
-  .features, .pages { grid-template-columns: 1fr; }
+  .features, .pages, article .pages { grid-template-columns: 1fr; }
   .features .two { grid-column: auto; }
   .card, .smart, .preselect { padding: 22px; }
   .methods { gap: 12px; }
@@ -363,6 +363,7 @@ figcaption { margin-top: 10px; color: var(--text-soft); font-size: 15px; }
   article > .lead { margin-top: 22px; font-size: 17px; }
   article h2 { margin-top: 44px; font-size: 24px; }
   article td:first-child { width: 42%; }
+  article table.codes th, article table.codes td { min-width: 0; padding-right: 17px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

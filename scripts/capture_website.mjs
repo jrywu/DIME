@@ -108,14 +108,15 @@ try {
           expression: `document.querySelectorAll(${JSON.stringify(removed)}).forEach((item) => item.remove())`,
         });
       }
+      // On a phone, innerWidth grows with content that is too wide. Compare with the set width.
       const { result } = await call("Runtime.evaluate", {
         awaitPromise: true, returnByValue: true,
         expression: `document.fonts.ready.then(() => ({
           height: document.documentElement.scrollHeight,
           wide: [...document.querySelectorAll("body *")]
-            .filter((item) => item.getBoundingClientRect().right > innerWidth + 1)
+            .filter((item) => item.getBoundingClientRect().right > ${size.width + 1})
             .map((item) => item.tagName + "." + item.className).slice(0, 5),
-          overflow: document.documentElement.scrollWidth - innerWidth }))`,
+          overflow: document.documentElement.scrollWidth - ${size.width} }))`,
       });
       const { height, overflow, wide } = result.value;
       if (overflow > 0) problems.push(`horizontal overflow of ${overflow} px: ${wide.join(", ")}`);
