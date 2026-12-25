@@ -1870,7 +1870,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// case too — not just the uninitialised case — to avoid reusing a stale
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
-				const bool caretPlaces = refreshLocation || _notifyLocation.y < 0; // A caret then gives the line of the notification.
+				const bool caretPlaces = refreshLocation || _notifyLocation.x < 0 || _notifyLocation.y < 0; // A caret then gives the line of the notification.
 				RECT caretLine = { 0,0,0,0 };
 				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.

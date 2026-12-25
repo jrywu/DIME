@@ -3612,5 +3612,52 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(!!CConfig::GetShowNotifyDesktop());
             Assert::IsFalse(hint(), L"The first Shift shows the hint that the user switched off");
         }
+
+        // The old text is on a monitor at the left. Then only x is negative, and the caret gives the line of the hint.
+        TEST_METHOD(CaretGivesTheLineWhenOnlyXIsNegative)
+        {
+            ListWindows windows;
+            Host host;
+            SetWindowPos(host.window, HWND_TOP, 100, 100, 600, 300, SWP_SHOWWINDOW);
+            // Windows lets only the thread of the foreground window change the foreground.
+            const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), self = GetCurrentThreadId();
+            const bool attached = front && front != self && AttachThreadInput(self, front, TRUE);
+            SetForegroundWindow(host.window);
+            if (attached) AttachThreadInput(self, front, FALSE);
+            SetFocus(host.window);
+            Assert::IsTrue(GetForegroundWindow() == host.window, L"The caret is known only for the window in the foreground");
+            Assert::IsTrue(!!CreateCaret(host.window, nullptr, 2, 24));
+            Assert::IsTrue(!!SetCaretPos(200, 50));
+            GUITHREADINFO info = {};
+            info.cbSize = sizeof(info);
+            Assert::IsTrue(GetGUIThreadInfo(0, &info) && info.hwndCaret == host.window);
+            POINT caret = { info.rcCaret.left, info.rcCaret.bottom };
+            ClientToScreen(host.window, &caret);
+
+            auto* ui = host.ime->_pUIPresenter;
+            const LONG old = caret.y + 300;
+            for (const POINT place : { POINT{ -5, old }, POINT{ caret.x, old } })
+            {
+                // The line of the old text covers the place of the hint. If this line counts, the hint moves.
+                SetRect(&ui->_rectCompRange, -300, old - 20, 1500, old + 10);
+                ui->_notifyLocation = place;
+                CStringRange text;
+                text.Set(L"全形", 2);
+                ui->ShowNotifyText(&text, 0, 0, NOTIFY_TYPE::NOTIFY_SINGLEDOUBLEBYTE);
+                auto& hint = ui->_pNotifyWnds[size_t(NOTIFY_TYPE::NOTIFY_SINGLEDOUBLEBYTE)];
+                Assert::IsTrue(hint && hint->_IsWindowVisible());
+                RECT actual = {};
+                hint->_GetWindowRect(&actual);
+                Logger::WriteMessage((std::to_wstring(actual.left) + L"," + std::to_wstring(actual.top) + L" caret " + std::to_wstring(caret.x) + L"," + std::to_wstring(caret.y) + L"\n").c_str());
+                if (place.x < 0)
+                {
+                    Assert::AreEqual(caret.x, actual.left);
+                    Assert::AreEqual(old, actual.top, L"The old text gives the line of the hint");
+                }
+                else Assert::AreNotEqual(old, actual.top, L"The old text does not give the line of the hint");
+                hint.reset();
+            }
+            DestroyCaret();
+        }
     };
 }
