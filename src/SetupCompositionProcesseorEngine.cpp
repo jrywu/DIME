@@ -1221,8 +1221,8 @@ static std::wstring InstalledTable(LPCWSTR name)
 	return PathFileExists(path.c_str()) ? path : folder + name;
 }
 
-// 使用者資料夾中有使用者自己的碼表。以前的 DIME 複製到這裡的隨附碼表不算。
-static bool IsOwnTable(const std::wstring& path)
+// 使用者資料夾中有使用者自己的碼表。以前的 DIME 複製到這裡的隨附碼表不算。usable 可以另外檢查檔案的內容。
+static bool IsOwnTable(const std::wstring& path, bool (*usable)(const std::wstring&) = nullptr)
 {
 	WIN32_FILE_ATTRIBUTE_DATA data = {};
 	if (!GetFileAttributesEx(path.c_str(), GetFileExInfoStandard, &data) || (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return false;
@@ -1241,7 +1241,7 @@ static bool IsOwnTable(const std::wstring& path)
 			std::string content;
 			if (ReadSmallFile(path.c_str(), content)) // 無法讀取時使用隨附的碼表，下次再檢查。
 			{
-				own = !IsSuppliedTable(content);
+				own = !IsSuppliedTable(content) && (!usable || usable(path));
 				files[path] = { data.ftLastWriteTime, data.nFileSizeLow, own };
 			}
 		}
@@ -1404,6 +1404,48 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 }
 
 #else
+static const LCID FallbackLocale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+
+// 使用者自己的檔案可以是 UTF-16 LE 或 UTF-8。
+class CFallbackFile final : public CFile
+{
+protected:
+	BOOL SetupReadBuffer() override
+	{
+		BYTE start[3] = {};
+		DWORD read = 0;
+		std::string bytes;
+		if (_fileHandle && _fileHandle != INVALID_HANDLE_VALUE && ReadFile(_fileHandle, start, sizeof(start), &read, nullptr) &&
+			!(start[0] == 0xFF && start[1] == 0xFE))
+		{
+			const bool mark = start[0] == 0xEF && start[1] == 0xBB && start[2] == 0xBF;
+			const LONG skip = mark ? 3 : 0;
+			bytes.resize(_fileSize > static_cast<DWORD_PTR>(skip) ? _fileSize - skip : 0);
+			if (bytes.empty() || SetFilePointer(_fileHandle, skip, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER ||
+				!ReadFile(_fileHandle, &bytes[0], static_cast<DWORD>(bytes.size()), &read, nullptr) || read != bytes.size() ||
+				bytes.find('\0') != std::string::npos) bytes.clear(); // 沒有標記的 UTF-16。
+		}
+		const int size = bytes.empty() ? 0 : MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+		WCHAR* text = size ? new (std::nothrow) WCHAR[size] : nullptr;
+		if (!text) return CFile::SetupReadBuffer();
+		MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), text, size);
+		delete[] _pReadBuffer;
+		_pReadBuffer = text;
+		_fileSize = size * sizeof(WCHAR);
+		if (_fileHandle) CloseHandle(_fileHandle);
+		_fileHandle = nullptr;
+		return TRUE;
+	}
+};
+
+// 檔案至少有一列 DIME 可以讀取的資料。空白的檔案和其他編碼的檔案沒有。
+static bool HasRows(const std::wstring& path)
+{
+	CFallbackFile file;
+	if (!file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return false;
+	return !CTableDictionaryEngine(FallbackLocale, &file, DICTIONARY_TYPE::CIN_DICTIONARY).ReadFrequencies().empty();
+}
+
 // 開啟 lime.db 或 lime-core 無法使用時的檔案。使用者資料夾有使用者自己的檔案時，讀取這個檔案，否則讀取安裝資料夾的檔案。
 // DIME 不複製也不更改這些檔案。
 static BOOL OpenFallbackTable(LPCWSTR name, LCID locale, CFile*& file, CTableDictionaryEngine*& engine)
@@ -1411,18 +1453,16 @@ static BOOL OpenFallbackTable(LPCWSTR name, LCID locale, CFile*& file, CTableDic
 	WCHAR folder[MAX_PATH] = {};
 	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
 	std::wstring path = std::wstring(folder) + L"\\DIME\\" + name;
-	if (!IsOwnTable(path)) path = InstalledTable(name);
+	if (!IsOwnTable(path, HasRows)) path = InstalledTable(name);
 	if (engine && file && file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0) return TRUE;
 	delete engine;
 	engine = nullptr;
 	delete file;
-	file = new (std::nothrow) CFile();
+	file = new (std::nothrow) CFallbackFile();
 	if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 		engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
 	return engine != nullptr;
 }
-
-static const LCID FallbackLocale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
 
 BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 {
@@ -1434,12 +1474,12 @@ BOOL CCompositionProcessorEngine::SetupTCFreqTable()
 	return OpenFallbackTable(L"TCFreq.cin", FallbackLocale, _pTCFreqTableDictionaryFile, _pTCFreqTableDictionaryEngine);
 }
 
-// 使用者資料夾有使用者修改過的字頻表。以前的 DIME 複製到這裡的字頻表不算。
+// 使用者資料夾有使用者修改過、而且 DIME 可以讀取的字頻表。以前的 DIME 複製到這裡的字頻表不算。
 bool CCompositionProcessorEngine::HasOwnFrequencyTable()
 {
 	WCHAR folder[MAX_PATH] = {};
 	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
-	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCFreq.cin");
+	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCFreq.cin", HasRows);
 }
 #endif
 

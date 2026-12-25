@@ -500,6 +500,53 @@ namespace DIMEUnitTests
             same(wanted, input.words(L"a*"));
         }
 
+        // DIME uses the file of the user only when it can read rows from it.
+        TEST_METHOD(OwnFrequencyFileNeedsRows)
+        {
+            Profile profile(true);
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            profile.userTable(L"a\t龘\r\nab\t甲乙\r\nac\t國\r\nad\t𠀀\r\nae\t我\r\naf\t的\r\nag\t丙丁\r\n");
+            Input input;
+            const auto write = [&](const std::string& data) { std::ofstream(frequencies.path, std::ios::binary).write(data.data(), data.size()); };
+            const wchar_t* model = L"的我國甲乙丙丁龘𠀀";
+            const wchar_t* own = L"龘我甲乙丙丁國𠀀的";
+            const std::string rows = u8"%chardef begin\r\n龘\t9\r\n我\t8\r\n%chardef end\r\n";
+            const struct { const wchar_t* name; std::string data; const wchar_t* wanted; } cases[] = {
+                { L"0 bytes", "", model }, { L"UTF-8", rows, own }, { L"Big5", "%chardef begin\r\n\xA7\xDA\t8\r\n%chardef end\r\n", model },
+                { L"UTF-8 with a mark", "\xEF\xBB\xBF" + rows, own }, { L"only a mark", "\xEF\xBB\xBF", model },
+                { L"no row", "%gen_inp\r\n%chardef begin\r\n%chardef end\r\n", model } };
+            for (const auto& test : cases)
+            {
+                write(test.data);
+                same(test.wanted, input.words(L"a*"), test.name);
+                Assert::IsTrue(test.data == bytes(frequencies.path), test.name);
+            }
+        }
+
+        // Another program holds the installed lime.db. The keys do not wait for it.
+        TEST_METHOD(WildcardDoesNotWaitForAHeldDatabase)
+        {
+            Profile profile(true);
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            profile.userTable(L"a\t龘\r\nac\t國\r\nae\t我\r\naf\t的\r\n");
+            Input input;
+            same(L"的我國龘", input.words(L"a*"));
+            const fs::path held = profile.root / L"held";
+            fs::create_directories(held / L"DIME");
+            fs::copy_file(installer() / L"TCFreq.cin", held / L"DIME" / L"TCFreq.cin");
+            fs::copy_file(installer() / L"lime.db", held / L"DIME" / L"lime.db");
+            const Environment programs(L"ProgramW6432", held.wstring());
+            const HANDLE file = CreateFileW((held / L"DIME" / L"lime.db").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            const ULONGLONG start = GetTickCount64();
+            const Text words = input.words(L"a*");
+            const ULONGLONG time = GetTickCount64() - start;
+            CloseHandle(file);
+            same(L"的我國龘", words);
+            Logger::WriteMessage((L"wait: " + std::to_wstring(time) + L" ms\n").c_str());
+            Assert::IsTrue(time < 500, (std::to_wstring(time) + L" ms").c_str());
+        }
+
         // Without the installed lime.db, DIME reads the installed TCFreq.cin. The order must be the same.
         TEST_METHOD(WildcardOrderIsTheSameWithoutTheDatabase)
         {
