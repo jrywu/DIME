@@ -332,7 +332,7 @@ The command shows no window and writes no output. It does not replace an existin
 
 | Key | 設定介面 | Default | Accepted values |
 |-----|---------|---------|----------------|
-| `Big5Filter` | 字集查詢範圍 | 注音 1，其他 0 | 注音使用 1（Big5 繁體中文）、3（Unicode ExtA）、2（Unicode ExtAB）。注音的 0 是 1.3 版的預設值，視為目前的預設值。大易、自建和倉頡使用 0（完整字集）或 1（繁體中文）。行列使用 `ArrayScope`。 |
+| `Big5Filter` | 字集查詢範圍 | 注音 1，其他 0 | 注音使用 1（Big5 繁體中文）、3（Unicode ExtA）、2（Unicode ExtAB）。注音的 0 是 1.3 版的預設值，視為目前的預設值。大易、自建和倉頡使用 0（完整字集）或 1（Big5 繁體中文）。行列使用 `ArrayScope`。 |
 | `MaxCodes` | 組字區最大長度 | 4 (Array, Cangjie: 5) | 1–20 |
 | `FontSize` | 字型大小 | 12 | 8–72 |
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
