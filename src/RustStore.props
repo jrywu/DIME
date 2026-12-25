@@ -22,7 +22,7 @@
     <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) --remap-path-prefix &quot;$(RustStoreSource)=lime-core/src/&quot;</RustStoreOptions>
   </PropertyGroup>
   <ItemGroup>
-    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(MSBuildThisFileFullPath)" />
+    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(RustStoreSource)**\*.bin;$(RustStoreSource)..\txt\emoji_country_names.txt;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
