@@ -3450,7 +3450,7 @@ namespace DIMEIntegratedTests
             TestFile(const fs::path& target, const Text& rows) : path(target)
             {
                 Assert::IsFalse(fs::exists(path), path.c_str());
-                const Text text = L"\xFEFF%selkey 1234567890\r\n%keyname begin\r\na 甲\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
+                const Text text = L"\xFEFF%selkey 1234567890\r\n%keyname begin\r\na\t甲\r\nb\t乙\r\nc\t丙\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
                 std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
             }
             explicit TestFile(const wchar_t* name) : path(profile->root / L"programs\\DIME" / name)
