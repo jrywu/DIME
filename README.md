@@ -1057,9 +1057,9 @@ DIME is an open-source project. Developers are welcome to fork and build derivat
 
 Follow the build guide to install Visual Studio components, clone the full Git history, compile each target and package the installer.
 
-DIME 2.0 安裝程式一律使用 [lime-core](https://github.com/jrywu/lime-core) 的 Rust 核心。原始碼位於 Git 子模組 `src/rust`。專案預設仍使用 C++，供比較測試。請參閱 [lime-core 開發指南](docs/LIME_CORE.md)。
+DIME 2.0 使用 [lime-core](https://github.com/jrywu/lime-core) 核心，原始碼位於 Git 子模組 `src/rust`。請參閱 [lime-core 開發指南](docs/LIME_CORE.md)。
 
-DIME 2.0 installers always use the [lime-core](https://github.com/jrywu/lime-core) Rust session. The source is in the `src/rust` submodule. The project defaults to C++ for comparison. See the [lime-core development guide](docs/LIME_CORE.md).
+DIME 2.0 uses the [lime-core](https://github.com/jrywu/lime-core) engine. The source is in the `src/rust` submodule. See the [lime-core development guide](docs/LIME_CORE.md).
 
 📖 **[建置與測試環境設定指南 / Build and test environment setup](docs/BUILD_TEST_ENV.md)**
 
