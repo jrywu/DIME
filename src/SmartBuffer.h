@@ -17,7 +17,7 @@ struct Unit
     unsigned selected = 0;
     unsigned initial = 0;
     bool locked = false;
-    std::vector<double> readingScores;
+    std::vector<double> readingScores; // 注音是讀音的比重（對數）。倉頡用負無限大表示字只在清單中。
     std::wstring key;
     size_t span = 0;
     bool segmentEnd = true;

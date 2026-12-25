@@ -556,6 +556,7 @@ inline double findHighestScorePair(double unigram, double bigram, double backoff
 // 新增輸入時只延伸最後一層，回溯時可修正整段尚未確認的文字。
 struct Graph
 {
+    static constexpr double notSupplied = -100; // 內建語言模型沒有這個詞
     struct Path
     {
         Text word;
@@ -563,7 +564,7 @@ struct Graph
         size_t start;
         size_t prior;
         bool linked;
-        bool personal = false; // 使用者匯入或學過的詞
+        double supplied = notSupplied; // 內建語言模型的分數。學習不改變這個分數，清單依它排序。
     };
     struct Partial
     {
@@ -611,7 +612,7 @@ struct Graph
     void add(Dictionary& model, Layer& out, size_t start, const Text& word, const Entry& e, double share = 0, double reading = 0)
     {
         const double base = e.base <= -100 && !e.order && !e.uses ? -10 : e.score() + share;
-        Path path{word,base,start,0,false,e.order || e.uses};
+        Path path{word,base,start,0,false};
         if (start)
         {
             auto& prev = layers[start-1];
@@ -716,22 +717,23 @@ struct Graph
                     // 沒有前文的詞沒有讀音資料，所以加上各字的扣分。學過或匯入的詞不扣分。
                     double reading = 0;
                     const Entry original = e;
-                    if (!e.order)
-                        for (size_t j = start, at = 0; j <= end; ++j)
+                    for (size_t j = start, at = 0; j <= end; ++j)
+                    {
+                        const Layer& layer = j==end ? out : layers[j];
+                        const size_t size = IS_HIGH_SURROGATE(word[at]) ? 2 : 1;
+                        const unsigned choice = layer.choices.at(word.substr(at,size));
+                        if (choice < layer.readings.size())
                         {
-                            const Layer& layer = j==end ? out : layers[j];
-                            const size_t size = IS_HIGH_SURROGATE(word[at]) ? 2 : 1;
-                            const unsigned choice = layer.choices.at(word.substr(at,size));
-                            if (choice < layer.readings.size())
-                            {
-                                reading += deduction(layer.readings[choice]);
-                                if (layer.readings[choice] < rareReading) ignoreOtherReadings(e);
-                            }
-                            at += size;
+                            reading += deduction(layer.readings[choice]);
+                            if (layer.readings[choice] < rareReading) ignoreOtherReadings(e);
                         }
-                    if (e.uses) reading = 0;
+                        at += size;
+                    }
+                    const double supplied = original.base > notSupplied ? original.base + reading : notSupplied;
+                    if (e.uses || e.order) reading = 0;
                     else if (original.uses) ignored.emplace(std::make_pair(start,word),original);
                     add(model,out,start,word,e,reading,reading);
+                    out.paths.back().supplied = supplied;
                 }
                 else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
             };
@@ -769,11 +771,13 @@ struct Graph
                     // 讀音對照有這個詞，所以沒有讀音的學習紀錄也適用於這個讀音。
                     const auto known = ignored.find({start,word});
                     if (known != ignored.end()) add(model,out,start,word,known->second);
+                    const double supplied = e.base > notSupplied ? e.base + readingBonus : notSupplied;
                     if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
                     else if (e.order) e.base = addedPhraseScore;
                     else e.base += readingBonus;
                     e.order = 0; // 這個分數已經包含使用者的選擇。
                     add(model,out,start,word,e);
+                    out.paths.back().supplied = supplied;
                 });
             }
         }
@@ -881,6 +885,7 @@ inline unsigned revise(Model& model, Buffer& buffer, const Words& candidates,
 }
 
 // 依游標位置列出整詞，再列出單字。保留原碼表索引，供確認選字時使用。
+// 順序固定：單字依碼表，詞依內建的語言模型。學習只改變反白的項目。
 inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
@@ -898,8 +903,6 @@ inline void options(Buffer& buffer, Model& model)
     Graph graph;
     if (model) graph.build(model,copy);
     std::set<Text> seen;
-    // 讀音對照中的詞有加分。使用者的詞在清單中加相同的分數，所以不會因此下降。
-    auto listScore = [&](const Graph::Path& path) { return path.score + (buffer.phonetic && path.personal ? readingBonus : 0); };
     if (buffer.cursor >= graph.skipped)
     {
         size_t pos = graph.fixed + buffer.cursor - graph.skipped;
@@ -912,12 +915,11 @@ inline void options(Buffer& buffer, Model& model)
                 if (!seen.insert(path.word).second)
                 {
                     // 同一個詞可能另有讀音資料，清單採用較高的分數。
-                    if (buffer.phonetic)
-                        for (auto& item : buffer.menu)
-                            if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,listScore(path));
+                    for (auto& item : buffer.menu)
+                        if (item.start == start && item.word == path.word) item.score = (std::max)(item.score,path.supplied);
                     continue;
                 }
-                Option item{path.word,start,{},listScore(path)};
+                Option item{path.word,start,{},path.supplied};
                 size_t offset = 0;
                 for (size_t i = path.start; i <= end; ++i)
                 {
@@ -930,8 +932,8 @@ inline void options(Buffer& buffer, Model& model)
         }
     }
     std::stable_sort(buffer.menu.begin(),buffer.menu.end(),[](const Option& a,const Option& b){
-        if (a.indices.size() == b.indices.size()) return a.score > b.score;
-        return a.indices.size() > b.indices.size();
+        if (a.indices.size() != b.indices.size()) return a.indices.size() > b.indices.size();
+        return a.score != b.score ? a.score > b.score : a.word < b.word;
     });
     const auto& words = buffer.current().words;
     for (unsigned i=0; i<words.size(); ++i)

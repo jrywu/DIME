@@ -27,14 +27,13 @@ The section [The removed codes](#the-removed-codes-of-cns11643-edition-942) expl
 | One code | Last. The order is `basescore` and `_id`, and the present rows have a `basescore` of 0 or more. |
 | A pattern with `*` or `?` | Last, by the same order |
 | Live list of an incomplete code | Last. First come all present rows in the order of the codes. Then come the added rows in the order of the codes. |
-| 智慧選字 | Last. If the code has a present row, some added rows are left out. See below. |
+| 智慧選字 | Last, by the same order |
 | Codes of a character | Last |
 
 - A selection does not change the order. DIME keeps the `score` values of LIME for a restore in LIME.
-- 智慧選字 leaves out an added row in two cases:
-  - The language model has the word. 智慧選字 could prefer it. This is so for 丶 `xi`, because the model has 丶 but not 、.
-  - The word is a Chinese character, and the present rows of the code have only marks or characters newer than Unicode 15. A phrase ends at such a code. With a Chinese character in the list, the phrase would continue, and the text around it could change. This is so for 广 `xi`, 憙 `grp`, 䢏 `iyyj`, and 㷳 `mogf`.
-- The candidate list for manual selection shows these rows.
+- 智慧選字 shows all rows in the list. It does not select six added characters by itself: 丶 and 广 `xi`, 痲 `kdd`, 憙 `grp`, 䢏 `iyyj`, and 㷳 `mogf`. The user can select them in the list. After that, 智慧選字 can use the character for this code. The rule for these characters is in `src/cj.rs` of lime-core:
+  - The language model has the word. So 智慧選字 gives 、 for `xi`, because the model has 丶 but not 、.
+  - The word is a Chinese character, and the present rows of the code have only marks or characters newer than Unicode 15. A phrase ends at such a code.
 - A program without this rule, for example LIME 6, can read the table. Only its live list shows some added rows before present rows.
 
 lime-core has the rule in `src/reader.rs` and `src/cj.rs`. DIME has no own code for these lists.
@@ -155,7 +154,7 @@ The new rows come last in each list, see rule 1. The place of each present candi
 
 Some added characters are radicals or simplified characters that a user can need, such as 门 `ils`, 车 `jq`, 长 `lhmo`, 氵 `xe`, and 艹 `xt`. A list for the complete code shows them directly. In the live list, they come after all present candidates. For example, the live list for `jq` still shows 𣋀 `jqahm` first. The live list is off by default in 倉頡.
 
-智慧選字 selects with the language model. With the two exceptions of rule 1, the sentences stay the same for a user who has not learned an added character. The next section explains the other case.
+智慧選字 selects with the language model. The sentences stay the same for a user who has not learned an added character. The next section explains the other case.
 
 The reverse lookup shows more codes for some characters. The present codes come first. Symbols now also have codes there.
 

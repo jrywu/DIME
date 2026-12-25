@@ -348,12 +348,19 @@ namespace DIMEUnitTests
                 // In 注音, the list has the best score of a phrase. In the other input methods, it has the score of the
                 // first path. There, a row with uses for the text comes before the row for the keys. In 注音, a phrase
                 // with uses for the text gets 0.75 in the list.
+                // DIME uses a list with a fixed order. The other list of the core shows the scores of the learning.
                 Assert::IsTrue(text.model->beginRead());
                 {
                     Smart::Model::Read scope{ *text.model };
-                    Smart::options(text, *text.model);
+                    Smart::Bridge::Input input(text);
+                    struct Found { const Text& word; double& score; } found{ word, score };
+                    LimeStore::lime_graph_menu(Smart::Bridge::source(*text.model), input.borrow(text), &found,
+                        [](void* data, LimeStore::Text item, size_t, const unsigned*, size_t, double value) -> int {
+                            auto& result = *static_cast<Found*>(data);
+                            if (Text(item.data, item.size) == result.word) result.score = value;
+                            return 1;
+                        });
                 }
-                for (const auto& item : text.menu) if (item.word == word) score = item.score;
                 if (expected == -0.6 && !text.phonetic) expected = -4.509;
                 else if (expected == -4.509 && text.phonetic) expected += 0.75;
 #else

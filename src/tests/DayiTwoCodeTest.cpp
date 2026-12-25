@@ -1783,6 +1783,7 @@ namespace DIMEIntegratedTests
                     if (host.engine->TwoCode().Find({a, b}).size() > 20) code = {a, b};
             Assert::IsFalse(code.empty());
             host.Type(code.c_str());
+            while (host.ime->_pUIPresenter->_GetCandidateSelection() >= 10) host.Press(VK_UP); // The list opens at the selected character.
             const auto first = host.Page();
             Assert::AreEqual(size_t(10), first.size());
             Assert::IsTrue(host.Press(VK_UP)); // The first page stays.
@@ -1808,6 +1809,48 @@ namespace DIMEIntegratedTests
             Same(second[0].c_str(), host.Value());
         }
 
+        // The list has the order of the table, so the character that DIME selected can be on a later page. The list opens on this page,
+        // it marks the character, and the keys select the characters of this page.
+        TEST_METHOD(ListOpensOnThePageOfTheSelectedCharacter)
+        {
+            for (const bool live : { true, false })
+            {
+                Host host(live);
+                const auto open = [&](const Text& code) {
+                    host.Clear();
+                    host.Type(code.c_str());
+                    if (!live) host.Press(VK_DOWN);
+                };
+                int later = 0;
+                for (wchar_t a = L'a'; a <= L'z' && later < 3; ++a)
+                    for (wchar_t b = L'a'; b <= L'z' && later < 3; ++b)
+                    {
+                        const Text code = { a, b };
+                        const auto words = host.engine->TwoCode().Find(code);
+                        if (words.size() <= 10) continue;
+                        open(code);
+                        const Text text = host.Value();
+                        const size_t place = std::find(words.begin(), words.end(), text) - words.begin();
+                        Assert::IsTrue(place < words.size(), code.c_str());
+                        Assert::AreEqual(int(place), host.ime->_pUIPresenter->_GetCandidateSelection(), code.c_str());
+                        const auto page = host.Page();
+                        Assert::IsTrue(page == Words(words.begin() + place / 10 * 10, words.begin() + (std::min)(words.size(), place / 10 * 10 + 10)), code.c_str());
+                        if (place < 10) continue;
+                        ++later;
+                        for (size_t i = 0; i < page.size(); ++i)
+                        {
+                            Rows(true); // The learning of the previous selection has no effect.
+                            open(code);
+                            Assert::IsTrue(page == host.Page(), code.c_str());
+                            host.Press(UINT(i == 9 ? VK_NUMPAD0 : VK_NUMPAD1 + i));
+                            Same(page[i].c_str(), host.Value(), (code + L" " + std::to_wstring(i)).c_str());
+                        }
+                        Rows(true);
+                    }
+                Assert::IsTrue(later > 0, L"No code has its selected character on a later page");
+            }
+        }
+
         TEST_METHOD(LastPageHasOnlyItsOwnKeys)
         {
             Host host;
@@ -1821,7 +1864,7 @@ namespace DIMEIntegratedTests
                 }
             Assert::IsFalse(code.empty());
             host.Type(code.c_str());
-            host.Press(VK_DOWN);
+            if (host.ime->_pUIPresenter->_GetCandidateSelection() < 10) host.Press(VK_DOWN);
             Assert::AreEqual(rest, host.Page().size());
             // The list does not use this key, so it gives its mark.
             const Text before = host.Value();
@@ -3251,6 +3294,138 @@ namespace DIMEIntegratedTests
                     }
                 }
         }
+
+        // The list that ↓ opens in 智慧選字 and the list of 二碼模式. The characters have the order of the table, and the phrases have
+        // the order of the supplied model. Learning changes the text and the highlight, and it moves no entry.
+        TEST_METHOD(LearningMovesNoEntryOfASmartList)
+        {
+            ArrayTables tables;
+            fs::copy_file(InstallerDirectory() / L"Array.cin", tables.installed / L"Array.cin", fs::copy_options::overwrite_existing);
+            const TestFile phonetic(L"bpmf-ext.cin"), generic(ConversionTable::Folder() / L"Generic.cin",
+                L"a\t甲\r\na\t乙\r\na\t丙\r\nb\t不\r\nb\t大\r\nb\t夫\r\nc\t小\r\nc\t水\r\n");
+#ifndef DIME_RUST_STORE
+            const TestFile own(ConversionTable::Folder() / L"Cangjie.cin",
+                L"a\t日\r\na\t曰\r\nod\t休\r\nod\t人\r\nhup\t息\r\nhup\t憩\r\n");
+#endif
+            const auto list = [](Host& host) {
+                UINT count = 0;
+                std::vector<Text> words;
+                if (host.ime->_pUIPresenter) host.ime->_pUIPresenter->GetCount(&count);
+                for (UINT i = 0; i < count; ++i)
+                {
+                    CComBSTR word;
+                    Assert::AreEqual(S_OK, host.ime->_pUIPresenter->GetString(i, &word));
+                    words.emplace_back(word, word.Length());
+                }
+                return words;
+            };
+            // One character and a phrase of two characters
+            struct Case { IME_MODE mode; bool twoKeys; const wchar_t* one; const wchar_t* two; };
+            const Case inputs[] = {
+                { IME_MODE::IME_MODE_DAYI, false, L"qc ", L"at lg " }, { IME_MODE::IME_MODE_ARRAY, false, L"k ", L"z c " },
+                { IME_MODE::IME_MODE_PHONETIC, false, L"fu4", L"g4g6" }, { IME_MODE::IME_MODE_CANGJIE, false, L"a ", L"od hup " },
+                { IME_MODE::IME_MODE_GENERIC, false, L"a ", L"b c " },
+#ifdef DIME_TWO_CODE
+                { IME_MODE::IME_MODE_DAYI, true, L"at", L"atlg" },
+#endif
+            };
+            for (const auto& input : inputs)
+            {
+                if (input.mode == IME_MODE::IME_MODE_DAYI && !fs::exists(WindowsTable())) continue;
+                const Text name = std::to_wstring(int(input.mode)) + (input.twoKeys ? L" 二碼" : L"");
+                const auto set = [&](int selection) {
+                    if (input.twoKeys) return;
+                    CConfig::SetDayiTwoCode(FALSE);
+                    CConfig::SetPreselectCandidate(selection);
+                    CConfig::SetAutoCompose(FALSE);
+                    CConfig::SetMakePhrase(FALSE);
+                    CConfig::WriteConfig(input.mode, FALSE);
+                    CConfig::LoadConfig(input.mode);
+                };
+                std::vector<Text> table;
+                {
+                    Host host(true, L"", false, input.mode, 0);
+                    set(0);
+#ifdef DIME_TWO_CODE
+                    if (input.twoKeys) table = host.engine->TwoCode().Find(input.one);
+                    else
+#endif
+                    {
+                        host.Type(input.one);
+                        table = list(host);
+                    }
+                    Assert::IsTrue(table.size() > 1, name.c_str());
+                }
+                for (const auto* code : { input.one, input.two })
+                {
+                    Host host(true, L"", false, input.mode, 2);
+                    set(2);
+                    const auto open = [&] {
+                        host.Clear();
+                        host.Type(code);
+                        if (!input.twoKeys) host.Press(VK_DOWN);
+                        return list(host);
+                    };
+                    const auto first = open();
+                    Assert::IsTrue(first.size() > 1, name.c_str());
+                    if (code == input.one) Assert::IsTrue(first == table, (name + L": the list has not the order of the table").c_str());
+                    else Assert::IsTrue(first[0].size() > first.back().size(), (name + L": no phrase").c_str());
+                    for (int pick = 1; pick <= 20; ++pick)
+                    {
+                        host.ime->_pUIPresenter->_SetCandidateSelection(1, FALSE);
+                        host.ime->_pUIPresenter->Finalize();
+                        host.Press(VK_RETURN);
+                        Assert::AreNotEqual(Text::npos, host.store.text.find(first[1]), (name + L" " + host.store.text).c_str());
+                        Assert::IsFalse(Rows().empty(), (name + L": DIME learned nothing").c_str());
+                        const auto now = open();
+                        if (now != first)
+                        {
+                            Text shown;
+                            for (const auto& word : now) shown += word + L" ";
+                            Assert::Fail((name + L" " + code + L" " + std::to_wstring(pick) + L": " + shown).c_str());
+                        }
+                    }
+                    // The highlight and the text show the learned word.
+                    Assert::AreNotEqual(Text::npos, host.Value().find(first[1]), (name + L" " + host.Value()).c_str());
+                    Same(first[1].c_str(), first[host.ime->_smart.menuSelection()], name.c_str());
+                }
+            }
+        }
+
+#ifdef DIME_RUST_STORE
+        // The code xi of 倉頡 has 、 and then 丶 and 广. 智慧選字 gives 、 until the user selects another character for this code.
+        TEST_METHOD(CangjieGivesTheMarkUntilTheUserSelects)
+        {
+            const struct { const wchar_t* keys; const wchar_t* text; UINT left; } inputs[] = {
+                { L"xi ", L"、", 0 }, { L"hqi oan xi ", L"我們、", 0 }, { L"xi hqi oan ", L"、我們", 2 }, { L"hqi oan xi hqi oan ", L"我們、我們", 2 } };
+            for (const auto& input : inputs)
+                for (const UINT place : { 1u, 2u })
+                {
+                    CangjieHost host(2);
+                    const auto open = [&] {
+                        host.Clear();
+                        host.Type(input.keys);
+                        const Text text = host.Value();
+                        for (UINT i = 0; i < input.left; ++i) host.Press(VK_LEFT);
+                        host.Press(VK_DOWN);
+                        return text;
+                    };
+                    Same(input.text, open());
+                    Assert::AreEqual(3u, host.Count());
+                    Same(L"、丶广", host.At(0) + host.At(1) + host.At(2));
+                    const Text word = host.At(place);
+                    Text wanted = input.text;
+                    wanted.replace(wanted.find(L'、'), 1, word);
+                    PickPlace(host, place);
+                    Same(wanted.c_str(), host.Value());
+                    host.Press(VK_RETURN);
+                    Same(wanted.c_str(), host.store.text);
+                    Smart::LearningQueue::get().wait();
+                    Same(wanted.c_str(), open(), L"DIME learned the selection");
+                    Same(L"、丶广", host.At(0) + host.At(1) + host.At(2), L"The order stays");
+                }
+        }
+#endif
 
         // 繁簡. The Rust build converts with lime-core, and it reads TCSC.cin only after an error of lime-core. The other build always
         // reads TCSC.cin: the user folder has a copy of it, and each application process reads it one time.

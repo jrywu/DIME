@@ -1419,7 +1419,7 @@ namespace DIMEIntegratedTests
                 Assert::AreEqual(L"中國與",text().c_str());
                 Assert::IsTrue(model.clearLearning());
             }
-            // 讀音對照中的詞有加分。匯入或學過的詞在清單中不會因此下降。
+            // 清單的順序固定。匯入或學過的詞不會移動。
             {
                 auto isFirst = [&] {
                     Smart::Buffer buffer = type(L"aj3",L"u;6");
@@ -1427,9 +1427,9 @@ namespace DIMEIntegratedTests
                     return !buffer.menu.empty() && buffer.menu.front().word==L"母羊";
                 };
                 Assert::IsFalse(isFirst());
-                Assert::IsTrue(model.sync(L"母",{L"羊"}) && isFirst());
+                Assert::IsTrue(model.sync(L"母",{L"羊"}) && !isFirst());
                 Assert::IsTrue(model.sync(L"母",{}) && !isFirst());
-                Assert::IsTrue(model.learnChoices({L"母羊"}) && isFirst());
+                Assert::IsTrue(model.learnChoices({L"母羊"}) && !isFirst());
                 Assert::IsTrue(model.clearLearning() && !isFirst());
             }
             // 自訂詞庫的詞。
