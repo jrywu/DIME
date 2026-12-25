@@ -168,9 +168,13 @@ struct Buffer
         while (firstUnit && !units[firstUnit-1].segmentEnd) --firstUnit;
         while (lastUnit+1 < units.size() && !units[lastUnit].segmentEnd) ++lastUnit;
         unsigned single = 0;
+        bool characters = false;
         for (unsigned i=0; i<menu.size(); ++i)
         {
             const auto& item = menu[i];
+            // 單字後面的詞是學到的詞。反白留在這個字，清單仍從平常的那一頁開始。
+            if (characters && item.indices.size()>1) break;
+            characters |= item.indices.size()==1;
             if (item.start == cursor && item.indices.size()==1 && item.indices[0]==units[cursor].selected)
                 single = i;
             if (item.start != firstUnit || item.indices.size()!=lastUnit-firstUnit+1) continue;

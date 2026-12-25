@@ -566,6 +566,7 @@ struct Graph
         size_t prior;
         bool linked;
         double supplied = notSupplied; // 內建語言模型的分數。學習不改變這個分數，清單依它排序。
+        bool known = false; // 內建語言模型有這個詞，或使用者加入了這個詞。其他的詞只是學到的詞。
     };
     struct Partial
     {
@@ -735,6 +736,7 @@ struct Graph
                     else if (original.uses) ignored.emplace(std::make_pair(start,word),original);
                     add(model,out,start,word,e,reading,reading);
                     out.paths.back().supplied = supplied;
+                    out.paths.back().known = original.base > notSupplied || original.order;
                 }
                 else if (end+1-start < 8) out.longer.push_back({word,e,start,offset});
             };
@@ -773,12 +775,14 @@ struct Graph
                     const auto known = ignored.find({start,word});
                     if (known != ignored.end()) add(model,out,start,word,known->second);
                     const double supplied = e.base > notSupplied ? e.base + readingBonus : notSupplied;
+                    const bool added = e.order != 0;
                     if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
                     else if (e.order) e.base = addedPhraseScore;
                     else e.base += readingBonus;
                     e.order = 0; // 這個分數已經包含使用者的選擇。
                     add(model,out,start,word,e);
                     out.paths.back().supplied = supplied;
+                    out.paths.back().known = supplied > notSupplied || added;
                 });
             }
         }
@@ -887,6 +891,8 @@ inline unsigned revise(Model& model, Buffer& buffer, const Words& candidates,
 
 // 依游標位置列出整詞，再列出單字。保留原碼表索引，供確認選字時使用。
 // 順序固定：單字依碼表，詞依內建的語言模型。學習只改變反白的項目。
+// 只是學到的詞排在清單最後，先列較長的詞，再依各字在碼表的位置。資料庫沒有學習的時間，
+// 所以後來學到的詞可能排在另一個學到的詞之前。其他項目和選字鍵都不會移動。
 inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
@@ -903,7 +909,7 @@ inline void options(Buffer& buffer, Model& model)
     for (auto& unit : copy.units) unit.locked = false;
     Graph graph;
     if (model) graph.build(model,copy);
-    std::set<Text> seen;
+    std::set<Text> seen, known;
     if (buffer.cursor >= graph.skipped)
     {
         size_t pos = graph.fixed + buffer.cursor - graph.skipped;
@@ -913,6 +919,7 @@ inline void options(Buffer& buffer, Model& model)
             {
                 if (path.start < graph.fixed || path.start > pos || path.start == end) continue;
                 const size_t start = graph.skipped+path.start-graph.fixed;
+                if (path.known) known.insert(path.word);
                 if (!seen.insert(path.word).second)
                 {
                     // 同一個詞可能另有讀音資料，清單採用較高的分數。
@@ -936,9 +943,19 @@ inline void options(Buffer& buffer, Model& model)
         if (a.indices.size() != b.indices.size()) return a.indices.size() > b.indices.size();
         return a.score != b.score ? a.score > b.score : a.word < b.word;
     });
+    const auto firstLearned = std::stable_partition(buffer.menu.begin(),buffer.menu.end(),
+        [&](const Option& item) { return known.count(item.word) != 0; });
+    std::vector<Option> learned(std::make_move_iterator(firstLearned),std::make_move_iterator(buffer.menu.end()));
+    buffer.menu.erase(firstLearned,buffer.menu.end());
+    std::stable_sort(learned.begin(),learned.end(),[](const Option& a,const Option& b){
+        if (a.indices.size() != b.indices.size()) return a.indices.size() > b.indices.size();
+        return a.indices != b.indices ? a.indices < b.indices : a.start < b.start;
+    });
     const auto& words = buffer.current().words;
     for (unsigned i=0; i<words.size(); ++i)
         buffer.menu.push_back({words[i],buffer.cursor,{i}});
+    for (auto& item : learned)
+        if (std::find(words.begin(),words.end(),item.word) == words.end()) buffer.menu.push_back(std::move(item));
 }
 
 inline size_t firstSegment(const Buffer& buffer)

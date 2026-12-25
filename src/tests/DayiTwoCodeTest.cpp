@@ -3518,7 +3518,7 @@ namespace DIMEIntegratedTests
         }
 
         // The list that ↓ opens in 智慧選字 and the list of 二碼模式. The characters have the order of the table, and the phrases have
-        // the order of the supplied model. Learning changes the text and the highlight, and it moves no entry.
+        // the order of the supplied model. Learning changes the text and the highlight, and it moves no entry. A phrase that is only learned comes at the end.
         TEST_METHOD(LearningMovesNoEntryOfASmartList)
         {
             ArrayTables tables;
@@ -3540,6 +3540,15 @@ namespace DIMEIntegratedTests
                     words.emplace_back(word, word.Length());
                 }
                 return words;
+            };
+            // The entries before the learning have the same places. The entries after them are the learned phrases.
+            const auto check = [](const std::vector<Text>& first, const std::vector<Text>& now, const Text& name) {
+                bool same = now.size() >= first.size() && std::equal(first.begin(), first.end(), now.begin());
+                for (size_t i = first.size(); i < now.size(); ++i) same &= now[i].size() > 1 && !IS_HIGH_SURROGATE(now[i][0]);
+                if (same) return;
+                Text shown;
+                for (const auto& word : now) shown += word + L" ";
+                Assert::Fail((name + L": " + shown).c_str());
             };
             // One character and a phrase of two characters
             struct Case { IME_MODE mode; bool twoKeys; const wchar_t* one; const wchar_t* two; };
@@ -3590,7 +3599,9 @@ namespace DIMEIntegratedTests
                     };
                     const auto first = open();
                     Assert::IsTrue(first.size() > 1, name.c_str());
-                    if (code == input.one) Assert::IsTrue(first == table, (name + L": the list has not the order of the table").c_str());
+                    // The list of 注音 also has the readings that 手動選字 leaves out. They come after the others.
+                    const bool longer = input.mode == IME_MODE::IME_MODE_PHONETIC && first.size() > table.size();
+                    if (code == input.one) Assert::IsTrue(longer ? std::equal(table.begin(), table.end(), first.begin()) : first == table, (name + L": the list has not the order of the table").c_str());
                     else Assert::IsTrue(first[0].size() > 1 && !IS_HIGH_SURROGATE(first[0][0]), (name + L": no phrase").c_str());
                     for (int pick = 1; pick <= 20; ++pick)
                     {
@@ -3599,18 +3610,55 @@ namespace DIMEIntegratedTests
                         host.Press(VK_RETURN);
                         Assert::AreNotEqual(Text::npos, host.store.text.find(first[1]), (name + L" " + host.store.text).c_str());
                         Assert::IsFalse(Rows().empty(), (name + L": DIME learned nothing").c_str());
-                        const auto now = open();
-                        if (now != first)
-                        {
-                            Text shown;
-                            for (const auto& word : now) shown += word + L" ";
-                            Assert::Fail((name + L" " + code + L" " + std::to_wstring(pick) + L": " + shown).c_str());
-                        }
+                        check(first, open(), name + L" " + code + L" " + std::to_wstring(pick));
                     }
                     // The highlight and the text show the learned word.
                     Assert::AreNotEqual(Text::npos, host.Value().find(first[1]), (name + L" " + host.Value()).c_str());
                     Same(first[1].c_str(), first[host.ime->_smart.menuSelection()], name.c_str());
                 }
+                // One learned phrase, a second use, and then three learned phrases. A code pair with fewer than three new phrases stops early.
+                bool tested = false;
+                for (const Text& code : { Text(input.two), Text(input.one) + input.one })
+                {
+                    if (tested) break;
+                    Host host(true, L"", false, input.mode, 2);
+                    set(2);
+                    const auto open = [&] {
+                        host.Clear();
+                        host.Type(code.c_str());
+                        if (!input.twoKeys) host.Press(VK_DOWN);
+                        return list(host);
+                    };
+                    const auto first = open();
+                    Assert::AreEqual(size_t(2), host.ime->_smart.units.size(), name.c_str());
+                    std::vector<Text> made; // Rare characters are only in the list of 倉頡, so their phrases need the keys of the selection.
+                    for (const auto& head : host.ime->_smart.units[0].words)
+                        for (const auto& last : host.ime->_smart.units[1].words)
+                            if (made.size() < 3 && head.size() + last.size() == 2 && std::find(first.begin(), first.end(), head + last) == first.end()) made.push_back(head + last);
+                    if (made.size() < 3) continue;
+                    tested = true;
+                    const int uses[] = { 2, 2, 1, 0 };
+                    for (size_t i = 0; i < std::size(uses); ++i)
+                    {
+                        Smart::remember({ made[uses[i]] }, {}, host.ime->_smart.dataGeneration);
+                        Smart::LearningQueue::get().wait();
+                        const auto now = open();
+                        check(first, now, name + L" learned " + std::to_wstring(i));
+                        std::vector<Text> wanted(made.begin() + uses[i], made.end());
+                        Text shown;
+                        for (size_t k = first.size(); k < now.size(); ++k) shown += now[k] + L" ";
+                        shown += L"| ";
+                        for (const auto& word : wanted) shown += word + L" ";
+                        Assert::IsTrue(std::vector<Text>(now.begin() + first.size(), now.end()) == wanted, (name + L" " + code + L": the end of the list " + shown).c_str());
+                        Assert::IsTrue(host.ime->_smart.menuSelection() < first.size(), name.c_str());
+                    }
+                    // The entry at the end can be selected.
+                    host.ime->_pUIPresenter->_SetCandidateSelection(int(first.size()) + 1, FALSE);
+                    host.ime->_pUIPresenter->Finalize();
+                    host.Press(VK_RETURN);
+                    Assert::AreNotEqual(Text::npos, host.store.text.find(made[1]), (name + L" " + host.store.text).c_str());
+                }
+                Assert::IsTrue(tested, name.c_str());
             }
         }
 
