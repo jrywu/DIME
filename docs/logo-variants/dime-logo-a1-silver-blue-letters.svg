@@ -1,0 +1,90 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 248 248" role="img" aria-label="DIME">
+  <title>DIME</title>
+  <defs>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="43" y1="43" x2="213" y2="213">
+      <stop offset="0" stop-color="#e3e8ed"/>
+      <stop offset="0.3" stop-color="#ccd4db"/>
+      <stop offset="0.5" stop-color="#dfe5ea"/>
+      <stop offset="0.72" stop-color="#bcc6cf"/>
+      <stop offset="1" stop-color="#a3afbb"/>
+    </linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="43" y1="43" x2="213" y2="213">
+      <stop offset="0" stop-color="#fbfcfd"/>
+      <stop offset="0.45" stop-color="#c3ccd5"/>
+      <stop offset="1" stop-color="#77879a"/>
+    </linearGradient>
+    <linearGradient id="bevel" gradientUnits="userSpaceOnUse" x1="43" y1="43" x2="213" y2="213">
+      <stop offset="0" stop-color="#7b8b9c"/>
+      <stop offset="0.5" stop-color="#b4bfca"/>
+      <stop offset="1" stop-color="#f7f9fb"/>
+    </linearGradient>
+    <radialGradient id="calm" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="60">
+      <stop offset="0" stop-color="#d0d8df"/>
+      <stop offset="1" stop-color="#d0d8df" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="43" y1="43" x2="213" y2="213">
+      <stop offset="0" stop-color="#2a609a"/>
+      <stop offset="1" stop-color="#0f3460"/>
+    </linearGradient>
+    <clipPath id="coin"><circle cx="128" cy="128" r="120"/></clipPath>
+  </defs>
+  <!-- Edge with fine reeding -->
+  <circle cx="128" cy="128" r="120" fill="#66788b"/>
+  <circle cx="128" cy="128" r="116.5" fill="none" stroke="#c9d2da" stroke-width="5" pathLength="192" stroke-dasharray="1"/>
+  <!-- Raised rim, its inner slope, and the face -->
+  <circle cx="128" cy="128" r="115" fill="url(#rim)"/>
+  <circle cx="128" cy="128" r="108" fill="url(#bevel)"/>
+  <circle cx="128" cy="128" r="106" fill="url(#face)"/>
+  <!-- Soft reflections of the polished metal -->
+  <g fill="#fff" fill-opacity=".075">
+    <path d="M128 128L58.5 48A106 106 0 0 1 67.2 41.2ZM128 128L197.5 208A106 106 0 0 1 188.8 214.8Z"/>
+    <path d="M128 128L55.7 50.5A106 106 0 0 1 70.3 39.1ZM128 128L200.3 205.5A106 106 0 0 1 185.7 216.9Z"/>
+    <path d="M128 128L53 53A106 106 0 0 1 73.4 37.1ZM128 128L203 203A106 106 0 0 1 182.6 218.9Z"/>
+    <path d="M128 128L50.5 55.7A106 106 0 0 1 76.6 35.3ZM128 128L205.5 200.3A106 106 0 0 1 179.4 220.7Z"/>
+    <path d="M128 128L48 58.5A106 106 0 0 1 79.9 33.6ZM128 128L208 197.5A106 106 0 0 1 176.1 222.4Z"/>
+    <path d="M128 128L45.6 61.3A106 106 0 0 1 83.2 31.9ZM128 128L210.4 194.7A106 106 0 0 1 172.8 224.1Z"/>
+    <path d="M128 128L43.3 64.2A106 106 0 0 1 86.6 30.4ZM128 128L212.7 191.8A106 106 0 0 1 169.4 225.6Z"/>
+    <path d="M128 128L41.2 67.2A106 106 0 0 1 90 29ZM128 128L214.8 188.8A106 106 0 0 1 166 227Z"/>
+    <path d="M128 128L39.1 70.3A106 106 0 0 1 93.5 27.8ZM128 128L216.9 185.7A106 106 0 0 1 162.5 228.2Z"/>
+    <path d="M128 128L37.1 73.4A106 106 0 0 1 97 26.6ZM128 128L218.9 182.6A106 106 0 0 1 159 229.4Z"/>
+    <path d="M128 128L35.3 76.6A106 106 0 0 1 100.6 25.6ZM128 128L220.7 179.4A106 106 0 0 1 155.4 230.4Z"/>
+    <path d="M128 128L33.6 79.9A106 106 0 0 1 104.2 24.7ZM128 128L222.4 176.1A106 106 0 0 1 151.8 231.3Z"/>
+    <path d="M128 128L31.9 83.2A106 106 0 0 1 107.8 23.9ZM128 128L224.1 172.8A106 106 0 0 1 148.2 232.1Z"/>
+    <path d="M128 128L30.4 86.6A106 106 0 0 1 111.4 23.3ZM128 128L225.6 169.4A106 106 0 0 1 144.6 232.7Z"/>
+    <path d="M128 128L29 90A106 106 0 0 1 115.1 22.8ZM128 128L227 166A106 106 0 0 1 140.9 233.2Z"/>
+    <path d="M128 128L27.8 93.5A106 106 0 0 1 118.8 22.4ZM128 128L228.2 162.5A106 106 0 0 1 137.2 233.6Z"/>
+  </g>
+  <g fill="#000" fill-opacity=".018">
+    <path d="M128 128L206.8 57.1A106 106 0 0 1 215.9 68.7ZM128 128L49.2 198.9A106 106 0 0 1 40.1 187.3Z"/>
+    <path d="M128 128L203 53A106 106 0 0 1 218.9 73.4ZM128 128L53 203A106 106 0 0 1 37.1 182.6Z"/>
+    <path d="M128 128L198.9 49.2A106 106 0 0 1 221.6 78.2ZM128 128L57.1 206.8A106 106 0 0 1 34.4 177.8Z"/>
+    <path d="M128 128L194.7 45.6A106 106 0 0 1 224.1 83.2ZM128 128L61.3 210.4A106 106 0 0 1 31.9 172.8Z"/>
+    <path d="M128 128L190.3 42.2A106 106 0 0 1 226.3 88.3ZM128 128L65.7 213.8A106 106 0 0 1 29.7 167.7Z"/>
+    <path d="M128 128L185.7 39.1A106 106 0 0 1 228.2 93.5ZM128 128L70.3 216.9A106 106 0 0 1 27.8 162.5Z"/>
+    <path d="M128 128L181 36.2A106 106 0 0 1 229.9 98.8ZM128 128L75 219.8A106 106 0 0 1 26.1 157.2Z"/>
+    <path d="M128 128L176.1 33.6A106 106 0 0 1 231.3 104.2ZM128 128L79.9 222.4A106 106 0 0 1 24.7 151.8Z"/>
+    <path d="M128 128L171.1 31.2A106 106 0 0 1 232.4 109.6ZM128 128L84.9 224.8A106 106 0 0 1 23.6 146.4Z"/>
+    <path d="M128 128L166 29A106 106 0 0 1 233.2 115.1ZM128 128L90 227A106 106 0 0 1 22.8 140.9Z"/>
+    <path d="M128 128L160.8 27.2A106 106 0 0 1 233.7 120.6ZM128 128L95.2 228.8A106 106 0 0 1 22.3 135.4Z"/>
+    <path d="M128 128L155.4 25.6A106 106 0 0 1 234 126.2ZM128 128L100.6 230.4A106 106 0 0 1 22 129.8Z"/>
+    <path d="M128 128L150 24.3A106 106 0 0 1 233.9 131.7ZM128 128L106 231.7A106 106 0 0 1 22.1 124.3Z"/>
+  </g>
+  <circle cx="128" cy="128" r="60" fill="url(#calm)"/>
+  <!-- D, i, m and E: a light lower edge, then the blue letters -->
+  <g clip-path="url(#coin)">
+    <path fill="#fff" fill-opacity=".8" transform="translate(1.2 1.8)" fill-rule="evenodd" d="
+    M19.38 77H60A26 26 0 0 1 86 103V136A26 26 0 0 1 60 162H34V107A17 17 0 0 0 17 90H14.18A120 120 0 0 1 19.38 77Z
+    M47 90V149H60A13 13 0 0 0 73 136V103A13 13 0 0 0 60 90Z
+    M90 94A8.5 8.5 0 0 1 107 94A8.5 8.5 0 0 1 90 94Z
+    M92 110H105V149A13 13 0 0 1 92 162Z
+    M111 162V116.5A19.5 19.5 0 0 1 143.5 101.97A19.5 19.5 0 0 1 176 116.5V149A13 13 0 0 1 163 162V116.5A6.5 6.5 0 0 0 150 116.5V162H137V116.5A6.5 6.5 0 0 0 124 116.5V162Z
+    M195 97H223A13 13 0 0 1 210 110H201.5A6.5 6.5 0 0 0 201.5 123H217A13 13 0 0 1 204 136H201.5A6.5 6.5 0 0 0 201.5 149H246.15A120 120 0 0 1 243.08 162H195A13 13 0 0 1 182 149V110A13 13 0 0 1 195 97Z"/>
+  </g>
+  <path fill="url(#ink)" fill-rule="evenodd" d="
+    M19.38 77H60A26 26 0 0 1 86 103V136A26 26 0 0 1 60 162H34V107A17 17 0 0 0 17 90H14.18A120 120 0 0 1 19.38 77Z
+    M47 90V149H60A13 13 0 0 0 73 136V103A13 13 0 0 0 60 90Z
+    M90 94A8.5 8.5 0 0 1 107 94A8.5 8.5 0 0 1 90 94Z
+    M92 110H105V149A13 13 0 0 1 92 162Z
+    M111 162V116.5A19.5 19.5 0 0 1 143.5 101.97A19.5 19.5 0 0 1 176 116.5V149A13 13 0 0 1 163 162V116.5A6.5 6.5 0 0 0 150 116.5V162H137V116.5A6.5 6.5 0 0 0 124 116.5V162Z
+    M195 97H223A13 13 0 0 1 210 110H201.5A6.5 6.5 0 0 0 201.5 123H217A13 13 0 0 1 204 136H201.5A6.5 6.5 0 0 0 201.5 149H246.15A120 120 0 0 1 243.08 162H195A13 13 0 0 1 182 149V110A13 13 0 0 1 195 97Z"/>
+</svg>
