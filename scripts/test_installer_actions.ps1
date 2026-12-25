@@ -216,6 +216,8 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Set-Content "$root\Tables\Array.cin.2.0.0.0.00000000000000DD" 'free'
         $holder = [IO.File]::Open($usedTable, 'Open', 'Read', 'ReadWrite')
         # Windows writes some entries with a number. The new TCSC.cin replaces the old file at the restart.
+        # Windows Installer keeps the new file in the same folder until then. An installation must not remove that entry.
+        if ($kind -eq 'install') { foreach ($name in 'new.tmp', 'old.tmp') { Set-Content "$root\$name" 'new' } }
         $keep = "*2\??\$folder\other.dll", '', "*1\??\$root\TCSC.cin", '', "*1\??\$root\new.tmp", "!\??\$root\TCSC.cin", "\??\$root\old.tmp", "*1!\??\$root\TCFreq.cin"
         $entries = @("*1\??\$root\lime.db", '', "\??\$($root.ToUpper())\Array.cin", '') + $(if ($kind -eq 'install') { "\??\$root\Tables\Array.cin", '' }) + $keep
         New-Item $restartKey -Force | Out-Null

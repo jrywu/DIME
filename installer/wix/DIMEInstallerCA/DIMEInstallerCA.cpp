@@ -559,7 +559,7 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
 // ScrubPendingFileRenameOperation
 //
 // Removes any entry in HKLM\SYSTEM\CurrentControlSet\Control\Session Manager
-// PendingFileRenameOperations whose source matches `targetPath`.
+// PendingFileRenameOperations that deletes `targetPath`.
 //
 // PendingFileRenameOperations is REG_MULTI_SZ. Each rename is two consecutive
 // strings: source (\??\<path>) and destination (empty = delete, \??\... = rename).
@@ -569,6 +569,8 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
 //
 // New Windows versions write a number before the path, for example "*1\??\C:\...".
 // If a later entry moves a new file to our path, the deletion of the old file stays.
+// An entry that moves `targetPath` stays also. Windows Installer writes the new lime.db to a TBM*.tmp file in the
+// same folder if a program holds the old one. Without the move, the restart deletes lime.db and nothing replaces it.
 // ============================================================================
 static const wchar_t* PendingPath(const wchar_t* entry)
 {
@@ -644,8 +646,8 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         int dstLen = lstrlenW(dst);
         if (p < end) p += dstLen + 1;
 
-        // Case-insensitive comparison of source against our target
-        bool match = CompareStringOrdinal(PendingPath(src), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL;
+        // Case-insensitive comparison of source against our target. An empty destination is a deletion.
+        bool match = !*dst && CompareStringOrdinal(PendingPath(src), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL;
         if (match)
         {
             changed = true;

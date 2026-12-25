@@ -11,6 +11,7 @@
 #   lime    A backup of LIME with its own rows in array and phonetic. DIME must keep its own texts.
 #   held    An upgrade while a program uses DIME, then a repair and a removal with this program still open. No program may
 #           keep the installed lime.db open. Also a locked Tables\Array.cin in a removal, and a new installation after it.
+#           Then a repair with a locked lime.db: the next restart must move the new file to lime.db.
 #   files   No lime.db, and a damaged lime.db. DIME must read the .cin files.
 #   time    The time until the first key is complete and the memory, for the earlier 2.0 and the new DIME.
 #   smart   The time of a key with 智慧選字, for the earlier 2.0 and the new DIME, and the texts of both.
@@ -234,6 +235,16 @@ try {
         $live = @(Get-ChildItem $programs -Recurse -File | Where-Object { $_.Name -notlike '*.cin.*' -and $_.Name -notlike '*.dll.*' } | Where-Object { "\??\$($_.FullName)" -in $entries })
         Test-That 'Windows deletes no installed file at the next restart' ($live.Count -eq 0) ($live.FullName -join ' ')
         Test-That 'the folder Tables has its eight files' (@(Get-ChildItem "$programs\Tables\*.cin" | Where-Object Extension -eq '.cin').Count -eq 8)
+
+        Write-Line '== held: a locked lime.db'
+        # SQLite opens a database in this way.
+        $lock = [IO.File]::Open("$programs\lime.db", 'Open', 'Read', 'ReadWrite')
+        Invoke-Msi '/i' @(Get-Product)[0].PSChildName 'locked-lime' 'REINSTALL=ALL', 'REINSTALLMODE=amus', $stay
+        $lock.Dispose()
+        # An entry has two lines: the file, then its new name. An empty name is a deletion. New Windows versions write "*1" or "!" first.
+        $entries = @((Get-ItemProperty $manager).PendingFileRenameOperations) -replace '^\*\d+' -replace '^!'
+        $last = for ($i = 0; $i + 1 -lt $entries.Count; $i += 2) { if ("\??\$programs\lime.db" -in $entries[$i], $entries[$i + 1]) { $entries[$i + 1] } }
+        Test-That 'the next restart puts the new lime.db in its place' (!$last -or @($last)[-1]) ($entries -match 'lime\.db|TBM' -join ' | ')
     }
     if ('files' -in $Only) {
         Write-Line '== files: no lime.db, then a damaged lime.db'
