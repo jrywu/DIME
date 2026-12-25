@@ -2886,8 +2886,8 @@ void SettingsWindow::PopulateControls(WindowData* wd)
     }
     if ((h = FindControl(wd, CTRL_CHARSET_SCOPE))) {
         const bool phonetic = wd->currentMode == IME_MODE::IME_MODE_PHONETIC;
-        const wchar_t* f[] = { phonetic ? L"標準字集" : L"完整字集",
-            phonetic ? L"Unicode ExtA" : L"繁體中文", L"Unicode ExtAB" };
+        const wchar_t* f[] = { phonetic ? L"Big5 繁體中文" : L"完整字集",
+            phonetic ? L"Unicode ExtA" : L"Big5 繁體中文", L"Unicode ExtAB" };
         ComboAddAndSelect(h, f, phonetic ? 3 : 2, s.charsetScope);
     }
     if ((h = FindControl(wd, CTRL_NUMERIC_PAD))) {

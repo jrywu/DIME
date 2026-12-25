@@ -2,7 +2,7 @@
 
 內建的行列和注音碼表在 `lime.db`。查詢後，`CMemoryFile::KeepsRow` 和 `CPhoneticFile::Keeps` 依設定篩選候選字，不產生快取檔案。DIME 無法讀取 `lime.db` 時，改用安裝目錄的 `.cin` 檔案，並使用相同的篩選函式。詳見 [TABLES_IN_LIME_DB.md](TABLES_IN_LIME_DB.md)。
 
-注音的備用碼表是獨立的記憶體碼表。`CPhoneticFile` 載入 `bpmf-ext.cin` 時，依設定篩選標準字集或 Unicode ExtA。Unicode ExtA 包含標準字集的全部字元，以及 CJK 基本區、擴充 A 區和「〇」。標準字集的相容漢字 `U+FA0C` 和 `U+FA0D` 位於這兩個 CJK 區段之外，ExtA 同樣收錄。Unicode ExtAB 直接使用完整碼表。下列磁碟快取機制不適用於注音。
+注音的備用碼表是獨立的記憶體碼表。`CPhoneticFile` 載入 `bpmf-ext.cin` 時，依設定篩選 Big5 繁體中文或 Unicode ExtA。Unicode ExtA 包含 Big5 繁體中文的全部字元，以及 CJK 基本區、擴充 A 區和「〇」。Big5 繁體中文的相容漢字 `U+FA0C` 和 `U+FA0D` 位於這兩個 CJK 區段之外，ExtA 同樣收錄。Unicode ExtAB 直接使用完整碼表。下列磁碟快取機制不適用於注音。
 
 **Scope**: Filter single-character candidates to CP950 (Big5) encodable characters only.
 **Architecture**: Parallel engine — one normal engine, one Big5-filtered engine. The filtered table is cached to disk (e.g. `Dayi-Big5.cin`) so that only the first process performs the expensive line-by-line filtering; subsequent processes load the pre-filtered cache directly. Query time selects the engine pointer; no mutation.
@@ -21,7 +21,7 @@ Added static `_big5Filter` field with `GetBig5Filter()` / `SetBig5Filter()` acce
 
 The Array scope combo (`IDC_COMBO_ARRAY_SCOPE`) now uses `CB_SETITEMDATA` to decouple display order from enum value — 行列30 Big5 appears first (index 0) while retaining enum value 5. Selection and readback use item data instead of raw combo index.
 
-For non-Array modes, a separate charset scope combo (`IDC_COMBO_CHARSET_SCOPE`) offers "完整字集" / "繁體中文". `PSN_APPLY` writes `_big5Filter` from the selection; `WriteConfig()` persists `Big5Filter = %d`.
+For non-Array modes, a separate charset scope combo (`IDC_COMBO_CHARSET_SCOPE`) offers "完整字集" / "Big5 繁體中文". `PSN_APPLY` writes `_big5Filter` from the selection; `WriteConfig()` persists `Big5Filter = %d`.
 
 ---
 

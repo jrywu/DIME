@@ -280,8 +280,8 @@ public:
 	static BOOL GetArraySingleQuoteCustomPhrase() { return _arraySingleQuoteCustomPhrase; }
 	static void SetArraySingleQuoteCustomPhrase(BOOL singleQuoteQueryCustomPhrase) { _arraySingleQuoteCustomPhrase = singleQuoteQueryCustomPhrase; }
 
-	// 注音選單依序為標準字集、ExtA、ExtAB。設定檔依序存成 1、3、2。
-	// 1.3 版的 1 是使用者選擇的繁體中文，因此仍為標準字集。1.3 版的 0 是當時的預設值，因此改用新的預設值。
+	// 注音選單依序為 Big5 繁體中文、ExtA、ExtAB。設定檔依序存成 1、3、2。
+	// 1.3 版的 1 是使用者選擇的繁體中文，因此仍為 Big5 繁體中文。1.3 版的 0 是當時的預設值，因此改用新的預設值。
 	static constexpr int DEFAULT_PHONETIC_SCOPE = 0;
 	static int GetCharsetScope() { return _charsetScope; }
 	static void SetCharsetScope(int scope) { _charsetScope = (scope == 1 || scope == 2) ? scope : 0; }
