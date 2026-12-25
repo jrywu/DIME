@@ -122,7 +122,7 @@ struct Buffer
     unsigned menuSelection() const;
     void choose(unsigned index);
     void erase();
-    void replace(size_t start, size_t count, Unit unit); // 用一個單元取代一個詞，插入點在它的位置。
+    void replace(size_t start, size_t count, Unit unit); // 用一個單元取代一個詞，插入點在它的位置。二碼模式的插入點不移動。
 #else
     // TSF 以 UTF-16 碼元計算位置，候選項可能包含多個字或代理對。
     size_t caretOffset() const

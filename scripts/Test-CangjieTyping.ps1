@@ -24,6 +24,7 @@ $modes = [ordered]@{
     simplifiedsmart = "PreselectCandidate = 2`r`nDoHanConvert = 1"
     emoji = "PreselectCandidate = 0`r`nEmojiCandidate = 1"
     emojismart = "PreselectCandidate = 2`r`nEmojiCandidate = 1"
+    emojitwokey = "PreselectCandidate = 2`r`nDayiTwoCode = 1`r`nEmojiCandidate = 1"
 }
 New-Item -ItemType Directory -Force $OutDir, "$env:APPDATA\DIME" | Out-Null
 $framework = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"

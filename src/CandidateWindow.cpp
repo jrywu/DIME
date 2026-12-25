@@ -1196,7 +1196,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
             SetTextColor(dcHandle, _crSelectedTextColor);
             rc.left = prc->left + leftPadding;
             rc.right = prc->left + (leftPadding + cxLine);
-            StringCchPrintf(wszNumString, ARRAYSIZE(wszNumString), L"%c", _pIndexRange->GetAt(indexInPage)->CandIndex);
+            StringCchPrintf(wszNumString, ARRAYSIZE(wszNumString), L"%c", _KeyLabel(indexInPage, currentPageIndex));
             ExtTextOut(dcHandle, leftPadding, indexInPage * cyLine + cyOffset, 0, &rc, wszNumString, numStringLen, NULL);
 
             // Set up for candidate text (transparent bg)
@@ -1212,7 +1212,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
             SetTextColor(dcHandle, _crNumberColor);
             SetBkColor(dcHandle, _crNumberBkColor);
             SetBkMode(dcHandle, OPAQUE);
-            StringCchPrintf(wszNumString, ARRAYSIZE(wszNumString), L"%c", _pIndexRange->GetAt(indexInPage)->CandIndex);
+            StringCchPrintf(wszNumString, ARRAYSIZE(wszNumString), L"%c", _KeyLabel(indexInPage, currentPageIndex));
             ExtTextOut(dcHandle, leftPadding, indexInPage * cyLine + cyOffset, ETO_OPAQUE, &rc, wszNumString, numStringLen, NULL);
 
             rc.left = prc->left + (leftPadding + cxLine);
@@ -1552,6 +1552,20 @@ DWORD CCandidateWindow::_GetSelectedCandidateString(_Inout_opt_ const WCHAR **pp
         *ppwchCandidateString = pItemList->_ItemString.Get();
     }
     return (DWORD)pItemList->_ItemString.GetLength();
+}
+
+WCHAR CCandidateWindow::_KeyLabel(UINT place, UINT item)
+{
+    const auto* key = _pIndexRange->GetAt(place);
+    return _emojiKeypad && item < _candidateList.Count() && _candidateList.GetAt(item)->_IsEmoji ? WCHAR(L'0' + key->Index) : key->CandIndex;
+}
+
+UINT CCandidateWindow::_GetWordCount(UINT first, UINT count)
+{
+    UINT words = 0;
+    for (UINT i = first; i < _candidateList.Count() && i - first < count; ++i)
+        if (!_candidateList.GetAt(i)->_IsEmoji) ++words;
+    return words;
 }
 
 bool CCandidateWindow::_IsEmojiSelected()

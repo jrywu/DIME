@@ -19,6 +19,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 | Order | First the emoji of the whole word, then those of its first character. In each group, the last used one comes first. |
 | Number | At most 8 |
 | Place | After all words. The selection keys of the words do not change. |
+| Rules of the keys | They use the number of words (`_GetWordCount`). With 「以空白鍵換頁」, Space changes the page only if the words need more than one page. |
 | Live list (打字時同步組字) | Only if the first candidate has exactly the typed code |
 | No emoji | A list of symbols, a code with a wildcard, an association list, a password field, and the mode for games (an application without a text store) |
 | One candidate | DIME sends it directly, as before. There is no list, so there are no emoji. |
@@ -33,6 +34,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 
 - **手動選字, 聯想預選:** DIME sends the emoji and ends the composition. It learns no word, no association list follows, and the next word has no previous word.
 - **智慧選字, 二碼模式:** the emoji replaces the word in the text. It is one unit: one press of Backspace deletes it, and one press of an arrow key moves over it. It ends the context, as punctuation does. DIME learns no word that contains it.
+- **二碼模式 with 即時選字:** the selection keys are also the mark keys. They select only words, and the next key gives its mark. The numeric keypad and the mouse select an emoji. The label of an emoji is the digit of the keypad. In the list that Down opens, the selection keys select all items.
 
 ## Use count
 

@@ -2431,7 +2431,7 @@ namespace DIMEIntegratedTests
         static constexpr IME_MODE cangjie = IME_MODE::IME_MODE_CANGJIE;
         struct CangjieHost : Host
         {
-            explicit CangjieHost(int selection) : Host(true, L"", false, cangjie, selection) {}
+            explicit CangjieHost(int selection, IME_MODE input = cangjie) : Host(true, L"", false, input, selection) {}
             ~CangjieHost() { Scores(true); }
             // The rows that the user selected.
             static Text Scores(bool clear = false)
@@ -2878,6 +2878,171 @@ namespace DIMEIntegratedTests
             Same((emoji + L"大").c_str(), host.store.text);
             Same((emoji + L"1 ").c_str(), EmojiOn::Uses());
             for (const auto& row : Rows()) Assert::IsTrue(row.find(emoji) == Text::npos, row.c_str());
+        }
+
+        // Space moves to the next page only when the words need more than one page.
+        TEST_METHOD(EmojiDoNotChangeTheSpaceKey)
+        {
+            const UINT page = 10;
+            CangjieHost host(0, IME_MODE::IME_MODE_PHONETIC);
+            Assert::IsTrue(!!CConfig::GetSpaceAsPageDown(), L"The default of 注音");
+            for (const bool emoji : { false, true })
+            {
+                std::unique_ptr<EmojiOn> on;
+                if (emoji) on = std::make_unique<EmojiOn>();
+                host.Clear();
+                host.Type(L"1j6");
+                Same(L"不", host.At(0));
+                const UINT words = host.Count() - UINT(EmojiPlaces(host).size());
+                Assert::IsTrue(words > 1 && words < page);
+                Assert::AreEqual(emoji, host.Count() > page, L"Only the emoji make a second page");
+                host.Press(VK_SPACE);
+                Same(L"不", host.store.text);
+                Assert::IsFalse(host.Composing());
+
+                // These words have more than one page.
+                host.Clear();
+                host.Type(L"u4");
+                Assert::IsTrue(host.Count() - EmojiPlaces(host).size() > page);
+                host.Press(VK_SPACE);
+                Assert::IsTrue(host.Composing());
+                Assert::IsTrue(host.ime->_pUIPresenter->_GetCandidateSelection() > 0, L"The next page");
+            }
+            // On the page of the emoji, Space sends the marked emoji.
+            EmojiOn on;
+            host.Clear();
+            host.Type(L"1j6");
+            host.Press(VK_NEXT);
+            const UINT place = UINT(host.ime->_pUIPresenter->_GetCandidateSelection());
+            Assert::IsTrue(place > 0 && host.List()->_candidateList.GetAt(place)->_IsEmoji);
+            const Text wanted = ListItem(host, place);
+            host.Press(VK_SPACE);
+            Same(wanted.c_str(), host.store.text);
+        }
+
+        // The live list of 打字時同步組字 has the same rule.
+        TEST_METHOD(EmojiDoNotChangeTheSpaceKeyInTheLiveList)
+        {
+            CangjieHost host(0);
+            CConfig::SetAutoCompose(TRUE);
+            CConfig::SetSpaceAsPageDown(TRUE);
+            EmojiOn on;
+            int found = 0;
+            for (const wchar_t* code : { L"hqi", L"oan", L"yrmmr", L"nohto", L"dvii", L"eomn", L"jmso", L"mfj", L"yrhn", L"hoinv" })
+            {
+                host.Clear();
+                host.Type(code);
+                const UINT words = host.Count() - UINT(EmojiPlaces(host).size());
+                if (host.ime->_candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL || words > 10 || host.Count() <= 10) continue;
+                ++found;
+                const Text first = host.At(0);
+                host.Press(VK_SPACE);
+                Same(first.c_str(), host.store.text, code);
+            }
+            Logger::WriteMessage((std::to_wstring(found) + L" codes\n").c_str());
+            CConfig::SetAutoCompose(FALSE);
+            CConfig::SetSpaceAsPageDown(FALSE);
+            Assert::IsTrue(found > 0, L"No list has only emoji on its second page");
+        }
+
+        // A direct mark key selects a word of the page, or it inserts its mark. It does not select an emoji.
+        TEST_METHOD(EmojiDoNotTakeTheMarkKeysInTwoCodeMode)
+        {
+            for (const bool emoji : { false, true })
+            {
+                Host host;
+                std::unique_ptr<EmojiOn> on;
+                if (emoji) on = std::make_unique<EmojiOn>();
+                host.Type(L",7");
+                Same(L"貓", host.Value());
+                const auto places = EmojiPlaces(host);
+                Assert::AreEqual(emoji, !places.empty());
+                const UINT words = host.List()->_candidateList.Count() - UINT(places.size());
+                Assert::IsTrue(words < 4, L"The key - has the fourth place");
+                host.Type(L"-");
+                Same(L"貓。", host.Value());
+                Same(L"貓。", host.store.text);
+                if (!emoji) continue;
+
+                // The keypad selects each item of the page.
+                host.Clear();
+                host.Type(L",7");
+                const Text wanted = ListItem(host, places[0]);
+                Assert::AreEqual(L'\'', host.List()->_KeyLabel(0, 0));
+                Assert::AreEqual(wchar_t(L'1' + places[0]), host.List()->_KeyLabel(places[0], places[0]), L"The list shows the key of the keypad");
+                host.Press(VK_NUMPAD1 + places[0]);
+                Same(wanted.c_str(), host.Value());
+
+                // No word is on the second page.
+                host.Clear();
+                host.Type(L",7");
+                if (words + places.size() > 10)
+                {
+                    host.Press(VK_DOWN);
+                    host.Type(L"-");
+                    Same(L"貓。", host.Value());
+                }
+
+                // The list that Down opens takes all keys. A mark key is a selection key there.
+                Host opened(false);
+                CConfig::SetEmojiCandidate(TRUE); // The host reads the settings again.
+                opened.Type(L",7");
+                opened.Press(VK_DOWN);
+                const auto shown = EmojiPlaces(opened);
+                Assert::IsTrue(!shown.empty() && shown[0] < 4);
+                const Text fourth = ListItem(opened, 3);
+                Assert::AreEqual(L'-', opened.List()->_KeyLabel(3, 3));
+                opened.Type(L"-");
+                Same(fourth.c_str(), opened.Value());
+            }
+        }
+
+        // The insertion point stays in 二碼模式, also after an emoji.
+        TEST_METHOD(EmojiKeepsTheInsertionPointInTwoCodeMode)
+        {
+            const auto finalize = [](Host& host, UINT place) {
+                host.ime->_pUIPresenter->_SetCandidateSelection(int(place), FALSE);
+                host.ime->_pUIPresenter->Finalize();
+            };
+            Host host;
+            EmojiOn on;
+            const auto code = host.Code(L"大");
+            const Text three = L",7" + code + L",7";
+            for (const unsigned start : { 0u, 1u })
+            {
+                host.Clear();
+                host.Type(three.c_str());
+                host.Press(VK_HOME);
+                if (start) host.Press(VK_RIGHT);
+                const size_t caret = host.Caret(), cursor = host.ime->_smart.cursor;
+                Same(L"貓大貓", host.Value());
+                auto places = EmojiPlaces(host);
+                Assert::IsTrue(!places.empty());
+                // First a word, then the emoji.
+                finalize(host, host.ime->_smart.menuSelection());
+                Same(L"貓大貓", host.Value());
+                Assert::AreEqual(cursor, host.ime->_smart.cursor);
+                places = EmojiPlaces(host);
+                Assert::IsTrue(!places.empty());
+                const Text emoji = ListItem(host, places[0]);
+                finalize(host, places[0]);
+                Assert::AreEqual(caret, host.Caret());
+                Assert::AreEqual(cursor, host.ime->_smart.cursor);
+                Same((start ? L"貓" + emoji + L"貓" : emoji + L"大貓").c_str(), host.Value());
+                host.Type(L",7");
+                Same((start ? L"貓貓" + emoji + L"貓" : L"貓" + emoji + L"大貓").c_str(), host.Value());
+            }
+            // At the end of the text, the next character follows the emoji, also when the emoji replaces a phrase.
+            host.Clear();
+            host.Type((host.Code(L"飛") + host.Code(L"機")).c_str());
+            Same(L"飛機", host.Value());
+            const auto places = EmojiPlaces(host);
+            Assert::IsTrue(!places.empty());
+            finalize(host, places[0]);
+            const Text emoji = host.Value();
+            Assert::AreEqual(size_t(1), host.ime->_smart.units.size());
+            host.Type(code.c_str());
+            Same((emoji + L"大").c_str(), host.Value());
         }
 
         // The user can pick an emoji in a private field, but DIME does not count it.

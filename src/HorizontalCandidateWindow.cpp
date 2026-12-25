@@ -274,7 +274,7 @@ void CHorizontalCandidateWindow::_OnPaint(HDC dc, PAINTSTRUCT* paint)
         label.right = label.left + _numberWidth;
         if (_first + i >= _activeFirst && _first + i - _activeFirst < columns)
         {
-            const WCHAR key = _pIndexRange->GetAt(_first + i - _activeFirst)->CandIndex;
+            const WCHAR key = _KeyLabel(_first + i - _activeFirst, _first + i);
             SetTextColor(dc, selected ? _crSelectedTextColor : _crNumberColor);
             DrawTextW(dc, &key, 1, &label, flags);
         }

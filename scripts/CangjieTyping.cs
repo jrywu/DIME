@@ -3,7 +3,8 @@
 // Use: CangjieTyping.exe <case file> <output file> [<seconds to wait after each case> [<input method> [<milliseconds between keys>]]]
 // The input method is cangjie, generic, array, dayi, or phonetic. The defaults are cangjie and 40 milliseconds.
 // A line of the case file has a name, the keys, and the expected text, with a tab between them. An empty text field means
-// that the program only records the text. Names in braces are keys: {enter} {down} {up} {esc} {back} {shift} {home}.
+// that the program only records the text. Names in braces are keys: {enter} {down} {up} {esc} {back} {shift} {home},
+// {pagedown}, and {num0} to {num9} of the numeric keypad.
 // An upper-case letter in braces with a plus sign is a key with Shift: {+A}.
 using System;
 using System.Collections.Generic;
@@ -76,7 +77,8 @@ class CangjieTyping
 
     static async Task Keys(string keys)
     {
-        var names = new Dictionary<string, byte> { {"enter", 13}, {"down", 40}, {"up", 38}, {"esc", 27}, {"back", 8}, {"shift", 0xA0}, {"home", 36} };
+        var names = new Dictionary<string, byte> { {"enter", 13}, {"down", 40}, {"up", 38}, {"esc", 27}, {"back", 8}, {"shift", 0xA0}, {"home", 36}, {"pagedown", 34} };
+        for (int digit = 0; digit < 10; ++digit) names.Add("num" + digit, (byte)(0x60 + digit));
         for (int i = 0; i < keys.Length; ++i)
         {
             char key = keys[i];

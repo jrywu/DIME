@@ -177,11 +177,12 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		//
 		// eat only keys that CKeyHandlerEditSession can handles.
 		//
-		UINT candiCount = 0;
+		UINT candiCount = 0, wordCount = 0; // The emoji do not change the keys, so the rules for the keys use the number of words.
 		INT candiSelection = -1;
 		if (_pUIPresenter)
 		{
 			_pUIPresenter->GetCount(&candiCount);
+			wordCount = _pUIPresenter->_GetWordCount();
 			candiSelection = _pUIPresenter->_GetCandidateSelection();
 		}
 
@@ -246,7 +247,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 				return TRUE;  // eat and ignore non-wildcard keys
 		}
 
-		if (!twoKey && pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
+		if (!twoKey && pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, wordCount, candiSelection, pKeyState,
             _pUIPresenter && _pUIPresenter->InlinePreview(),
             _pUIPresenter && _pUIPresenter->IsCandidateGridExpanded()))
         {

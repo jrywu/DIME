@@ -119,7 +119,10 @@ inline void Buffer::replace(size_t start, size_t count, Unit unit)
     graph.reset();
     units[start] = std::move(unit);
     units.erase(units.begin()+start+1,units.begin()+start+count);
-    cursor = start;
+    if (!twoKey) cursor = start;
+    // In the two-key mode, the text before and after the insertion point stays there.
+    else if (cursor!=std::wstring::npos && cursor>=start+count-1) cursor -= count-1;
+    else if (cursor!=std::wstring::npos && cursor>=start) cursor = start-1;
 }
 
 inline bool Buffer::eraseNext()

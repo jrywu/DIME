@@ -137,6 +137,8 @@ public:
 	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE, bool preselected = false);
 	INT	 _GetCandidateSelection();
     bool _IsEmojiSelected();
+    void _SetEmojiKeypad(bool keypad) { if (_pCandidateWnd) _pCandidateWnd->_SetEmojiKeypad(keypad); }
+    UINT _GetWordCount(UINT first = 0, UINT count = UINT_MAX) { return _pCandidateWnd ? _pCandidateWnd->_GetWordCount(first, count) : 0; }
     BOOL _MoveCandidatePage(_In_ int offSet);
 
     void _MoveUIWindowsToTextExt();

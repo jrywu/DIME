@@ -71,6 +71,8 @@ public:
     BOOL _Create(_In_ UINT wndWidth, _In_ UINT fontSize, _In_opt_ HWND parentWndHandle);
 
 	void _SetCandIndexRange(CCandidateRange* pIndexRange){ _pIndexRange = pIndexRange; }
+	void _SetEmojiKeypad(bool keypad) { _emojiKeypad = keypad; }
+	WCHAR _KeyLabel(UINT place, UINT item); // The selection key of an item. place is its place on the page.
 
 	void _SetCandStringLength(_In_ UINT wndWidth) { _wndWidth = wndWidth; } // in chararacters
 	virtual UINT _GetWidth();
@@ -95,6 +97,7 @@ public:
     void _AddString(_Inout_ CCandidateListItem *pCandidateItem, _In_ BOOL isAddFindKeyCode);
     void _ClearList();
     UINT _GetCount() { return _candidateList.Count(); }
+    UINT _GetWordCount(UINT first = 0, UINT count = UINT_MAX); // The items without the emoji, in a part of the list.
     INT _GetSelection()  { return _currentSelection;}
     virtual void _SetScrollInfo(_In_ int nMax, _In_ int nPage);
 
@@ -170,6 +173,7 @@ private:
 	UINT _fontSize;
 
     CCandidateRange* _pIndexRange;
+    bool _emojiKeypad = false; // Only the numeric keypad selects the emoji. Their labels are its digits.
 
     CANDWNDCALLBACK _pfnCallback;
     void* _pObj;

@@ -313,9 +313,8 @@ void CDIME::_AddCangjiePicks(const Smart::Buffer& buffer, Smart::Pairs& pairs)
 
 std::wstring CDIME::_PickedCangjieCode(TfEditCookie ec, ITfContext* context)
 {
-    UINT count = 0;
     if (Global::imeMode != IME_MODE::IME_MODE_CANGJIE || _isGameMode || !_pComposition || !_pUIPresenter ||
-        _pUIPresenter->InlinePreview() || FAILED(_pUIPresenter->GetCount(&count)) || count < 2 ||
+        _pUIPresenter->InlinePreview() || _pUIPresenter->_GetWordCount() < 2 ||
         (_candidateMode != CANDIDATE_MODE::CANDIDATE_ORIGINAL && _candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL)) return {};
     // 即時清單只保留還沒有輸入的字碼。
     const WCHAR* rest = nullptr;

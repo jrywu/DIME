@@ -723,6 +723,7 @@ void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandi
 
     AddCandidateToUI(pCandidateList, isAddFindKeyCode);
     AddEmojiToUI(emoji);
+    _SetEmojiKeypad(false);
 
 	_pIndexRange = pIndexRange;
 

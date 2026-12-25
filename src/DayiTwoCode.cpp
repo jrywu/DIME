@@ -171,14 +171,16 @@ bool CDIME::_TakesTwoKey(UINT code, WCHAR wch)
 }
 
 // 目前頁的候選字數。清單沒有顯示時是 0。
-UINT CDIME::_TwoKeyPage(bool* first)
+UINT CDIME::_TwoKeyPage(bool* first, UINT* words)
 {
     if (first) *first = true;
+    if (words) *words = 0;
     UINT count = 0;
     if (!_smart.listed || !_pUIPresenter || FAILED(_pUIPresenter->GetCount(&count)) || !count) return 0;
     const UINT size = _pCompositionProcessorEngine->TwoCode().SelectionKeys()->Count();
     const UINT start = UINT((std::max)(0, _pUIPresenter->_GetCandidateSelection())) / size * size;
     if (first) *first = start == 0;
+    if (words) *words = _pUIPresenter->_GetWordCount(start, size);
     return start < count ? (std::min)(size, count - start) : 0;
 }
 
@@ -190,7 +192,8 @@ LimeStore::TwoKeyAction CDIME::_DecideTwoKey(UINT code, WCHAR wch)
     LimeStore::TwoKeyState state = {};
     state.open = _pComposition ? _pCompositionProcessorEngine->GetVirtualKey(0) : 0;
     state.text = !_smart.empty();
-    state.page = _TwoKeyPage();
+    UINT words = 0;
+    state.page = _TwoKeyPage(nullptr, &words);
     state.opened = _smart.opened;
     state.live = CConfig::GetDayiTwoCodeLiveList();
 
@@ -228,6 +231,8 @@ LimeStore::TwoKeyAction CDIME::_DecideTwoKey(UINT code, WCHAR wch)
             value = code - VK_NUMPAD0;
         }
         else if (code >= VK_MULTIPLY && code <= VK_DIVIDE) key = Key::Typed;
+        // 即時清單的選字鍵也是標點鍵，所以只選字詞。表情符號用數字鍵盤或滑鼠選取。按 ↓ 打開的清單不輸入標點。
+        else if (!state.opened) state.page = words;
     }
     return LimeStore::lime_dayi2_key(state, key, value);
 }
@@ -507,6 +512,7 @@ HRESULT CDIME::_ShowTwoKey(TfEditCookie ec, ITfContext* context)
     auto* keys = _pCompositionProcessorEngine->TwoCode().SelectionKeys();
     _pUIPresenter->_SetCandidateText(&list, keys, FALSE, _pCompositionProcessorEngine->GetCandidateWindowWidth(), false,
         show ? _SmartEmoji(_smart.target()) : std::vector<std::wstring>());
+    if (_pUIPresenter) _pUIPresenter->_SetEmojiKeypad(!_smart.opened);
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
     // 清單從第一頁開始。選定的字在其他頁時，標示第一個候選字。
     const unsigned selected = _smart.menuSelection();

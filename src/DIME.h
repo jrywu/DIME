@@ -514,7 +514,7 @@ private:
     bool _UsesTwoKeys() const;
     bool _TakesTwoKey(UINT code, WCHAR wch);
     LimeStore::TwoKeyAction _DecideTwoKey(UINT code, WCHAR wch);
-    UINT _TwoKeyPage(bool* first = nullptr);
+    UINT _TwoKeyPage(bool* first = nullptr, UINT* words = nullptr);
     bool _StartTwoKey(TfEditCookie ec, ITfContext* context);
     HRESULT _MakeTwoKeyRoom(TfEditCookie ec, ITfContext* context);
     void _RescoreTwoKey(bool appended);

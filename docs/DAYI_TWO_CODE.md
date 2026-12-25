@@ -43,11 +43,12 @@ The mode reads the settings before the first key of a text. A change of the sett
 
 - The mode never reads a `Dayi.cin`. Characters that exist only in that file are not available.
 - The candidates have the learning keys `#e/` and the two-key code. The learned choices of the full-code mode stay separate. A selected phrase is for all modes. See section 6.
-- A selection does not move the insertion point. A selected phrase of two or more characters gets a phrase boundary on each side. A phrase that starts the text gets no boundary.
+- A selection does not move the insertion point. A selected phrase of two or more characters gets a phrase boundary on each side. A phrase that starts the text gets no boundary. The same rule applies to an emoji.
 - The list starts on its first page after each change of the text or the cursor.
 - A mark has no list. So the ten single keys give their marks when the character at the cursor is a mark.
 - Shift+Space adds a blank. Windows sends it as a preserved key, so it does not go through the rules of `KeyEventSink.cpp`. With an open code, it gives only a sound. A list that Down opened ignores it.
 - The operators of the keypad are text. They are not codes and not selection keys.
+- `_DecideTwoKey` gives the core only the number of words of the page for a mark key, so a mark key does not select an emoji. See [EMOJI_CANDIDATES.md](EMOJI_CANDIDATES.md).
 - Page Up and Page Down change the page. They do not open a hidden list.
 - The game mode uses full codes, because it has no text that the user can edit.
 - The Big5 setting of Dayi also applies to this mode.
