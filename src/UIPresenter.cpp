@@ -1870,7 +1870,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// case too — not just the uninitialised case — to avoid reusing a stale
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
-				const bool caretPlaces = refreshLocation || _notifyLocation.x < 0 || _notifyLocation.y < 0; // A caret then gives the line of the notification.
+				const bool caretPlaces = refreshLocation || _notifyLocation.x < 0 || _notifyLocation.y < 0; // A caret then gives the position and the line of the notification.
 				RECT caretLine = { 0,0,0,0 };
 				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.
@@ -1878,8 +1878,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
                     if ((info.rcCaret.left || info.rcCaret.top || info.rcCaret.right || info.rcCaret.bottom) &&
                         ClientToScreen(parentWndHandle, &pt))
                     {
-                        if (refreshLocation || _notifyLocation.x < 0) _notifyLocation.x = pt.x;
-                        if (refreshLocation || _notifyLocation.y < 0) _notifyLocation.y = pt.y;
+                        if (caretPlaces) _notifyLocation = pt;
 						caretUpdated = TRUE;
 						caretLine = { pt.x, pt.y - (info.rcCaret.bottom - info.rcCaret.top), pt.x + (info.rcCaret.right - info.rcCaret.left), pt.y };
 					}
@@ -1893,8 +1892,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 					ClientToScreen(parentWndHandle, &caretPt);
 					debugPrint(L"current caret position from GetCaretPos, x = %d, y = %d", caretPt.x, caretPt.y);
 					if (validCaretPosAlt) {
-						if (refreshLocation || _notifyLocation.x < 0) _notifyLocation.x = caretPt.x;
-						if (refreshLocation || _notifyLocation.y < 0) _notifyLocation.y = caretPt.y;
+						if (caretPlaces) _notifyLocation = caretPt;
 						caretUpdated = TRUE;
 					}
 				}
