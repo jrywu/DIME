@@ -1444,9 +1444,9 @@ void SettingsWindow::UpdateTheme(HWND hWnd, WindowData* wd)
         BOOL useDark = TRUE;
         DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDark, sizeof(BOOL));
     }
-    // Match title bar color to content background (DWMWA_CAPTION_COLOR = 36)
+    // Match title bar color to content background (DWMWA_CAPTION_COLOR = 35)
     COLORREF captionColor = wd->theme.contentBg;
-    DwmSetWindowAttribute(hWnd, 36, &captionColor, sizeof(COLORREF));
+    DwmSetWindowAttribute(hWnd, 35, &captionColor, sizeof(COLORREF));
     InvalidateRect(hWnd, nullptr, TRUE);
     if (wd->hContentArea) InvalidateRect(wd->hContentArea, nullptr, TRUE);
 }
