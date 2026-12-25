@@ -41,3 +41,33 @@ The associated phrases and smart selection use the same candidate list, so they 
 - `WindowPositionTest.cpp` calculates the position for five monitors, five scales from 100% to 200%, and a taskbar at each side.
   The monitors include one at the left with negative coordinates.
 - `Issue162_ListsStayInTheWorkArea` in `UIPresenterIntegrationTest.cpp` uses the real list windows with long phrases.
+- `scripts/Test-ListPosition.ps1` types real keys at seven places at the edges of the screen. It compares two DLL files and takes pictures.
+
+## Results on 2026-12-25
+
+The tests ran in a VM with Windows 11 26H2 and one display of 1920 x 1080.
+
+- `WindowPositionTest.cpp` with the old function: 4 of 9 tests fail. The test for the picture gives x = -987.
+- `WindowPositionTest.cpp` with the new function: 9 of 9 tests pass.
+- Real keys: "before" is 2.0.969 without the correction. "After" is 2.0.1045 with the correction. Each run has 35 windows.
+
+| Scale | List | Font size | Windows out of the work area, before | After |
+|-------|------|-----------|--------------------------------------|-------|
+| 100% | horizontal | 12 | 0 | 0 |
+| 100% | horizontal | 40 | 8 | 0 |
+| 100% | vertical | 12 | 0 | 0 |
+| 100% | vertical | 40 | 0 | 0 |
+| 200% | horizontal | 12 | 1 | 0 |
+| 200% | horizontal | 24 | 14 | 0 |
+| 200% | vertical | 12 | 0 | 0 |
+| 200% | vertical | 24 | 30 | 28 |
+
+- The 28 windows are vertical lists of 994 or 1095 pixels. The work area has a height of 984 pixels.
+  The list now starts at the top edge, so the first candidate is visible. The bottom of the list is out of the work area.
+- In the middle of the screen, a high vertical list has no room above and below the line. It goes beside the text, as before.
+
+## Limits
+
+- The VM has one display. Only the calculated tests check more than one monitor, and a taskbar at the left, the top, or the right.
+- The first version of the correction moved a notification without a known position onto the screen.
+  Commit 0449f53 in `jrywu/emoji-han-2.0` corrects this and adds a test.
