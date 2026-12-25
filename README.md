@@ -91,7 +91,7 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
 
 2. 解壓縮 `DIME-Universal.zip` 取得 `DIME-Universal.exe` 安裝檔至任意目錄
 
-3. **（建議）驗證檔案完整性：**
+3. **（選用）比對檢查碼：** 正式版從 v2.0 起有數位簽章，Windows 會檢查檔案是否遭到修改，您可以略過這一步。開發版本沒有簽章，建議比對。
 
    **最新穩定發行版本 DIME v.1.3.644 SHA-256 CHECKSUM (更新日期: 2026-05-08):**
    <!-- RELEASE_CHECKSUM_START -->    
@@ -116,7 +116,7 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
    <!-- CHECKSUM_END -->
      </details>
    
-   建議用如下Powershell指令，取得 SHA-256 CHECKSUM，將顯示的CHECKSUM 與上方表格中公布的值比對。
+   在 PowerShell 執行下列指令，再將結果與上方表格比對。
    ```powershell
    # 驗證 .exe 檔案
    Get-FileHash DIME-Universal.exe -Algorithm SHA256
@@ -127,50 +127,16 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
    Get-FileHash DIME-32bit.msi -Algorithm SHA256
    ```
    
-   > **為什麼需要驗證？** 安裝程式未經數位簽章，因此無法透過 Windows 驗證發行商身分。透過比對 SHA-256 CHECKSUM 可確保下載的檔案與DIME正式發布版本完全一致，未經竄改。
-
-4. 執行 `DIME-Universal.exe` 進行安裝，安裝後會自動新增以下五種輸入法：
+4. 執行 `DIME-Universal.exe`。Windows 詢問是否允許變更時，請確認發行者是「SignPath Foundation」，再選擇「是」。安裝後會新增以下五種輸入法：
     - **DIME自建** - 自建 .cin 碼表輸入法
     - **DIME注音** - 注音輸入法
     - **DIME大易** - 大易輸入法
     - **DIME行列** - 行列輸入法
     - **DIME倉頡** - 倉頡三代輸入法
 
-    > **安裝時的安全警告**
-    > 
-    > 執行 DIME 安裝程式時，Windows 會顯示使用者帳戶控制 (UAC) 提示，如下所示：
-    > 
-    > <img src="docs/UAC.png" alt="使用者帳戶控制提示" width="50%" />
-    > 
-    > **為什麼需要系統管理員權限？**
+    > **為什麼需要系統管理員權限？** DIME 要登錄為 Windows 輸入法，供這部電腦的所有使用者使用。
     >
-    > DIME 安裝程式需要系統管理員權限 (elevation rights) 才能完成以下操作：
-    >
-    > - **註冊輸入法服務**：將 DIME 註冊為 Windows Text Services Framework (TSF) 輸入法，需要寫入系統登錄檔
-    > - **複製系統檔案**：將輸入法 DLL 檔案安裝到系統目錄（詳見[檔案說明](#檔案說明)）
-    > - **設定系統組態**：配置輸入法在所有使用者帳戶中可用的相關設定
-    >
-    > 這些操作都需要系統管理員權限才能執行，這是所有輸入法安裝程式的標準要求。
-    >
-    > **為什麼顯示「未知的發行者」？**
-    >
-    > UAC 對話框中顯示「**未知的發行者**」(Unknown Publisher)，並且檔案資訊顯示「無法驗證發行者」，這是因為：
-    >
-    > - **未經數位簽章**：DIME 安裝程式未使用程式碼簽章憑證 (Code Signing Certificate) 進行數位簽章
-    > - **簽章成本考量**：程式碼簽章憑證每年需要數百至數千美元的費用，對於免費開源專案來說成本過高
-    > - **Windows 安全機制**：Windows 無法驗證安裝程式的發行者身分，因此會顯示此警告
-    >
-    > **這樣安全嗎？**
-    >
-    > 儘管顯示未知發行者警告，DIME 仍然是安全的，原因如下：
-    >
-    > ✅ **100% 開源**：所有原始碼公開於 [GitHub](https://github.com/jrywu/DIME)，任何人都可以檢視和審查
-    >
-    > ✅ **可驗證完整性**：請務必從[DIME GitHub 頁面下載安裝包](https://github.com/jrywu/DIME) 並比對 SHA-256 CHECKSUM，以確認下載的檔案未經竄改（見步驟 3）
-    >
-    > ✅ **無網路連線**：輸入法和設定程式不連線網路，也不傳送任何使用者資料。安裝檔已包含所有檔案
-    >
-    > ✅ **社群驗證**：開源社群可以驗證程式碼的安全性
+    > **如果顯示「未知的發行者」**，這個檔案可能是開發版本、v1.3 或更早的版本，或下載後遭到修改。請從[發行頁面](https://github.com/jrywu/DIME/releases/latest)重新下載最新的正式版。
 
 5. 如需移除部分 DIME 輸入法，請開啟「設定」→「時間與語言」，再依 Windows 版本開啟中文（台灣）的語言選項。
 
@@ -893,6 +859,12 @@ DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的�
 `lime.db` 不含大易碼表。DIME 會用 Windows 內建的檔案，在您的電腦上建立大易碼表。完整清單見 [LIME_DB_SEED.md](docs/LIME_DB_SEED.md)。
 
 DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image），取自 Wikimedia Commons 的 [Dime_Obverse_13.png](https://commons.wikimedia.org/wiki/File:Dime_Obverse_13.png)。本專案修改了這張照片：調整硬幣的色調與光影、重製硬幣邊緣，並加上印有 DIME 的藍色鍵帽。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。
+
+### 程式碼簽章政策（Code signing policy）
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+提交者、審查者、簽章核准者和隱私聲明請見[程式碼簽章政策](docs/CODE_SIGNING_POLICY.md)。
 
 ## 檔案說明
 

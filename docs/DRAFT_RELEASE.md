@@ -93,15 +93,9 @@
 - 目前無法單獨清除學習紀錄，也無法刪除個別新增的詞。您可以刪除整份個人詞庫，步驟請見 [README](https://github.com/jrywu/DIME#刪除學習紀錄)。
 - 移除 DIME 後，如果有程式仍在使用 DIME 的檔案，Windows 會在下次重新開機時刪除該檔案。
 
-## 資料來源
+## 資料來源與授權
 
-- 智慧選字詞庫：國家教育研究院通用詞頻表、MozTW 繁體中文例句、Tatoeba 華語例句，以及 12 個中央機關（構）的開放資料。
-- 倉頡碼表：Cangjie3-Plus 和 libcangjie。
-- 鍵盤配置資料：LIME（GPL v3）。
-- 行列30 碼表及行列詞庫：gontera/array30。行列40 碼表：gontera/array40。
-- 繁簡轉換表：OpenCC 1.4.2（Apache License 2.0），並經修改。
-- 安裝檔不含大易碼表。DIME 使用 Windows 內建的檔案，在您的電腦上建立大易碼表。
-- 完整的來源與授權，請見安裝資料夾中的 `Phrase-LICENSE.txt`、`GPL-3.0.txt` 和 `OpenCC-LICENSE.txt`。
+請見 README 的[碼表來源與授權](https://github.com/jrywu/DIME#碼表來源與授權)。
 
 ## 下載
 
@@ -111,4 +105,4 @@
 | `DIME-64bit.msi` | x64、ARM64 |
 | `DIME-32bit.msi` | x86 |
 
-安裝前，請比對 [README 的 SHA-256 檢查碼](https://github.com/jrywu/DIME#readme)。安裝程式沒有數位簽章。
+安裝程式和 DIME 的程式檔案都有數位簽章，發行者是「SignPath Foundation」。
