@@ -5,13 +5,15 @@ them for 繁 to 簡. This script writes the same rows in the format that DIME re
 a tab between the two characters.
 
 Use: python scripts/build_tcsc_table.py <folder of a lime-core repository> <commit>    write the file
-     python scripts/build_tcsc_table.py <folder of a lime-core repository>             check the file against its commit
+     python scripts/build_tcsc_table.py <folder of a lime-core repository>             check the file against its commit and
+                                                                                       against the present commit of the folder
 
 The submodule src/rust can stay at another commit. The file names its commit in the second line. The same commit always
 gives the same bytes. After a change of the file, commit it and run scripts/list_supplied_table_hashes.py. Then run the
 tests ConversionTable* of DIMETests.
 
-DIME looks up one UTF-16 unit at a time. So the rows with a character above U+FFFF stay out. Such a character does not change.
+DIME calls lime_han_convert_utf16. It reads this file only if that function gives an error, or in a build without lime-core. The
+file has all rows of lime-core, so both ways give the same result for each character.
 """
 import pathlib
 import re
@@ -53,14 +55,15 @@ def main():
     else:
         commit = re.search("lime-core commit: ([0-9a-f]{40})", TABLE.read_text("utf-16"))[1]
     found = rows(folder, commit)
-    kept = [(a, b) for a, b in found if ord(a) <= 0xFFFF and ord(b) <= 0xFFFF]
-    lines = [*HEAD.format(commit=commit).splitlines(), "%chardef begin", *(f"{a}\t{b}" for a, b in kept), "%chardef end"]
+    lines = [*HEAD.format(commit=commit).splitlines(), "%chardef begin", *(f"{a}\t{b}" for a, b in found), "%chardef end"]
     data = b"\xff\xfe" + "".join(f"{line}\r\n" for line in lines).encode("utf-16-le")
     if len(sys.argv) == 3:
         TABLE.write_bytes(data)
     elif TABLE.read_bytes() != data:
         raise SystemExit("installer/TCSC.cin is not the table of its commit.")
-    print(f"{len(kept)} rows, {len(found) - len(kept)} rows above U+FFFF left out")
+    elif rows(folder, "HEAD") != found:
+        raise SystemExit("The present lime-core has another table than installer/TCSC.cin.")
+    print(f"{len(found)} rows")
 
 
 if __name__ == "__main__":

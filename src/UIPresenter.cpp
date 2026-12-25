@@ -702,7 +702,7 @@ void CUIPresenter::_EndCandidateList()
 //
 //----------------------------------------------------------------------------
 
-void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandidateList,_In_ CCandidateRange* pIndexRange, BOOL isAddFindKeyCode, UINT candWidth, bool isPhraseMode)
+void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandidateList,_In_ CCandidateRange* pIndexRange, BOOL isAddFindKeyCode, UINT candWidth, bool isPhraseMode, const std::vector<std::wstring>& emoji)
 {
 	debugPrint(L"CUIPresenter::_SetCandidateText() candWidth = %d", candWidth);
 	CConfig::ApplyIMEColorSet(this, isPhraseMode);
@@ -722,11 +722,12 @@ void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandi
 #endif
 
     AddCandidateToUI(pCandidateList, isAddFindKeyCode);
+    AddEmojiToUI(emoji);
 
 	_pIndexRange = pIndexRange;
 
 	
-    SetPageIndexWithScrollInfo(pCandidateList);
+    SetPageIndexWithScrollInfo(pCandidateList, static_cast<UINT>(emoji.size()));
 
 	if(_pCandidateWnd)
 		_pCandidateWnd->_SetCandStringLength(candWidth);
@@ -759,20 +760,39 @@ void CUIPresenter::AddCandidateToUI(_In_ CDIMEArray<CCandidateListItem> *pCandid
 
 }
 
-void CUIPresenter::SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem> *pCandidateList)
+// The emoji come after the words, so the selection keys of the words do not change.
+void CUIPresenter::AddEmojiToUI(const std::vector<std::wstring>& emoji)
+{
+    if (!_pCandidateWnd) return;
+    for (const auto& text : emoji)
+    {
+        CCandidateListItem item;
+        item._ItemString.Set(text.c_str(), text.size());
+        item._IsEmoji = true;
+        _pCandidateWnd->_AddString(&item, FALSE);
+    }
+}
+
+bool CUIPresenter::_IsEmojiSelected()
+{
+    return _pCandidateWnd && _pCandidateWnd->_IsEmojiSelected();
+}
+
+void CUIPresenter::SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, UINT emojiCount)
 {
     if (!_pCandidateWnd)
         return;
 
+    const UINT count = (pCandidateList ? pCandidateList->Count() : 0) + emojiCount;
     _pCandidateWnd->_SetCandIndexRange(_pIndexRange);
     const UINT candCntInPage = _pIndexRange ? _pIndexRange->Count() : 0;
-    if (!candCntInPage || !pCandidateList || !pCandidateList->Count())
+    if (!candCntInPage || !count)
     {
         _pCandidateWnd->_SetPageIndex(nullptr, 0);
         _pCandidateWnd->_SetScrollInfo(0, 0);
         return;
     }
-    const UINT bufferSize = 1 + (pCandidateList->Count() - 1) / candCntInPage;
+    const UINT bufferSize = 1 + (count - 1) / candCntInPage;
     std::vector<UINT> pageIndex(bufferSize);
 
     for (UINT i = 0; i < bufferSize; i++)
@@ -781,7 +801,7 @@ void CUIPresenter::SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem
     }
 
     _pCandidateWnd->_SetPageIndex(pageIndex.data(), bufferSize);
-    _pCandidateWnd->_SetScrollInfo(pCandidateList->Count(), candCntInPage);
+    _pCandidateWnd->_SetScrollInfo(count, candCntInPage);
 }
 
 //+---------------------------------------------------------------------------

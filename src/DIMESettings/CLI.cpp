@@ -34,6 +34,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"DoBeepOnCandi",                BOOL_T,   0,   1,   CLI_MASK_DAYI      },
     { L"ActivatedKeyboardMode",        BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"MakePhrase",                   BOOL_T,   0,   1,   CLI_MASK_ALL       },
+    { L"EmojiCandidate",               BOOL_T,   0,   1,   CLI_MASK_ALL       },
     { L"PhoneticPunctuation",         BOOL_T,   0,   1,   CLI_MASK_PHONETIC  },
     { L"SmartBufferMode",              INT_T,    0,   3,   CLI_MASK_ALL       },
     { L"PreselectCandidate",            INT_T,    0,   2,   CLI_MASK_ALL       },
@@ -225,6 +226,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::getCustomTablePriority() ? 1 : 0);
     else if (_wcsicmp(n, L"DayiArticleMode") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::getDayiArticleMode() ? 1 : 0);
+    else if (_wcsicmp(n, L"EmojiCandidate") == 0)
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetEmojiCandidate() ? 1 : 0);
     else if (_wcsicmp(n, L"DayiTwoCode") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetDayiTwoCode() ? 1 : 0);
     else if (_wcsicmp(n, L"DayiTwoCodeLiveList") == 0)
@@ -384,6 +387,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"FontItalic") == 0)               CConfig::SetFontItalic((BOOL)v);
         else if (_wcsicmp(n, L"CustomTablePriority") == 0)      CConfig::setCustomTablePriority((BOOL)v);
         else if (_wcsicmp(n, L"DayiArticleMode") == 0)          CConfig::setDayiArticleMode((BOOL)v);
+        else if (_wcsicmp(n, L"EmojiCandidate") == 0)           CConfig::SetEmojiCandidate((BOOL)v);
         else if (_wcsicmp(n, L"DayiTwoCode") == 0)              CConfig::SetDayiTwoCode((BOOL)v);
         else if (_wcsicmp(n, L"DayiTwoCodeLiveList") == 0)      CConfig::SetDayiTwoCodeLiveList((BOOL)v);
         else if (_wcsicmp(n, L"ArrayForceSP") == 0)             CConfig::SetArrayForceSP((BOOL)v);

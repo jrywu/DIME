@@ -12,7 +12,7 @@ See the [four-platform plan](DIME_LIME_MACOS_PORT.md) for work on macOS, Android
 
 On 2026-12-22, DIME had implemented and committed stages 0 through 4 on `jrywu/dime-2.0`. The default project build uses C++. Set `DimeRustSession=true` to use all three Rust components.
 
-The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME uses tag [v0.1.0](https://github.com/jrywu/lime-core/tree/v0.1.0) at `src/rust`. The crate is `lime_core`. The C interface uses the `lime_` prefix.
+The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME 2.0 uses a commit of the branch `jrywu/emoji-han-for-dime-2.0` at `src/rust`. This branch has the core of DIME 2.0 with 繁簡, the emoji, and the scores of the characters. The crate is `lime_core`. The C interface uses the `lime_` prefix.
 
 | Build option | Rust component |
 |---|---|

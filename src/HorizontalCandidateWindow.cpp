@@ -1,6 +1,7 @@
 ﻿#include "Globals.h"
 #include "Config.h"
 #include "HorizontalCandidateWindow.h"
+#include "Emoji.h"
 
 void CHorizontalCandidateWindow::_SetScrollInfo(int, int)
 {
@@ -140,14 +141,21 @@ void CHorizontalCandidateWindow::_ResizeWindow()
         _first = *_PageIndex.GetAt(_topRow);
     }
     const UINT count = min(columns * rows, _candidateList.Count() - _first);
+    Emoji::Font emojiFont(dc);
+    const auto measure = [&](const CCandidateListItem& item) {
+        SIZE size = {};
+        emojiFont.Use(item._IsEmoji);
+        if (item._ItemString.Get())
+            GetTextExtentPoint32W(dc, item._ItemString.Get(), static_cast<int>(item._ItemString.GetLength()), &size);
+        emojiFont.Use(false);
+        return size;
+    };
     int cellWidth = 0;
     if (_expanded)
     {
         for (UINT i = 0; i < count; ++i)
         {
-            const auto& text = _candidateList.GetAt(_first + i)->_ItemString;
-            SIZE size = {};
-            if (text.Get()) GetTextExtentPoint32W(dc, text.Get(), static_cast<int>(text.GetLength()), &size);
+            const SIZE size = measure(*_candidateList.GetAt(_first + i));
             cellWidth = max(cellWidth, 2 * _inset + _numberWidth + max(em, static_cast<int>(size.cx)));
         }
         cellWidth = min(cellWidth, max(1, (limit + gap) / static_cast<int>(columns) - gap));
@@ -155,9 +163,7 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     int x = margin, y = margin, right = margin;
     for (UINT i = 0; i < count; ++i)
     {
-        const auto& text = _candidateList.GetAt(_first + i)->_ItemString;
-        SIZE size = {};
-        if (text.Get()) GetTextExtentPoint32W(dc, text.Get(), static_cast<int>(text.GetLength()), &size);
+        const SIZE size = measure(*_candidateList.GetAt(_first + i));
         const int width = _expanded ? cellWidth : min(limit, 2 * _inset + _numberWidth + max(em, static_cast<int>(size.cx)));
         // 長詞超過螢幕可用寬度時換行，保留原有選字鍵和頁碼。
         if (x > margin && (_expanded ? i % columns == 0 : x + width > margin + limit))
@@ -244,6 +250,7 @@ void CHorizontalCandidateWindow::_OnPaint(HDC dc, PAINTSTRUCT* paint)
         }
         if (line) DeleteObject(line);
     }
+    Emoji::Font emojiFont(dc);
     for (UINT i = 0; i < _cells.size() && columns &&
         _first + i < _candidateList.Count(); ++i)
     {
@@ -264,8 +271,10 @@ void CHorizontalCandidateWindow::_OnPaint(HDC dc, PAINTSTRUCT* paint)
         cell.left = label.right;
         const auto& text = _candidateList.GetAt(_first + i)->_ItemString;
         SetTextColor(dc, selected ? _crSelectedTextColor : _crTextColor);
+        emojiFont.Use(_candidateList.GetAt(_first + i)->_IsEmoji);
         if (text.Get())
             DrawTextW(dc, text.Get(), static_cast<int>(text.GetLength()), &cell, flags | DT_CENTER | DT_END_ELLIPSIS);
+        emojiFont.Use(false);
     }
     if (_PageIndex.Count() > 1)
     {

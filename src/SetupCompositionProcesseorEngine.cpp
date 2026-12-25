@@ -38,6 +38,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "Globals.h"
 #include "KeyHandlerEditSession.h"
+#include <memory>
+#ifdef DIME_RUST_STORE
+#include "rust/include/lime_text.h"
+#endif
 #include <bcrypt.h>
 #include "DIMESettings/SuppliedTables.h"
 #include "TableDatabase.h"
@@ -1151,9 +1155,11 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 		CConfig::SetDoHanConvert(currentState ? FALSE : TRUE);
 		CConfig::WriteConfig(Global::imeMode);
 
+#ifndef DIME_RUST_STORE
 		// Lazy-load TCSC table if enabling for the first time
 		if (!currentState)
 			SetupHanCovertTable();
+#endif
 
 		// Show notification: 繁 or 簡
 		if (_pTextService)
@@ -1329,6 +1335,7 @@ bool CopySuppliedTable(LPCWSTR installed, LPCWSTR copy)
 }
 
 #ifndef DIMESettings
+#ifndef DIME_RUST_STORE
 // 安裝的碼表較新時，更新使用者資料夾中的副本。
 // 傳回 false 表示使用者資料夾沒有可用的副本，或無法更新。呼叫端應改用安裝目錄中的檔案。
 static bool UpdateUserTable(LPCWSTR installed, LPCWSTR copy)
@@ -1393,6 +1400,47 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 	return bRet;
 }
 
+#else
+// 開啟 lime.db 或 lime-core 無法使用時的檔案。使用者資料夾有使用者自己的檔案時，讀取這個檔案，否則讀取安裝資料夾的檔案。
+// DIME 不複製也不更改這些檔案。
+static BOOL OpenFallbackTable(LPCWSTR name, LCID locale, CFile*& file, CTableDictionaryEngine*& engine)
+{
+	WCHAR folder[MAX_PATH] = {};
+	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
+	std::wstring path = std::wstring(folder) + L"\\DIME\\" + name;
+	if (!IsOwnTable(path)) path = InstalledTable(name);
+	if (engine && file && file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0) return TRUE;
+	delete engine;
+	engine = nullptr;
+	delete file;
+	file = new (std::nothrow) CFile();
+	if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+		engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
+	return engine != nullptr;
+}
+
+static const LCID FallbackLocale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+
+BOOL CCompositionProcessorEngine::SetupHanCovertTable()
+{
+	return OpenFallbackTable(L"TCSC.cin", FallbackLocale, _pTCSCTableDictionaryFile, _pTCSCTableDictionaryEngine);
+}
+
+BOOL CCompositionProcessorEngine::SetupTCFreqTable()
+{
+	return OpenFallbackTable(L"TCFreq.cin", FallbackLocale, _pTCFreqTableDictionaryFile, _pTCFreqTableDictionaryEngine);
+}
+
+// 使用者資料夾有使用者修改過的字頻表。以前的 DIME 複製到這裡的字頻表不算。
+bool CCompositionProcessorEngine::HasOwnFrequencyTable()
+{
+	WCHAR folder[MAX_PATH] = {};
+	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
+	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCFreq.cin");
+}
+#endif
+
+#ifndef DIME_RUST_STORE
 BOOL CCompositionProcessorEngine::SetupTCFreqTable()
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupTCFreqTable() \n");
@@ -1443,59 +1491,65 @@ ErrorExit:
 	if (pwszCINFileNameProgramFiles) delete[]pwszCINFileNameProgramFiles;
 	return bRet;
 }
+#endif
+
 BOOL CCompositionProcessorEngine::GetTCFromSC(CStringRange* stringToConvert, CStringRange* convertedString)
 {
 	stringToConvert; convertedString;
 	//not yet implemented
 	return FALSE;
 }
-int CCompositionProcessorEngine::GetTCFreq(CStringRange* stringToFind)
+
+#ifdef DIME_RUST_STORE
+// 使用 lime-core 的繁簡轉換表。無法轉換時回傳 nullptr，例如原文有不成對的 surrogate。
+static std::unique_ptr<WCHAR[]> ConvertWithCore(const WCHAR* text, size_t length, size_t& size)
 {
-	debugPrint(L"CCompositionProcessorEngine::GetTCFreq()");
-
-	if (_pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
-	if (_pTCFreqTableDictionaryEngine == nullptr) return -1;
-
-	if (stringToFind->GetLength() > 1) return (int)stringToFind->GetLength();
-
-	CDIMEArray<CCandidateListItem> candidateList;
-	_pTCFreqTableDictionaryEngine->CollectWord(stringToFind, &candidateList);
-	if (candidateList.Count() == 1)
-	{
-		return _wtoi(candidateList.GetAt(0)->_ItemString.Get());
-	}
-	else
-	{
-		return 0;
-	}
-
-
+	const auto* const units = reinterpret_cast<const uint16_t*>(text);
+	size = 0;
+	lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, nullptr, 0, &size);
+	std::unique_ptr<WCHAR[]> result(size ? new (std::nothrow) WCHAR[size + 1] : nullptr);
+	if (result && lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, reinterpret_cast<uint16_t*>(result.get()), size, &size).code != LIME_OK)
+		result.reset();
+	return result;
 }
+#endif
 
 BOOL CCompositionProcessorEngine::GetSCFromTC(CStringRange* stringToConvert, CStringRange* convertedString)
 {
 	debugPrint(L"CCompositionProcessorEngine::GetSCFromTC()");
 	if (!CConfig::GetDoHanConvert() || stringToConvert == nullptr || convertedString == nullptr) return FALSE;
 
+	// 傳回 FALSE 時不改變 convertedString，呼叫端會送出原文。結果的長度可能與原文不同。
+	const size_t length = stringToConvert->GetLength();
+	const WCHAR* const text = stringToConvert->Get();
+	if (text == nullptr || length == 0) return FALSE;
+	size_t size = 0;
+	std::unique_ptr<WCHAR[]> result;
+#ifdef DIME_RUST_STORE
+	result = ConvertWithCore(text, length, size);
+	if (!result) SetupHanCovertTable(); // 改用 TCSC.cin。
+#else
 	if (_pTCSCTableDictionaryEngine == nullptr) SetupHanCovertTable();
-	if (_pTCSCTableDictionaryEngine == nullptr) return FALSE;
-
-	UINT lenToConvert = (UINT)stringToConvert->GetLength();
-	PWCHAR pwch = new (std::nothrow) WCHAR[static_cast<size_t>(lenToConvert) + 1];
-	if (pwch == nullptr) return FALSE;
-	*pwch = L'\0';
-	CStringRange wcharToCover;
-
-	for (UINT i = 0; i < lenToConvert; i++)
+#endif
+	if (!result)
 	{
-		CDIMEArray<CCandidateListItem> candidateList;
-		_pTCSCTableDictionaryEngine->CollectWord(&wcharToCover.Set(stringToConvert->Get() + i, 1), &candidateList);
-		if (candidateList.Count() == 1)
-			StringCchCatN(pwch, static_cast<size_t>(lenToConvert) + 1, candidateList.GetAt(0)->_ItemString.Get(), 1);
-		else
-			StringCchCatN(pwch, static_cast<size_t>(lenToConvert) + 1, wcharToCover.Get(), 1);
+		if (_pTCSCTableDictionaryEngine == nullptr) return FALSE;
+		std::wstring converted;
+		for (size_t i = 0, width; i < length; i += width)
+		{
+			width = i + 1 < length && IS_SURROGATE_PAIR(text[i], text[i + 1]) ? 2 : 1;
+			CStringRange character, found;
+			character.Set(text + i, width);
+			if (!_pTCSCTableDictionaryEngine->FindCharacter(character, found)) found = character;
+			converted.append(found.Get(), found.GetLength());
+		}
+		size = converted.size();
+		result.reset(new (std::nothrow) WCHAR[size + 1]);
+		if (!result) return FALSE;
+		wmemcpy(result.get(), converted.data(), size);
 	}
-	convertedString->Set(pwch, lenToConvert);
+	result[size] = L'\0';
+	convertedString->Set(result.release(), size);
 	return TRUE;
 }
 

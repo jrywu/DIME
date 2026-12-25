@@ -98,6 +98,9 @@
     <ClCompile Include="..\\DayiTwoCode.cpp">
       <Filter>Source Files\DIME Source</Filter>
     </ClCompile>
+    <ClCompile Include="..\\Emoji.cpp">
+      <Filter>Source Files\DIME Source</Filter>
+    </ClCompile>
     <ClCompile Include="..\\CandidateWindow.cpp">
       <Filter>Source Files\DIME Source</Filter>
     </ClCompile>

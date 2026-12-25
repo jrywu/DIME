@@ -21,7 +21,7 @@
 | 檔案 | 說明 |
 |------|------|
 | `DIMESettings.exe` | DIME 設定程式 |
-| `lime.db` | 智慧選字的初始詞庫，倉頡、行列及注音的碼表，以及與 LIME 共用的資料表 |
+| `lime.db` | 智慧選字的初始詞庫，倉頡、行列及注音的碼表，表情符號資料，以及與 LIME 共用的資料表 |
 | `Tables\Array.cin` | 行列30 主碼表（備用） |
 | `Tables\Array40.cin` | 行列40 主碼表（備用） |
 | `Tables\Array-Ext-B.cin` | 行列30 CJK Ext-B 擴充碼表（備用） |
@@ -32,10 +32,14 @@
 | `Tables\Array-special.cin` | 行列特別碼表（備用） |
 | `bpmf-ext.cin` | 注音主碼表（備用） |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
-| `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
-| `TCSC.cin` | 繁簡轉換對照表 |
+| `TCFreq.cin` | 字頻表，用於萬用字元的候選字排序（備用） |
+| `TCSC.cin` | 繁簡轉換表（備用） |
 
 行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
+
+使用萬用字元 `*` 或 `?` 時，DIME 依安裝目錄 `lime.db` 的語言模型計算字頻，最常用的字在前。無法讀取這份 `lime.db` 時，DIME 改讀 `TCFreq.cin`，一分鐘後再試 `lime.db`。`scripts/build_tcfreq_table.py` 從同一個語言模型產生 `TCFreq.cin`，兩者的分數相同，因此候選字的順序也相同。
+
+繁簡轉換表在 `DIME.dll` 中，是 lime-core 的一部分，不需要 `lime.db`。lime-core 無法轉換時，DIME 改讀 `TCSC.cin`，例如原文含有不完整的 UTF-16 字元。`TCSC.cin` 和 lime-core 的繁簡轉換表相同，每個字的結果都一樣。
 
 ### 智慧選字的個人詞庫
 
@@ -151,14 +155,14 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **詞頻與簡繁轉換表：**
 
-首次使用時，會自動從安裝目錄複製：
+DIME 不會將 `TCFreq.cin` 和 `TCSC.cin` 複製到這個資料夾。這個資料夾有使用者自己的檔案時，DIME 不修改、不改名，也不刪除，並將它收入備份檔。
 
-| 檔案 | 說明 |
-|------|------|
-| `TCFreq.cin` | 常用字頻率表 (使用萬用字元時以詞頻作排序) |
-| `TCSC.cin` | 繁簡轉換表 |
+| 使用者自己的檔案 | `lime.db` 和 lime-core 可以使用時 | 無法使用時 |
+|------|------|------|
+| `TCFreq.cin` | DIME 依這個檔案排列萬用字元的候選字，不使用 `lime.db` 的字頻 | 相同 |
+| `TCSC.cin` | DIME 不讀取這個檔案 | DIME 讀取這個檔案，不讀取安裝目錄的 `TCSC.cin` |
 
-安裝目錄的 `TCSC.cin` 較新時，DIME 會更新 `%APPDATA%\DIME` 中的副本。若您修改過舊副本，DIME 會先將它另存為 `TCSC.old.cin`。這個名稱已有其他內容時，DIME 會改用 `TCSC.old.2.cin`、`TCSC.old.3.cin` 等名稱。DIME 不讀取另存的檔案。若無法另存，DIME 會保留您的檔案，並改用安裝目錄的 `TCSC.cin`。
+2.0 以前的版本會將這兩個檔案複製到這個資料夾。DIME 依檔案內容辨識這些副本，不會讀取它們。
 
 
 

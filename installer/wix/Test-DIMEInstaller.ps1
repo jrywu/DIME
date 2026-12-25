@@ -282,7 +282,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin'
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin'
     )) {
         Assert-FileExists "$base\$cin" $ctx
     }

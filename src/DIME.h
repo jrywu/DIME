@@ -521,6 +521,14 @@ private:
     HRESULT _ConvertTwoKey(TfEditCookie ec, ITfContext* context, const std::wstring& code);
     HRESULT _AppendTwoKey(TfEditCookie ec, ITfContext* context, Smart::Unit unit);
 #endif
+    // 候選字清單的表情符號。docs/EMOJI_CANDIDATES.md 說明規則。C++ 核心的組建沒有表情符號，清單一律是空的。
+    std::vector<std::wstring> _EmojiFor(const std::wstring& word) const;
+    std::vector<std::wstring> _EmojiFor(CDIMEArray<CCandidateListItem>& words) const;
+    std::vector<std::wstring> _SmartEmoji(size_t target);
+    bool _ReplaceWithEmoji();
+    static std::vector<std::wstring> _PickedEmoji(const Smart::Buffer& buffer);
+    HRESULT _CommitEmoji(TfEditCookie ec, ITfContext* context);
+    size_t _emojiStart = 0, _emojiCount = 0; // 選出表情符號時，它取代 _smart 的這些字。
     Smart::Buffer _smart;
     Smart::Unit _arrayInput;
     std::wstring _smartDisplay;

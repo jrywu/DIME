@@ -48,7 +48,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "define.h"
 
 #ifdef DIME_UNIT_TESTING
-namespace DIMEUnitTests { class TableDictionaryEngineTest; }
+namespace DIMEUnitTests { class TableDictionaryEngineTest; class CangjieTableTest; }
 namespace DIMEIntegratedTests { class TSFCoreLogicIntegrationTest; class DayiTwoCodeTest; }
 #endif
 
@@ -60,6 +60,7 @@ class CCompositionProcessorEngine
 {
 #ifdef DIME_UNIT_TESTING
     friend class DIMEUnitTests::TableDictionaryEngineTest;
+    friend class DIMEUnitTests::CangjieTableTest;
     friend class DIMEIntegratedTests::TSFCoreLogicIntegrationTest;
     friend class DIMEIntegratedTests::DayiTwoCodeTest;
 #endif
@@ -146,7 +147,6 @@ public:
 	//Han covert
 	BOOL GetSCFromTC(CStringRange* stringToConvert, CStringRange* convertedString);
 	BOOL GetTCFromSC(CStringRange* stringToConvert, CStringRange* convertedString);
-	int GetTCFreq(CStringRange* stringToFind);
 
     // Preserved key handler
     void OnPreservedKey(REFGUID rguid, _Out_ BOOL *pIsEaten, _In_ ITfThreadMgr *pThreadMgr, TfClientId tfClientId);
@@ -200,6 +200,9 @@ public:
 
 	BOOL SetupHanCovertTable();
 	BOOL SetupTCFreqTable();
+#ifdef DIME_RUST_STORE
+	bool HasOwnFrequencyTable();
+#endif
 
 
 	static IME_MODE GetImeModeFromGuidProfile(REFGUID guidLanguageProfile);

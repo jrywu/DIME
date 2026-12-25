@@ -314,6 +314,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `DoBeepOnCandi` | 有候選字時嗶聲提示 | 0 | dayi |
 | `ActivatedKeyboardMode` | 預設輸入模式 (中文=1, 英數=0) | 1 | all |
 | `MakePhrase` | 提示聯想字詞 | 1 | all |
+| `EmojiCandidate` | 候選字包含表情符號 | 0 | all |
 | `ShowNotifyDesktop` | 在桌面模式顯示浮動中英切換視窗 | 1 | all |
 | `DoHanConvert` | 輸出字元 (繁體=0, 簡體=1) | 0 | all |
 | `FontItalic` | 字型斜體 | 0 | all |

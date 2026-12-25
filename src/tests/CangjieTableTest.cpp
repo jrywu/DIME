@@ -457,6 +457,88 @@ namespace DIMEUnitTests
             same(L"0", db.text("SELECT count(*) FROM ngram WHERE userscore<>0"), L"A pick is not a word of the model");
         }
 
+        // A file of the user in the test profile. The test sets it aside.
+        struct File
+        {
+            fs::path path, kept;
+            explicit File(const fs::path& file) : path(file), kept(file.wstring() + L".cangjie-test")
+            {
+                if (fs::exists(path)) fs::rename(path, kept);
+            }
+            ~File()
+            {
+                std::error_code error;
+                fs::remove(path, error);
+                if (fs::exists(kept, error)) fs::rename(kept, path, error);
+            }
+        };
+
+        // A table without its own order of the characters gets the order of the model for a wildcard.
+        TEST_METHOD(WildcardOrderComesFromTheModel)
+        {
+            Profile profile(true);
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            profile.userTable(L"a\t龘\r\nab\t甲乙\r\nac\t國\r\nad\t𠀀\r\nae\t我\r\naf\t的\r\nag\t丙丁\r\n");
+            Input input;
+            const wchar_t* wanted = L"的我國甲乙丙丁龘𠀀";
+            same(wanted, input.words(L"a*"));
+            same(L"的我國甲乙丙丁𠀀", input.words(L"a?"));
+            // The live list keeps the order of the table.
+            same(L"龘", input.live(L"a").substr(0, 1));
+            // An earlier DIME copied its own TCFreq.cin into this folder. It is not a file of the user.
+            fs::copy_file(installer() / L"TCFreq.cin", frequencies.path);
+            same(wanted, input.words(L"a*"));
+            Assert::IsNull(input.engine._pTCFreqTableDictionaryFile);
+            // A changed file stays in use, and DIME does not change it.
+            const Text own = L"\xFEFF%chardef begin\r\n龘\t9\r\n我\t8\r\n%chardef end\r\n";
+            std::ofstream(frequencies.path, std::ios::binary).write(reinterpret_cast<const char*>(own.data()), own.size() * sizeof(wchar_t));
+            const std::string before = bytes(frequencies.path);
+            same(L"龘我甲乙丙丁國𠀀的", input.words(L"a*"));
+            Assert::IsTrue(before == bytes(frequencies.path));
+            // Without it, the order of the model is back.
+            fs::remove(frequencies.path);
+            same(wanted, input.words(L"a*"));
+        }
+
+        // Without the installed lime.db, DIME reads the installed TCFreq.cin. The order must be the same.
+        TEST_METHOD(WildcardOrderIsTheSameWithoutTheDatabase)
+        {
+            Profile profile(true);
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            // Each fifth character of the file, and all characters above U+FFFF. The rarest one is first in the table.
+            const std::string data = bytes(installer() / L"TCFreq.cin");
+            const Text file(reinterpret_cast<const wchar_t*>(data.data()), data.size() / sizeof(wchar_t));
+            Text mappings = L"a\t甲乙\r\na\t\U0002A6A5\r\na\t⾒\r\n";
+            size_t place = 0, large = 0;
+            for (size_t tab = file.rfind(L'\t'); tab != Text::npos; tab = file.rfind(L'\t', tab - 1))
+            {
+                const size_t start = file.rfind(L'\n', tab) + 1;
+                large += tab - start == 2;
+                if (tab - start == 2 || place++ % 5 == 0) mappings += L"a\t" + file.substr(start, tab - start) + L"\r\n";
+            }
+            Assert::AreEqual(size_t(63), large);
+            profile.userTable(mappings);
+            Text wanted;
+            {
+                Input input;
+                wanted = input.words(L"a*");
+                Assert::IsNull(input.engine._pTCFreqTableDictionaryFile);
+            }
+            same(L"的", wanted.substr(0, 1));
+            const fs::path without = profile.root / L"without";
+            fs::create_directories(without / L"DIME");
+            fs::copy_file(installer() / L"TCFreq.cin", without / L"DIME\\TCFreq.cin");
+            const Environment programs(L"ProgramW6432", without.wstring());
+            Input input;
+            Assert::IsTrue(wanted == input.words(L"a*"), L"The two orders are different");
+            Assert::IsNotNull(input.engine._pTCFreqTableDictionaryFile);
+            Assert::IsFalse(fs::exists(frequencies.path), L"DIME made a copy of the file");
+            // Without both files, the order of the table stays.
+            fs::remove_all(without);
+            Input none;
+            same(L"甲乙", none.words(L"a*").substr(0, 2));
+        }
+
         // Facts of the supplied table. See data/README.md of lime-core for its sources.
         TEST_METHOD(InstalledTableHasTheCommonAndExtendedCharacters)
         {

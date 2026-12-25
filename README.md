@@ -283,6 +283,17 @@ DIME 安裝完成後會自動新增以下五種輸入法：DIME大易、DIME行�
 
 > **注意**：當「全形/半形切換」設定為「以 Shift-Space 熱鍵切換」時，Shift+Space 保留給全形/半形切換，不會輸入空格；需放開 Shift 後按 Space 輸入空格。
 
+### 表情符號
+
+在「輸入設定」開啟「候選字包含表情符號」後，候選字清單會在所有字詞之後列出表情符號。這個選項預設關閉，各輸入法可分別設定。
+
+- 清單最多列出八個與第一個候選字有關的表情符號。使用智慧選字時，表情符號與插入點所在的字詞有關。
+- 用選字鍵、方向鍵或滑鼠選取表情符號，方法與選字相同。使用智慧選字時，表情符號會取代組字區中的字詞。
+- 用過的表情符號會排在前面。DIME 不會在密碼欄位和隱私瀏覽視窗中記錄使用次數。
+- DIME 直接送出唯一的候選字時，不會顯示清單，因此也不會列出表情符號。
+- 使用 Big5 字集、萬用字元或符號清單時，不會列出表情符號。
+- 清單以單色顯示表情符號。Windows 字型沒有的表情符號不會列出。國旗和鍵帽符號也不會列出。
+
 ### 聯想詞
 
 所有輸入法皆支援聯想詞功能，DIME 使用Windows 內建聯想詞表。使用手動選字或聯想預選時，在輸入設定勾選「提示聯想字詞」即可啟用，每輸入一個中文字後會自動顯示相關聯想詞，以 `Shift + 1~0` 選字(詞)，例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。使用者也可透過各輸入法設定的自建詞庫頁面`載入聯想詞表`按鈕載入自訂聯想詞表，聯想詞表格式請參考[聯想詞表格式](#聯想詞表格式)說明。
@@ -348,6 +359,7 @@ DIME 安裝完成後會自動新增以下五種輸入法：DIME大易、DIME行�
 | 打字時同步組字 | 輸入時即時查詢並顯示候選字 |
 | 錯誤組字時清除字根 | 輸入錯誤時自動清除目前的字根。使用智慧選字時，已選好的文字和游標位置會保留。 |
 | 提示聯想字詞 | 上字後顯示相關詞語。使用智慧選字時，這個選項會隱藏。 |
+| 候選字包含表情符號 | 在候選字之後列出與第一個候選字有關的表情符號，最多八個。預設關閉，各輸入法可分別設定。詳見[表情符號](#表情符號)。 |
 | 自建詞優先 | 輸入時優先顯示自建詞庫中的字詞（注音無此設定） |
 | 中英切換熱鍵 | 設定切換中英輸入的熱鍵（`左右SHIFT鍵`、`右SHIFT鍵`、`左SHIFT鍵`、`無(僅Ctrl-Space鍵)`） |
 | 全半形輸入模式 | 設定全半形模式（`以 Shift-Space 熱鍵切換`、`半型`、`全型`） |
@@ -707,7 +719,7 @@ c	3v
 
 ## 碼表來源與授權
 
-DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的授權全文隨 DIME 安裝：[Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)、[OpenCC-LICENSE.txt](installer/OpenCC-LICENSE.txt) 及 [GPL-3.0.txt](installer/GPL-3.0.txt)。
+DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的授權全文隨 DIME 安裝：[Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)、[OpenCC-LICENSE.txt](installer/OpenCC-LICENSE.txt)、[Emoji-LICENSE.txt](installer/Emoji-LICENSE.txt) 及 [GPL-3.0.txt](installer/GPL-3.0.txt)。
 
 | 碼表 | 來源與授權 |
 |------|------------|
@@ -715,7 +727,9 @@ DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的�
 | 行列40（`Array40.cin`） | 取自 [gontera/array40](https://github.com/gontera/array40)，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。 |
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 倉頡三代 | 取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）、[Cangjie5](https://github.com/Jackchows/Cangjie5)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂））、[Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip)（Unicode License V3）和數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961)（[政府資料開放授權條款第1版](https://data.gov.tw/license)，16 筆字碼）。另有 115 筆字碼（多為符號）取自 [LIME](https://github.com/lime-ime/limeime) 的舊版倉頡碼表，該檔案沒有授權文字。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
-| 繁簡轉換表（`TCSC.cin`） | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
+| 繁簡轉換表 | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
+| 字頻表（`TCFreq.cin`） | 由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
+| 表情符號資料 | 取自 [Unicode](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) 17.0（Unicode License v3，Copyright © 1991-2026 Unicode, Inc.）及 [emojibase](https://github.com/milesj/emojibase) 17.0.0（MIT 授權，Copyright (c) 2017-2019 Miles Johnson），並經修改：刪去有膚色的表情符號，並合併名稱與標籤。[授權全文](installer/Emoji-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表，而是使用 Windows 內建的碼表。 |
 
 智慧選字的詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)。

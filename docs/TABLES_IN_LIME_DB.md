@@ -43,7 +43,7 @@ DIME closes the installed `lime.db` after each read. An open file would make the
 | `bpmf-ext.cin` | `phonetic` | 97,925 | 1,541 | 5.05 MB |
 | `bpmf-punctuations.cin` | `phonetic_symbol` | 1,141 | 6 | 0.07 MB |
 
-The growth is a measurement with an index on `word`. The final file has no such index, so `installer/lime.db` grows from 25.8 MB to 39.8 MB.
+The growth is a measurement with an index on `word`. The final file has no such index, so `installer/lime.db` grows from 25.8 MB to 39.8 MB. The emoji later add 0.5 MB, see [EMOJI_CANDIDATES.md](EMOJI_CANDIDATES.md).
 
 **Columns**
 
@@ -66,8 +66,8 @@ The growth is a measurement with an index on `word`. The final file has no such 
 
 **Files without a table**
 
-- `TCSC.cin` stays a file on this branch. A later lime-core has the 繁簡 data in its code. Then no table is necessary.
-- `TCFreq.cin` stays a file until the owner saw the comparison of the orders. Its source and its license are unknown. An order from `ngram` can replace it: for each character, the sum of `10^basescore` of all words that contain the character. `txt/character-counts-report.md` on the branch `jrywu/character-counts` has the comparison. A `TCFreq.cin` of the user that differs from all supplied versions stays in use.
+- `TCSC.cin` is the fallback of the 繁簡 table in lime-core. The table is in the code, so no table of `lime.db` is necessary. `scripts/build_tcsc_table.py` makes the file and compares it with lime-core.
+- `TCFreq.cin` is the fallback of the scores for `*` and `?`. `scripts/build_tcfreq_table.py` makes the file from the language model. DIME reads it if it cannot read the installed `lime.db`. The source of the earlier file was unknown. For `*` and `?`, lime-core calculates the order from `ngram`: for each character, the sum of `10^basescore` of all words that contain the character. `lime_scores_order` gives the order of a list, so LIME macOS can use the same function. [WILDCARD_ORDER_COMPARISON.md](WILDCARD_ORDER_COMPARISON.md) compares the present order with the order of the earlier file. A `TCFreq.cin` of the user that differs from all supplied versions stays in use.
 - `Generic.cin`, `Phrase.cin`, and the files of 自建詞庫 belong to the user. They stay files.
 
 **License.** `array_phrase` serves only 行列. No import and no search may use it for `ngram`, `related`, the next words, or another input method. `lime.db` and the notices name gontera/array30 and gontera/array40.
@@ -114,7 +114,7 @@ This occurs in practice. In a test VM, Explorer, SearchHost, and Edge WebView ke
 
 | Content | Before | After |
 |---|---:|---:|
-| `lime.db` | 25.8 MB | 39.8 MB |
+| `lime.db` | 25.8 MB | 40.3 MB, with 0.5 MB for the emoji |
 | Each MSI file | | about 4.9 MB more |
 
 The size of the installed `.cin` files does not change. DIME no longer makes copies of the 行列 files in `%APPDATA%\DIME`. They have up to 5.1 MB.

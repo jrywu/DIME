@@ -138,6 +138,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.arrayAutoCommit = CConfig::GetArrayAutoCommit();
     snap.fullCodeAutoCommit = CConfig::GetFullCodeAutoCommit();
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
+    snap.emojiCandidate          = CConfig::GetEmojiCandidate();
     snap.dayiTwoCode             = CConfig::GetDayiTwoCode();
     snap.dayiTwoCodeLiveList     = CConfig::GetDayiTwoCodeLiveList();
     snap.doHanConvert            = CConfig::GetDoHanConvert();
@@ -191,6 +192,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetArrayAutoCommit(snap.arrayAutoCommit);
     CConfig::SetFullCodeAutoCommit(snap.fullCodeAutoCommit);
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
+    CConfig::SetEmojiCandidate(snap.emojiCandidate);
     CConfig::SetDayiTwoCode(snap.dayiTwoCode);
     CConfig::SetDayiTwoCodeLiveList(snap.dayiTwoCodeLiveList);
     CConfig::SetDoHanConvert(snap.doHanConvert);
@@ -211,6 +213,7 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
     const bool smart = s.preselectCandidate == 2;   // 智慧選字
     const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(s.arrayScope));
     const bool array40 = static_cast<ARRAY_SCOPE>(s.arrayScope) == ARRAY_SCOPE::ARRAY40_BIG5;
+    if (id == CTRL_EMOJI_CANDIDATE) return CConfig::HasEmoji();
     if (id == CTRL_DAYI_TWO_CODE) return CConfig::HasTwoCodeMode();
     if (id == CTRL_DAYI_LIVE_LIST) return CConfig::HasTwoCodeMode() && s.dayiTwoCode;
     // 二碼模式有自己的按鍵和選字規則。其他輸入法的 dayiTwoCode 一律是 FALSE。
@@ -264,6 +267,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_KEYBOARD_OPEN_CLOSE: s.activatedKeyboardMode = isOn; break;
     case CTRL_OUTPUT_CHT_CHS:      s.doHanConvert = isOn; break;
     case CTRL_DAYI_ARTICLE:        s.dayiArticleMode = isOn; break;
+    case CTRL_EMOJI_CANDIDATE:     s.emojiCandidate = isOn; break;
     case CTRL_DAYI_TWO_CODE:       s.dayiTwoCode = isOn; break;
     case CTRL_DAYI_LIVE_LIST:      s.dayiTwoCodeLiveList = isOn; break;
     case CTRL_ARRAY_FORCE_SP:      s.arrayForceSP = isOn; break;

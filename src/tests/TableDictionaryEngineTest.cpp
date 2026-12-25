@@ -1248,7 +1248,7 @@ namespace DIMEUnitTests
 
         // ====================================================================
         // UT-06-05: Word Frequency Sorting Tests (4 tests)
-        // Target: SortListItemByWordFrequency(), MergeSortByWordFrequency()
+        // Target: SortListItemByWordFrequency()
         //         Lines 354-434
         // Coverage Goal: 100%
         // ====================================================================
@@ -1339,6 +1339,25 @@ namespace DIMEUnitTests
                 Assert::AreEqual(0, items.GetAt(i)->_WordFrequency);
             }
 
+            delete engine;
+        }
+
+        TEST_METHOD(TableEngine_SortByFrequency_KeepsEqualItemsAndTheFirstOnes)
+        {
+            CTableDictionaryEngine* engine = CreateMockEngine();
+            CDIMEArray<CCandidateListItem> items;
+            // The first two items are own words with priority.
+            const struct { const WCHAR* word; int frequency; } rows[] = { {L"A", 0}, {L"B", 9}, {L"C", 1}, {L"D", 0}, {L"E", 1}, {L"F", 7}, {L"G", -3}, {L"H", 1} };
+            for (const auto& row : rows)
+            {
+                CCandidateListItem* item = items.Append();
+                item->_ItemString.Set(row.word, 1);
+                item->_WordFrequency = row.frequency;
+            }
+            engine->SortListItemByWordFrequency(&items, 2);
+            std::wstring order;
+            for (UINT i = 0; i < items.Count(); i++) order += *items.GetAt(i)->_ItemString.Get();
+            Assert::AreEqual(L"ABFCEHDG", order.c_str());
             delete engine;
         }
 

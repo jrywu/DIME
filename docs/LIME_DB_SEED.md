@@ -33,6 +33,7 @@ DIME needs the first two values to accept the file.
 | `array_phrase` | 60,368 | 行列30 詞庫: `installer/Array-Phrase.cin`. Only a 行列 input method can use this table. | See the [table of licenses in README.md](../README.md). |
 | `phonetic_symbol` | 1,141 | 注音標點: `installer/bpmf-punctuations.cin` | See the [table of licenses in README.md](../README.md). |
 | `im` | 61 | The name, the version, the number of rows, and the key names of the input tables | The same as the table |
+| `emoji_data` | 1,914 | The emoji with their names and tags: `src/rust/txt/emoji_rows.txt`, from Unicode 17.0 and emojibase-data 17.0.0. `emoji_fts` has the search index of these rows. | `installer/Emoji-LICENSE.txt` |
 | `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3. The installer supplies the text of this license as [GPL-3.0.txt](../installer/GPL-3.0.txt). |
 | `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
 
@@ -56,7 +57,7 @@ DIME uses `ngram` for 智慧選字 and `cj` for the 倉頡 input method. It keep
 
 The column `basescore` of `cj` holds the supplied order. The column `score` counts the characters that the user selects from a list. The seed has no such counts. DIME copies `cj` into an older personal database that does not have this table.
 
-If a personal database already has `cj`, DIME compares the `version` of `cj` in the table `im` with the version in the installed file. If the versions are different, DIME takes the new `basescore` values and the new pairs. It keeps each `score`. It removes an old pair only if the new file does not have this pair and its `score` is 0. This step does not depend on `ngram_data`. Each supplied row gets the place (`_id`) that it has in the installed file, so characters with the same code keep the supplied order. The pairs of the user come after them.
+If a personal database already has `cj`, DIME compares the `version` of `cj` in the table `im` with the version in the installed file. If the versions are different, DIME takes the new `basescore` values and the new pairs. It keeps the selections of the user. It removes an old pair only if the new file does not have this pair and the user did not select it. This step does not depend on `ngram_data`. Each supplied row gets the place (`_id`) that it has in the installed file, so characters with the same code keep the supplied order. The pairs of the user come after them.
 
 DIME does this only for a table that DIME supplied. The version of such a table starts with `lime-core-cj-`, and it does not end with `-lime`, the mark of the download files of LIME. Any other `cj` stays as it is. The tables `cj5`, `lime_cj`, and `lime_cj5` also stay as they are.
 
@@ -116,4 +117,4 @@ The present file has these inputs:
 | `cangjie-more-codes.tsv` | SHA-256 `db1f88effa1b6b38be8b0da03dbf7c291d605a44961c3837cd5510af26dd6692` |
 | `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `e94661e1df17798d0459b1654b22e27ab10c13d272fdfcff6230abf7870f1bc2` |
+| Result | SHA-256 `56131f3bcc2e75e7424470bf8d6818060987c6f3ae65bf9b1927a3c0398189fe` |

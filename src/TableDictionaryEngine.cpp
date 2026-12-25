@@ -37,11 +37,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "DictionarySearch.h"
 #include <algorithm>
 #include <deque>
+#include <memory>
+#include <mutex>
 #include <unordered_set>
 #include "DIME.h"
 #include "TableDatabase.h"
 #ifdef DIME_RUST_STORE
 #include "SmartSelection.h"
+#include "rust/include/lime_files.h"
 #endif
 
 
@@ -166,15 +169,28 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 static void SetWordFrequency(CCandidateListItem* item, CTableDictionaryEngine* frequencies)
 {
 	if (!frequencies) return;
-	if (item->_ItemString.GetLength() > 1)
-		item->_WordFrequency = (int)item->_ItemString.GetLength();
-	else
+	// lime-core 使用相同的規則：詞語的分數是 1，沒有字頻的字是 0。
+	const CStringRange& word = item->_ItemString;
+	const DWORD_PTR length = word.GetLength();
+	CStringRange frequency;
+	if (length > 2 || (length == 2 && !IS_SURROGATE_PAIR(word.Get()[0], word.Get()[1]))) item->_WordFrequency = 1;
+	else item->_WordFrequency = length && frequencies->FindCharacter(word, frequency) ? _wtoi(frequency.Get()) : 0;
+}
+
+bool CTableDictionaryEngine::FindCharacter(const CStringRange& key, CStringRange& value)
+{
+	CStringRange code = key;
+	CDIMEArray<CCandidateListItem> items;
+	CollectWord(&code, &items);
+	UINT found = 0;
+	for (UINT i = 0; i < items.Count(); ++i)
 	{
-		CDIMEArray<CCandidateListItem> candidateList;
-		frequencies->CollectWord(&item->_ItemString, &candidateList);
-		item->_WordFrequency = (candidateList.Count() == 1)
-			? _wtoi(candidateList.GetAt(0)->_ItemString.Get()) : 0;
+		const CCandidateListItem& item = *items.GetAt(i);
+		if (item._FindKeyCode.GetLength() != key.GetLength() || wmemcmp(item._FindKeyCode.Get(), key.Get(), key.GetLength()) != 0) continue;
+		value = item._ItemString;
+		++found;
 	}
+	return found == 1;
 }
 
 VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine, bool commonFirst)
@@ -1128,92 +1144,92 @@ VOID CTableDictionaryEngine::MergeSortByFindKeyCode(_Inout_ CDIMEArray<CCandidat
 // SortListItemByWordFrequency
 //----------------------------------------------------------------------------
 
-VOID CTableDictionaryEngine::SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList)
+VOID CTableDictionaryEngine::SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, UINT first)
 {
-	if (pItemList->Count())
-		MergeSortByWordFrequency(pItemList, 0, pItemList->Count() - 1);
+	try
+	{
+		std::vector<CCandidateListItem> sorted;
+		for (UINT i = first; i < pItemList->Count(); ++i) sorted.push_back(*pItemList->GetAt(i));
+		std::stable_sort(sorted.begin(), sorted.end(), [](const CCandidateListItem& a, const CCandidateListItem& b) {
+			return (std::max)(a._WordFrequency, 0) > (std::max)(b._WordFrequency, 0);
+		});
+		for (size_t i = 0; i < sorted.size(); ++i) *pItemList->GetAt(first + static_cast<UINT>(i)) = sorted[i];
+	}
+	catch (...) {} // 記憶體不足時保留原來的順序。
 }
 
-//+---------------------------------------------------------------------------
-// MergeSortByWordFrequency
-//
-//    Mergesort the array of element in CCandidateListItem::_WordFrequency
-//
-//----------------------------------------------------------------------------
-
-VOID CTableDictionaryEngine::MergeSortByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, int leftRange, int rightRange)
+#ifdef DIME_RUST_STORE
+namespace
 {
-	assert(leftRange >= 0);
-	assert(rightRange >= 0);
-
-	int candidateCount = (rightRange - leftRange + 1);
-
-	if (candidateCount > 2)
+// 每個程序在第一次使用萬用字元時計算字頻，之後沿用。計算完成後，安裝資料夾的 lime.db 不會保持開啟。
+std::shared_ptr<const LimeScores> CharacterScores()
+{
+	static constexpr ULONGLONG RetryTime = 60000; // 單位是毫秒。
+	struct Store
 	{
-		int mid = leftRange + (candidateCount / 2);
-
-		MergeSortByWordFrequency(pItemList, leftRange, mid);
-		MergeSortByWordFrequency(pItemList, mid, rightRange);
-
-		CDIMEArray<CCandidateListItem> ListItemTemp;
-
-		int leftRangeTemp = 0;
-		int midTemp = 0;
-		for (leftRangeTemp = leftRange, midTemp = mid; leftRangeTemp != mid || midTemp != rightRange;)
-		{
-			int psrgLeftTemp = 0;
-			int psrgMidTemp = 0;
-
-			psrgLeftTemp = pItemList->GetAt(leftRangeTemp)->_WordFrequency;
-			psrgMidTemp = pItemList->GetAt(midTemp)->_WordFrequency;
-
-			psrgLeftTemp = (psrgLeftTemp < 0) ? 0 : psrgLeftTemp;
-			psrgMidTemp = (psrgMidTemp < 0) ? 0 : psrgMidTemp;
-
-			CCandidateListItem* pLI = nullptr;
-			pLI = ListItemTemp.Append();
-			if (pLI)
-			{
-				if (leftRangeTemp == mid)
-				{
-					*pLI = *pItemList->GetAt(midTemp++);
-				}
-				else if (midTemp == rightRange || psrgLeftTemp > psrgMidTemp)
-				{
-					*pLI = *pItemList->GetAt(leftRangeTemp++);
-				}
-				else
-				{
-					*pLI = *pItemList->GetAt(midTemp++);
-				}
-			}
-		}
-
-		leftRangeTemp = leftRange;
-		for (UINT count = 0; count < ListItemTemp.Count(); count++)
-		{
-			*pItemList->GetAt(leftRangeTemp++) = *ListItemTemp.GetAt(count);
-		}
-	}
-	else if (candidateCount == 2)
+		std::mutex guard;
+		std::wstring path;
+		std::shared_ptr<const LimeScores> scores;
+		ULONGLONG retry = 0;
+	};
+	static Store store;
+	const std::wstring path = Smart::installedDatabase();
+	std::lock_guard<std::mutex> lock(store.guard);
+	if (path != store.path)
 	{
-		int psrgLeft = 0;
-		int psrgLeftNext = 0;
-
-		psrgLeft = pItemList->GetAt(leftRange)->_WordFrequency;
-		psrgLeftNext = pItemList->GetAt(leftRange + 1)->_WordFrequency;
-
-		psrgLeft = (psrgLeft < 0) ? 0 : psrgLeft;
-		psrgLeftNext = (psrgLeftNext < 0) ? 0 : psrgLeftNext;
-
-		
-		if (psrgLeft < psrgLeftNext) 
-		{
-			CCandidateListItem ListItem;
-			ListItem = *pItemList->GetAt(leftRange);
-			*pItemList->GetAt(leftRange) = *pItemList->GetAt(leftRange + 1);
-			*pItemList->GetAt(leftRange + 1) = ListItem;
-		}
+		store.path = path;
+		store.scores.reset();
+		store.retry = 0;
 	}
+	if (!store.scores && !path.empty() && GetTickCount64() >= store.retry)
+	{
+		if (auto* scores = static_cast<LimeScores*>(Smart::Model(path, std::wstring(), true).openScores()))
+			store.scores.reset(scores, [](LimeScores* old) { lime_scores_close(old); });
+		if (!store.scores) store.retry = GetTickCount64() + RetryTime;
+	}
+	return store.scores;
+}
 }
 
+bool CTableDictionaryEngine::HasModelOrder()
+{
+	try { return CharacterScores() != nullptr; }
+	catch (...) { return false; }
+}
+
+void CTableDictionaryEngine::SortListItemByModel(CDIMEArray<CCandidateListItem>* pItemList, UINT first)
+{
+	try
+	{
+		if (pItemList->Count() < first + 2) return;
+		const auto scores = CharacterScores();
+		if (!scores) return;
+		const size_t count = pItemList->Count() - first;
+		std::string text;
+		std::vector<LimeUtf8> words(count);
+		for (size_t i = 0; i < count; ++i)
+		{
+			const auto& word = pItemList->GetAt(first + i)->_ItemString;
+			const int length = static_cast<int>(word.GetLength());
+			const size_t start = text.size();
+			text.resize(start + 3 * static_cast<size_t>(length));
+			const int size = length ? WideCharToMultiByte(CP_UTF8, 0, word.Get(), length, &text[start], 3 * length, nullptr, nullptr) : 0;
+			text.resize(start + size);
+			words[i].size = size;
+		}
+		size_t start = 0;
+		for (auto& word : words)
+		{
+			word.data = text.data() + start;
+			start += word.size;
+		}
+		std::vector<size_t> order(count);
+		if (lime_scores_order(scores.get(), words.data(), count, order.data()).code != LIME_OK) return;
+		std::vector<CCandidateListItem> sorted;
+		sorted.reserve(count);
+		for (const size_t place : order) sorted.push_back(*pItemList->GetAt(first + place));
+		for (size_t i = 0; i < count; ++i) *pItemList->GetAt(first + i) = sorted[i];
+	}
+	catch (...) {} // 記憶體不足時保留原來的順序。
+}
+#endif

@@ -131,7 +131,16 @@ public:
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
 	VOID SortListItemByFindKeyCode(_Inout_ CDIMEArray<CCandidateListItem> *pItemList);
-	VOID SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList);
+	// 依 _WordFrequency 排列第 first 個以後的候選字，最常用的字在前。數值相同時不改變順序。
+	VOID SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, UINT first = 0);
+	// 尋找 key 的資料列。CompareString 會將部分部首視為對應的漢字，因此再比對一次字元。沒有資料列或有多列時回傳 false。
+	bool FindCharacter(const CStringRange& key, CStringRange& value);
+#ifdef DIME_RUST_STORE
+	// 能讀取詞庫的字頻。
+	static bool HasModelOrder();
+	// 依詞庫的字頻排列第 first 個以後的候選字，最常用的字在前。無法讀取詞庫時不改變順序。
+	static void SortListItemByModel(CDIMEArray<CCandidateListItem>* pItemList, UINT first);
+#endif
 
 	_T_RadicalMap* GetRadicalMap() { return _pRadicalMap;};
 #ifdef DIME_UNIT_TESTING
@@ -202,7 +211,6 @@ private:
 	WCHAR _pEndkey[MAX_CAND_SELKEY]=L"";
 
 	VOID MergeSortByFindKeyCode(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, int leftRange, int rightRange);
-	VOID MergeSortByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, int leftRange, int rightRange);
 
 };
 #endif

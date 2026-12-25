@@ -93,6 +93,7 @@ Segoe MDL2 Assets glyphs (Win10+). Fallback: no icons on Win7/8 (`hasMDL2` detec
 | 打字時同步組字 | Sync | U+E8D3 |
 | 錯誤組字時清除字根 | Clear | U+E894 |
 | 提示聯想字詞 | Lightbulb | U+E82F |
+| 候選字包含表情符號 | Emoji2 | U+E76E |
 | 自建詞優先 | DictionaryAdd | U+E82E |
 | 中英切換熱鍵 | Switch | U+E8AB |
 | 全半形輸入模式 | FullAlpha | U+E97F |
@@ -162,6 +163,7 @@ Complete row layout for every page, matching `SettingsPageLayout.cpp`.
 | CTRL_AUTO_COMPOSE | Toggle | ToggleValue | 打字時同步組字 | — | ALL | — |
 | CTRL_CLEAR_ON_BEEP | Toggle | ToggleValue | 錯誤組字時清除字根 | — | ALL | — |
 | CTRL_MAKE_PHRASE | Toggle | ToggleValue | 提示聯想字詞 | — | ALL | — |
+| CTRL_EMOJI_CANDIDATE | Toggle | ToggleValue | 候選字包含表情符號 | — | ALL (hidden in the C++ build) | — |
 | CTRL_CUSTOM_TABLE_PRIORITY | Toggle | ToggleValue | 自建詞優先 | — | ALL | — |
 | CTRL_IME_SHIFT_MODE | ComboBox | None | 中英切換熱鍵 | — | ALL | — |
 | CTRL_DOUBLE_SINGLE_BYTE | ComboBox | None | 全半形輸入模式 | — | ALL | — |

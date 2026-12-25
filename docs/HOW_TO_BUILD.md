@@ -284,13 +284,17 @@ installer/
 ├── Array-special.cin      # 行列特別碼
 ├── bpmf-ext.cin           # 注音碼表
 ├── bpmf-punctuations.cin  # 注音標點碼表
-├── TCFreq.cin             # 常用字頻率表
-└── TCSC.cin               # 繁簡轉換表
+├── TCFreq.cin             # 字頻表（備用）
+└── TCSC.cin               # 繁簡轉換表（備用）
 ```
 
 行列和注音的 `.cin` 檔案是備用碼表。`lime.db` 有相同的內容。更改這些檔案後，請執行 `python scripts/add_input_tables.py` 更新 `lime.db`。詳見 [LIME_DB_SEED.md](LIME_DB_SEED.md)。
 
 The `.cin` files of 行列 and 注音 are the fallback tables. `lime.db` has the same content. After a change of these files, run `python scripts/add_input_tables.py` to update `lime.db`. See [LIME_DB_SEED.md](LIME_DB_SEED.md).
+
+`TCFreq.cin` 和 `TCSC.cin` 也是備用檔案，由指令碼產生。語言模型改變後，請執行 `python scripts/build_tcfreq_table.py`。lime-core 的繁簡轉換表改變後，請執行 `python scripts/build_tcsc_table.py src/rust <commit>`。提交後再執行 `python scripts/list_supplied_table_hashes.py`。
+
+`TCFreq.cin` and `TCSC.cin` are fallback files too. Scripts make them. After a change of the language model, run `python scripts/build_tcfreq_table.py`. After a change of the 繁簡 table in lime-core, run `python scripts/build_tcsc_table.py src/rust <commit>`. Commit the files, and then run `python scripts/list_supplied_table_hashes.py`.
 
 請保留 `installer/` 中隨附碼表的 UTF-16LE 編碼與位元組順序記號（BOM）。
 

@@ -175,6 +175,9 @@
     <ClInclude Include="DayiTwoCode.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Emoji.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="HorizontalCandidateWindow.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -442,6 +445,9 @@
       <Filter>Source Files\TextService\IMInterface\Handler</Filter>
     </ClCompile>
     <ClCompile Include="DayiTwoCode.cpp">
+      <Filter>Source Files\TextService\IMInterface\Handler</Filter>
+    </ClCompile>
+    <ClCompile Include="Emoji.cpp">
       <Filter>Source Files\TextService\IMInterface\Handler</Filter>
     </ClCompile>
     <ClCompile Include="ActiveLanguageProfileNotifySink.cpp">

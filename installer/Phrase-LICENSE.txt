@@ -92,6 +92,9 @@ https://www.babelstone.co.uk/CJK/IDS.TXT
 候選字順序使用 McBopomofo 的 phrase.occ，MIT 授權。
 字頻分數（basescore）由「DIME 智慧選字詞庫」計算而得，已換算為整數並依字碼調整。授權與語言模型相同，為 CC BY 4.0。
 
+字頻表（TCFreq.cin）
+字頻由「DIME 智慧選字詞庫」計算而得，將包含同一個字的詞的機率相加，並換算為整數。授權與語言模型相同，為 CC BY 4.0。
+
 鍵盤配置的名稱與設定（資料表 keyboard，22 筆）
 LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
 https://github.com/lime-ime/limeime
@@ -101,7 +104,7 @@ lime.db 不含大易碼表。
 行列碼表及行列詞庫（檔名以 Array 開頭的 .cin 檔案）
 行列碼表（行列30、擴充字集、簡碼、特別碼）及行列詞庫取自 https://github.com/gontera/array30 ，由老刀（gontera）整理。行列輸入法發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表。行列詞庫由廖明德先生無償授權第三方輸入法軟體作者，在開發行列輸入法軟體時採用。DIME 只在行列輸入法使用行列詞庫。行列40 碼表取自 https://github.com/gontera/array40 ，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。
 
-繁簡轉換表（TCSC.cin）
+繁簡轉換表（DIME 程式中的 lime-core 和 TCSC.cin）
 取自 Open Chinese Convert（OpenCC）1.4.2，並經修改。Apache License 2.0，授權全文見同一資料夾的 OpenCC-LICENSE.txt。
 https://github.com/BYVoid/OpenCC
 Copyright 2010-2026 Carbo Kuo and contributors

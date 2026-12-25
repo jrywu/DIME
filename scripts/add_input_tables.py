@@ -1,14 +1,15 @@
-# Purpose: add the input tables of 行列 and 注音 to a common database, and compare each code with its .cin file.
+# Purpose: add the input tables of 行列 and 注音 and the emoji to a common database, and compare each row with its source file.
 # Use: python scripts/add_input_tables.py [--database installer/lime.db] [--output <file>] [--cin installer]
 #        [--check] [--document <file>]
 #   --database   The common database. scripts/build_lime_db.py makes it. The script replaces input tables that it has.
 #   --output     The new file. The default replaces --database.
 #   --cin        The folder with the .cin files. DIME reads the same files if it cannot read lime.db.
-#   --check      Change nothing. Compare the tables with the .cin files, and stop if a code is different.
+#   --check      Change nothing. Compare the tables with the source files, and stop if a row is different.
 #   --document   The copy of docs/LIME_DB_SEED.md that gets the numbers. The default is that file, without --output.
 # The definitions of the tables are in src/rust/src/common/schema.sql and desktop.sql. The same input and the same
 # SQLite version give the same file. The version of a table in `im` has a hash of its rows, so DIME replaces the rows in a
 # personal database only if they changed. docs/TABLES_IN_LIME_DB.md explains the tables.
+# The emoji come from src/rust/txt/emoji_rows.txt. DIME reads them only from the installed file, see docs/EMOJI_CANDIDATES.md.
 import argparse
 import collections
 import contextlib
@@ -21,6 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / 'src' / 'rust' / 'src' / 'common'
+EMOJI = ROOT / 'src' / 'rust' / 'txt' / 'emoji_rows.txt'
+# lime-core has the same list in src/emoji/rows.rs.
+GROUPS = ('Smileys & Emotion', 'People & Body', 'Animals & Nature', 'Food & Drink', 'Travel & Places', 'Activities', 'Objects',
+          'Symbols', 'Flags')
 ARRAY30, ARRAY40 = 'https://github.com/gontera/array30', 'https://github.com/gontera/array40'
 # The table, the file, the start of the version, the name, and the source
 TABLES = [
@@ -83,6 +88,21 @@ def grouped(rows):
     return codes
 
 
+def emoji_rows():
+    """The rows of emoji_data. lime-core makes its search words from the names and the tags."""
+    lines = [line.split('\t') for line in EMOJI.read_text('utf-8-sig').splitlines() if not line.startswith('# ')]
+    return [(emoji, ' '.join(f'{ord(c):X}' for c in emoji), GROUPS[int(group)], '', order, name_en, name_tw, tags_en, tags_tw,
+             int(version) / 10)
+            for order, (emoji, group, version, name_en, name_tw, tags_en, tags_tw) in enumerate(lines, 1)]
+
+
+def add_emoji(db):
+    db.execute('DELETE FROM emoji_data')
+    db.executemany('INSERT INTO emoji_data VALUES(?,?,?,?,?,?,?,?,?,?)', emoji_rows())
+    # The index belongs to the rows, and `PRAGMA integrity_check` compares them.
+    db.execute("INSERT INTO emoji_fts(emoji_fts) VALUES('rebuild')")
+
+
 def add(db, folder):
     statements = [s for name in ('schema.sql', 'desktop.sql')
                   for s in (SCHEMA / name).read_text('utf-8-sig').split(';') if 'EXISTS' in s and ' VIRTUAL ' not in s]
@@ -115,6 +135,7 @@ def add(db, folder):
     for sql in statements:
         if ' INDEX ' in sql:
             db.execute(sql)
+    add_emoji(db)
     db.execute('COMMIT')
 
 
@@ -133,6 +154,11 @@ def check(db, folder):
             raise SystemExit(f'{table}: the rows have another order than {file}')
         counts[table] = len(rows)
         print(f'  {table}: {len(rows):,} rows, {len(wanted):,} codes, equal to {file}')
+    emoji = emoji_rows()
+    if [*db.execute('SELECT * FROM emoji_data ORDER BY sort_order')] != emoji:
+        raise SystemExit(f'emoji_data: the rows are different from {EMOJI.name}')
+    counts['emoji_data'] = len(emoji)
+    print(f'  emoji_data: {len(emoji):,} rows, equal to {EMOJI.name}')
     if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
         raise SystemExit('the check of the database failed')
     return counts
@@ -151,7 +177,7 @@ def update_document(path, counts, amount, digest):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Add the input tables of 行列 and 注音 to a common database.')
+    parser = argparse.ArgumentParser(description='Add the input tables of 行列 and 注音 and the emoji to a common database.')
     parser.add_argument('--database', type=Path, default=ROOT / 'installer' / 'lime.db')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--cin', type=Path, default=ROOT / 'installer')

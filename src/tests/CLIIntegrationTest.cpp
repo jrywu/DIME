@@ -598,6 +598,17 @@ public:
             ReadIniKey(IME_MODE::IME_MODE_DAYI, L"DayiArticleMode"));
     }
 
+    TEST_METHOD(SetEmojiCandidate_WrittenToINI)
+    {
+        FILE* nul = OpenNullOut();
+        Assert::AreEqual(0, RunCLI(L"--mode cangjie --reset", nul));
+        Assert::AreEqual(std::wstring(L"0"), ReadIniKey(IME_MODE::IME_MODE_CANGJIE, L"EmojiCandidate"));
+        const int rc = RunCLI(L"--mode cangjie --set EmojiCandidate 1", nul);
+        fclose(nul);
+        Assert::AreEqual(0, rc);
+        Assert::AreEqual(std::wstring(L"1"), ReadIniKey(IME_MODE::IME_MODE_CANGJIE, L"EmojiCandidate"));
+    }
+
     TEST_METHOD(SetDayiTwoCode_InDayiMode_WrittenToINI)
     {
         FILE* nul = OpenNullOut();

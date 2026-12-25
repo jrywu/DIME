@@ -456,7 +456,15 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		//Prepare for sorting candidate list with TC frequency table
 		// 內建的倉頡碼表已有常用順序。
 		const bool sortByFrequency = _isWildCardWordFreqSort && !(pMainEngine && pMainEngine->IsCangjieTable());
-		if (sortByFrequency && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
+#ifdef DIME_RUST_STORE
+		// 優先使用使用者修改過的 TCFreq.cin。沒有這個檔案時，依詞庫的字頻排列。無法讀取詞庫時，使用隨附的 TCFreq.cin。
+		const bool useFrequencyFile = sortByFrequency && (HasOwnFrequencyTable() || !CTableDictionaryEngine::HasModelOrder());
+		if (useFrequencyFile) SetupTCFreqTable();
+#else
+		const bool useFrequencyFile = sortByFrequency;
+		if (useFrequencyFile && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
+#endif
+		CTableDictionaryEngine* const frequencies = useFrequencyFile ? _pTCFreqTableDictionaryEngine : nullptr;
 
 		//Phonetic anytone
 		BOOL phoneticAnyTone = FALSE;
@@ -478,21 +486,27 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 		}
 
 		//Search IM table
+		const UINT firstMain = pCandidateList->Count();
 		if (pMainEngine && phoneticAnyTone)
-			pMainEngine->CollectWordForWildcard(&noToneKeyStroke, pCandidateList, _pTCFreqTableDictionaryEngine);
+			pMainEngine->CollectWordForWildcard(&noToneKeyStroke, pCandidateList, frequencies);
 
 		//Search Main table
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
 		if (Global::imeMode != IME_MODE::IME_MODE_ARRAY || (Global::imeMode == IME_MODE::IME_MODE_ARRAY && !isArrayPhraseEnding))
-			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList, _pTCFreqTableDictionaryEngine, true);
+			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList, frequencies, true);
 		else if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5
 				&& _pArrayPhraseTableDictionaryEngine && isArrayPhraseEnding)
 			_pArrayPhraseTableDictionaryEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 
 		//Sort candidate list with TC frequency table
+		// 優先列出的自建詞保持在前。
 		if (pMainEngine &&
-			sortByFrequency && _pTCFreqTableDictionaryEngine && !isArrayPhraseEnding)
-			pMainEngine->SortListItemByWordFrequency(pCandidateList);
+			frequencies && !isArrayPhraseEnding)
+			pMainEngine->SortListItemByWordFrequency(pCandidateList, firstMain);
+#ifdef DIME_RUST_STORE
+		else if (sortByFrequency && !isArrayPhraseEnding)
+			CTableDictionaryEngine::SortListItemByModel(pCandidateList, firstMain);
+#endif
 		
 
 

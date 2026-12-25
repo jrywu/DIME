@@ -2362,6 +2362,30 @@ namespace DIMEUnitTests
             Assert::IsTrue(CConfig::getDayiArticleMode() == TRUE);
         }
 
+        TEST_METHOD(EmojiCandidate_DefaultsAndCharacterSets)
+        {
+            const auto scope = CConfig::GetArrayScope();
+            CConfig::SetEmojiCandidate(TRUE);
+            CConfig::SetBig5Filter(FALSE);
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+            for (const auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE, IME_MODE::IME_MODE_GENERIC })
+                Assert::AreEqual(CConfig::HasEmoji(), CConfig::ShowsEmoji(mode));
+            // Big5 has no emoji. The Big5 setting of the other input methods has no effect in 注音.
+            CConfig::SetBig5Filter(TRUE);
+            Assert::IsFalse(CConfig::ShowsEmoji(IME_MODE::IME_MODE_DAYI));
+            Assert::AreEqual(CConfig::HasEmoji(), CConfig::ShowsEmoji(IME_MODE::IME_MODE_PHONETIC));
+            CConfig::SetBig5Filter(FALSE);
+            for (const auto big5 : { ARRAY_SCOPE::ARRAY30_BIG5, ARRAY_SCOPE::ARRAY40_BIG5 })
+            {
+                CConfig::SetArrayScope(big5);
+                Assert::IsFalse(CConfig::ShowsEmoji(IME_MODE::IME_MODE_ARRAY));
+            }
+            CConfig::SetArrayScope(scope);
+            CConfig::SetIMEModeDefaults(IME_MODE::IME_MODE_DAYI);
+            Assert::IsFalse(CConfig::GetEmojiCandidate() != FALSE, L"Off at first");
+            Assert::IsFalse(CConfig::ShowsEmoji(IME_MODE::IME_MODE_DAYI));
+        }
+
         TEST_METHOD(DayiTwoCode_DefaultsAndModes)
         {
             CConfig::SetDayiTwoCode(TRUE);

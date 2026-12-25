@@ -118,7 +118,8 @@ public:
     void _EndCandidateList();
     void Shutdown();
 
-	void _SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, _In_ CCandidateRange* pIndexRange, BOOL isAddFindKeyCode, UINT candWidth, bool isPhraseMode = false);
+	void _SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, _In_ CCandidateRange* pIndexRange, BOOL isAddFindKeyCode, UINT candWidth, bool isPhraseMode = false,
+        const std::vector<std::wstring>& emoji = {});
     void _ClearCandidateList();
 	VOID _SetNotifyTextColor(COLORREF crColor, COLORREF crBkColor);
 	VOID _SetCandidateNumberColor(COLORREF crColor, COLORREF crBkColor);
@@ -135,6 +136,7 @@ public:
     BOOL _MoveCandidateSelection(_In_ int offSet);
 	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE, bool preselected = false);
 	INT	 _GetCandidateSelection();
+    bool _IsEmojiSelected();
     BOOL _MoveCandidatePage(_In_ int offSet);
 
     void _MoveUIWindowsToTextExt();
@@ -239,7 +241,9 @@ private:
 
     void AddCandidateToUI(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isAddFindKeyCode);
 
-    void SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem> *pCandidateList);
+    void AddEmojiToUI(const std::vector<std::wstring>& emoji);
+
+    void SetPageIndexWithScrollInfo(_In_ CDIMEArray<CCandidateListItem> *pCandidateList, UINT emojiCount = 0);
 
 protected:
     std::unique_ptr<CCandidateWindow> _pCandidateWnd;

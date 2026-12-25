@@ -169,7 +169,7 @@ For the version after 2.0, with lime-core 0.8.0: an added row must come before a
 
 ### Upgrade
 
-The `version` of `cj` in the table `im` contains the SHA-256 value of all rows. The new value tells DIME to add the new rows to a personal database. The scores of the user stay.
+The `version` of `cj` in the table `im` contains the SHA-256 value of all rows. The new value tells DIME to add the new rows to a personal database. The selections of the user stay.
 
 ## Comparison with the earlier table
 
