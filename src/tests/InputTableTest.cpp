@@ -83,6 +83,7 @@ namespace DIMEUnitTests
         struct Profile
         {
             fs::path root, folder;
+            Text kept; // The end of the name of each file of the user that this profile set aside
             std::unique_ptr<Environment> local, programs, programs32;
             IME_MODE mode = Global::imeMode;
             ARRAY_SCOPE scope = CConfig::GetArrayScope();
@@ -93,14 +94,12 @@ namespace DIMEUnitTests
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeTables-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
+                kept = L".table-test-" + std::to_wstring(count);
                 fs::create_directories(root / L"programs\\DIME\\Tables");
                 fs::create_directories(root / L"local\\DIME");
                 // Without Phrase.cin, DIME gets the phrases from this table of Windows. Without both files, it does not load the extra tables.
-                const fs::path windows = root / L"programs\\Windows NT\\TableTextService";
-                fs::create_directories(windows);
-                const Text table = L"\xFEFF[Text]\r\n\"fjz\"=\"契\"\r\n";
-                std::ofstream(windows / L"TableTextServiceArray.txt", std::ios::binary)
-                    .write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
+                fs::create_directories(root / L"programs\\Windows NT\\TableTextService");
+                windows(L"\"fjz\"=\"契\"\r\n");
                 if (personal) copy(installer() / L"lime.db", lime());
                 if (installed) copy(installer() / L"lime.db", seed());
                 if (files)
@@ -115,18 +114,18 @@ namespace DIMEUnitTests
                 Assert::IsTrue(SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, TRUE) != 0);
                 folder = fs::path(roaming) / L"DIME";
                 fs::create_directories(folder);
-                for (const auto& path : own()) fs::rename(path, path.wstring() + L".table-test");
+                for (const auto& path : all()) fs::rename(path, path.wstring() + kept);
                 CConfig::SetPhoneticPunctuation(TRUE);
                 CConfig::SetPreselectCandidate(0);
             }
             ~Profile()
             {
                 std::error_code error;
-                for (const auto& path : own()) fs::remove(path, error);
-                std::vector<fs::path> kept;
+                for (const auto& path : all()) fs::remove(path, error);
+                std::vector<fs::path> paths;
                 for (const auto& entry : fs::directory_iterator(folder))
-                    if (entry.path().extension() == L".table-test") kept.push_back(entry.path());
-                for (const auto& path : kept) fs::rename(path, path.parent_path() / path.stem(), error);
+                    if (entry.path().extension() == kept) paths.push_back(entry.path());
+                for (const auto& path : paths) fs::rename(path, path.parent_path() / path.stem(), error);
                 fs::remove_all(root, error);
                 Global::imeMode = mode;
                 CConfig::SetArrayScope(scope);
@@ -151,6 +150,23 @@ namespace DIMEUnitTests
                         name.rfind(L"Phone", 0) == 0 || name.rfind(L"PHONETIC-", 0) == 0)) paths.push_back(entry.path());
                 }
                 return paths;
+            }
+            // Also the copies of the 行列 table of Windows. DIME reads the copy before the table of Windows, and an earlier test
+            // can make a copy of the real table.
+            std::vector<fs::path> all() const
+            {
+                std::vector<fs::path> paths = own();
+                for (const auto& entry : fs::directory_iterator(folder))
+                    if (entry.path().extension() == L".txt" && entry.path().filename().wstring().rfind(L"TableTextServiceArray", 0) == 0)
+                        paths.push_back(entry.path());
+                return paths;
+            }
+            // The 行列 table of Windows
+            void windows(const Text& mappings) const
+            {
+                const Text table = L"\xFEFF[Radical]\r\n\"a\"=\"Ａ\"\r\n[Text]\r\n" + mappings;
+                std::ofstream(root / L"programs\\Windows NT\\TableTextService\\TableTextServiceArray.txt", std::ios::binary)
+                    .write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
             }
             fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
             fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
@@ -281,11 +297,34 @@ namespace DIMEUnitTests
 #endif
         }
 
+        // The table of Windows in this profile has only the word 契.
         TEST_METHOD(NoSourceGivesNoCandidates)
         {
             Profile profile(false, false, false);
             { Input input(array); same(L"", input.codes(L"一")); }
             { Input input(phonetic); same(L"", input.codes(L"好")); }
+        }
+
+        // DIME uses the table of Windows only when lime.db and the .cin files are missing. 注音 has no table of Windows.
+        TEST_METHOD(TableOfWindowsIsTheLastSource)
+        {
+            {
+                Profile profile(false, false, false);
+                profile.windows(L"\"a\"=\"甲\"\r\n");
+                { Input input(array); same(L"甲:a ", input.words(L"a")); same(L"甲:a ", input.codes(L"甲")); same(L"", input.codes(L"一")); }
+                { Input input(phonetic); same(L"", input.codes(L"甲")); }
+            }
+            const auto supplied = [](const Profile& profile) {
+                profile.windows(L"\"a\"=\"甲\"\r\n");
+                Input input(array);
+                const Text list = input.words(L"a");
+                Assert::IsFalse(list.empty());
+                Assert::IsTrue(list.find(L'甲') == Text::npos, L"The table of Windows comes before the supplied table");
+            };
+            supplied(Profile(false, false, true));
+#ifdef DIME_RUST_STORE
+            supplied(Profile(false, true, false));
+#endif
         }
 
         TEST_METHOD(OwnTableComesFirst)
