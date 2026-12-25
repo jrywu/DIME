@@ -438,10 +438,14 @@ namespace DIMEUnitTests
                 input.setup();
                 Assert::IsTrue(input.words(L"96").find(L'癌') != Text::npos);
             };
+#ifdef DIME_RUST_STORE
             check(true);
+#endif
             check(false);
         }
 
+#ifdef DIME_RUST_STORE
+        // The message needs the installed table in lime.db.
         // The message tells the user that the code is correct, but only when the setting hides all its characters.
         TEST_METHOD(CodeWithOnlyHiddenCharacters)
         {
@@ -466,6 +470,7 @@ namespace DIMEUnitTests
             { Input input(array, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A); check(input, L"aaci", true); check(input, L"qzqz", false); }
             { Input input(array); Assert::IsTrue(!input.words(L"aaci").empty()); Assert::IsFalse(input.engine.CharsetHidesCode()); }
         }
+#endif
 
         // Before 2.0, DIME copied the supplied tables to the folder of the user.
         TEST_METHOD(CopyOfASuppliedTableIsNotAnOwnTable)

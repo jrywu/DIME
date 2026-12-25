@@ -3570,7 +3570,7 @@ namespace DIMEIntegratedTests
                 L"a\t甲\r\na\t乙\r\na\t丙\r\nb\t不\r\nb\t大\r\nb\t夫\r\nc\t小\r\nc\t水\r\n");
 #ifndef DIME_RUST_STORE
             const TestFile own(ConversionTable::Folder() / L"Cangjie.cin",
-                L"a\t日\r\na\t曰\r\nod\t休\r\nod\t人\r\nhup\t息\r\nhup\t憩\r\n");
+                L"a\t日\r\na\t曰\r\na\t昌\r\nod\t休\r\nod\t人\r\nhup\t息\r\nhup\t憩\r\n");
 #endif
             const auto list = [](Host& host) {
                 UINT count = 0;
