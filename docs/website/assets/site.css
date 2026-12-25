@@ -208,10 +208,9 @@ kbd {
 .features .head { display: flex; align-items: center; gap: 12px; }
 .features .head svg { flex: none; width: 24px; height: 24px; color: var(--blue); }
 .features .two { grid-column: span 2; }
-.features .all { grid-column: 1 / -1; }
-.smart { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 48px; padding: 36px; }
-.smart h3 { margin-top: 12px; font-size: 26px; }
-.smart dl { display: grid; }
+.smart, .preselect { padding: 32px; }
+.smart h3, .preselect h3 { margin-top: 12px; font-size: 26px; }
+.smart dl { display: grid; margin-top: 20px; border-top: 1px solid var(--line); }
 .smart dl div {
   display: grid;
   grid-template-columns: 11.5em 1fr;
@@ -285,13 +284,12 @@ kbd {
 
 @media (max-width: 980px) {
   .hero { padding: 56px 0 64px; }
-  .hero .frame, .smart, .get { grid-template-columns: 1fr; }
+  .hero .frame, .get { grid-template-columns: 1fr; }
   .shot { max-width: 660px; }
   .band ul { grid-template-columns: 1fr; gap: 26px; }
   .methods, .features, .pages { grid-template-columns: repeat(2, 1fr); }
   .methods li:last-child { grid-column: 1 / -1; }
   .part { padding: 68px 0; }
-  .smart { gap: 24px; }
   .get { gap: 40px; padding: 40px; }
 }
 
@@ -306,7 +304,7 @@ kbd {
   .cards { gap: 14px; margin-top: 28px; }
   .features, .pages { grid-template-columns: 1fr; }
   .features .two { grid-column: auto; }
-  .card { padding: 22px; }
+  .card, .smart, .preselect { padding: 22px; }
   .methods { gap: 12px; }
   .methods .card { padding: 18px 16px; }
   .pages { gap: 10px; }

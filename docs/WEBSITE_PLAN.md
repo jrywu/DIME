@@ -42,11 +42,46 @@ The home page leaves out these details. Put each detail on the page in the table
 | --- | --- |
 | 01 | Check that the publisher is 「SignPath Foundation」 before you select 「是」. |
 | 02 | 聯想詞 stops while 智慧選字 is on. |
+| 02 | 聯想預選 compares only the first page of the candidate list, and only words with two characters. |
 | 04 | In 倉頡, codes that start with Z give symbols. For example, `zbc` gives ①. |
 | 05 | 繁簡轉換 converts each character separately. It does not look at the word. |
 | 07 | The backup file is not encrypted. Keep it in a safe place. |
-| 07 | DIME adds the learning records of a LIME backup to the personal data. |
-| 11 | If an application does not mark the purpose of a field, DIME possibly cannot recognize a password field or a private window. |
+| 07 | DIME adds the learning records of a LIME backup to the personal data. DIME and LIME share the data only through a backup file. |
+| 11 | See the outline in the next section. |
+
+## Outline of page 11, 隱私說明
+
+The order follows the privacy page of LIME. The parts about Android and iOS do not apply.
+Do not copy the text of LIME. The page opens with one sentence: DIME works without a network and does not send what you type.
+
+1. **輸入學習資料**
+   - 智慧選字 records the characters and words that you select from the candidate list, and the words that you add.
+   - 智慧選字 does not record a suggestion that you accept without a change.
+   - In 大易二碼模式, DIME also records the text that you send with Enter.
+   - 倉頡 records how many times you select each character, also without 智慧選字.
+   - DIME records the emoji that you use, so that it can show them first.
+   - 聯想詞 and 聯想預選 do not learn. They use a fixed list of words.
+   - DIME keeps these records only in the personal data on your computer.
+2. **使用者詞庫與設定**
+   - The words that you add, the tables that you load and the settings stay on your computer.
+3. **備份檔由您保管**
+   - DIME writes the backup file to the place that you select. DIME does not upload it.
+   - The backup file is not encrypted. It contains words that you typed. Keep it in a safe place.
+   - Before each restore, DIME makes a backup of the present data. It keeps the last five.
+   - DIME and LIME share data only when you restore a backup file. There is no automatic transfer.
+   - LIME can restore a DIME backup only if that version of LIME supports the new format.
+4. **網路使用**
+   - DIME does not connect to the network. It does not send your keys, your text or the learned words.
+5. **密碼欄位和私密視窗**
+   - In a password field, DIME does not compose text, show candidates or learn.
+   - In a private window of a browser, DIME converts text as usual, but it does not learn.
+   - If an application does not mark the purpose of a field, DIME possibly cannot recognize the field or the window.
+6. **刪除資料**
+   - DIME cannot delete only the learning records or one added word. You can delete the complete personal data.
+   - This also deletes the words that you added and the counts of 倉頡.
+   - Give the steps of the section 「刪除學習紀錄」 in the README.
+   - The automatic backups and your own backup files also contain learning records. Delete them if you do not need them.
+   - If you remove DIME, the personal data stays on the computer.
 
 ## Differences from the manual of LIME
 
