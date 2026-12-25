@@ -1,11 +1,9 @@
-# DIME 輸入法
+﻿# DIME 輸入法
 
 <p>
-  <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣上放著一個印有 DIME 的藍色鍵帽" width="128" height="128" /><br />
-  <sub>硬幣照片：United States Mint image，經修改後用於本標誌。DIME 與美國鑄幣局（United States Mint）無任何關聯，亦未獲其認可或背書。</sub>
+  <img src="docs/DIME_Logo.png" alt="DIME 標誌：美國 10 分硬幣上放著一個印有 DIME 的藍色鍵帽" width="128" height="128" />
 </p>
 
-[![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)](https://github.com/jrywu/DIME)
 [![Test](https://github.com/jrywu/DIME/workflows/Test/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/DIME_tests.yml)
 [![Build](https://github.com/jrywu/DIME/workflows/Build/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/build_installer.yml)
@@ -14,19 +12,22 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
 
 ## 功能特色
 
-- **原生支援Windows各平台**
-  - 同一套程式碼同時支援 Windows x86/x64/ARM64 架構
-  - 遵循 Windows TSF（Text Services Framework）標準，同時支援傳統桌面應用程式與 Microsoft Store 應用程式
+- **智慧選字**
+  - 依上下文從重碼字中選出建議字，繼續輸入時會自動調整尚未確認的文字
+  - 記住您選過的字詞，之後優先建議
+- **支援各種 Windows 電腦**
+  - 支援 Intel、AMD 及 ARM 電腦，可用於桌面程式與 Microsoft Store 應用程式
 - **大易輸入法**
   - 標準大易輸入法 (Windows 內建碼表或自行提供碼表)
   - 使用 Windows 內建大易碼表時，Big5 第一字集的常用字可省略四碼中的第三碼。例如「詩」可輸入 `1fg.` 或 `1f.`，「國」可輸入 `7eo5` 或 `7e5`。若有重碼，原有的三碼字會排在簡碼字前面。
+  - 二碼模式：只輸入首碼和末碼就能轉換成字
   - 載入自訂 `Dayi.cin` 後，DIME 只使用碼表中的取碼方式，不會自動加入三碼簡碼。
 - **行列輸入法 (行列30/行列40)**
   - 標準行列輸入法 (內建行列最新碼表)
   - 支援 Unicode CJK Ext-A~J (行列30)
 - **注音輸入法**
   - 支援標準/倚天 鍵盤排列
-  - 支援標準字集、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源與授權](#碼表來源與授權)
+  - 支援標準字集、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源](#碼表來源與授權)
 - **倉頡輸入法 (倉頡三代)**
   - 內建倉頡三代碼表，收錄 CJK 擴充區的漢字
   - 可查詢完整字集，或只查詢繁體中文
@@ -36,11 +37,11 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
   - 所有輸入法支援自建詞庫
   - 支援自建詞庫匯入匯出
 - **支持字根反查**
-  - 支持Widnows TSF 標準反查界面，可與Windows 內建輸入法互相反查
+  - 可與 Windows 內建輸入法互相反查
 - **輕量化設計**
-  - 以原生程式碼開發。輸入法和設定程式使用 C++，智慧選字、詞庫存取及備份使用 [lime-core](https://github.com/jrywu/lime-core) 的 Rust 核心
-  - 不必另外安裝執行環境。資料庫使用 Windows 內建的 SQLite（`winsqlite3.dll`）
-  - 備份功能使用的開源 Rust 套件列於 [Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)
+  - 安裝後即可使用，不必另外安裝其他軟體
+- **備份與還原**
+  - 將個人詞庫、設定和自訂碼表存成一個檔案，可在另一部電腦還原，也可還原 LIME 的備份檔
 - **隱私保護**
   - 不連線網路，也不傳送您輸入的內容
   - DIME 會記住您選過和自行新增的字詞，使用大易二碼模式時也會記住送出的文字。這些紀錄只存在您電腦上的個人詞庫，可以[刪除](#刪除學習紀錄)
@@ -164,8 +165,6 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
     > 儘管顯示未知發行者警告，DIME 仍然是安全的，原因如下：
     >
     > ✅ **100% 開源**：所有原始碼公開於 [GitHub](https://github.com/jrywu/DIME)，任何人都可以檢視和審查
-    >
-    > ✅ **來源透明**：使用 C++ 和 Rust 開發。第三方程式碼與資料的來源及授權都列在 [Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)
     >
     > ✅ **可驗證完整性**：請務必從[DIME GitHub 頁面下載安裝包](https://github.com/jrywu/DIME) 並比對 SHA-256 CHECKSUM，以確認下載的檔案未經竄改（見步驟 3）
     >
@@ -869,6 +868,8 @@ c	3v
 
 ## 碼表來源與授權
 
+DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的授權全文隨 DIME 安裝：[Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)、[OpenCC-LICENSE.txt](installer/OpenCC-LICENSE.txt) 及 [GPL-3.0.txt](installer/GPL-3.0.txt)。
+
 | 碼表 | 來源與授權 |
 |------|------------|
 | 行列30、擴充字集、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（葉光哲，gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。DIME 只在行列輸入法使用行列詞庫。 |
@@ -923,9 +924,6 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Array-shortcode.cin` | 行列簡碼表 |
 | `Array-special.cin` | 行列特別碼表 |
 | `lime.db` | 智慧選字的初始詞庫、倉頡主碼表，以及與 LIME 共用的資料表 |
-| `Phrase-LICENSE.txt` | 詞庫、行列碼表及行列詞庫的資料來源與授權條款，以及繁簡轉換表的來源 |
-| `GPL-3.0.txt` | `lime.db` 中 LIME 鍵盤配置資料的授權全文 |
-| `OpenCC-LICENSE.txt` | 繁簡轉換表的來源與授權全文 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
 | `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
@@ -1076,7 +1074,6 @@ DIME is an open-source project. Developers are welcome to fork and build derivat
 
 **專案特色 / Project Highlights:**
 - ✅ **原生程式碼** / Native code - C++ 輸入法與 Rust 核心 [lime-core](https://github.com/jrywu/lime-core)，不必另外安裝執行環境 / C++ input method and the Rust core lime-core, with no runtime to install
-- ✅ **BSD 3-Clause 授權** / BSD 3-Clause License - 商業與非商業皆可使用 / Free for commercial and non-commercial use
 - ✅ **多平台支援** / Multi-platform Support - x86/x64/ARM64EC 單一程式碼基底 / Single codebase for all platforms
 - ✅ **完整的 TSF 實作** / Complete TSF Implementation - Windows Text Services Framework 標準實作 / Standard Windows TSF implementation
 
