@@ -66,6 +66,9 @@ def check(pool, program, inputs, installed, work, database):
         for (key, table), (other, model) in zip(output[0], output[2], strict=True):
             # Equal items keep their order, also with reverse=True.
             wanted = sorted(table, key=lambda item: rank(item[0]), reverse=True)
+            # The list during typing (+) keeps the order of the table. Only 行列30 has the same list as after Space.
+            if key[1] == '+' and (mode, scope) != ('array', 0):
+                wanted = table
             total += 1
             candidates += len(table)
             moved += wanted != table
@@ -121,7 +124,9 @@ def main():
         subprocess.run([sys.executable, '-X', 'utf8', str(ROOT / 'scripts/make_table_inputs.py'), str(ROOT / 'installer'), str(inputs)],
                        check=True, capture_output=True)
         for _, _, name in LISTS:
-            lines = (inputs / f'{name}.txt').read_text('utf-8').splitlines()[::args.part]
+            lines = (inputs / f'{name}.txt').read_text('utf-8').splitlines()
+            # 注音 has fewer forms, so it takes more of them.
+            lines = lines[::max(1, min(args.part, len(lines) // 400))]
             for shard in range(SHARDS):
                 (inputs / f'{name}.{shard}').write_text('\n'.join(lines[shard::SHARDS]) + '\n', encoding='utf-8', newline='\n')
         installed = programs(work / 'programs', args.database, 'Tables')
