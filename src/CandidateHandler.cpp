@@ -180,7 +180,7 @@ HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
 std::vector<std::wstring> CDIME::_EmojiFor(const std::wstring& word) const
 {
 #ifdef DIME_EMOJI
-    if (CConfig::ShowsEmoji(Global::imeMode) && !_isGameMode && !_IsSecureMode())
+    if (CConfig::ShowsEmoji() && !_isGameMode && !_IsSecureMode())
     {
         try { return Emoji::Find(word); }
         catch (...) {}

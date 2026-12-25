@@ -7,7 +7,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 ## Setting
 
 - The switch is 「候選字包含表情符號」 in the group 「輸入設定」 of each input method. The key in the config file is `EmojiCandidate`. The default is 0.
-- `CConfig::ShowsEmoji(mode)` gives the result for the present input method. It is false for a Big5 character set and in the C++ build.
+- `CConfig::ShowsEmoji()` gives the result for the present input method. It is false in the C++ build. The character set has no effect.
 - The settings page hides the switch in the C++ build.
 
 ## Which emoji
@@ -24,11 +24,9 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 | No emoji | A list of symbols, a code with a wildcard, an association list, a password field, and the mode for games (an application without a text store) |
 | One candidate | DIME sends it directly, as before. There is no list, so there are no emoji. |
 
-`Emoji::CanDraw` removes the emoji that this Windows cannot draw in one color:
+`Emoji::CanDraw` removes only an emoji with a missing glyph, because it would be an empty box. An older Windows has fewer emoji.
 
-- An emoji with a missing glyph. An older Windows has fewer emoji.
-- A sequence that the font does not join. Its width is more than 1.25 times the width of one emoji.
-- Letter flags (U+1F1E6 to U+1F1FF), flags with tag characters, and keycaps (U+20E3). In one color, these are only letters or digits.
+Windows draws the flag of a country as two letters, and it draws the parts of a sequence that the font does not join next to each other. The list shows these emoji, because the application can draw them as one picture.
 
 ## Pick
 
