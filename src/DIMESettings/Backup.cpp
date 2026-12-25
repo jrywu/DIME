@@ -64,7 +64,7 @@ struct Row { const wchar_t* table; const wchar_t* label; };
 
 const Row ROWS[] = {
     { L"ngram", L"學習紀錄" }, { L"related", L"LIME 聯想詞" }, { L"dictionary", L"LIME 英文單字" },
-    { L"emoji_user", L"LIME 表情符號紀錄" }, { L"im", L"LIME 碼表資訊" },
+    { L"emoji_user", L"表情符號紀錄" }, { L"im", L"LIME 碼表資訊" },
     { L"cj", L"倉頡" }, { L"cj5", L"倉頡五代" }, { L"dayi", L"大易" },
     { L"lime_cj", L"LIME 倉頡" }, { L"lime_cj5", L"LIME 倉頡五代" }, { L"lime_dayi", L"LIME 大易" },
     { L"lime_phonetic", L"LIME 注音" }, { L"lime_array", L"LIME 行列" }, { L"lime_array_shortcode", L"LIME 行列簡碼" },
@@ -252,8 +252,7 @@ std::wstring rowsText(const Entries& entries)
             if (!phrases.empty() && !pairs.empty() && (phrases != L"0" || pairs != L"0"))
                 text += L"。LIME 碼表中有 " + phrases + L" 個詞和 " + pairs + L" 組相鄰詞的紀錄";
         }
-        else if (done) (has(entry, L"unused") || entry.name == L"related" || entry.name == L"dictionary" ||
-                        entry.name == L"emoji_user" ? stored : merged).push_back(label(entry));
+        else if (done) (has(entry, L"unused") || entry.name == L"related" || entry.name == L"dictionary" ? stored : merged).push_back(label(entry));
         else if (entry.status == Status::Kept && entry.name != L"ngram") kept.push_back(label(entry));
         else if (entry.status == Status::Ignored) unknown.push_back(label(entry));
         else if (entry.status == Status::Failed)

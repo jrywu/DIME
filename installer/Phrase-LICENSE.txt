@@ -99,7 +99,16 @@ https://www.babelstone.co.uk/CJK/IDS.TXT
 LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
 https://github.com/lime-ime/limeime
 
+表情符號（資料表 emoji_data）
+取自 Unicode 和 emojibase，不適用上述的 CC BY 4.0。來源、著作權聲明及授權全文見同一資料夾的 Emoji-LICENSE.txt。
+
 lime.db 不含大易碼表。
+
+DIMESettings.exe 的還原功能另含由 LIME 的資料算出的數值，用來辨識備份檔中原有的分數：
+聯想詞（由 LIME 6.1.38 的 lime.db 的資料表 related 產生，64,325 筆）：每一筆的部分雜湊值和分數，不含文字。
+快倉（資料表 scj，由 Database/scj.limedb 產生）：每一筆的分數，以及全部內容的一個 SHA-256 值，不含字碼和文字。
+LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
+https://github.com/lime-ime/limeime
 
 行列碼表及行列詞庫（檔名以 Array 開頭的 .cin 檔案）
 行列碼表（行列30、擴充字集、簡碼、特別碼）及行列詞庫取自 https://github.com/gontera/array30 ，由老刀（gontera）整理。行列輸入法發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表。行列詞庫由廖明德先生無償授權第三方輸入法軟體作者，在開發行列輸入法軟體時採用。DIME 只在行列輸入法使用行列詞庫。行列40 碼表取自 https://github.com/gontera/array40 ，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。

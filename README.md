@@ -289,13 +289,13 @@ DIME 安裝完成後會自動新增以下五種輸入法：DIME大易、DIME行�
 
 在「輸入設定」開啟「候選字包含表情符號」後，候選字清單會在所有字詞之後列出表情符號。
 
-- 用選字鍵、方向鍵或滑鼠選取表情符號，方法與選字相同。
+- 用選字鍵、方向鍵或滑鼠選取表情符號，方法與選字相同。大易二碼模式開啟「即時選字」時，請用數字鍵盤或滑鼠選取，因為選字鍵也用來輸入標點。
 - 用過的表情符號會排在前面。DIME 不會在密碼欄位和隱私瀏覽視窗中記錄。
-- 使用 Big5 字集、萬用字元或符號清單時，不會列出表情符號。
+- 「字集查詢範圍」是「繁體中文」或行列的 Big5 時，不會列出表情符號。使用萬用字元或符號清單時也不會。
 
 ### 聯想詞
 
-所有輸入法皆支援聯想詞功能，DIME 使用Windows 內建聯想詞表。使用手動選字或聯想預選時，在輸入設定勾選「提示聯想字詞」即可啟用，每輸入一個中文字後會自動顯示相關聯想詞，以 `Shift + 1~0` 選字(詞)，例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。使用者也可透過各輸入法設定的自建詞庫頁面`載入聯想詞表`按鈕載入自訂聯想詞表，聯想詞表格式請參考[聯想詞表格式](#聯想詞表格式)說明。
+所有輸入法皆支援聯想詞功能，DIME 使用Windows 內建聯想詞表。使用手動選字或聯想預選時，在輸入設定勾選「提示聯想字詞」即可啟用，每輸入一個中文字後會自動顯示相關聯想詞，以 `Shift + 1~0` 選字(詞)，例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。使用者也可載入自訂聯想詞表：在「自定碼表」頁面，按「聯想詞彙表」的「載入」按鈕。聯想詞表格式請參考[聯想詞表格式](#聯想詞表格式)說明。
 
 ## DIME 輸入法設定
 
@@ -692,7 +692,7 @@ c	3v
 
 ### 聯想詞表格式
 
-聯想詞表使用 .cin 碼表格式，可省略 `%keyname` 區段，直接使用 `%chardef` 定義輸入碼與字詞對應，請用 **UTF-8** 編碼儲存，在任何一個輸入法自建詞庫頁面用`載入聯想詞表`按鍵載入 (請見[自建詞庫與自訂碼表](#自定碼表))。輸入碼為剛輸入的中文字，對應的聯想詞。例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。詞表格式詳見下方範例：
+聯想詞表使用 .cin 碼表格式，可省略 `%keyname` 區段，直接使用 `%chardef` 定義輸入碼與字詞對應，請用 **UTF-8** 編碼儲存。在任何一個輸入法的「自定碼表」頁面，按「聯想詞彙表」的「載入」按鈕載入（請見[自定碼表](#自定碼表)）。輸入碼為剛輸入的中文字，對應的聯想詞。例如輸入「台」後，聯想詞視窗會顯示「灣」、「北」、「中」和「北市」供選擇。詞表格式詳見下方範例：
 
 **範例：**
 ```
@@ -733,7 +733,7 @@ DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的�
 
 智慧選字的詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)。
 
-DIME 另附 [LIME](https://github.com/lime-ime/limeime) 的鍵盤配置資料（GPL v3）及由上述詞庫產生的聯想詞，供兩個產品互相還原備份。
+DIME 另附 [LIME](https://github.com/lime-ime/limeime) 的鍵盤配置資料（GPL v3）及由上述詞庫產生的聯想詞，供兩個產品互相還原備份。設定程式另含由 LIME 的聯想詞和快倉碼表算出的分數與雜湊值（GPL v3），不含文字，用於還原 LIME 的備份。
 
 ### 程式碼簽章政策（Code signing policy）
 
@@ -842,7 +842,7 @@ Expand-Archive "$env:TEMP\DIME-Universal.zip" -DestinationPath "$env:TEMP\DIME" 
 Start-Process "$env:TEMP\DIME\DIME-Universal.exe" -ArgumentList "/install /quiet /norestart" -Verb RunAs -Wait
 ```
 
-> **Important:** Before installing, compare the SHA-256 hash output with the checksum published in the [release notes](https://github.com/jrywu/DIME/releases/latest). The installer is unsigned — hash verification ensures the file has not been tampered with.
+> **Important:** Before installing, compare the SHA-256 hash output with the checksum published in the [release notes](https://github.com/jrywu/DIME/releases/latest). Releases from v2.0 have a digital signature. Development builds and v1.3 have no signature, so only the hash shows that nobody changed the file.
 
 After installation: `$dime = "$env:ProgramFiles\DIME\DIMESettings.exe"`
 

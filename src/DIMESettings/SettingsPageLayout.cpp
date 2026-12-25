@@ -55,7 +55,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_AUTO_COMPOSE,          RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打字時同步組字",       nullptr,                                SM_MODE_ALL,       false, L'\xE8D3' },
     { CTRL_CLEAR_ON_BEEP,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"錯誤組字時清除字根",   nullptr,                                SM_MODE_ALL,       false, L'\xE894' },
     { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         nullptr,                                SM_MODE_ALL,       false, L'\xE82F' },
-    { CTRL_EMOJI_CANDIDATE,       RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"候選字包含表情符號",   L"在候選字後面列出相關的表情符號。字集是 Big5 時不顯示。", SM_MODE_ALL, false, L'\xE76E' },
+    { CTRL_EMOJI_CANDIDATE,       RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"候選字包含表情符號",   L"列出相關的表情符號。字集是「繁體中文」或 Big5 時不顯示。", SM_MODE_ALL, false, L'\xE76E' },
     { CTRL_SMART_BUFFER,          RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"智慧選字保留長度",       nullptr,                                SM_MODE_ALL,       false, L'\xE8C1' },
     { CTRL_CUSTOM_TABLE_PRIORITY, RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"自建詞優先",           nullptr,                                SM_MODE_ALL,       false, L'\xE82E' },
     // --- Switching ---
