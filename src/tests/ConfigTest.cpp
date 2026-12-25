@@ -2587,7 +2587,7 @@ namespace DIMEUnitTests
             Assert::IsTrue(CConfig::GetAutoCompose() == FALSE);
             Assert::AreEqual((UINT)4, CConfig::GetMaxCodes());
             Assert::IsTrue(CConfig::GetSpaceAsPageDown() == TRUE);
-            Assert::IsTrue(CConfig::GetBig5Filter() == FALSE);
+            Assert::AreEqual(int(CConfig::DEFAULT_PHONETIC_SCOPE), CConfig::GetCharsetScope());
             Assert::IsTrue(CConfig::getPhoneticKeyboardLayout() == PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT);
         }
 

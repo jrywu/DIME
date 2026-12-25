@@ -252,16 +252,14 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
         const int scope = CConfig::GetCharsetScope();
 		const UINT slot = (UINT)imeMode;
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phone.cin", pwszAppData);
-		if (scope == 0)
+		// 使用者的 Phone.cin 優先，並列出其中的全部候選字。字集查詢範圍只用於內建的碼表。
+		const auto modified = _wstat(pwszCINFileName, &appDataTimeStamp) == 0 ? appDataTimeStamp.st_mtime : -1;
+		if (modified != _phoneModified)
 		{
-			const auto modified = _wstat(pwszCINFileName, &appDataTimeStamp) == 0 ? appDataTimeStamp.st_mtime : -1;
-			if (modified != _phoneModified)
-			{
-				_phoneModified = modified;
-				_useImportedPhone = modified != -1 && !CPhoneticFile::IsLegacyTable(pwszCINFileName);
-			}
+			_phoneModified = modified;
+			_useImportedPhone = modified != -1 && !CPhoneticFile::IsLegacyTable(pwszCINFileName);
 		}
-		const bool imported = scope == 0 && _useImportedPhone;
+		const bool imported = _useImportedPhone;
 		const auto* supplied = _pTableDictionaryEngine[slot] ? _pTableDictionaryEngine[slot]->Supplied() : nullptr;
 		if (_pTableDictionaryFile[slot] && (imported ? supplied != nullptr : !supplied || supplied->charset != scope))
 		{

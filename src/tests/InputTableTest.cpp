@@ -363,16 +363,48 @@ namespace DIMEUnitTests
             Assert::AreNotEqual(L"丙:a ", input.words(L"a").c_str());
         }
 
-        TEST_METHOD(OwnPhoneticTableIsForTheStandardSetOnly)
+        TEST_METHOD(OwnPhoneticTableIsForEachCharacterSet)
         {
             Profile profile(true, true, true);
-            profile.write(L"Phone.cin", L"su3\t甲\r\n");
-            { Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, 0); same(L"甲:su3 ", input.words(L"su3")); }
-            { Input input(phonetic); Assert::IsTrue(input.words(L"su3").find(L'你') != Text::npos); }
-            Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, 0);
-            fs::remove(profile.folder / L"Phone.cin");
-            input.setup();
-            Assert::IsTrue(input.words(L"su3").find(L'你') != Text::npos);
+            for (int charset = 0; charset < 3; ++charset)
+            {
+                // The set does not hide a rare character of an own table.
+                profile.write(L"Phone.cin", L"su3\t甲\r\nsu3\t\xD840\xDC00\r\n");
+                Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, charset);
+                same(L"甲:su3 \xD840\xDC00:su3 ", input.words(L"su3"));
+                // Another set selects the same table.
+                CConfig::SetCharsetScope((charset + 1) % 3);
+                input.setup();
+                same(L"甲:su3 \xD840\xDC00:su3 ", input.words(L"su3"));
+                fs::remove(profile.folder / L"Phone.cin");
+                input.setup();
+                Assert::IsTrue(input.words(L"su3").find(L'你') != Text::npos);
+            }
+        }
+
+        // The message tells the user that the code is correct, but only when the setting hides all its characters.
+        TEST_METHOD(CodeWithOnlyHiddenCharacters)
+        {
+            Profile profile(true, true, true);
+            const auto check = [](Input& input, const wchar_t* code, bool hidden) {
+                Assert::AreEqual(size_t(0), input.words(code).size(), code);
+                Assert::AreEqual(hidden, input.engine.CharsetHidesCode(), code);
+            };
+            {
+                Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, 0);
+                check(input, L"1ji6", true);
+                Assert::IsTrue(!input.words(L"su3").empty());
+                Assert::IsFalse(input.engine.CharsetHidesCode());
+                check(input, L"1ji6", true);
+                input.engine.PurgeVirtualKey();
+                Assert::IsTrue(input.engine.CharsetHidesCode(), L"The message comes after the code is removed");
+                Assert::IsTrue(!!input.engine.AddVirtualKey(L's'));
+                Assert::IsFalse(input.engine.CharsetHidesCode(), L"The next key starts again");
+                check(input, L"1m3", false);
+            }
+            { Input input(phonetic); Assert::IsTrue(!input.words(L"1ji6").empty()); Assert::IsFalse(input.engine.CharsetHidesCode()); check(input, L"1m3", false); }
+            { Input input(array, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A); check(input, L"aaci", true); check(input, L"qzqz", false); }
+            { Input input(array); Assert::IsTrue(!input.words(L"aaci").empty()); Assert::IsFalse(input.engine.CharsetHidesCode()); }
         }
 
         // Before 2.0, DIME copied the supplied tables to the folder of the user.

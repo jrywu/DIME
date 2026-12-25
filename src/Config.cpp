@@ -602,7 +602,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 		_maxCodes = 4;
 		_spaceAsPageDown = 1;
 		_spaceAsFirstCandSelkey = 0;
-		_charsetScope = 0;
+		_charsetScope = DEFAULT_PHONETIC_SCOPE;
 	}
 	else if (imeMode == IME_MODE::IME_MODE_DAYI)
 	{

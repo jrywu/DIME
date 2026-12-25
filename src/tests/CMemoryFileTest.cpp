@@ -166,7 +166,10 @@ namespace DIMEUnitTests
                     CTableDictionaryEngine ini(0x0404, file.get(), DICTIONARY_TYPE::INI_DICTIONARY);
                     ini.ParseConfig(mode);
                     int expected = mode == IME_MODE::IME_MODE_PHONETIC
-                        ? (value == 3 ? 1 : value == 2 ? 2 : 0) : (value == 1 ? 1 : 0);
+                        ? (value == 1 ? 0 : value == 3 ? 1 : value == 2 ? 2 : CConfig::DEFAULT_PHONETIC_SCOPE) : (value == 1 ? 1 : 0);
+                    Assert::AreEqual(expected, CConfig::GetCharsetScope());
+                    // The stored value selects the same set again.
+                    CConfig::LoadCharsetScope(mode, CConfig::StoredCharsetScope(mode));
                     Assert::AreEqual(expected, CConfig::GetCharsetScope());
                 }
             }
