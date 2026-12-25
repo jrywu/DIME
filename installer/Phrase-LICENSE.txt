@@ -83,7 +83,7 @@ https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip
 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
 政府資料開放授權條款：https://data.gov.tw/license
 來源網站：https://www.cns11643.gov.tw 及 https://data.gov.tw/dataset/5961
-LIME 舊版倉頡碼表 cj_CJK.lime（115 筆字碼，多為符號）。其中 46 筆見於 OpenVanilla 的 cj.cin。這些檔案沒有授權文字，DIME 不知道適用的授權。
+LIME 舊版倉頡碼表 cj_CJK.lime（115 筆字碼，多為符號）。其中 55 筆見於 OpenVanilla 的 cj.cin。這些檔案沒有授權文字，DIME 不知道適用的授權。
 https://github.com/lime-ime/limeime/blob/cce963c6a/cj_CJK.lime
 常用字清單用於挑選字碼：數位發展部 2026 CNS11643中文標準交換碼全字庫，政府資料開放授權條款。
 https://data.gov.tw/dataset/5961

@@ -95,7 +95,7 @@ We read the license of each source in the source itself on 2026-12-25.
 
 So no pair comes from this package. But 100 of the 113 pairs that LIME proposed with this source are also in Unihan, which has a free license. The other 13 come from the old table of LIME: 難 `x`, 重 `z`, 鋳 `cqji`, 寗 `jhgb`, 甎 `jimvi`, 瓰 `micsh`, 瓱 `mihqu`, 瓧 `mij`, 瓸 `mima`, 甅 `mimwg`, 瓲 `mipu`, 氹 `nue`, 乪 `nuw`.
 
-**The old table of LIME.** The 115 pairs are the 13 pairs above and 102 other pairs. Most of them are symbols. All of them are in the file `cj_CJK.lime` of 2012. 46 of them are already in the file `cj.cin` of OpenVanilla, which LIME has had since 2010. No file has a license text. A single code of a character is a fact, and the owner decided to keep these codes.
+**The old table of LIME.** The 115 pairs are the 13 pairs above and 102 other pairs. Most of them are symbols. All of them are in the file `cj_CJK.lime` of 2012. 55 of them are already in the file `cj.cin` of OpenVanilla, which LIME has had since 2010. No file has a license text. A single code of a character is a fact, and the owner decided to keep these codes.
 
 ## The removed codes of CNS11643 edition 94.2
 
@@ -155,9 +155,17 @@ The new rows come last in each list, see rule 1. The place of each present candi
 
 Some added characters are radicals or simplified characters that a user can need, such as 门 `ils`, 车 `jq`, 长 `lhmo`, 氵 `xe`, and 艹 `xt`. A list for the complete code shows them directly. In the live list, they come after all present candidates. For example, the live list for `jq` still shows 𣋀 `jqahm` first. The live list is off by default in 倉頡.
 
-智慧選字 selects with the language model. With the two exceptions of rule 1, the sentences stay the same.
+智慧選字 selects with the language model. With the two exceptions of rule 1, the sentences stay the same for a user who has not learned an added character. The next section explains the other case.
 
 The reverse lookup shows more codes for some characters. The present codes come first. Symbols now also have codes there.
+
+### Known limit in DIME 2.0: a learned added character
+
+智慧選字 can prefer an added character that the user learned with another code or another input method. For example, the code `by` gives 丹. After the user selects 円 one time in another place, `by` gives 円 in 智慧選字. The candidate list does not change in this case.
+
+The reason is that 智慧選字 reads the learned uses of the character, and they do not say which code the user typed.
+
+For the version after 2.0, with lime-core 0.8.0: an added row must come before a present row only if the user selected it with this code. The rows `@#<table>/<code>` of lime-core 0.8.0 make this possible, because they keep the code of each selection.
 
 ### Upgrade
 
