@@ -702,18 +702,6 @@ std::shared_ptr<Smart::Model> CTableDictionaryEngine::InstalledCangjie()
     return _installed;
 }
 
-int CTableDictionaryEngine::CangjieGeneration() const
-{
-#ifdef DIME_RUST_STORE
-    const auto& main = _dayiMain ? *_dayiMain : *this;
-    if (!main._cangjie || !main._dayiModel || main._dayiModel != main._personal || !main._personal->beginRead()) return -1;
-    Smart::Model::Read scope{*main._personal};
-    return main._personal->generation();
-#else
-    return -1;
-#endif
-}
-
 void CTableDictionaryEngine::ShareDayiTable(CTableDictionaryEngine& main)
 {
     _dayiMain = &main;
@@ -954,7 +942,7 @@ void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRan
         std::wstring key;
         if (search == DayiSearch::Word) key.assign(text.Get() ? text.Get() : L"", text.Get() ? text.GetLength() : 0);
         else if (!DayiCode(text.Get(), text.GetLength(), key)) return;
-        // 智慧選字使用碼表原有的順序。使用者的選字次數只影響候選清單。
+        // 候選字依碼表原有的順序排列。詞庫保留 LIME 的選字次數，但 DIME 不用它排序。
         const auto kind = search == DayiSearch::Word ? CangjieSearch::Word :
             search == DayiSearch::Pattern ? (commonFirst ? CangjieSearch::Pattern : CangjieSearch::Codes) :
             CConfig::GetPreselectCandidate() == 2 ? CangjieSearch::Supplied : CangjieSearch::Exact;
@@ -964,7 +952,7 @@ void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRan
                 rows.push_back(KeepDayiRow(id, code.data, code.size, word.data, word.size));
             });
         };
-        // 選字後，DIME 在背景寫入次數，此時其他讀取必須等待。等待太久時，改讀安裝資料夾的碼表，才不會遺失字碼。
+        // 選字後，DIME 在背景寫入學習紀錄，此時其他讀取必須等待。等待太久時，改讀安裝資料夾的碼表，才不會遺失字碼。
         if (Smart::retryRead(*_dayiModel, [&] { return read(*_dayiModel); })) return;
         _dayiFailed = true;
         const auto installed = InstalledCangjie();

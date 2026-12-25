@@ -267,8 +267,7 @@ private:
     // functions for the composition object.
     HRESULT _HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added = false, bool refresh = false);
     HRESULT _CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext);
-    // picked 表示使用者從清單選字。繼續輸入而送出的字不算。
-    HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic = false, bool picked = true);
+    HRESULT _HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext, bool automatic = false);
 
 	//for probing the composition range to get correct caret position
 	
@@ -504,9 +503,6 @@ private:
     void _PreparePreselection(TfEditCookie ec, ITfContext* context, bool justCommitted);
     void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
     bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
-    // 倉頡碼表中，使用者從清單選出的字。沒有可以記錄的字時傳回空的字串。
-    std::wstring _PickedCangjieCode(TfEditCookie ec, ITfContext* context);
-    void _AddCangjiePicks(const Smart::Buffer& buffer, std::vector<std::pair<std::wstring, std::wstring>>& pairs);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
     static bool _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);

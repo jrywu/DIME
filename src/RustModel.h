@@ -26,9 +26,10 @@ class Model
     // 使用者重新加入在 LIME 移除的詞時，lime_model_add 會取消所有字碼的移除標記。
     bool reserved(const Text&, const Text&) { return false; }
 
-    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, LimeStore::TableVisit visit, void* context)
+    // supplied 是 1 時，只讀取隨附的碼表。
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, LimeStore::TableVisit visit, void* context, int supplied = 1)
     {
-        const LimeStore::TableSource source{view(table), LimeStore::TableOrder::Table, 1};
+        const LimeStore::TableSource source{view(table), LimeStore::TableOrder::Table, supplied};
         return static_cast<int>(lime_model_table_rows(store, &source, 1, search, view(text), visit, context));
     }
 
@@ -140,10 +141,18 @@ public:
 
     // lime.db 的倉頡碼表。字碼使用小寫。
     bool cjReady() { return lime_model_cj_ready(store) == 1; }
-    // 無法讀取時回傳 false，此時不得使用已列出的對應。
+    // 依碼表原有的順序列出對應，選字次數不影響順序。無法讀取時回傳 false，此時不得使用已列出的對應。
     template<class Visit>
     bool cjRows(LimeStore::CangjieSearch search, const Text& text, Visit visit)
     {
+        using LimeStore::CangjieSearch;
+        using LimeStore::TableSearch;
+        if (search != CangjieSearch::Supplied)
+        {
+            const auto kind = search == CangjieSearch::Codes ? TableSearch::Codes : search == CangjieSearch::Pattern ? TableSearch::Pattern :
+                search == CangjieSearch::Word ? TableSearch::Word : TableSearch::Exact;
+            return tableRows(L"cj", kind, text, [&](const LimeStore::TableRow& row) { visit(row.id, row.code, row.word); }, 0) == 1;
+        }
         struct State { Visit& visit; bool failed; } state{visit, false};
         auto call = [](void* context, int id, LimeStore::Text code, LimeStore::Text word) {
             auto& state = *static_cast<State*>(context);
@@ -157,7 +166,7 @@ public:
     int tableState(const Text& table) { return tableRows(table, LimeStore::TableSearch::Exact, {}, nullptr, nullptr); }
     // 依碼表原有的順序列出對應。回傳值不是 1 時，不得使用已列出的對應。
     template<class Visit>
-    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit)
+    int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit, int supplied = 1)
     {
         struct State { Visit& visit; bool failed; } state{visit, false};
         auto call = [](void* context, const LimeStore::TableRow* row) -> int {
@@ -166,7 +175,7 @@ public:
             catch (...) { state.failed = true; }
             return !state.failed;
         };
-        const int result = tableRows(table, search, text, call, &state);
+        const int result = tableRows(table, search, text, call, &state, supplied);
         return state.failed ? -1 : result;
     }
     // 碼表的說明欄位，例如字根名稱。
