@@ -3141,6 +3141,8 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
             int sidebarW = isNarrow ? 0 : ScaleForDpi(g_geo.sidebarWidth, dpi);
             MoveWindow(wd->hContentArea, sidebarW, 0, winW - sidebarW, winH, FALSE);
             RebuildContentArea(hWnd, wd);
+            // InvalidateRect leaves out the scroll bar. Without RDW_FRAME, its two ends stay black after a size change.
+            RedrawWindow(wd->hContentArea, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
             InvalidateRect(hWnd, nullptr, TRUE);
         }
         return 0;
