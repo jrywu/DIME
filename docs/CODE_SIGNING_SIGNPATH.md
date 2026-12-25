@@ -102,7 +102,7 @@ Do the steps in this order. If SignPath already made a part for you, for example
    - Slug: `DIME`
    - Repository URL: `https://github.com/jrywu/DIME`
    - In **Trusted build systems**, select **Link**, and then **GitHub.com**.
-   - Add three artifact configurations. For each one, select the custom XML and paste the complete text of the file:
+   - Add three artifact configurations. For each one, select **Custom** in the drop-down list. Delete the text in the field, and paste the complete text of the file. Do not upload the XML file: SignPath takes an uploaded file as an example of a file to sign, and shows an error about `xml-file`.
 
      | Name and slug | File |
      |---|---|
