@@ -49,10 +49,9 @@ namespace Emoji
 {
 namespace
 {
-// Other programs also count uses. Read them again if the last read is older than this time. After an error, open the data
-// again after the same time. An upgrade can replace the installed lime.db at the moment of the first attempt.
-constexpr ULONGLONG RefreshAfter = 60000;
-constexpr size_t RecentLimit = 200;
+// After an error, open the data again after this time. An upgrade can replace the installed lime.db at the moment of the
+// first attempt.
+constexpr ULONGLONG RetryAfter = 60000;
 constexpr size_t LongestWord = 100;
 
 struct Store
@@ -61,7 +60,7 @@ struct Store
     LimeEmoji* session = nullptr;
     bool running = false;
     bool failed = false;
-    ULONGLONG read = 0; // The time of the last read of the uses.
+    ULONGLONG tried = 0; // The time of the last attempt to open the data.
     std::vector<std::wstring> uses;
     ~Store() { lime_emoji_close(session); }
     static Store& get() { static Store store; return store; }
@@ -96,7 +95,7 @@ public:
         WCHAR face[LF_FACESIZE] = {};
         GetTextFaceW(_dc, ARRAYSIZE(face), face);
         // Without the font, Windows selects another one.
-        if (!_wcsicmp(face, FontName)) _width = Width(L"\xD83D\xDE00");
+        _ready = !_wcsicmp(face, FontName);
     }
     ~FontCheck()
     {
@@ -110,18 +109,8 @@ public:
 
     bool CanDraw(const std::wstring& emoji)
     {
-        if (!_width || emoji.empty()) return false;
-        // In one color, a flag of letters shows only its letters, and the frame of a keycap does not fit its digit.
-        if (emoji.find(L'\x20E3') != std::wstring::npos) return false;
-        for (size_t i = 0; i + 1 < emoji.size(); ++i)
-        {
-            const WCHAR low = emoji[i + 1];
-            if (emoji[i] == 0xD83C && low >= 0xDDE6 && low <= 0xDDFF) return false; // U+1F1E6 to U+1F1FF
-            if (emoji[i] == 0xDB40 && low >= 0xDC20 && low <= 0xDC7F) return false; // U+E0020 to U+E007F
-        }
-        // The parts of a sequence that the font cannot join are next to each other.
-        const int width = Width(emoji);
-        return width > 0 && width <= _width + _width / 4;
+        // Windows shows a flag as two letters. The application gets the complete emoji and can show the flag.
+        return _ready && !emoji.empty() && Width(emoji) > 0;
     }
 
 private:
@@ -167,7 +156,7 @@ private:
     HFONT _font = nullptr;
     HGDIOBJ _old = nullptr;
     SCRIPT_CACHE _cache = nullptr;
-    int _width = 0; // The width of one emoji.
+    bool _ready = false; // The emoji font is selected.
 };
 
 LimeEmoji* Open()
@@ -188,19 +177,15 @@ LimeEmoji* Open()
     return nullptr;
 }
 
-// An app container has only the installed database, which has no uses.
-void Synchronize(LimeEmoji* session, const std::vector<std::wstring>& uses)
+// The table emoji_user is for LIME, which sorts by it after the restore of a backup. The list of DIME always has the supplied
+// order, so DIME does not call lime_emoji_set_used.
+void Write(const std::vector<std::wstring>& uses)
 {
-    if (Smart::inAppContainer() || (uses.empty() && !Smart::databaseExists())) return;
+    if (uses.empty() || Smart::inAppContainer()) return;
     Smart::Model model;
     const long long now = _time64(nullptr);
     for (const auto& emoji : uses)
         for (DWORD wait = 50; !model.countEmoji(emoji, now) && wait <= 200; wait *= 2) Sleep(wait);
-    std::vector<std::pair<std::string, int64_t>> recent;
-    if (!model.recentEmoji(RecentLimit, [&](const std::wstring& emoji, long long used) { recent.emplace_back(Utf8(emoji), used); })) return;
-    std::vector<LimeEmojiUse> rows;
-    for (const auto& row : recent) rows.push_back({ { row.first.data(), row.first.size() }, row.second });
-    lime_emoji_set_used(session, rows.data(), rows.size());
 }
 
 void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
@@ -220,13 +205,13 @@ void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
         try
         {
             if (!session) session = Open();
-            if (session) Synchronize(session, uses);
+            if (session) Write(uses);
         }
         catch (...) {}
         std::lock_guard<std::mutex> lock(store.guard);
         store.session = session;
         store.failed = !session;
-        store.read = GetTickCount64();
+        store.tried = GetTickCount64();
         if (session && !store.uses.empty()) continue;
         store.running = false;
         return;
@@ -236,7 +221,7 @@ void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
 // The caller holds the lock of the store.
 void Start(Store& store)
 {
-    if (store.running || (store.failed && GetTickCount64() - store.read < RefreshAfter)) return;
+    if (store.running || (store.failed && GetTickCount64() - store.tried < RetryAfter)) return;
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Work), &module)) return;
     store.running = TrySubmitThreadpoolCallback(Work, module, nullptr) != FALSE;
@@ -248,7 +233,7 @@ void Prepare()
 {
     auto& store = Store::get();
     std::lock_guard<std::mutex> lock(store.guard);
-    if (!store.session || GetTickCount64() - store.read >= RefreshAfter) Start(store);
+    if (!store.session) Start(store);
 }
 
 std::vector<std::wstring> Find(const std::wstring& word)
@@ -312,7 +297,7 @@ void Reset()
     lime_emoji_close(store.session);
     store.session = nullptr;
     store.failed = false;
-    store.read = 0;
+    store.tried = 0;
     store.uses.clear();
 }
 #endif

@@ -141,7 +141,7 @@ void CDIME::_StartComposition(_In_ ITfContext *pContext, bool reloadConfig)
 	if (reloadConfig) _LoadConfig();// update config upon start composition
 #ifdef DIME_EMOJI
 	// The data is then ready before the user has typed the complete code.
-	if (CConfig::ShowsEmoji(Global::imeMode) && !_IsSecureMode()) Emoji::Prepare();
+	if (CConfig::ShowsEmoji() && !_IsSecureMode()) Emoji::Prepare();
 #endif
     CStartCompositionEditSession* pStartCompositionEditSession = new (std::nothrow) CStartCompositionEditSession(this, pContext);
 
