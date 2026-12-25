@@ -133,9 +133,9 @@ git rev-parse --is-shallow-repository
 git rev-list HEAD --count
 ```
 
-若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`。切換版本後請重新建置所有安裝程式所需的目標。
+若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`，檔案版本另有第四部分，以年份和當年第幾天表示建置日期，例如 2027-01-01 是 `27001`。`scripts\test_build_version.ps1` 會以不同年份的日期測試版本編號。切換版本後請重新建置所有安裝程式所需的目標。
 
-If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
+If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. The file version has a fourth part, the year and the day of the year of the build, for example `27001` for 2027-01-01. `scripts\test_build_version.ps1` tests the version with dates in different years. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
 
 Rust 核心位於 Git 子模組 `src\rust`，來源是 [lime-core](https://github.com/jrywu/lime-core)。上述指令會取得子模組。`git submodule status` 應列出 `src/rust` 及其提交編號。只建置 C++ 核心時不需要子模組。若以 Rust 核心建置但缺少子模組，MSBuild 會回報找不到 Rust 核心。
 
