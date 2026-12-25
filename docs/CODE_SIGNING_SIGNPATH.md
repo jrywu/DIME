@@ -212,6 +212,8 @@ Now the last part is the year and the day of the year, for example `27001` for 2
 - The downgrade check of the installer (`DIMEInstallerCA.cpp`) compares all four parts. `27001` is smaller than `61224`, but the third part of a later build is larger. So the check sees an upgrade.
 - Two builds of the same commit have the same third part. The later build has a higher last part, also after a new year.
 
+On 2026-12-25 we built the complete installer with the date 2027-01-01, and the MSI files and the bundle with a version of 2030. In a virtual machine, the bundle of 2027 upgraded 1.3.644, 2.0.940.61224, and 2.0.997.61225. Each upgrade left one DIME with the new version, and the downgrade check found no downgrade.
+
 ## Test
 
 We tested the chain on a PC with a temporary certificate in place of SignPath:
