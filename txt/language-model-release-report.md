@@ -16,6 +16,39 @@ The new model is ready for a release. It has no data from UD Chinese-GSD and no 
 
 Build it again with `python scripts/build_phrase_db.py`.
 
+## The model without the filter for names (2026-12-25)
+
+**This model is now in `installer/lime.db`. The sections below describe the model before it.**
+
+The builder no longer has the filter for names of persons (`like_name`). All other rules are the same.
+
+- Model: 19,271,680 bytes, SHA-256 `5737f4a05a05f8a2ca78b80d5bec364a3b05629adf69e18ee838037dd9526b6c`. Two builds gave the same bytes.
+- `installer/lime.db`: SHA-256 `a404b44eb1b8058a0efcc4899f5e103444a9c2f5090e2644a8fe4d850f7c912e`. Two builds gave the same bytes. `ngram_data` is 2.
+
+| Part | Before | Now | Change |
+|---|---:|---:|---|
+| `ngram` | 603,371 | 603,758 | 387 new words, 391 readings with a higher score. No row is gone, and no score is lower. |
+| `related` | 93,301 | 93,393 | 104 new rows, 12 rows gone, 10 rows with another value |
+| `cj` | 119,087 | 119,087 | 492 rows with another `basescore`. The order of the rows is the same. |
+| `TCFreq.cin` | 8,788 | 8,790 | 2 new characters |
+
+The code, the word, and the place of each row are the same in `cj`, `array`, `array40`, and `phonetic`.
+
+**Accuracy:** the eight texts have 131,073 characters in total. Each number is the change of the correct characters.
+
+| Text | Characters | 注音 | 大易 | 大易, two keys | 行列 |
+|---|---:|---:|---:|---:|---:|
+| gsd-dev | 16,513 | +2 | 0 | +1 | +1 |
+| gsd-test | 15,588 | 0 | 0 | 0 | 0 |
+| MozTW, held out | 19,796 | 0 | 0 | 0 | 0 |
+| News | 20,014 | +1 | 0 | +9 | 0 |
+| Tatoeba | 16,155 | 0 | 0 | 0 | 0 |
+| Stories | 20,009 | 0 | 0 | 0 | 0 |
+| News of four more agencies | 20,045 | 0 | 0 | +8 | +2 |
+| Tatoeba, new sentences | 2,953 | 0 | 0 | 0 | 0 |
+
+No group is worse. Only the change of +8 is outside the range of chance.
+
 ## The shipped model and its tests
 
 `installer/lime.db` is now the version without our own words (commit `70d21b9`). It has 19,255,296 bytes and the SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67`. The same commit has the notices.
