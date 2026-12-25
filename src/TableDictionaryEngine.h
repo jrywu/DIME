@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <memory>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Smart { class Model; }
@@ -135,6 +136,8 @@ public:
 	VOID SortListItemByWordFrequency(_Inout_ CDIMEArray<CCandidateListItem> *pItemList, UINT first = 0);
 	// 尋找 key 的資料列。CompareString 會將部分部首視為對應的漢字，因此再比對一次字元。沒有資料列或有多列時回傳 false。
 	bool FindCharacter(const CStringRange& key, CStringRange& value);
+	// 讀取字頻表的所有資料列。字完全相同才算同一個字。
+	std::unordered_map<std::wstring, int> ReadFrequencies();
 #ifdef DIME_RUST_STORE
 	// 能讀取詞庫的字頻。
 	static bool HasModelOrder();

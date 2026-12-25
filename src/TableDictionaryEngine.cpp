@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include "DIME.h"
 #include "TableDatabase.h"
@@ -166,15 +167,43 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 //
 //----------------------------------------------------------------------------
 
-static void SetWordFrequency(CCandidateListItem* item, CTableDictionaryEngine* frequencies)
+// 每次查詢只讀取一次字頻表。逐字搜尋檔案時，每個候選字都要掃描整個檔案。
+std::unordered_map<std::wstring, int> CTableDictionaryEngine::ReadFrequencies()
 {
-	if (!frequencies) return;
+	std::unordered_map<std::wstring, int> frequencies;
+	PrepareScan();
+	CStringRange all;
+	all.Set(L"*", 1);
+	CDictionarySearch search(_locale, _pDictionaryFile, &all, _keywordDelimiter);
+	if (_dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY) search.SetSearchSection(_searchSection);
+	CDictionaryResult* result = nullptr;
+	while (search.FindPhraseForWildcard(&result))
+	{
+		const std::unique_ptr<CDictionaryResult> row(result);
+		result = nullptr;
+		const std::wstring word(row->_FindKeyCode.Get(), row->_FindKeyCode.GetLength());
+		for (UINT i = 0; i < row->_FindPhraseList.Count(); ++i)
+		{
+			// 有多列的字沒有字頻，和 FindCharacter 的規則相同。
+			const auto added = frequencies.emplace(word, _wtoi(row->_FindPhraseList.GetAt(i)->Get()));
+			if (!added.second) added.first->second = 0;
+		}
+	}
+	return frequencies;
+}
+
+static void SetWordFrequency(CCandidateListItem* item, bool sorted, const std::unordered_map<std::wstring, int>& frequencies)
+{
+	if (!sorted) return;
 	// lime-core 使用相同的規則：詞語的分數是 1，沒有字頻的字是 0。
 	const CStringRange& word = item->_ItemString;
 	const DWORD_PTR length = word.GetLength();
-	CStringRange frequency;
 	if (length > 2 || (length == 2 && !IS_SURROGATE_PAIR(word.Get()[0], word.Get()[1]))) item->_WordFrequency = 1;
-	else item->_WordFrequency = length && frequencies->FindCharacter(word, frequency) ? _wtoi(frequency.Get()) : 0;
+	else
+	{
+		const auto found = length ? frequencies.find(std::wstring(word.Get(), length)) : frequencies.end();
+		item->_WordFrequency = found == frequencies.end() ? 0 : found->second;
+	}
 }
 
 bool CTableDictionaryEngine::FindCharacter(const CStringRange& key, CStringRange& value)
@@ -200,6 +229,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
     if (SearchesText() && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows, commonFirst))
     {
         // 和下方掃描檔案的規則相同，只有字元完全相同才算重複。
+        const auto frequencies = wordFreqTableDictionaryEngine ? wordFreqTableDictionaryEngine->ReadFrequencies() : std::unordered_map<std::wstring, int>();
         std::unordered_set<std::wstring> seen;
         auto add = [&](const CStringRange& word) {
             return seen.insert(word.GetLength() ? std::wstring(word.Get(), word.GetLength()) : std::wstring()).second;
@@ -212,11 +242,12 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
             if (!item) return;
             item->_ItemString = row.word;
             item->_FindKeyCode = row.code;
-            SetWordFrequency(item, wordFreqTableDictionaryEngine);
+            SetWordFrequency(item, wordFreqTableDictionaryEngine != nullptr, frequencies);
         }
         return;
     }
     if (auto* table = Fallback()) return table->CollectWordForWildcard(pKeyCode, pItemList, wordFreqTableDictionaryEngine);
+    const auto frequencies = wordFreqTableDictionaryEngine ? wordFreqTableDictionaryEngine->ReadFrequencies() : std::unordered_map<std::wstring, int>();
     PrepareScan();
     CDictionaryResult* pdret = nullptr;
     CDictionarySearch dshSearch(_locale, _pDictionaryFile, pKeyCode, _keywordDelimiter);
@@ -255,7 +286,7 @@ VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode,
 				{
 					pLI->_ItemString.Set(*pdret->_FindPhraseList.GetAt(iIndex));
 					pLI->_FindKeyCode.Set(pdret->_FindKeyCode.Get(), pdret->_FindKeyCode.GetLength());
-					SetWordFrequency(pLI, wordFreqTableDictionaryEngine);
+					SetWordFrequency(pLI, wordFreqTableDictionaryEngine != nullptr, frequencies);
 
 				}
 			}
