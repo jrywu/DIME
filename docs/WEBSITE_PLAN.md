@@ -57,4 +57,4 @@ The home page leaves out these details. Put each detail on the page in the table
 
 - Replace the README links in the section 「使用手冊」 and the link 「授權」 with links to the new pages.
 - Check that the latest release is DIME 2.0. The download links always give the latest release.
-- Add the screenshots that the owner approves.
+- Replace the placeholder 「畫面稍後補上」 in the first view with the real picture, or delete the element `shot`.

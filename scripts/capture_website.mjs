@@ -1,6 +1,9 @@
 ﻿// Purpose: take full-page pictures of the DIME website without a window on the desktop.
-// Use:     node scripts/capture_website.mjs [page.html] [output folder]
+// Use:     node scripts/capture_website.mjs [page.html] [output folder] [selector] [suffix]
 //          The defaults are docs/website/index.html and txt/website-preview.
+//          The script removes the elements of the selector before it takes the pictures.
+//          Example, the first view without a picture:
+//          node scripts/capture_website.mjs docs/website/index.html txt/website-preview .shot -no-picture
 // Needs:   Node 22 or later, and the headless Chromium of Playwright
 //          (set HEADLESS_SHELL to use another chrome-headless-shell.exe).
 // The script also reports horizontal overflow, page errors, and each request that is not a local file.
@@ -12,6 +15,8 @@ import { pathToFileURL } from "node:url";
 
 const page = resolve(process.argv[2] ?? "docs/website/index.html");
 const outDir = resolve(process.argv[3] ?? "txt/website-preview");
+const removed = process.argv[4] ?? "";
+const suffix = process.argv[5] ?? "";
 const sizes = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const themes = ["light", "dark"];
 
@@ -96,6 +101,11 @@ try {
       await call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
       await call("Page.navigate", { url: pathToFileURL(page).href });
       await load;
+      if (removed) {
+        await call("Runtime.evaluate", {
+          expression: `document.querySelectorAll(${JSON.stringify(removed)}).forEach((item) => item.remove())`,
+        });
+      }
       const { result } = await call("Runtime.evaluate", {
         awaitPromise: true, returnByValue: true,
         expression: `document.fonts.ready.then(() => ({
@@ -110,7 +120,7 @@ try {
       const { data } = await call("Page.captureScreenshot", {
         captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height, scale: 1 },
       });
-      const file = join(outDir, `${basename(page, ".html")}-${size.width}-${theme}.png`);
+      const file = join(outDir, `${basename(page, ".html")}${suffix}-${size.width}-${theme}.png`);
       writeFileSync(file, Buffer.from(data, "base64"));
       console.log(`${file} (${size.width} x ${height})`);
       problems.forEach((problem) => console.log("  " + problem));
