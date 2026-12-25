@@ -207,7 +207,7 @@ A SHA-256 value shows that DIME and LIME have the same rows in the same order. T
 
 | Table | Rows | Code and word | Code, word, and `basescore` |
 |---|---:|---|---|
-| `cj` | 119,087 | `f6bfcd89c945768c141e5432523d04556bc8fbc11e9b5746902bd019492827f3` | `62c639b052d03acf4bb318ab5eb2abd4c3448120d3019038a44510616c408d66` |
+| `cj` | 119,087 | `f6bfcd89c945768c141e5432523d04556bc8fbc11e9b5746902bd019492827f3` | `f7a5b3c01bbbc4dad29dbca6d269a89112ac2fe65d1825b4ded14d077b5a7d52` |
 | `array` | 32,851 | `2f8b3c1e0509c29e4b65fd2316dc35134685f8acde25b63ee39da2147cb16571` | `6221f5d39d9ac6b360b7ea4423042b1fa3d21eb7d689ab234a2ce014fbd0709c` |
 | `phonetic` | 97,925 | `c8bfdd1fa22f7b4452f2a0d83cb0c09a686237b333992308691a04d2939f705d` | `fdc0095498bdcecf03dbb263681918577506ca9950224d21bed699fbfba45d2c` |
 
