@@ -198,7 +198,7 @@ public:
         if (!added) { words.clear(); return true; }
         auto usual = [](void* context, int, LimeStore::Text, LimeStore::Text word) {
             auto& rest = *static_cast<std::vector<Text>*>(context);
-            rest.erase(std::remove(rest.begin(), rest.end(), std::wstring_view(word.data, word.size)), rest.end());
+            rest.erase(std::remove(rest.begin(), rest.end(), Text(word.data, word.size)), rest.end());
         };
         return lime_model_cj_rows(store, LimeStore::CangjieSearch::Supplied, view(code), usual, &words) != 0;
     }

@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "File.h"
 #include "PhoneticPunctuation.h"
+#include "NextWords.h"
 #ifdef DIME_RUST_SESSION
 #include "DayiTwoCode.h"
 #endif
