@@ -7,7 +7,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 ## Setting
 
 - The switch is 「候選字包含表情符號」 in the group 「輸入設定」 of each input method. The key in the config file is `EmojiCandidate`. The default is 0.
-- `CConfig::ShowsEmoji(mode)` gives the result for the present input method. It is false for a Big5 character set and in the C++ build.
+- `CConfig::ShowsEmoji()` gives the result for the present input method. It is false in the C++ build. The character set has no effect.
 - The settings page hides the switch in the C++ build.
 
 ## Which emoji

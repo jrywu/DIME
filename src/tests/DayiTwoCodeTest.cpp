@@ -2840,7 +2840,7 @@ namespace DIMEIntegratedTests
             CConfig::SetBig5Filter(TRUE);
             const auto filtered = places(L"k ");
             CConfig::SetBig5Filter(saved);
-            Assert::AreEqual(size_t(0), filtered, L"Big5 has no emoji");
+            Assert::AreEqual(Emoji::Limit, filtered, L"The character set does not switch off the emoji");
         }
 
         TEST_METHOD(EmojiReplacesTheSmartWord)
