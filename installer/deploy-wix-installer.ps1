@@ -9,6 +9,15 @@
 # 5. Updates README.md with the checksums
 #
 # Builds the Rust Release targets before packaging.
+#
+# A release signs its files between the steps. For this, -Stage runs one part of the work:
+#   Binaries  Build the DLL and EXE files and copy them to this folder.
+#   Msi       Build both MSI files from the files in this folder.
+#   Bundle    Build DIME-Universal.exe, and detach its Burn engine as DIME-Universal-engine.exe.
+#   Attach    Put the engine back into DIME-Universal.exe.
+#   Package   Make the ZIP file and the checksums.
+# Without -Stage, the script does all the work and signs nothing.
+# See docs/CODE_SIGNING_SIGNPATH.md.
 # ==============================================================================
 [CmdletBinding()]
 param(
@@ -25,7 +34,11 @@ param(
     [switch] $SkipChecksumUpdate,
 
     # Enable the diagnostic log in DIME.dll.
-    [switch] $DiagnosticLogging
+    [switch] $DiagnosticLogging,
+
+    # Run only one part of the work. The parts must run in this order.
+    [ValidateSet('All', 'Binaries', 'Msi', 'Bundle', 'Attach', 'Package')]
+    [string] $Stage = 'All'
 )
 
 $ErrorActionPreference = "Stop"
@@ -117,6 +130,7 @@ $srcDir = if ($OutputDir -ne '') {
     $PSScriptRoot
 }
 
+if ($Stage -in 'All', 'Binaries') {
 $solution = Join-Path $sourceDir 'DIME.sln'
 $properties = @('/p:DimeRustSession=true')
 if ($DiagnosticLogging) {
@@ -187,6 +201,7 @@ if ($missingArtifacts.Count -gt 0) {
     if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
     exit 1
 }
+} # end of the build and the copies
 
 # ==============================================================================
 # Step 3: Build WiX installer (MSIs + Burn Bundle)
@@ -267,6 +282,7 @@ Write-Host "  PackageCode (x86): $packageCodeGuidX86" -ForegroundColor Gray
 # ==============================================================================
 # Step 2b: Build NSIS-confirm custom action DLL (DIMEInstallerCA)
 # ==============================================================================
+if ($Stage -in 'All', 'Binaries') {
 Write-Host ""
 Write-Host "Building DIMEInstallerCA custom action DLL..." -ForegroundColor Yellow
 
@@ -304,6 +320,7 @@ foreach ($file in 'amd64\DIME.dll', 'arm64\DIME.dll', 'x86\DIME.dll', 'DIMESetti
         }
     }
 }
+} # end of Step 2b
 
 $wixDir = "$PSScriptRoot\wix"
 
@@ -311,6 +328,7 @@ $wixDir = "$PSScriptRoot\wix"
 # msiserver is demand-start and can stop between calls; ensure it is running.
 Start-Service msiserver -ErrorAction SilentlyContinue
 
+if ($Stage -in 'All', 'Msi') {
 # Build x64 MSI (covers AMD64 + ARM64 Windows)
 Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
@@ -356,7 +374,12 @@ if ($LASTEXITCODE -ne 0) {
 Set-MsiPackageCode "$srcDir\DIME-32bit.msi" $packageCodeGuidX86
 Write-Host "  DIME-32bit.msi PackageCode patched: $packageCodeGuidX86" -ForegroundColor Gray
 Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
+} # end of the MSI files
 
+# SignPath cannot open a Burn bundle, so the engine needs its own signature.
+$engineFile = "$srcDir\DIME-Universal-engine.exe"
+
+if ($Stage -in 'All', 'Bundle') {
 # Build Burn Bundle (DIME-Universal.exe)
 Write-Host "  Building DIME-Universal.exe (Burn Bundle)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\Bundle.wxs" `
@@ -372,6 +395,22 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 Write-Host "  DIME-Universal.exe built successfully!" -ForegroundColor Green
+} # end of the bundle
+
+if ($Stage -eq 'Bundle') {
+    & $wix.Source burn detach "$srcDir\DIME-Universal.exe" -engine $engineFile
+    if ($LASTEXITCODE -ne 0) { throw 'Could not detach the Burn engine.' }
+}
+if ($Stage -eq 'Attach') {
+    $attached = "$srcDir\DIME-Universal-attached.exe"
+    & $wix.Source burn reattach "$srcDir\DIME-Universal.exe" -engine $engineFile -o $attached
+    if ($LASTEXITCODE -ne 0) { throw 'Could not attach the Burn engine.' }
+    Move-Item -LiteralPath $attached -Destination "$srcDir\DIME-Universal.exe" -Force
+}
+if ($Stage -notin 'All', 'Package') {
+    Write-Host "Stage $Stage is complete." -ForegroundColor Green
+    exit 0
+}
 
 Write-Host ""
 Write-Host "===============================================================================" -ForegroundColor Cyan

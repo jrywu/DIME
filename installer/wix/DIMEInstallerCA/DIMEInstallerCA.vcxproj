@@ -126,7 +126,15 @@
   <ItemGroup>
     <ClCompile Include="DIMEInstallerCA.cpp" />
     <None Include="DIMEInstallerCA.def" />
+    <ResourceCompile Include="DIMEInstallerCA.rc" />
   </ItemGroup>
+
+  <!-- The resource compiler does not define _WIN64 itself. -->
+  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
+    <ResourceCompile>
+      <PreprocessorDefinitions>_WIN64;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
 
   <!-- Release files contain only the name of the PDB file. The full path shows the folders of the developer. -->
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">

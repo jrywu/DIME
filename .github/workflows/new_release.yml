@@ -1,26 +1,307 @@
 name: New Release
 
+# Only a person with write access can start this workflow. No pull request starts it.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'release: make a release. test-signing: sign with the test certificate and make no release.'
+        type: choice
+        options:
+          - release
+          - test-signing
+        default: release
+
+concurrency:
+  group: new-release
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # Stop early if the settings for the signature are not complete.
+  plan:
+    name: Check the settings
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      signing: ${{ steps.plan.outputs.signing }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Decide if this run signs the files
+        id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ inputs.mode == 'release' && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+
+          if [ -z "$ORGANIZATION" ]; then
+            [ "$MODE" = release ] || stop 'A test needs the variable SIGNPATH_ORGANIZATION_ID. See docs/CODE_SIGNING_SIGNPATH.md.'
+            echo 'SIGNPATH_ORGANIZATION_ID is not set. The release gets the unsigned files of the repository.'
+            echo 'signing=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          [ "$GITHUB_REPOSITORY" = jrywu/DIME ] || stop 'Only jrywu/DIME can sign files.'
+          [ -n "$PROJECT" ] || stop 'The variable SIGNPATH_PROJECT_SLUG is not set.'
+          [ -n "$POLICY" ] || stop "The variable for the signing policy of the mode '$MODE' is not set."
+          [ "$HAS_TOKEN" = true ] || stop 'The secret SIGNPATH_API_TOKEN is not set.'
+          if [ "$MODE" = release ]; then
+            [ "$GITHUB_REF" = refs/heads/master ] || stop 'A signed release must run on the branch master.'
+            # The release text must agree with the signed files.
+            if grep -q '安裝程式沒有數位簽章' docs/DRAFT_RELEASE.md; then
+              stop 'docs/DRAFT_RELEASE.md says that the installer has no signature. Correct the text first.'
+            fi
+          fi
+          echo 'signing=true' >> "$GITHUB_OUTPUT"
+
+  # SignPath accepts only files that this workflow built on a GitHub-hosted runner.
+  # Each signing request of a release waits for the approval of the owner. The limit is one hour for each.
+  sign:
+    name: Build and sign
+    needs: plan
+    if: needs.plan.outputs.signing == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 355
+    permissions:
+      actions: read
+      contents: read
+    env:
+      RUST_VERSION: 1.100.1
+      SIGNING_MODE: ${{ inputs.mode }}
+      SIGNING_POLICY: ${{ inputs.mode == 'release' && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
+    outputs:
+      version: ${{ steps.version.outputs.short }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The version number is the number of commits.
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
+
+      - name: Install the build tools
+        uses: ./.github/actions/installer-tools
+
+      - name: Build the program files
+        shell: pwsh
+        run: ./installer/deploy-wix-installer.ps1 -NonInteractive -Stage Binaries
+
+      - name: Read the version of this build
+        id: version
+        shell: pwsh
+        run: |
+          $header = Get-Content -Raw src/BuildInfo.h
+          foreach ($entry in @{ version = 'BUILD_VERSION_STR'; short = 'BUILD_VERSION_STR_SHORT' }.GetEnumerator()) {
+            $value = [regex]::Match($header, "#define $($entry.Value)\s+`"([^`"]+)`"").Groups[1].Value
+            if (-not $value) { throw "src/BuildInfo.h has no $($entry.Value)." }
+            "$($entry.Key)=$value" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Check the program files
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files amd64/DIME.dll,arm64/DIME.dll,x86/DIME.dll,DIMESettings.exe,DIMEInstallerCA_x64.dll,DIMEInstallerCA_x86.dll
+
+      - name: Upload the unsigned files (program files)
+        id: upload-binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-binaries
+          if-no-files-found: error
+          path: |
+            installer/amd64/DIME.dll
+            installer/arm64/DIME.dll
+            installer/x86/DIME.dll
+            installer/DIMESettings.exe
+            installer/DIMEInstallerCA_x64.dll
+            installer/DIMEInstallerCA_x86.dll
+
+      - name: Sign the program files (request 1 of 4)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BINARIES_CONFIG_SLUG || 'binaries' }}
+          github-artifact-id: ${{ steps.upload-binaries.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Check the signed program files
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files amd64/DIME.dll,arm64/DIME.dll,x86/DIME.dll,DIMESettings.exe,DIMEInstallerCA_x64.dll,DIMEInstallerCA_x86.dll -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+
+      - name: Build the MSI files
+        shell: pwsh
+        run: ./installer/deploy-wix-installer.ps1 -NonInteractive -Stage Msi
+
+      - name: Check the MSI files
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-64bit.msi,DIME-32bit.msi
+
+      - name: Upload the unsigned files (MSI files)
+        id: upload-msi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-msi
+          if-no-files-found: error
+          path: |
+            installer/DIME-64bit.msi
+            installer/DIME-32bit.msi
+
+      - name: Sign the MSI files (request 2 of 4)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_MSI_CONFIG_SLUG || 'msi' }}
+          github-artifact-id: ${{ steps.upload-msi.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer
+
+      - name: Check the signed MSI files
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-64bit.msi,DIME-32bit.msi -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+
+      - name: Build the bundle and detach its engine
+        shell: pwsh
+        run: ./installer/deploy-wix-installer.ps1 -NonInteractive -Stage Bundle
+
+      - name: Check the bundle and its engine
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe,DIME-Universal-engine.exe
+
+      - name: Upload the unsigned files (Burn engine)
+        id: upload-engine
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-engine
+          if-no-files-found: error
+          path: |
+            installer/DIME-Universal-engine.exe
+
+      - name: Sign the Burn engine (request 3 of 4)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BUNDLE_CONFIG_SLUG || 'bundle' }}
+          github-artifact-id: ${{ steps.upload-engine.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Check the signed engine
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal-engine.exe -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+
+      - name: Attach the signed engine to the bundle
+        shell: pwsh
+        run: ./installer/deploy-wix-installer.ps1 -NonInteractive -Stage Attach
+
+      - name: Upload the unsigned files (bundle)
+        id: upload-bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-bundle
+          if-no-files-found: error
+          path: |
+            installer/DIME-Universal.exe
+
+      - name: Sign the bundle (request 4 of 4)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ env.SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BUNDLE_CONFIG_SLUG || 'bundle' }}
+          github-artifact-id: ${{ steps.upload-bundle.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: installer
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Check the signed bundle
+        shell: pwsh
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+
+      - name: Make the ZIP file
+        shell: pwsh
+        run: ./installer/deploy-wix-installer.ps1 -NonInteractive -Stage Package
+
+      - name: Upload the signed files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.mode == 'release' && 'signed-release' || 'signed-test' }}
+          if-no-files-found: error
+          path: |
+            installer/DIME-Universal.exe
+            installer/DIME-Universal.zip
+            installer/DIME-64bit.msi
+            installer/DIME-32bit.msi
+
   release:
     name: Create Release
+    needs: [plan, sign]
+    # Without the settings for SignPath, the job "sign" does not run and the files stay unsigned.
+    if: >-
+      !cancelled() && inputs.mode == 'release' && needs.plan.result == 'success' &&
+      (needs.plan.outputs.signing == 'false' || needs.sign.result == 'success')
+    env:
+      SIGNING: ${{ needs.plan.outputs.signing }}
+      RELEASE_FOLDER: ${{ needs.plan.outputs.signing == 'true' && 'signed' || 'installer' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
 
+      # The folder "installer" has the unsigned files of the repository. The signed files get their own folder.
+      - name: Get the signed files
+        if: env.SIGNING == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: signed
+
       - name: Read version from BuildInfo.h
         id: version
         run: |
-          ver=$(grep 'BUILD_VERSION_STR_SHORT' src/BuildInfo.h | sed 's/.*"\(.*\)".*/\1/')
+          ver="${{ needs.sign.outputs.version }}"
+          [ -n "$ver" ] || ver=$(grep 'BUILD_VERSION_STR_SHORT' src/BuildInfo.h | sed 's/.*"\(.*\)".*/\1/')
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Calculate the checksums of the signed files
+        if: env.SIGNING == 'true'
+        run: |
+          {
+            echo '    | 檔案 | SHA-256 CHECKSUM |'
+            echo '    |------|----------------|'
+            for file in DIME-Universal.exe DIME-Universal.zip DIME-64bit.msi DIME-32bit.msi; do
+              hash=$(sha256sum "$RELEASE_FOLDER/$file" | cut -d' ' -f1)
+              echo "    | $file | \`${hash^^}\` |"
+            done
+          } > "$RUNNER_TEMP/checksums.txt"
+          cat "$RUNNER_TEMP/checksums.txt"
 
       - name: Read release notes from DRAFT_RELEASE.md
         id: notes
@@ -28,6 +309,13 @@ jobs:
           {
             echo 'body<<RELEASE_EOF'
             cat docs/DRAFT_RELEASE.md
+            if [ "$SIGNING" = true ]; then
+              printf '\n\n## SHA-256 CHECKSUM\n\n'
+              sed 's/^ *//' "$RUNNER_TEMP/checksums.txt"
+              printf '\n'
+              # The policy starts with a title of level 1. The release page needs level 2.
+              sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' -e 's/^#/##/' docs/CODE_SIGNING_POLICY.md
+            fi
             echo 'RELEASE_EOF'
           } >> "$GITHUB_OUTPUT"
 
@@ -41,6 +329,9 @@ jobs:
           # Filter out: markers, <details>/<summary> tags, 最新開發版本 header, blank lines
           checksum_table=$(sed -n '/^[[:space:]]*<!-- CHECKSUM_START -->$/,/^[[:space:]]*<!-- CHECKSUM_END -->$/p' README.md \
             | grep -v '^[[:space:]]*<!-- CHECKSUM_\(START\|END\) -->$\|最新開發版本\|<details\|</details\|<summary\|</summary\|^[[:space:]]*$')
+          if [ "$SIGNING" = true ]; then
+            checksum_table=$(cat "$RUNNER_TEMP/checksums.txt")
+          fi
 
           # Replace RELEASE_CHECKSUM_START/END block with the latest checksum table
           sed -i '/<!-- RELEASE_CHECKSUM_START -->/,/<!-- RELEASE_CHECKSUM_END -->/{
@@ -61,15 +352,19 @@ jobs:
           git config --local user.name "github-actions[bot]"
           git add README.md
           git diff --staged --quiet || git commit -m "Update release checksums for v${{ steps.version.outputs.version }} [bot]"
+          # The approval of the signatures can take hours. Another commit can be on the branch now.
+          git pull --rebase
           git push
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
+          # The tag of a signed release must be on the commit that SignPath verified.
+          target_commitish: ${{ env.SIGNING == 'true' && github.sha || '' }}
           name: DIME ${{ steps.version.outputs.tag }}
           body: ${{ steps.notes.outputs.body }}
           files: |
-            installer/DIME-64bit.msi
-            installer/DIME-32bit.msi
-            installer/DIME-Universal.zip
+            ${{ env.RELEASE_FOLDER }}/DIME-64bit.msi
+            ${{ env.RELEASE_FOLDER }}/DIME-32bit.msi
+            ${{ env.RELEASE_FOLDER }}/DIME-Universal.zip

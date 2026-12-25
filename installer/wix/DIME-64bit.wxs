@@ -34,7 +34,8 @@
            Scope="perMachine"
            InstallerVersion="500">
 
-    <SummaryInformation Description="DIME 輸入法安裝程式 (x64/ARM64)" Manufacturer="Jeremy Wu" />
+    <!-- SignPath compares this text, the subject of the file, with the product name. -->
+    <SummaryInformation Description="DIME" Manufacturer="Jeremy Wu" />
 
     <!-- Require Windows 10. Windows Installer reports VersionNT 603 on Windows 8.1 and later.
          CurrentMajorVersionNumber exists only on Windows 10 and later.
