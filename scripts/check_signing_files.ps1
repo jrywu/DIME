@@ -33,7 +33,7 @@ function Get-MsiMetadata([string]$Path) {
     $view = $database.OpenView("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = 'ProductVersion'")
     $summary = $database.SummaryInformation(0)
     try {
-        $view.Execute()
+        [void]$view.Execute()
         [ordered]@{
             Subject = $summary.Property(3)
             Author  = $summary.Property(4)
@@ -41,7 +41,7 @@ function Get-MsiMetadata([string]$Path) {
         }
     } finally {
         # An open MSI file stops the next step.
-        $view.Close()
+        [void]$view.Close()
         foreach ($object in $view, $summary, $database, $installer) {
             [void][Runtime.InteropServices.Marshal]::ReleaseComObject($object)
         }
