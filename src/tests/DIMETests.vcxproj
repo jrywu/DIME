@@ -374,6 +374,7 @@
     <ClCompile Include="CLIParserTest.cpp" />
     <ClCompile Include="CLIIntegrationTest.cpp" />
     <ClCompile Include="DpiScalingTest.cpp" />
+    <ClCompile Include="WindowPositionTest.cpp" />
     <ClCompile Include="SettingsControllerTest.cpp" />
     <ClCompile Include="RichEditViewportTest.cpp" />
     <ClCompile Include="SettingsWindowTest.cpp" />

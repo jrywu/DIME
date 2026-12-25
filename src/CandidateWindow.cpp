@@ -234,6 +234,17 @@ void CCandidateWindow::_ResizeWindow()
 	int totalW = _cxTitle + VScrollWidth + CANDWND_BORDER_WIDTH*2;
 	int totalH = topPadding + _cyRow * candidateListPageCnt + bottomPadding + CANDWND_BORDER_WIDTH*2;
 	debugPrint(L"CCandidateWindow::_ResizeWindow() _cxTitle=%d pageCnt=%d w=%d h=%d pos=(%d,%d)", _cxTitle, candidateListPageCnt, totalW, totalH, _x, _y);
+	// The list gets its final width when it draws a long phrase. Fit the new size to the text again.
+	if (_anchored)
+	{
+		RECT bounds = { 0, 0, totalW, totalH };
+		POINT pos = {};
+		if (SUCCEEDED(_GetWindowExtent(&_anchor, &bounds, &pos)))
+		{
+			_x = pos.x;
+			_y = pos.y;
+		}
+	}
 	CBaseWindow::_Resize(_x, _y, totalW, totalH);
 
     RECT rcCandRect = {0, 0, 0, 0};

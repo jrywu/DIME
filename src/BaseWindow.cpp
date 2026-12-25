@@ -474,14 +474,7 @@ HRESULT CBaseWindow::_GetWindowExtent(_In_ const RECT *prcTextExtent, _In_opt_ R
 
 	if (prcTextExtent == nullptr || prcCandidateExtent == nullptr)
 		return E_INVALIDARG;
-	RECT rcWorkArea = { 0, 0, 0, 0 };
-
-	// Get work area
-	if ((prcTextExtent->right - prcTextExtent->left) > (prcCandidateExtent->right - prcCandidateExtent->left))
-		// the return text extent area is a large area instead as careet or composition range, like firefox 32bit.
-		GetWorkAreaFromPoint(*(LPPOINT)&prcTextExtent->left, &rcWorkArea);
-	else
-		GetWorkAreaFromPoint(*(LPPOINT)&prcTextExtent->right, &rcWorkArea);
+	const RECT rcWorkArea = GetTextWorkArea(*prcTextExtent, prcCandidateExtent->right - prcCandidateExtent->left);
 	// Calc candidate window extent
 	CalcFitPointAroundTextExtent(prcTextExtent, &rcWorkArea, prcCandidateExtent, pptCandidate);
 	
@@ -496,164 +489,109 @@ HRESULT CBaseWindow::_GetWindowExtent(_In_ const RECT *prcTextExtent, _In_opt_ R
 //
 //----------------------------------------------------------------------------
 
+// The complete window stays in the work area and does not cover the text line. The window goes below the text, or above it
+// if there is no room below. If there is no room at the right of the text, the window moves left only as much as necessary.
+// A window that is wider than the work area starts at the left edge, so that the first candidate stays visible.
 void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _In_ const RECT *prcWorkArea, _In_ const RECT *prcWindow, _Out_ POINT *ppt)
 {
-	debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, prcWorkArea top = %d, bottom = %d, right = %d, left = %d",
-		prcWorkArea->top, prcWorkArea->bottom, prcWorkArea->right, prcWorkArea->left);
-	
-	if(prcTextExtent == nullptr || prcWindow == nullptr || ppt == nullptr) return;
-    RECT rcTargetWindow[2];
-    DWORD dwFlags[2];
+	if (prcTextExtent == nullptr || prcWorkArea == nullptr || prcWindow == nullptr || ppt == nullptr) return;
 
-    // set rcTargetWindow[0] which rectangle attached on bottom side of text extent
-    rcTargetWindow[0] = *prcWindow;
-	int baseX = prcTextExtent->right;
-	if ((prcTextExtent->right - prcTextExtent->left) > (prcWindow->right - prcWindow->left))
-	// the return text extent area is a large area instead as careet or composition range, like firefox 32bit.
-		baseX = prcTextExtent->left;
-	
-	OffsetRect(&rcTargetWindow[0], baseX, prcTextExtent->bottom + SHADOW_SPREAD / 2);
+	const RECT& text = *prcTextExtent;
+	const RECT& work = *prcWorkArea;
+	const LONG width = prcWindow->right - prcWindow->left;
+	const LONG height = prcWindow->bottom - prcWindow->top;
+	const LONG below = text.bottom + SHADOW_SPREAD / 2;
+	const LONG above = text.top - SHADOW_SPREAD / 2 - height;
 
-	debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, attach top side: top = %d, bottom = %d, right = %d, left = %d",
-		rcTargetWindow[0].top, rcTargetWindow[0].bottom, rcTargetWindow[0].right, rcTargetWindow[0].left);
-	
+	// A text extent wider than the window is a large area instead of the caret or the composition range, like firefox 32bit.
+	LONG x = (text.right - text.left > width) ? text.left : text.right;
+	LONG y = below;
+	if (below < work.top || below + height > work.bottom)
+	{
+		if (above >= work.top && above + height <= work.bottom)
+			y = above;
+		else if (text.right + width <= work.right)
+			x = text.right; // No room below or above. The window goes beside the text.
+		else if (text.left - width >= work.left)
+			x = text.left - width;
+	}
 
-    // set rcTargetWindow[1] which rectangle attached on top side of text extent
-    rcTargetWindow[1] = *prcWindow;
-	OffsetRect(&rcTargetWindow[1], baseX, prcTextExtent->top - (prcWindow->bottom - prcWindow->top) - SHADOW_SPREAD / 2);
-
-	debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, attach bottom side: top = %d, bottom = %d, right = %d, left = %d",
-		rcTargetWindow[1].top, rcTargetWindow[1].bottom, rcTargetWindow[1].right, rcTargetWindow[1].left);
-	
-
-    //
-    // check target rectangle fit in workarea
-    //
-    for (DWORD i = 0; i < ARRAYSIZE(rcTargetWindow); i++)
-    {
-        dwFlags[i] = RectInRect(prcWorkArea, &rcTargetWindow[i]);
-		
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] = %x",i, dwFlags[i]);
-
-        // generally, rcTargetWindow[0] or rcTargetWindow[1] have neither of these flags
-        // but in the case where window is just complete way off the screen e.g. user
-        // starts input, then drag window way off screen, both of these will be true
-        if ((dwFlags[i] & RECT_OVER_TOP) || (dwFlags[i] & RECT_OVER_BOTTOM))
-        {
-			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] over top or over bottom ", i);
-            continue;
-        }
-
-        if (dwFlags[i] == RECT_INSIDE)
-        {
-            *ppt = *(POINT*)&rcTargetWindow[i].left;
-			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] inside rect and ppt.x= %d, ppt.y=%d ", i, ppt->x, ppt->y);
-            return;
-        }
-        else if ((dwFlags[i] & RECT_OVER_LEFT) != 0)
-        {
-            ppt->x = 0;
-            ppt->y = rcTargetWindow[i].top;
-			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] over left and ppt.x= %d, ppt.y=%d ", i, ppt->x, ppt->y);
-            return;
-        }
-        else if ((dwFlags[i] & RECT_OVER_RIGHT) != 0)
-        {
-			ppt->x = prcTextExtent->left - (prcWindow->right - prcWindow->left);
-            ppt->y = rcTargetWindow[i].top;
-			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] over right and ppt.x= %d, ppt.y=%d ", i, ppt->x, ppt->y);
-            return;
-        }
-    }
-
-    // if both rcTargetWindow have RECT_OVER_TOP or RECT_OVER_BOTTOM,
-    // then "dock" the window to top or bottom of working area.
-    if ((dwFlags[0] & RECT_OVER_TOP) != 0)
-    {
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over top and ppt.y=0 (dock top) ");
-        ppt->y = 0;
-    }
-    else 
-    {
-        ppt->y = prcWorkArea->bottom - (prcWindow->bottom - prcWindow->top);
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] is over bottom and ppt.y = %d ", ppt->y);
-    }
-
-    // dock to left/right edge if RECT_OVER_LEFT or RECT_OVER_RIGHT.
-    // else just stay where we are
-    if ((dwFlags[0] & RECT_OVER_LEFT) != 0)
-    {
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over left and ppt.x=0 (dock left) ");
-        ppt->x = 0;
-    }
-    else if ((dwFlags[0] & RECT_OVER_RIGHT) != 0)
-    {
-		ppt->x = prcTextExtent->left - (prcWindow->right - prcWindow->left);
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over right and ppt.x= %d ", ppt->x);
-    }
-    else
-    {
-        ppt->x = prcTextExtent->right;
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] is not over right and ppt.x= %d ", ppt->x);
-    }
-
-    return;
+	ppt->x = max(work.left, min(x, work.right - width));
+	ppt->y = max(work.top, min(y, work.bottom - height));
+	debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, work = (%d,%d,%d,%d), width = %d, height = %d, x = %d, y = %d",
+		work.left, work.top, work.right, work.bottom, width, height, ppt->x, ppt->y);
 }
 
 //+---------------------------------------------------------------------------
 //
-// RectInRect
+// FitStackAroundText
 //
 //----------------------------------------------------------------------------
 
-DWORD CBaseWindow::RectInRect(_In_ const RECT *prcLimit, _In_ const RECT *prcTarget)
+// Fit a stack of notifications. prcStack has the place that the caller wants, and gets a different place only if the stack
+// leaves the work area, or covers the text line or the candidate list. The result is true if the place changed.
+bool CBaseWindow::FitStackAroundText(_In_ const RECT& text, _In_ const RECT& work, _In_opt_ const RECT *prcList, _Inout_ RECT *prcStack)
 {
-	if(prcLimit == nullptr || prcTarget == nullptr) return 0;
-    DWORD dwFlags = 0;
-    // Check if prcTarget is entirely inside prcLimit
-    if (prcLimit->left <= prcTarget->left && prcTarget->right  <= prcLimit->right &&
-        prcLimit->top  <= prcTarget->top  && prcTarget->bottom <= prcLimit->bottom)
-    {
-        return RECT_INSIDE;
-    }
+	const LONG gap = SHADOW_SPREAD / 2;
+	const LONG width = prcStack->right - prcStack->left;
+	const LONG height = prcStack->bottom - prcStack->top;
+	const POINT wanted = { prcStack->left, prcStack->top };
+	POINT places[4] = { wanted };
+	int count = 1;
+	if (prcList)
+	{
+		const bool listAbove = prcList->top < text.top;
+		const LONG x = max(work.left, min(prcList->left, work.right - width));
+		places[count++] = { prcList->right + gap, wanted.y };
+		places[count++] = { x, listAbove ? prcList->top - gap - height : prcList->bottom + gap };
+		places[count++] = { x, listAbove ? text.bottom + gap : text.top - gap - height };
+	}
+	else
+	{
+		const RECT size = { 0, 0, width, height };
+		CalcFitPointAroundTextExtent(&text, &work, &size, &places[count++]);
+	}
 
-    // Check horizontal range.  Target can be
-    // - wider than the limit (assert here since it should never happen)
-    // - entirely outside the limit (RECT_OVERLEFT or RECT_OVERRIGHT)
-    // - partially inside the limit (RECT_OVERLEFT or RECT_OVERRIGHT)
-    if (prcTarget->left < prcLimit->left && prcTarget->right > prcLimit->right)
-    {
-        assert(FALSE);
-        dwFlags |= RECT_TOO_WIDE;
-    }
-    else if (prcTarget->left < prcLimit->left) 
-    {
-        dwFlags |= RECT_OVER_LEFT;
-    }
-    else if (prcTarget->right > prcLimit->right)
-    {
-        dwFlags |= RECT_OVER_RIGHT;
-    }
+	// Some programs give the complete text area as the text line. The second pass does not use the line.
+	for (const bool useLine : { true, false })
+	{
+		for (int i = 0; i < count; ++i)
+		{
+			const RECT place = { places[i].x, places[i].y, places[i].x + width, places[i].y + height };
+			RECT common;
+			if (place.left < work.left || place.top < work.top || place.right > work.right || place.bottom > work.bottom) continue;
+			if (prcList && IntersectRect(&common, &place, prcList)) continue;
+			if (useLine && place.top < text.bottom && place.bottom > text.top &&
+				place.left <= text.right && place.right >= text.left) continue; // Beside the text it covers the next characters.
+			*prcStack = place;
+			return i != 0;
+		}
+	}
+	const LONG x = max(work.left, min(wanted.x, work.right - width));
+	const LONG y = max(work.top, min(wanted.y, work.bottom - height));
+	*prcStack = { x, y, x + width, y + height };
+	return x != wanted.x || y != wanted.y;
+}
 
-    // Check vertical range.  Target can be
-    // - taller than the limit (assert here since it should never happen)
-    // - entirely outside the limit (RECT_OVERTOP or RECT_OVERBOTTOM)
-    // - partially inside the limit (RECT_OVERTOP or RECT_OVERBOTTOM)
-    if (prcTarget->top < prcLimit->top && prcTarget->bottom > prcLimit->bottom)
-    {
-        assert(FALSE);
-        dwFlags |= RECT_TOO_TALL;
-    }
-    else if (prcTarget->top < prcLimit->top)
-    {
-        dwFlags |= RECT_OVER_TOP;
-    }
-    else if (prcTarget->bottom > prcLimit->bottom)
-    {
-        dwFlags |= RECT_OVER_BOTTOM;
-    }
+//+---------------------------------------------------------------------------
+//
+// TextPoint, GetTextWorkArea
+//
+//----------------------------------------------------------------------------
 
-    return dwFlags;
+// The point that selects the monitor of the text. The right and bottom edges of a RECT are outside the text,
+// and can be on the next monitor.
+POINT CBaseWindow::TextPoint(_In_ const RECT& text)
+{
+	return { max(text.left, text.right - 1), max(text.top, text.bottom - 1) };
+}
+
+RECT CBaseWindow::GetTextWorkArea(_In_ const RECT& text, _In_ LONG windowWidth)
+{
+	RECT work = { 0, 0, 0, 0 };
+	// A text extent wider than the window is a large area instead of the caret or the composition range, like firefox 32bit.
+	GetWorkAreaFromPoint((text.right - text.left > windowWidth) ? POINT{ text.left, text.top } : TextPoint(text), &work);
+	return work;
 }
 
 //+---------------------------------------------------------------------------

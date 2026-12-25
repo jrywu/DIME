@@ -18,6 +18,14 @@ void CHorizontalCandidateWindow::_Move(int x, int y)
     if (!_placed) CCandidateWindow::_Move(x, y);
 }
 
+void CHorizontalCandidateWindow::_SetGridAnchor(const RECT& anchor)
+{
+    CCandidateWindow::_SetGridAnchor(anchor);
+    // 列寬取決於螢幕寬度。文字在另一個螢幕時，重新排列。
+    if (!_placed && MonitorFromPoint(TextPoint(anchor), MONITOR_DEFAULTTONEAREST) != _layoutMonitor)
+        _ResizeWindow();
+}
+
 void CHorizontalCandidateWindow::SetExpanded(bool expanded)
 {
     _expanded = expanded;
@@ -121,7 +129,9 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     _numberWidth += margin;
 
     MONITORINFO monitor = { sizeof(monitor) };
-    const bool located = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE;
+    const bool follow = _anchored && !_placed;
+    _layoutMonitor = follow ? MonitorFromPoint(TextPoint(_anchor), MONITOR_DEFAULTTONEAREST) : MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    const bool located = GetMonitorInfoW(_layoutMonitor, &monitor) != FALSE;
     const int workWidth = located ? monitor.rcWork.right - monitor.rcWork.left : GetSystemMetrics(SM_CXSCREEN);
     const int controls = _PageIndex.Count() > 1 ? row : 0;
     const int limit = max(row, workWidth - 4 * margin - controls);
@@ -130,7 +140,7 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     if (_expanded && _PageIndex.Count() > 1)
     {
         int room = located ? monitor.rcWork.bottom - monitor.rcWork.top : GetSystemMetrics(SM_CYSCREEN);
-        if (located && _anchored && !_placed)
+        if (located && follow)
             room = max(_anchor.top - monitor.rcWork.top, monitor.rcWork.bottom - _anchor.bottom);
         rows = min(5, max(1, (room - 2 * margin - 16) / (row + gap)));
         const UINT pages = _PageIndex.Count();
@@ -194,7 +204,7 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     int left = _x, top = _y;
     if (located && hwnd && IsWindowVisible(hwnd))
     {
-        if (_anchored && !_placed)
+        if (follow)
         {
             RECT bounds = { 0, 0, _width, _height };
             POINT pos = {};
@@ -210,7 +220,7 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     }
     RECT client = {};
     _GetClientRect(&client);
-    if (client.right - client.left != _width || client.bottom - client.top != _height)
+    if (client.right - client.left != _width || client.bottom - client.top != _height || left != _x || top != _y)
     {
         _x = left;
         _y = top;
