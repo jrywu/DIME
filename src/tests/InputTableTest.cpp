@@ -386,7 +386,18 @@ namespace DIMEUnitTests
         // Big5 繁體中文 in 手動選字 gives the lists of DIME 1.3. scripts/list_new_phonetic_readings.py prints the number and the hash of its phone.cin.
         TEST_METHOD(PhoneticListsOfVersion13)
         {
-            const auto check = [](bool database) {
+            // The user can type one consonant, one medial, one vowel and then one tone. bpmf-ext.cin also has codes such as a0a0.
+            const auto typed = [](const Text& code) {
+                size_t last = 0;
+                for (const WCHAR key : code)
+                {
+                    const size_t group = wcschr(L"1qaz2wsxedcrfv5tgbyhn", key) ? 1 : wcschr(L"ujm", key) ? 2 : wcschr(L"8ik,9ol.0p;/-", key) ? 3 : last ? 4 : 0;
+                    if (group <= last) return false;
+                    last = group;
+                }
+                return true;
+            };
+            const auto check = [&](bool database) {
                 Profile profile(database, false, true);
                 std::set<Text> codes;
                 std::ifstream file(installer() / L"bpmf-ext.cin", std::ios::binary);
@@ -399,6 +410,7 @@ namespace DIMEUnitTests
                 unsigned lists = 0, value = 2166136261u;
                 for (const auto& code : codes)
                 {
+                    if (!typed(code)) continue;
                     input.engine.PurgeVirtualKey();
                     for (const WCHAR key : code) Assert::IsTrue(!!input.engine.AddVirtualKey(key), code.c_str());
                     CDIMEArray<CCandidateListItem> items;
@@ -413,8 +425,8 @@ namespace DIMEUnitTests
                     for (UINT i = 0; i < items.Count(); ++i) line.append(items.GetAt(i)->_ItemString.Get(), items.GetAt(i)->_ItemString.GetLength());
                     for (const WCHAR unit : line + L"\n") value = (value ^ unit) * 16777619u;
                 }
-                Assert::AreEqual(1323u, lists);
-                Assert::AreEqual(0x25f744bbu, value);
+                Assert::AreEqual(1319u, lists);
+                Assert::AreEqual(0xdfc232ecu, value);
                 // 癌 has the new reading ㄞˊ. 智慧選字, the other sets and the reverse lookup have it.
                 Assert::IsTrue(input.words(L"96").find(L'癌') == Text::npos);
                 if (database) Assert::IsTrue(input.codes(L"癌").find(L"96") != Text::npos);

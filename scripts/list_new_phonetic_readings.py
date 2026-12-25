@@ -12,6 +12,7 @@ The script also prints the number and the hash of the lists of DIME 1.3 for
 PhoneticListsOfVersion13 in src/tests/InputTableTest.cpp.
 """
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -79,6 +80,10 @@ def main():
     else:
         HEADER.write_bytes(content)
     value = 2166136261
+    # The user can type one consonant, one medial, one vowel and then one tone.
+    typed = re.compile("(?=[^3467])[1qaz2wsxedcrfv5tgbyhn]?[ujm]?[8ik,9ol.0p;/-]?[3467]?")
+    print("Codes that the user cannot type:", " ".join(sorted(code for code in old if not typed.fullmatch(code))))
+    old = {code: words for code, words in old.items() if typed.fullmatch(code)}
     for code, words in sorted(old.items()):
         for unit in f"{code}\t{''.join(words)}\n":
             value = (value ^ ord(unit)) * 16777619 & 0xFFFFFFFF
