@@ -167,6 +167,27 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 //
 //----------------------------------------------------------------------------
 
+namespace
+{
+// CDictionarySearch 每找到一列就檢查一次檔案時間。讀取整個檔案時，只在開始時檢查。source 保留內容。
+class LoadedTable final : public CFile
+{
+public:
+	explicit LoadedTable(CFile& source)
+	{
+		_pReadBuffer = source.GetReadBufferPointer();
+		_fileSize = source.GetFileSize();
+	}
+	~LoadedTable() { _pReadBuffer = nullptr; }
+	_Ret_maybenull_
+	const WCHAR* GetReadBufferPointer(_Inout_opt_ BOOL* fileReloaded = nullptr) override
+	{
+		if (fileReloaded) *fileReloaded = FALSE;
+		return _pReadBuffer;
+	}
+};
+}
+
 // 每次查詢只讀取一次字頻表。逐字搜尋檔案時，每個候選字都要掃描整個檔案。
 std::unordered_map<std::wstring, int> CTableDictionaryEngine::ReadFrequencies()
 {
@@ -174,7 +195,10 @@ std::unordered_map<std::wstring, int> CTableDictionaryEngine::ReadFrequencies()
 	PrepareScan();
 	CStringRange all;
 	all.Set(L"*", 1);
-	CDictionarySearch search(_locale, _pDictionaryFile, &all, _keywordDelimiter);
+	if (!_pDictionaryFile) return frequencies;
+	LoadedTable table(*_pDictionaryFile);
+	if (!table.LoadedText()) return frequencies;
+	CDictionarySearch search(_locale, &table, &all, _keywordDelimiter);
 	if (_dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY) search.SetSearchSection(_searchSection);
 	CDictionaryResult* result = nullptr;
 	while (search.FindPhraseForWildcard(&result))
