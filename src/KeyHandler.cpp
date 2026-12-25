@@ -949,7 +949,8 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             }
             const int selected = _pUIPresenter->_GetCandidateSelection();
             unit.initial = unit.selected = selected >= 0 && UINT(selected) < nCount ? UINT(selected) : 0;
-            if (!_smart.phonetic && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
+            // 符號不記錄字碼。字碼另有智慧選字不會自行選用的字時，仍須記錄使用者的選擇，例如倉頡的 xi。
+            if (!_smart.phonetic && unit.readingScores.empty() && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
             bool insert = _smart.cursor+1 < _smart.units.size();
             const bool showSymbols = pCompositionProcessorEngine->OpensSymbolList();
             _smart.append(std::move(unit));
