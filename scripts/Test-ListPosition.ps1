@@ -1,12 +1,12 @@
 ﻿# Compare the place of the DIME windows with two DLL files (issue #162).
 #
-# Purpose: type near the corners of the work area with real keys, with the horizontal and the vertical list and several
+# Purpose: type at the corners and the edges of each monitor with real keys, with the horizontal and the vertical list and several
 # font sizes, and count the windows that leave the work area or cover the text line.
 #
 # Use, only in a disposable Windows VM with an interactive desktop and an installed DIME:
 #   scripts\Test-ListPosition.ps1 -Program <ListPositionTyping.exe> -Before <DIME.dll> -After <DIME.dll> -OutDir <folder>
 #       [-FontSizes 12,24,40]
-# Compile the program from scripts\ListPositionTyping.cs with scripts\SmartArrayVisual.manifest.
+# Compile the program from scripts\ListPositionTyping.cs with scripts\ListPositionTyping.manifest.
 # The script changes ArrayConfig.ini and PhoneConfig.ini of DIME and puts the earlier files back at the end.
 # The folder gets the pictures and one text file for each run. The exit code is the number of errors with -After.
 param(
