@@ -6,15 +6,16 @@
 # temporary profile at the end.
 #
 # Use:
+#   scripts\test_isolated_profile.ps1
+#   scripts\test_isolated_profile.ps1 -Platforms x64 -Configurations Release
 #   scripts\test_isolated_profile.ps1 -Core cpp
-#   scripts\test_isolated_profile.ps1 -Core rust -Platforms x64 -Configurations Release
 #
-# -Core cpp builds the default C++ core. -Core rust builds with DimeRustSession=true.
+# The default is lime-core. -Core cpp builds the old C++ engine for a comparison.
 # Results go to txt\TestResults\<Run>: one build log, console log, TRX report and
 # test list for each configuration. The script checks each report with
 # scripts\verify_rust_baseline.py.
 param(
-    [Parameter(Mandatory)][ValidateSet('cpp','rust')][string]$Core,
+    [ValidateSet('rust','cpp')][string]$Core = 'rust',
     [ValidateSet('Win32','x64')][string[]]$Platforms = @('x64','Win32'),
     [ValidateSet('Release','Debug')][string[]]$Configurations = @('Release','Debug'),
     [string]$Run = '',

@@ -56,12 +56,12 @@ jobs:
       matrix:
         platform: [Win32, x64]
         configuration: [Debug, Release]
-        # Test both implementations until Stage 5 removes the C++ core.
+        # rust is the default build with lime-core. cpp is the old C++ engine, for the comparison.
         core: [cpp, rust]
     steps:
       - uses: actions/checkout@v4
         with:
-          # The Rust core is the lime-core submodule at src/rust. The C++ run builds without it.
+          # lime-core is the submodule at src/rust. The C++ run builds without it.
           submodules: ${{ matrix.core == 'rust' }}
       - name: Install required MSVC components
         shell: pwsh
@@ -109,7 +109,7 @@ jobs:
       - name: Build
         run: |
           cd src
-          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }} /p:DimeRustSession=${{ matrix.core == 'rust' }}
+          msbuild DIME.sln /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.platform }} ${{ matrix.core == 'cpp' && '/p:DimeRustSession=false' || '' }}
       - name: Run Tests
         run: |
           cd src

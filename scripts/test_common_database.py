@@ -4,7 +4,7 @@ Purpose: check the start with the new lime.db, the upgrade of an earlier profile
 restore of LIME backups, and the round trip from DIME to LIME and back. Temporary folders stand for the computers
 and the phones. The script does not read or write the profile of the signed-in user.
 
-Use: build DIMESettings Release|Win32 with DimeRustSession=true. Run scripts/build_common_database_test.ps1 for
+Use: build DIMESettings Release|Win32. Run scripts/build_common_database_test.ps1 for
 the two test programs. Then run
     python scripts/test_common_database.py --tools <folder> [--exe src/Release/DIMESettings.exe]
         [--seed installer/lime.db] [--old-seed <lime.db of an earlier DIME>] [--only upgrade table lime-table renew restore trip pairs states measure]

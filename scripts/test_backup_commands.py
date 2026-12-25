@@ -3,7 +3,7 @@
 Purpose: check the complete path from the command line to the files. Two temporary profiles
 stand for two computers. The script does not read or write the profile of the signed-in user.
 
-Use: build DIMESettings Release|Win32 with DimeRustSession=true. Then run
+Use: build DIMESettings Release|Win32. Then run
     python scripts/test_backup_commands.py [--exe src/Release/DIMESettings.exe] [--seed installer/lime.db]
         [--old-table <the first version of installer/Array-Ext-B.cin>]
 

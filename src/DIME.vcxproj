@@ -49,6 +49,7 @@
   </ItemGroup>
   <ItemGroup Label="RustCore">
     <None Include="rust\Cargo.toml" />
+    <None Include="DimeCore.props" />
     <None Include="RustStore.props" />
     <None Include="rust\src\lib.rs" />
     <None Include="rust\src\model.rs" />
@@ -356,6 +357,7 @@
     <BuildAsX>true</BuildAsX>
     <RunCodeAnalysis>true</RunCodeAnalysis>
   </PropertyGroup>
+  <Import Project="DimeCore.props" />
   <Import Project="RustStore.props" Condition="'$(DimeRustStore)'=='true' Or '$(DimeRustSelection)'=='true' Or '$(DimeRustSession)'=='true'" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
