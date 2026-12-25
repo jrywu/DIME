@@ -40,6 +40,8 @@ function findShell() {
 const profile = mkdtempSync(join(tmpdir(), "dime-website-"));
 const browser = spawn(findShell(), ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"],
   { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+const stopped = new Promise((done) => browser.on("exit", done));
+const pause = (time) => new Promise((done) => setTimeout(done, time));
 
 try {
   const endpoint = await new Promise((done, fail) => {
@@ -128,9 +130,23 @@ try {
       await send("Target.closeTarget", { targetId });
     }
   }
-  await send("Browser.close").catch(() => {});
+  // The browser can stop before it answers, so the script waits for its end and not for the answer.
+  send("Browser.close").catch(() => {});
+  await Promise.race([stopped, pause(5000)]);
 } finally {
   browser.kill();
-  // The browser can hold its profile for some seconds after it stops.
-  rmSync(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
+  await Promise.race([stopped, pause(5000)]);
+  // The child processes of the browser can hold the profile for some seconds more.
+  for (let attempt = 1; existsSync(profile); ++attempt) {
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch (error) {
+      if (attempt === 40) {
+        console.log(`Delete this folder yourself: ${profile} (${error.code})`);
+        break;
+      }
+      await pause(250);
+    }
+  }
 }
+process.exit();
