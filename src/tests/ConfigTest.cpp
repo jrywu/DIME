@@ -2278,8 +2278,6 @@ namespace DIMEUnitTests
             };
             Assert::IsTrue(allDark(CANDWND_DARK_ITEM_BG_COLOR),
                 L"Candidate dark item background must be a dark colour");
-            Assert::IsTrue(allDark(CANDWND_DARK_SELECTED_COLOR),
-                L"Candidate dark selected background must be a dark colour");
             Assert::IsTrue(allDark(NOTIFYWND_DARK_TEXT_BK_COLOR),
                 L"Notify dark window background must be a dark colour");
         }
@@ -2294,6 +2292,8 @@ namespace DIMEUnitTests
                 L"Dark item text must be readable against a dark background");
             Assert::IsTrue(hasLightChannel(CANDWND_DARK_PHRASE_COLOR),
                 L"Dark phrase text must be readable against a dark background");
+            Assert::IsTrue(hasLightChannel(CANDWND_DARK_SELECTED_COLOR),
+                L"The text of the selected candidate must be readable against the blue background");
             Assert::IsTrue(hasLightChannel(NOTIFYWND_DARK_TEXT_COLOR),
                 L"Dark notify text must be readable against a dark background");
         }

@@ -262,7 +262,8 @@ namespace DIMEUnitTests
             if (results.Count() > 0)
             {
                 wchar_t msg[256];
-                swprintf_s(msg, L"Found result: %s\n", results.GetAt(0)->Get());
+                // The text of a CStringRange has no zero at its end.
+                swprintf_s(msg, L"Found result: %.*s\n", static_cast<int>(results.GetAt(0)->GetLength()), results.GetAt(0)->Get());
                 Logger::WriteMessage(msg);
             }
 
