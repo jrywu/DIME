@@ -1,0 +1,25 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Signing request 1 of 4: the program files and the custom actions of the installer.
+  Slug in SignPath: binaries. See docs/CODE_SIGNING_SIGNPATH.md.
+  The custom action DLL files are in the table Binary of the MSI files. SignPath cannot reach them there,
+  so all program files get their signature before the build of the MSI files.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="DIME" product-version="${version}" file-version="${version}" company-name="Jeremy Wu">
+      <include path="amd64/DIME.dll" />
+      <include path="arm64/DIME.dll" />
+      <include path="x86/DIME.dll" />
+      <include path="DIMESettings.exe" />
+      <include path="DIMEInstallerCA_x64.dll" />
+      <include path="DIMEInstallerCA_x86.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

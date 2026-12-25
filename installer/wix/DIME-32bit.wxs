@@ -33,7 +33,8 @@
            Scope="perMachine"
            InstallerVersion="500">
 
-    <SummaryInformation Description="DIME 輸入法安裝程式 (x86)" Manufacturer="Jeremy Wu" />
+    <!-- SignPath compares this text, the subject of the file, with the product name. -->
+    <SummaryInformation Description="DIME" Manufacturer="Jeremy Wu" />
 
     <!-- Block installation on 64-bit Windows -->
     <Launch Condition="NOT VersionNT64"

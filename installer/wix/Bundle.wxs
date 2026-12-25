@@ -19,7 +19,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
 
-  <Bundle Name="DIME 輸入法 $(var.ProductVersion)"
+  <!-- The name is also the product name in the file. SignPath needs the same name in all files. -->
+  <Bundle Name="DIME"
           Id="DIMEBundle"
           Manufacturer="Jeremy Wu"
           Version="$(var.ProductVersion)"
