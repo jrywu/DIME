@@ -48,7 +48,7 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 | The user picks the first text of the list | nothing, because it is already the best |
 
 - 智慧選字 takes a used pair as a strong correction, and typed text is no correction. So typed pairs have their own context `@>`, and 智慧選字 does not read it.
-- Only Chinese characters count for typed text. A mark, an emoji, English text or a moved insertion point ends the chain.
+- A typed text counts if it is from a list and has a Chinese character, for example 3C店. Numbers, letters, marks and emoji alone do not count. They and a moved insertion point end the chain.
 - With 繁簡轉換, DIME learns and searches with the text in 繁體, and the application gets 简体.
 - The write is in the background, as for 智慧選字.
 - DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.
