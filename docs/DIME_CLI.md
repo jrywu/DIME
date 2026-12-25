@@ -336,7 +336,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `FontWeight` | 字型粗細 | 400 | 100–900 (400=normal, 700=bold) |
 | `IMEShiftMode` | 中英切換熱鍵 | 0 | 0=左右Shift, 1=右Shift, 2=左Shift, 3=僅Ctrl+Space |
 | `DoubleSingleByteMode` | 全半形輸入模式 | 1 | 0=以Shift-Space切換, 1=半形, 2=全形 |
-| `ColorMode` | 色彩模式 | 0 | 0=跟隨系統, 1=淺色模式, 2=深色模式, 3=自訂 |
+| `ColorMode` | 色彩模式 | 0 | 0=跟隨系統, 1=淡色模式, 2=深色模式, 3=自訂 |
 | `NumericPad` | 九宮格數字鍵盤 | 0 | 0=數字輸入, 1=組字, 2=僅組字 |
 | `ArrayScope` | 字集查詢範圍 (行列) | 0 | 0=行列30 Ext-A, 1=Ext-AB, 2=Ext-ABCD, 3=Ext-ABCDE, 4=行列40 Big5, 5=行列30 Big5 |
 | `PhoneticKeyboardLayout` | 鍵盤對應選擇 | 0 | 0=標準注音鍵盤, 1=倚天鍵盤 |
@@ -373,7 +373,7 @@ Each color palette (自訂/淺色/深色) has six color roles:
 | 選取字型背景 | 選取字型背景 | `SelectedBGItemColor` | `LightSelectedBGItemColor` | `DarkSelectedBGItemColor` |
 
 - Custom-theme colors (自訂色彩) are used when `ColorMode=3`
-- Light-theme colors (淺色模式) are used when `ColorMode=1`
+- Light-theme colors (淡色模式) are used when `ColorMode=1`
 - Dark-theme colors (深色模式) are used when `ColorMode=2`
 - When `ColorMode=0` (跟隨系統), DIME auto-switches between light and dark palettes based on Windows settings
 
