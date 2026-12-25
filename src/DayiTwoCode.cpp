@@ -514,9 +514,8 @@ HRESULT CDIME::_ShowTwoKey(TfEditCookie ec, ITfContext* context)
         show ? _SmartEmoji(_smart.target()) : std::vector<std::wstring>());
     if (_pUIPresenter) _pUIPresenter->_SetEmojiKeypad(!_smart.opened);
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
-    // 清單從第一頁開始。選定的字在其他頁時，標示第一個候選字。
-    const unsigned selected = _smart.menuSelection();
-    _pUIPresenter->_SetCandidateSelection(selected < unsigned(keys->Count()) ? int(selected) : 0, FALSE);
+    // 清單顯示選定的字所在的頁，並標示這個字。選字鍵對應畫面上的這一頁。
+    _pUIPresenter->_SetCandidateSelection(int(_smart.menuSelection()), FALSE);
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
     if (show)
     {

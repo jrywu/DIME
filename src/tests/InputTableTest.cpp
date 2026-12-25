@@ -253,6 +253,9 @@ namespace DIMEUnitTests
                 for (const wchar_t* code : { L"su3", L"u", L"a" }) result[L"注音 " + std::to_wstring(charset) + code] = input.words(code);
                 result[L"注音 反查 " + std::to_wstring(charset)] = input.codes(L"好");
                 result[L"標點 " + std::to_wstring(charset)] = input.words(L"`");
+                // The .cin file has no scores, so an equal list shows the order of the table.
+                for (const wchar_t* code : { L"su", L"cl" })
+                    result[L"注音 同步組字 " + std::to_wstring(charset) + code] = input.words(code, false, true);
                 if (charset == 2)
                     for (const auto& radical : *input.engine.GetRadicalMap(phonetic)) result[L"鍵名"] += Text(1, radical.first) + radical.second;
             }
@@ -469,6 +472,49 @@ namespace DIMEUnitTests
                 Assert::IsTrue(shares[0] == shares[1]);
                 Assert::IsTrue(std::any_of(shares[0].begin(), shares[0].end(), [](double share) { return share < 1; }));
             }
+        }
+
+        // DIME keeps the order of the table in each list, also if a later lime.db has other scores. Here the scores are the place in the code, so the
+        // rows of all codes alternate.
+        TEST_METHOD(ScoresChangeNoList)
+        {
+            const auto read = [] {
+                std::map<Text, Text> result;
+                CConfig::SetPreselectCandidate(2);
+                {
+                    Input input(phonetic);
+                    for (const wchar_t* code : { L"cl3", L"cl4", L"c;6", L"vu/6", L"5j/4" })
+                    {
+                        result[Text(L"注音 ") + code] = input.words(code);
+                        CDIMEArray<CCandidateListItem> items;
+                        input.engine.GetCandidateList(&items, FALSE, FALSE);
+                        for (UINT i = 0; i < items.Count(); ++i)
+                            result[Text(L"讀音比重 ") + code] += std::to_wstring(input.engine.PhoneticReadingShare(*items.GetAt(i))) + L" ";
+                    }
+                    for (const wchar_t* code : { L"s", L"su", L"cl", L"vu/" }) result[Text(L"注音 同步組字 ") + code] = input.words(code, false, true);
+                    for (const wchar_t* code : { L"su*", L"?u3" }) result[Text(L"注音 ") + code] = input.words(code);
+                    for (const wchar_t* word : { L"行", L"重", L"兒" }) result[Text(L"注音 反查 ") + word] = input.codes(word);
+                }
+                {
+                    Input input(array);
+                    for (const wchar_t* code : { L"a", L"aj", L",,ami", L"c?b", L"aa*" }) result[Text(L"行列 ") + code] = input.words(code);
+                    for (const wchar_t* word : { L"眾", L"燿" }) result[Text(L"行列 反查 ") + word] = input.codes(word);
+                }
+                Input input(array, ARRAY_SCOPE::ARRAY40_BIG5);
+                for (const wchar_t* code : { L"a", L"aj" }) result[Text(L"行列40 同步組字 ") + code] = input.words(code, false, true);
+                result[L"行列40 a*"] = input.words(L"a*");
+                result[L"行列40 反查"] = input.codes(L"眾");
+                return result;
+            };
+            Profile profile(true, false, false);
+            const auto wanted = read();
+            {
+                Connection db(profile.lime());
+                for (const std::string table : { "phonetic", "array", "array40" })
+                    db.run(("UPDATE " + table + " SET basescore=1000-(SELECT count(*) FROM " + table + " AS other WHERE other.code=" + table +
+                        ".code AND other._id<" + table + "._id)").c_str());
+            }
+            same(wanted, read(), L"other scores");
         }
 #endif
     };

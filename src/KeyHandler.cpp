@@ -695,6 +695,8 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                 Global::imeMode == IME_MODE::IME_MODE_CANGJIE ? L"#c/" : L"#g/";
             for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
                 unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
+            if (Global::imeMode == IME_MODE::IME_MODE_CANGJIE)
+                unit.readingScores = _pCompositionProcessorEngine->CangjieScores(unit.key.substr(3), candidates);
         }
         if (_smart.cursor+1 < _smart.units.size()) return 0;
         if (_smart.empty())

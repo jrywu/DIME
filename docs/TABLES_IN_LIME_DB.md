@@ -84,7 +84,7 @@ The `.cin` files stay in the repository and in the installer.
 | `*` and `?` | `Pattern`, in the order of the table |
 | Reverse lookup, 特別碼 of a character | `Word` |
 
-- The order of `array`, `array40`, and `phonetic` is `basescore`, the largest value first, and then `_id`. A selection of the user moves no row.
+- All searches use the order of `_id`, which is the order of the file. The scores and the selections of the user move no row. For `*` and `?`, DIME then sorts the characters with the language model.
 - `state` tells if a table has all its rows. A table of another supplier, such as the 行列 table of a LIME backup, does not count.
 - The filters stay in C++: the characters of 字集查詢範圍, and the smaller set for 打滿四碼自動上字. `CMemoryFile` and `CPhoneticFile` have one function for each filter. The database and the files use the same function.
 - The rules around the list stay in C++: 自建詞優先, the removal of repeated words, the options for 特別碼, and the hints.

@@ -37,8 +37,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "DictionarySearch.h"
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include "DIME.h"
@@ -931,6 +933,34 @@ double CTableDictionaryEngine::ReadingShare(PCWSTR value, size_t length, PCWSTR 
     return Fallback() ? _fallbackFile->ReadingShare(value, length, key, keyLength) : 1;
 }
 
+std::vector<double> CTableDictionaryEngine::CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates)
+{
+    std::vector<double> scores;
+#ifdef DIME_RUST_STORE
+    if (!_cangjie || !_dayiModel || code.find_first_of(L"*?") != std::wstring::npos) return scores;
+    try
+    {
+        std::vector<std::wstring> listed;
+        if (!Smart::retryRead(*_dayiModel, [&] { return _dayiModel->cjListedOnly(code, listed); }))
+        {
+            const auto installed = InstalledCangjie();
+            if (!installed || !installed->cjListedOnly(code, listed)) return scores;
+        }
+        if (listed.empty()) return scores;
+        for (UINT i = 0; i < candidates.Count(); ++i)
+        {
+            const auto& word = candidates.GetAt(i)->_ItemString;
+            const bool only = std::find(listed.begin(), listed.end(), std::wstring_view(word.Get(), word.GetLength())) != listed.end();
+            scores.push_back(only ? -std::numeric_limits<double>::infinity() : 0);
+        }
+    }
+    catch (...) { scores.clear(); }
+#else
+    UNREFERENCED_PARAMETER(code); UNREFERENCED_PARAMETER(candidates);
+#endif
+    return scores;
+}
+
 void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
 {
 #ifdef DIME_RUST_STORE
@@ -944,8 +974,7 @@ void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRan
         else if (!DayiCode(text.Get(), text.GetLength(), key)) return;
         // 候選字依碼表原有的順序排列。詞庫保留 LIME 的選字次數，但 DIME 不用它排序。
         const auto kind = search == DayiSearch::Word ? CangjieSearch::Word :
-            search == DayiSearch::Pattern ? (commonFirst ? CangjieSearch::Pattern : CangjieSearch::Codes) :
-            CConfig::GetPreselectCandidate() == 2 ? CangjieSearch::Supplied : CangjieSearch::Exact;
+            search == DayiSearch::Pattern ? (commonFirst ? CangjieSearch::Pattern : CangjieSearch::Codes) : CangjieSearch::Exact;
         const auto read = [&](Smart::Model& model) {
             rows.clear();
             return model.cjRows(kind, key, [&](int id, LimeStore::Text code, LimeStore::Text word) {

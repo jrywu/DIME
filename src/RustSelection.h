@@ -156,10 +156,13 @@ inline unsigned revise(Model& model, Buffer& buffer, const Words& candidates,
     return index;
 }
 
+// 清單的順序固定：單字依碼表，詞依內建的語言模型。學習只改變反白的項目。
 inline void options(Buffer& buffer, Model& model)
 {
     buffer.menu.clear();
     Bridge::Input input(buffer);
+    auto text = input.borrow(buffer);
+    text.phonetic |= 4;
     const auto add = [](void* data,LimeStore::Text word,size_t start,const unsigned* indices,size_t count,double score) -> int {
         try {
             static_cast<Buffer*>(data)->menu.push_back({Bridge::copy(word),start,
@@ -168,9 +171,9 @@ inline void options(Buffer& buffer, Model& model)
         } catch (...) { return 0; }
     };
     // The visible list of the two-key mode uses the graph that made the text.
-    if (buffer.twoKey && buffer.graph && lime_graph_current_menu(buffer.graph->handle,input.borrow(buffer),&buffer,add)) return;
+    if (buffer.twoKey && buffer.graph && lime_graph_current_menu(buffer.graph->handle,text,&buffer,add)) return;
     buffer.menu.clear();
-    if (!lime_graph_menu(Bridge::source(model),input.borrow(buffer),&buffer,add)) buffer.menu.clear();
+    if (!lime_graph_menu(Bridge::source(model),text,&buffer,add)) buffer.menu.clear();
 }
 
 inline size_t firstSegment(const Buffer& buffer)

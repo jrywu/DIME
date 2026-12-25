@@ -236,7 +236,19 @@ namespace DIMEUnitTests
             same(L"日: 曰: 𩩪:ABBB 𪂇:AHAF 明:B 晶:BC 旦:M 車:A 丶:B 门:B ", input.live(L"a"));
             same(L"日明旦晶曰𪂇𩩪車丶门", input.words(L"a*"));
             CConfig::SetPreselectCandidate(2);
-            same(L"明门", input.words(L"ab"));
+            same(L"明丶门", input.words(L"ab"), L"智慧選字 has all characters of the table");
+            // The model has 丶, so 智慧選字 needs a selection for it. 门 is not in the model.
+            const auto scores = [&](const wchar_t* code) {
+                input.keys(code);
+                CDIMEArray<CCandidateListItem> items;
+                input.engine.GetCandidateList(&items, FALSE, FALSE);
+                Text marks;
+                for (const double score : input.engine.CangjieScores(code, items)) marks += std::isinf(score) ? L'-' : L'0';
+                return marks;
+            };
+            same(L"0-0", scores(L"ab"));
+            same(L"", scores(L"a"));
+            same(L"", scores(L"aa"));
             const auto shown = [&](const wchar_t* word) {
                 CDIMEArray<CCandidateListItem> found;
                 input.engine.GetReverseConversionResults(cangjie, word, &found);

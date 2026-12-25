@@ -128,6 +128,11 @@ public:
             item._FindKeyCode.Get(),item._FindKeyCode.GetLength()) : 1;
     }
 
+    std::vector<double> CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates) const
+    {
+        auto table = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_CANGJIE];
+        return table ? table->CangjieScores(code, candidates) : std::vector<double>();
+    }
 
 	void GetReadingString(_Inout_ CStringRange *pReadingString, _Inout_opt_ BOOL *pIsWildcardIncluded, _In_opt_ CStringRange *pKeyCode = nullptr);
     void GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE);

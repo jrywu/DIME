@@ -121,6 +121,8 @@ public:
     const SuppliedTable* Supplied() const { return _supplied.get(); }
     // 每個注音讀音佔該字字頻的估計比例
     double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength);
+    // 智慧選字使用的倉頡候選字分數。負無限大表示字只在清單中，智慧選字不會自行選用。沒有這種字時回傳空的清單。
+    std::vector<double> CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates);
     // 開啟倉頡碼表。個人詞庫沒有碼表，或程序不能讀取個人詞庫時，讀取安裝資料夾的詞庫。
     // active 為 false 時只讀取現有的檔案，供反查使用。
     bool PrepareCangjieTable(bool active);
