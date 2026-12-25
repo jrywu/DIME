@@ -10,8 +10,8 @@ The language model is not final. Make this file again when an input changes. See
 |---|---|
 | `user_version` | 105, the version of the LIME tables |
 | `ngram_schema` in `metadata` | 3, the version of `ngram` |
-| `ngram_data` in `metadata` | 1, the version of the supplied model rows |
-| `related_rows` in `metadata` | 93301, the number of supplied rows in `related` |
+| `ngram_data` in `metadata` | 2, the version of the supplied model rows |
+| `related_rows` in `metadata` | 93393, the number of supplied rows in `related` |
 
 DIME needs the first two values to accept the file.
 
@@ -19,8 +19,8 @@ DIME needs the first two values to accept the file.
 
 | Table | Rows | Source | License |
 |---|---:|---|---|
-| `ngram` | 603,371 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
-| `related` | 93,301 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
+| `ngram` | 603,758 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
+| `related` | 93,393 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
 | `cj` | 119,087 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, [Cangjie5](https://github.com/Jackchows/Cangjie5) at `c9b64e7`, [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, and [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805 (16 codes). 115 more codes come from the old table `cj_CJK.lime` of [LIME](https://github.com/lime-ime/limeime). [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md) has the details. | MIT. The table of libcangjie is in the public domain. The codes of Unihan have the Unicode License V3. The codes of CNS11643 have the [政府資料開放授權條款第1版](https://data.gov.tw/license). The old table of LIME has no license text. The `basescore` values are CC BY 4.0, the same as the model. |
 | `array` | 32,851 | 行列30: `installer/Array.cin` | See the [table of licenses in README.md](../README.md). |
 | `array40` | 14,738 | 行列40: `installer/Array40.cin` | See the [table of licenses in README.md](../README.md). |
@@ -90,7 +90,7 @@ DIME does this only for a table that DIME supplied. The version of such a table 
 
 `--tables <commit>` selects the commit of lime-core with the scripts for `cj` and `related`. A release with different model rows needs a larger `--ngram-data`. Give the last released file with `--previous`. The script then checks this number.
 
-Before the first release with this format, the number stays 1. But a test profile that already has the number 1 does not get the new rows. Delete the `lime.db` of such a profile, or start from the `lime.db` of an earlier DIME.
+The present number is 2. The test versions of DIME 2.0 with the number 1 had a filter for names of persons in the model. The larger number gives the new rows to a profile that already has the number 1. The learning of the user stays.
 
 ## Tests after a new language model
 
@@ -111,10 +111,10 @@ The present file has these inputs:
 
 | Input | Value |
 |---|---|
-| Language model | `lime-candidate-1.db`, SHA-256 `36a4ebf55c1fad3a5f073e89f827a66f093e0619f546c8c33734fb8c3183cc67` |
-| Scripts and data for `cj` and `related` | lime-core `259a265` |
-| `cj.tsv` | SHA-256 `98cd283f88b496f46fc77bd9cafc8939bc1be84050748a84f9d3f54ea4aeebe9` |
+| Language model | `lime-no-surname-rule.db`, SHA-256 `5737f4a05a05f8a2ca78b80d5bec364a3b05629adf69e18ee838037dd9526b6c` |
+| Scripts and data for `cj` and `related` | lime-core `cc263e9` |
+| `cj.tsv` | SHA-256 `7690583f7ece8d35fcaf45fee60696ef966d82113e956f6eb6594f3a18cd5627` |
 | `cangjie-more-codes.tsv` | SHA-256 `db1f88effa1b6b38be8b0da03dbf7c291d605a44961c3837cd5510af26dd6692` |
-| `related.tsv` | SHA-256 `2db74905b2a27cbbb03d35e2f8447a96a4700cd45f689681db44bebd256a93b4` |
+| `related.tsv` | SHA-256 `4ecf8563d9b06a7475cf107c41b85eb9f877dea97a56c11c78296acf6c3e4704` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `56131f3bcc2e75e7424470bf8d6818060987c6f3ae65bf9b1927a3c0398189fe` |
+| Result | SHA-256 `a404b44eb1b8058a0efcc4899f5e103444a9c2f5090e2644a8fe4d850f7c912e` |

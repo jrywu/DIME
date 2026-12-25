@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / 'src' / 'rust'
 # The data for cj and the scripts are on the branch jrywu/cangjie-tables of lime-core.
-TABLES = '259a265'
+TABLES = 'cc263e9'
 MORE_CODES = ROOT / 'Tables' / 'cangjie-more-codes.tsv'
 MORE_COLUMNS = ('code', 'word', 'source')
 # The basescore of an added row. src/reader.rs and src/cj.rs of lime-core keep these rows behind the other ones.

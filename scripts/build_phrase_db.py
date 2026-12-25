@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")
 
 # 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 LIME_CORE_LD_QP.md 第 14 節。
-DATA_VERSION = 1
+DATA_VERSION = 2
 # 以下數值以調整用的語料選出，沒有使用測試語料。見 txt/language-model-release-report.md。
 OPTIONS = {
     "limit": 250_000,      # 每個新聞來源最多取用的漢字數
@@ -63,8 +63,6 @@ WORD_FORMS = {"于": "於", "后": "後", "制": "製", "系": "係繫", "干": 
 SURNAMES = set("陳林黃張李王吳劉蔡楊許鄭謝洪郭邱曾廖賴徐周葉蘇莊呂江何蕭羅高潘簡朱鍾游彭詹胡施沈余盧梁趙顏柯翁魏孫戴"
                "范方宋鄧杜傅侯曹薛丁卓阮馬董温溫唐藍蔣石古紀姚連馮歐程湯黎田康姜白汪尤鄒巫鐘涂龔嚴韓袁金童陸夏柳凃邵錢伍倪于譚駱熊任甘"
                "秦顧毛章史官萬俞雷粘饒張闕凌崔尹孔辛武辜陶段龍韋葛池孟褚殷麥賀賈莫文管關包丘梅華裴樊房全佘左花魯安鮑郝穆塗邢蒲成谷常閻練盛鄔耿聶")
-# 這些字在三字詞的開頭時，幾乎都是姓。
-CLEAR_SURNAMES = set("陳林黃張李王吳劉蔡楊鄭謝郭邱廖賴徐蘇莊呂羅潘朱彭詹沈盧梁趙柯翁魏孫戴宋鄧侯曹薛蔣姚馮倪")
 TITLES = ("先生 女士 小姐 男子 女子 主任 科長 組長 局長 副局長 署長 副署長 處長 副處長 司長 副司長 部長 次長 政務次長 常務次長 主委 副主委 主任委員 副主任委員 委員 "
           "校長 教授 副教授 助理教授 博士 醫師 老師 所長 副所長 隊長 副隊長 分隊長 小隊長 大隊長 分局長 警員 巡佐 巡官 警務員 偵查佐 專員 秘書 主秘 主任秘書 專門委員 簡任技正 技正 技士 "
           "科員 課長 股長 經理 總經理 副總經理 董事長 執行長 理事長 會長 館長 副館長 院長 副院長 縣長 市長 鄉長 鎮長 區長 里長 村長 議員 立委 立法委員 總統 副總統 老闆 導演 "
@@ -336,14 +334,7 @@ def phrase_scores(lexicon, deduction):
     shared = sorted(w for w in counts if len(w) > 1 and counts[w] > 0 and w in lexicon)
     slope, start = linear_regression([log10(counts[w]) for w in shared], [lexicon[w] for w in shared])
     return {w: max(-7.5, start - deduction + slope * log10(n)) for w, n in counts.items()
-            if n > 0 and w not in lexicon and not like_name(w, lexicon)}
-
-
-def like_name(word, lexicon):
-    # 三個字、以姓開頭，而且國教院詞頻沒有其中任何兩字詞。這些詞幾乎都是人名，所以只保留讀音。
-    # 常見的姓開頭時，後兩字是詞也算，例如「明哲」。少數一般詞也因此只能用注音查到。
-    return len(word) == 3 and (word[0] in CLEAR_SURNAMES or word[0] in SURNAMES and not COMMON & set(word[1:])
-                               and all(len(w) == 1 for w in segment(word, lexicon)))
+            if n > 0 and w not in lexicon}
 
 
 def wrong_words(rows):
