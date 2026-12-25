@@ -642,6 +642,27 @@ bool CCompositionProcessorEngine::HasExactDuplicates(const CDIMEArray<CCandidate
     return false;
 }
 
+UINT CCompositionProcessorEngine::BestNextWord(const CDIMEArray<CCandidateListItem>& candidates, const std::vector<Smart::NextWord>& words, UINT pageSize, bool incremental)
+{
+    for (const auto& word : words)
+        for (UINT i = 0; i < pageSize && i < candidates.Count(); ++i)
+        {
+            if (incremental && candidates.GetAt(i)->_FindKeyCode.GetLength()) continue;
+            const auto& item = candidates.GetAt(i)->_ItemString;
+            if (item.Get() && item.GetLength() == word.text.size() && !wmemcmp(item.Get(), word.text.c_str(), word.text.size()))
+                return i;
+        }
+    return 0;
+}
+
+void CCompositionProcessorEngine::PreparePhraseList(const CDIMEArray<CCandidateListItem>& list)
+{
+    _pActiveCandidateListIndexRange = &_phraseCandidateListIndexRange;
+    _candidateWndWidth = DEFAULT_CAND_ITEM_LENGTH + TRAILING_SPACE;
+    for (UINT i = 0; i < list.Count(); ++i)
+        _candidateWndWidth = max(_candidateWndWidth, static_cast<UINT>(list.GetAt(i)->_ItemString.GetLength()) + TRAILING_SPACE);
+}
+
 UINT CCompositionProcessorEngine::FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize, bool incremental)
 {
     for (UINT i = 0; i < pageSize && i < candidates.Count(); ++i)
@@ -676,8 +697,6 @@ void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &se
 	{
 		return;
 	}
-
-	if (!lookupOnly) _pActiveCandidateListIndexRange = &_phraseCandidateListIndexRange;  // Reset the active cand list range
 
 	// Search phrase from SECTION_TEXT's converted string list
 	CStringRange searchText;
@@ -721,18 +740,7 @@ void CCompositionProcessorEngine::GetCandidateStringInConverted(CStringRange &se
 	if (IsKeystrokeSort())
 		_pTableDictionaryEngine[(UINT)Global::imeMode]->SortListItemByFindKeyCode(pCandidateList);
 
-	_candidateWndWidth = DEFAULT_CAND_ITEM_LENGTH + TRAILING_SPACE;
-	for (UINT index = 0; index < pCandidateList->Count();)
-	{
-		CCandidateListItem *pLI = pCandidateList->GetAt(index);
-
-		if (pLI && pLI->_ItemString.GetLength() > _candidateWndWidth - TRAILING_SPACE)
-		{
-			_candidateWndWidth = (UINT)pLI->_ItemString.GetLength() + TRAILING_SPACE;
-		}
-
-		index++;
-	}
+	PreparePhraseList(*pCandidateList);
 
 	searchText.Clear();
 	delete[] pwch;

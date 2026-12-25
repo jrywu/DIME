@@ -459,6 +459,7 @@ void CDIME::_ResetCommitState()
 {
     _compositionPrefix = {};
     _previousCommit = {};
+    _nextWords.reset();
     _ClearAutoSpace();
 }
 

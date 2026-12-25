@@ -572,6 +572,11 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	CDIMEArray<CCandidateListItem> candidatePhraseList;	
 	CStringRange lastChar;
 	CStringRange notify;
+	const bool usesNextWords = _UsesNextWords();
+	const bool fromPhraseList = _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE;
+	bool learn = false, foundNextWords = false;
+	std::wstring before;
+	std::vector<Smart::NextWord> nextWords;
 	
     if (nullptr == _pUIPresenter)
     {
@@ -694,6 +699,8 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	else
 	{
+		// 送出後組字範圍已結束，因此先讀取前文。
+		if (usesNextWords) learn = _ReadTextBefore(ec, pContext, fromPhraseList, before);
 		if (_isGameMode)
 		{
 			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
@@ -708,12 +715,30 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		// Do not send _endcandidatelist (or handleComplete) here to avoid cand dissapear in win8 metro
         _RememberCandidate(ec, pContext, convertedString);
 		_HandleComplete(ec,pContext);
+		if (usesNextWords)
+		{
+			const std::wstring word(commitString.Get(), commitString.GetLength()), shown(convertedString.Get(), convertedString.GetLength());
+			const auto previous = _nextWords.context(before).text;
+			if (learn && fromPhraseList) _nextWords.picked(word);
+			_nextWords.sent(before, word, shown);
+			const auto context = _nextWords.context(before + shown);
+			foundNextWords = _FindNextWords(context, Smart::NextWords::ListSize, nextWords);
+			if (learn && !fromPhraseList) _nextWords.typed(previous, word);
+			before = context.text;
+		}
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.
 	if (CConfig::GetPreselectCandidate() != 2 && CConfig::GetMakePhrase() && !isCMDShell())
 	{
-		_pCompositionProcessorEngine->GetCandidateStringInConverted(lastChar, &candidatePhraseList);
+		if (foundNextWords)
+		{
+			for (const auto& word : nextWords)
+				if (auto item = candidatePhraseList.Append()) item->_ItemString.Set(word.text.c_str(), word.text.size());
+			_pCompositionProcessorEngine->PreparePhraseList(candidatePhraseList);
+		}
+		// 沒有詞庫時使用 Windows 或使用者的聯想詞表。
+		else _pCompositionProcessorEngine->GetCandidateStringInConverted(lastChar, &candidatePhraseList);
 
 		// We have a candidate list if candidatePhraseList.Cnt is not 0
 		// If we are showing reverse conversion, use UIPresenter
@@ -722,6 +747,9 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		{
 
 			_pUIPresenter->_ClearCandidateList();
+			// 候選字清單使用這些字串。舊清單清除後才能取代。
+			_nextWords.before = std::move(before);
+			_nextWords.list = std::move(nextWords);
 			_pUIPresenter->_SetCandidateText(&candidatePhraseList, _pCompositionProcessorEngine->GetCandidateListIndexRange(),
 				FALSE, _pCompositionProcessorEngine->GetCandidateWindowWidth(), true);
 			_pUIPresenter->_SetCandidateSelection(-1, FALSE); // set selected index to -1 if showing phrase candidates
@@ -888,6 +916,9 @@ HRESULT CDIME::_HandlePhraseFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
     {
         convertedString = phraseString;
         if (CConfig::GetDoHanConvert()) _pCompositionProcessorEngine->GetSCFromTC(&phraseString, &convertedString);
+        const std::wstring word(pPhraseString, phraseLen), shown(convertedString.Get(), convertedString.GetLength());
+        std::wstring before;
+        const bool learn = _UsesNextWords() && _ReadTextBefore(ec, pContext, true, before);
 
         // 遊戲降级模式：聯想詞同樣沒有 text store 可寫，改走降级提交分支送進遊戲。
         if ((hr = _isGameMode ? _AddCharAndFinalize(ec, pContext, &convertedString)
@@ -895,6 +926,8 @@ HRESULT CDIME::_HandlePhraseFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
         {
             return hr;
         }
+        if (learn) _nextWords.picked(word);
+        _nextWords.sent(before, word, shown);
     }
 
     _HandleComplete(ec, pContext);
