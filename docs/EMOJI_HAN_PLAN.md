@@ -50,7 +50,7 @@ Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). Nothing is pushed
 |---|---|
 | Setting | `EmojiCandidate`, one switch for each input method, off at first. Each input method has its own config file and its own page, so this fits the present settings. The switch is in the group with the other options of the candidate list. |
 | Text of the search | The first candidate. In 智慧選字, the word at the insertion point that the text shows. Always the 繁體 text. |
-| Order | lime-core gives it: the emoji of the whole word, then those of the first character, and in each group the last used one first |
+| Order | lime-core gives it: the emoji of the whole word, then those of the first character, and each group in the supplied order |
 | Number | At most 8, as in LIME |
 | Place | After all words. The selection keys of the words do not change. |
 | No emoji | Letter flags, keycaps, and each emoji that the emoji font of this Windows does not have. Also no emoji with a Big5 filter, for a code with a wildcard, for symbols, and in the C++ build. |

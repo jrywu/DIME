@@ -49,10 +49,9 @@ namespace Emoji
 {
 namespace
 {
-// Other programs also count uses. Read them again if the last read is older than this time. After an error, open the data
-// again after the same time. An upgrade can replace the installed lime.db at the moment of the first attempt.
-constexpr ULONGLONG RefreshAfter = 60000;
-constexpr size_t RecentLimit = 200;
+// After an error, open the data again after this time. An upgrade can replace the installed lime.db at the moment of the
+// first attempt.
+constexpr ULONGLONG RetryAfter = 60000;
 constexpr size_t LongestWord = 100;
 
 struct Store
@@ -61,7 +60,7 @@ struct Store
     LimeEmoji* session = nullptr;
     bool running = false;
     bool failed = false;
-    ULONGLONG read = 0; // The time of the last read of the uses.
+    ULONGLONG tried = 0; // The time of the last attempt to open the data.
     std::vector<std::wstring> uses;
     ~Store() { lime_emoji_close(session); }
     static Store& get() { static Store store; return store; }
@@ -188,19 +187,15 @@ LimeEmoji* Open()
     return nullptr;
 }
 
-// An app container has only the installed database, which has no uses.
-void Synchronize(LimeEmoji* session, const std::vector<std::wstring>& uses)
+// The table emoji_user is for LIME, which sorts by it after the restore of a backup. The list of DIME always has the supplied
+// order, so DIME does not call lime_emoji_set_used.
+void Write(const std::vector<std::wstring>& uses)
 {
-    if (Smart::inAppContainer() || (uses.empty() && !Smart::databaseExists())) return;
+    if (uses.empty() || Smart::inAppContainer()) return;
     Smart::Model model;
     const long long now = _time64(nullptr);
     for (const auto& emoji : uses)
         for (DWORD wait = 50; !model.countEmoji(emoji, now) && wait <= 200; wait *= 2) Sleep(wait);
-    std::vector<std::pair<std::string, int64_t>> recent;
-    if (!model.recentEmoji(RecentLimit, [&](const std::wstring& emoji, long long used) { recent.emplace_back(Utf8(emoji), used); })) return;
-    std::vector<LimeEmojiUse> rows;
-    for (const auto& row : recent) rows.push_back({ { row.first.data(), row.first.size() }, row.second });
-    lime_emoji_set_used(session, rows.data(), rows.size());
 }
 
 void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
@@ -220,13 +215,13 @@ void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
         try
         {
             if (!session) session = Open();
-            if (session) Synchronize(session, uses);
+            if (session) Write(uses);
         }
         catch (...) {}
         std::lock_guard<std::mutex> lock(store.guard);
         store.session = session;
         store.failed = !session;
-        store.read = GetTickCount64();
+        store.tried = GetTickCount64();
         if (session && !store.uses.empty()) continue;
         store.running = false;
         return;
@@ -236,7 +231,7 @@ void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
 // The caller holds the lock of the store.
 void Start(Store& store)
 {
-    if (store.running || (store.failed && GetTickCount64() - store.read < RefreshAfter)) return;
+    if (store.running || (store.failed && GetTickCount64() - store.tried < RetryAfter)) return;
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&Work), &module)) return;
     store.running = TrySubmitThreadpoolCallback(Work, module, nullptr) != FALSE;
@@ -248,7 +243,7 @@ void Prepare()
 {
     auto& store = Store::get();
     std::lock_guard<std::mutex> lock(store.guard);
-    if (!store.session || GetTickCount64() - store.read >= RefreshAfter) Start(store);
+    if (!store.session) Start(store);
 }
 
 std::vector<std::wstring> Find(const std::wstring& word)
@@ -312,7 +307,7 @@ void Reset()
     lime_emoji_close(store.session);
     store.session = nullptr;
     store.failed = false;
-    store.read = 0;
+    store.tried = 0;
     store.uses.clear();
 }
 #endif
