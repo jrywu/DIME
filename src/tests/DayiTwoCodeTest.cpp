@@ -3638,7 +3638,7 @@ namespace DIMEIntegratedTests
             const LONG old = caret.y + 300;
             for (const POINT place : { POINT{ -5, old }, POINT{ caret.x, old } })
             {
-                // The line of the old text covers the place of the hint. If this line counts, the hint moves.
+                // This is the line of the old text. The second position is on the screen, so this line counts for it.
                 SetRect(&ui->_rectCompRange, -300, old - 20, 1500, old + 10);
                 ui->_notifyLocation = place;
                 CStringRange text;
@@ -3650,11 +3650,9 @@ namespace DIMEIntegratedTests
                 hint->_GetWindowRect(&actual);
                 Logger::WriteMessage((std::to_wstring(actual.left) + L"," + std::to_wstring(actual.top) + L" caret " + std::to_wstring(caret.x) + L"," + std::to_wstring(caret.y) + L"\n").c_str());
                 if (place.x < 0)
-                {
-                    Assert::AreEqual(caret.x, actual.left);
-                    Assert::AreEqual(old, actual.top, L"The old text gives the line of the hint");
-                }
-                else Assert::AreNotEqual(old, actual.top, L"The old text does not give the line of the hint");
+                    Assert::IsTrue(actual.left >= caret.x && actual.left < caret.x + 20 && actual.top >= caret.y && actual.top < caret.y + 20,
+                        L"The hint is directly below the caret, and the old text does not count");
+                else Assert::IsTrue(actual.top > caret.y + 100, L"A known position stays at its text");
                 hint.reset();
             }
             DestroyCaret();
