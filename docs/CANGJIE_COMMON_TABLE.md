@@ -29,7 +29,7 @@ So 400 pairs wait for the owner. `txt/cangjie-codes-not-selected.tsv` lists them
 | 智慧選字 | Last. An added row is left out if the language model has its word and the code has a present row. |
 | Codes of a character | Last |
 
-- If the user selected an added row, its `score` is above 0. Then it has the usual place of a learned character, and it can come first.
+- If the user selected an added row, `ngram` has a row with the count. Then it has the usual place of a learned character, and it can come first.
 - Only one row is left out in 智慧選字: 丶 `xi`. The language model has 丶 but not 、, so it could prefer 丶.
 - A program without this rule, for example DIME 2.0, can read the table. Only its live list shows some added rows before present rows.
 
@@ -121,7 +121,7 @@ The reverse lookup shows more codes for some characters. The present codes come 
 
 ### Upgrade
 
-The `version` of `cj` in the table `im` contains the SHA-256 value of all rows. The new value tells DIME to add the new rows to a personal database. The scores of the user stay.
+The `version` of `cj` in the table `im` contains the SHA-256 value of all rows. The new value tells DIME to add the new rows to a personal database. The selections of the user stay.
 
 ## Comparison with the table of DIME 2.0
 
