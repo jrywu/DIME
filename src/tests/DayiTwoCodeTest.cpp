@@ -3493,7 +3493,7 @@ namespace DIMEIntegratedTests
             TestFile(const fs::path& target, const Text& rows) : path(target)
             {
                 Assert::IsFalse(fs::exists(path), path.c_str());
-                const Text text = L"\xFEFF%selkey 1234567890\r\n%keyname begin\r\na\t甲\r\nb\t乙\r\nc\t丙\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
+                const Text text = L"\xFEFF%selkey 1234567890\r\n%keyname begin\r\na\t甲\r\nb\t乙\r\nc\t丙\r\nd\t丁\r\nh\t戊\r\no\t己\r\np\t庚\r\nu\t辛\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
                 std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
             }
             explicit TestFile(const wchar_t* name) : path(profile->root / L"programs\\DIME" / name)
@@ -3570,7 +3570,7 @@ namespace DIMEIntegratedTests
                 L"a\t甲\r\na\t乙\r\na\t丙\r\nb\t不\r\nb\t大\r\nb\t夫\r\nc\t小\r\nc\t水\r\n");
 #ifndef DIME_RUST_STORE
             const TestFile own(ConversionTable::Folder() / L"Cangjie.cin",
-                L"a\t日\r\na\t曰\r\na\t昌\r\nod\t休\r\nod\t人\r\nhup\t息\r\nhup\t憩\r\n");
+                L"a\t日\r\na\t曰\r\na\t昌\r\nhup\t息\r\nhup\t憩\r\nod\t休\r\nod\t人\r\n");
 #endif
             const auto list = [](Host& host) {
                 UINT count = 0;
@@ -3628,7 +3628,7 @@ namespace DIMEIntegratedTests
                         host.Type(input.one);
                         table = list(host);
                     }
-                    Assert::IsTrue(table.size() > 1, name.c_str());
+                    Assert::IsTrue(table.size() > 1, (name + L": the table has one word").c_str());
                 }
                 for (const auto* code : { input.one, input.two })
                 {
@@ -3641,7 +3641,7 @@ namespace DIMEIntegratedTests
                         return list(host);
                     };
                     const auto first = open();
-                    Assert::IsTrue(first.size() > 1, name.c_str());
+                    Assert::IsTrue(first.size() > 1, (name + L" " + code + L": the list has one word").c_str());
                     // The list of 注音 also has the readings that 手動選字 leaves out. They come after the others.
                     const bool longer = input.mode == IME_MODE::IME_MODE_PHONETIC && first.size() > table.size();
                     if (code == input.one) Assert::IsTrue(longer ? std::equal(table.begin(), table.end(), first.begin()) : first == table, (name + L": the list has not the order of the table").c_str());
@@ -3693,7 +3693,7 @@ namespace DIMEIntegratedTests
                         shown += L"| ";
                         for (const auto& word : wanted) shown += word + L" ";
                         Assert::IsTrue(std::vector<Text>(now.begin() + first.size(), now.end()) == wanted, (name + L" " + code + L": the end of the list " + shown).c_str());
-                        Assert::IsTrue(host.ime->_smart.menuSelection() < first.size(), name.c_str());
+                        Assert::IsTrue(host.ime->_smart.menuSelection() < first.size(), (name + L": the highlight moved to a learned phrase").c_str());
                     }
                     // The entry at the end can be selected.
                     host.ime->_pUIPresenter->_SetCandidateSelection(int(first.size()) + 1, FALSE);
@@ -3701,7 +3701,7 @@ namespace DIMEIntegratedTests
                     host.Press(VK_RETURN);
                     Assert::AreNotEqual(Text::npos, host.store.text.find(made[1]), (name + L" " + host.store.text).c_str());
                 }
-                Assert::IsTrue(tested, name.c_str());
+                Assert::IsTrue(tested, (name + L": fewer than three new phrases").c_str());
             }
         }
 
