@@ -148,10 +148,18 @@ jobs:
           name: test-results-${{ matrix.core }}-${{ matrix.platform }}-${{ matrix.configuration }}
           path: src/TestResults/
 
+  # The Rust tests write small databases thousands of times, so the disk sets their speed. Four jobs run the same tests as
+  # one job did before: test_rust_model.ps1 and test_binding.ps1, each for x64 and x86. GitHub stops a job after 6 hours.
   rust-core:
     needs: check-changes
     if: needs.check-changes.outputs.should-run == 'true'
     runs-on: windows-latest
+    strategy:
+      # Show the result of each part, also after a failure.
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+        part: [model, binding]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -170,12 +178,19 @@ jobs:
         run: |
           cargo fetch --locked --manifest-path src/rust/Cargo.toml
           if ($LASTEXITCODE) { throw 'The Rust packages did not download.' }
-      - name: Compare C++ and Rust
+      # The default folder is on drive C. The drive of the work folder is usually faster on a Windows runner.
+      - name: Put the temporary files on the drive of the work folder
         shell: pwsh
         run: |
-          foreach ($arch in 'x64','x86') {
-            ./scripts/test_rust_model.ps1 -Architecture $arch
-          }
-      - name: Test Rust binding
+          $folder = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\rust-core").FullName
+          "TEMP=$folder", "TMP=$folder" | Add-Content $env:GITHUB_ENV
+          Write-Host "Temporary files: $env:TEMP before, $folder now"
+      - name: Compare C++ and Rust
+        if: matrix.part == 'model'
         shell: pwsh
-        run: ./src/rust/scripts/test_binding.ps1
+        run: ./scripts/test_rust_model.ps1 -Architecture ${{ matrix.arch }}
+      # The script tests the debug and the release build.
+      - name: Test Rust binding
+        if: matrix.part == 'binding'
+        shell: pwsh
+        run: ./src/rust/scripts/test_binding.ps1 -Architecture ${{ matrix.arch }}
