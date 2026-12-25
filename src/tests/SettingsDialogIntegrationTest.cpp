@@ -343,7 +343,7 @@ namespace DIMEIntegratedTests
         {
             // Non-Array modes show IDC_COMBO_CHARSET_SCOPE:
             //   index 0 = "完整字集" → _big5Filter = FALSE
-            //   index 1 = "繁體中文" → _big5Filter = TRUE
+            //   index 1 = "Big5 繁體中文" → _big5Filter = TRUE
             // Test with IME_MODE_DAYI as the representative non-Array mode.
             CommonPage page(IME_MODE::IME_MODE_DAYI);
             page.Open();
@@ -360,6 +360,38 @@ namespace DIMEIntegratedTests
             page.Apply();
             Assert::IsTrue(CConfig::GetBig5Filter() == FALSE,
                 L"Big5Filter must be FALSE when charset combo index 0 is applied");
+        }
+
+        // The box and the list of 字集查詢範圍 show each name completely.
+        TEST_METHOD(IT07_CharsetScopeNamesFit)
+        {
+            for (const auto mode : { IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_CANGJIE, IME_MODE::IME_MODE_GENERIC })
+            {
+                CommonPage page(mode);
+                const HWND combo = GetDlgItem(page.Open(), IDC_COMBO_CHARSET_SCOPE);
+                COMBOBOXINFO info = { sizeof(info) };
+                Assert::IsTrue(GetComboBoxInfo(combo, &info));
+                const HDC dc = GetDC(combo);
+                const HGDIOBJ font = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(combo, WM_GETFONT, 0, 0)));
+                std::wstring cut;
+                bool big5 = false;
+                const LRESULT count = SendMessageW(combo, CB_GETCOUNT, 0, 0);
+                for (LRESULT i = 0; i < count; ++i)
+                {
+                    WCHAR name[64] = {};
+                    SendMessageW(combo, CB_GETLBTEXT, i, reinterpret_cast<LPARAM>(name));
+                    SIZE size = {};
+                    GetTextExtentPoint32W(dc, name, static_cast<int>(wcslen(name)), &size);
+                    if (size.cx > info.rcItem.right - info.rcItem.left)
+                        cut += std::wstring(name) + L" " + std::to_wstring(size.cx) + L" > " + std::to_wstring(info.rcItem.right - info.rcItem.left) + L"; ";
+                    big5 |= wcscmp(name, L"Big5 繁體中文") == 0;
+                }
+                SelectObject(dc, font);
+                ReleaseDC(combo, dc);
+                Assert::AreEqual(L"", cut.c_str());
+                Assert::IsTrue(big5);
+                Assert::AreEqual<LRESULT>(mode == IME_MODE::IME_MODE_PHONETIC ? 3 : 2, count);
+            }
         }
 
         // ====================================================================

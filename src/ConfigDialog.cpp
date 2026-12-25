@@ -2368,8 +2368,8 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 		if (initDiag)
 		{
 			const bool phonetic = imeMode == IME_MODE::IME_MODE_PHONETIC;
-			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"標準字集" : L"完整字集"));
-			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"Unicode ExtA" : L"繁體中文"));
+			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"Big5 繁體中文" : L"完整字集"));
+			SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)(phonetic ? L"Unicode ExtA" : L"Big5 繁體中文"));
 			if (phonetic)
 				SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"Unicode ExtAB");
 		}

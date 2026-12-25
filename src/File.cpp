@@ -421,7 +421,7 @@ bool CPhoneticFile::Keeps(WCHAR ch, int scope)
     if (scope == 2) return true;
     if ((ch >= 0x3105 && ch <= 0x3129) || ch == L'ˇ' || ch == L'ˊ' || ch == L'ˋ' || ch == L'˙')
         return true;
-    // ExtA 包含標準字集。CP950 的相容漢字 U+FA0C 和 U+FA0D 位於 CJK 區段之外。
+    // ExtA 包含 Big5 繁體中文。CP950 的相容漢字 U+FA0C 和 U+FA0D 位於 CJK 區段之外。
     if (scope == 1 &&
         ((ch >= 0x3400 && ch <= 0x4DBF) || (ch >= 0x4E00 && ch <= 0x9FFF) || ch == L'〇'))
         return true;

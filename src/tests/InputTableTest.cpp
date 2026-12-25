@@ -572,7 +572,7 @@ namespace DIMEUnitTests
                             result[Text(L"讀音比重 ") + code] += std::to_wstring(input.engine.PhoneticReadingShare(*items.GetAt(i))) + L" ";
                     }
                     for (const wchar_t* code : { L"s", L"su", L"cl", L"vu/" }) result[Text(L"注音 同步組字 ") + code] = input.words(code, false, true);
-                    for (const wchar_t* code : { L"su*", L"?u3" }) result[Text(L"注音 ") + code] = input.words(code);
+                    for (const wchar_t* code : { L"su?", L"?u3" }) result[Text(L"注音 ") + code] = input.words(code);
                     for (const wchar_t* word : { L"行", L"重", L"兒" }) result[Text(L"注音 反查 ") + word] = input.codes(word);
                 }
                 {

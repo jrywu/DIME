@@ -40,8 +40,8 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_PRESELECT_CANDIDATE,   RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"重碼選字方式",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
     { CTRL_SHOW_NOTIFY,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"在桌面模式顯示浮動中英切換視窗", nullptr,                  SM_MODE_ALL,       false, L'\xE982' },
     // --- Input behavior ---
-    { CTRL_ARRAY_SCOPE,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"字集查詢範圍",         L"範圍較小時，罕用字不會出現。", SM_MODE_ARRAY,     false, L'\xE774' },
-    { CTRL_CHARSET_SCOPE,         RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"字集查詢範圍",         L"範圍較小時，罕用字不會出現。", SM_MODE_NON_ARRAY, false, L'\xE774' },
+    { CTRL_ARRAY_SCOPE,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"字集查詢範圍",         L"小範圍不列罕用字", SM_MODE_ARRAY,     false, L'\xE774' },
+    { CTRL_CHARSET_SCOPE,         RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"字集查詢範圍",         L"小範圍不列罕用字", SM_MODE_NON_ARRAY, false, L'\xE774' },
     { CTRL_NUMERIC_PAD,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"九宮格數字鍵盤",       nullptr,                                SM_MODE_ALL,       false, L'\xE75F' },
     { CTRL_SHIFT_ENGLISH_DIGIT_MODE, RowType::ComboBox, RowAction::None,     CTRL_NONE, 0, L"Shift英數模式數字鍵行為", nullptr,                              SM_MODE_ALL,       false, L'\xE752' },
     { CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE, RowType::ComboBox, RowAction::None,     CTRL_NONE, 0, L"Shift英數模式其他符號鍵行為", nullptr,                              SM_MODE_ALL,       false, L'\xF110' },
