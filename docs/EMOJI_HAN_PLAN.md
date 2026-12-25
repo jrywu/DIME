@@ -22,7 +22,7 @@ Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). Nothing is pushed
 
 [TCSC_EMOJI_DIME_NEEDS.md](TCSC_EMOJI_DIME_NEEDS.md) has the state of DIME before this work. The rules of lime-core are in `docs/DESIGN_EMOJI.md`, `docs/DESIGN_HAN.md`, and `docs/DESIGN_FILTERS.md` of its branch `main`.
 
-"Rust build" means a build with `DimeRustSession=true`. The installer contains this build. "C++ build" means the default build of the project. It is the reference and has no lime-core.
+"Rust build" means a build with `DimeRustSession=true`. The installer contains this build. It is the default build of the project since DIME 2.0. "C++ build" means a build with `DimeRustSession=false`. It selects the old C++ engine for comparison tests and has no lime-core.
 
 ## Step 1: lime-core 0.6.1
 
