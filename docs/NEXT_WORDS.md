@@ -1,6 +1,6 @@
 ﻿# 聯想字: the next words
 
-After a commit, DIME lists the texts that can follow. The user can pick one with Shift and a digit, an arrow key or the mouse. 聯想預選 uses the same list to highlight a candidate. lime-core has the content, the order and the rules of the learning. DIME has no own list and no own learning code.
+After a commit, DIME lists the texts that can follow. The user can pick one with Shift and a digit, or with the mouse. The arrow keys work only after a click on the arrow of the list has expanded it. 聯想預選 uses the same list to highlight a candidate. lime-core has the content, the order and the rules of the learning. DIME has no own list and no own learning code.
 
 ## Where the parts are
 
