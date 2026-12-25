@@ -33,9 +33,13 @@
         <a class="button line" href="#features">看功能</a>
       </div>
     </div>
-    <!-- Placeholder. Replace the text with the real picture of 智慧選字 (light and dark).
-         Without the element "shot", the first view uses one centered column. -->
-    <div class="shot"><span>畫面稍後補上</span></div>
+    <!-- Without the element "shot", the first view uses one centered column. -->
+    <picture class="shot">
+      <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="assets/smart-selection-dark-phone.png" width="746" height="240">
+      <source media="(max-width: 480px)" srcset="assets/smart-selection-light-phone.png" width="746" height="240">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/smart-selection-dark.png" width="1336" height="240">
+      <img src="assets/smart-selection-light.png" width="1336" height="240" alt="用智慧選字輸入「今天天氣很好，我們去公園走走。」，選取「園」字後，候選清單列出公園、公元、工員、宮原等同音字詞。">
+    </picture>
   </div>
 </section>
 

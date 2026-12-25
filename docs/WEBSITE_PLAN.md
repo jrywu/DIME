@@ -7,6 +7,7 @@ The home page is `docs/website/index.html`. The manual pages do not exist yet.
 
 - `docs/website/` contains only the website. Publish this folder with a GitHub Pages workflow.
 - The other documents in `docs/` stay in place. They do not become part of the website.
+- `scripts/crop_website_pictures.py` cuts the pictures of the first view from `txt/website-source/`.
 - `scripts/capture_website.mjs` takes the pictures in `txt/website-preview/`.
 
 All links between the files of the website are relative. You can move the folder without a change.
@@ -57,4 +58,3 @@ The home page leaves out these details. Put each detail on the page in the table
 
 - Replace the README links in the section 「使用手冊」 and the link 「授權」 with links to the new pages.
 - Check that the latest release is DIME 2.0. The download links always give the latest release.
-- Replace the placeholder 「畫面稍後補上」 in the first view with the real picture, or delete the element `shot`.
