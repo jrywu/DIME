@@ -27,8 +27,9 @@ class Model
     bool reserved(const Text&, const Text&) { return false; }
 
     // supplied 是 1 時，只讀取隨附的碼表。
+    // Entered 是碼表檔案的順序。basescore 可以改為 LIME 使用的字頻，所以 DIME 不依它排列。
     int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, LimeStore::TableVisit visit, void* context, int supplied = 1,
-        LimeStore::TableOrder order = LimeStore::TableOrder::Table)
+        LimeStore::TableOrder order = LimeStore::TableOrder::Entered)
     {
         const LimeStore::TableSource source{view(table), order, supplied};
         return static_cast<int>(lime_model_table_rows(store, &source, 1, search, view(text), visit, context));
@@ -177,7 +178,7 @@ public:
     // 依碼表原有的順序列出對應。回傳值不是 1 時，不得使用已列出的對應。
     template<class Visit>
     int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit, int supplied = 1,
-        LimeStore::TableOrder order = LimeStore::TableOrder::Table)
+        LimeStore::TableOrder order = LimeStore::TableOrder::Entered)
     {
         struct State { Visit& visit; bool failed; } state{visit, false};
         auto call = [](void* context, const LimeStore::TableRow* row) -> int {

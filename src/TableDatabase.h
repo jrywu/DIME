@@ -11,6 +11,7 @@ namespace Smart { class Model; }
 class CTableDatabase
 {
 public:
+    // 每種查詢都依碼表檔案的順序列出對應。
     enum class Search { Exact, Pattern, Word };
     struct Row { int id; const WCHAR* code; size_t codeLength; const WCHAR* word; size_t wordLength; };
     // 字碼使用小寫。讀取每個詞庫以前呼叫 start，此時清除已列出的對應。回傳 false 時不得使用已列出的對應。
