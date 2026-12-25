@@ -6,7 +6,7 @@
 // A key is a letter, a digit, or SPACE, DOWN, ENTER, SHIFT or ESC. A plus sign takes a picture.
 // The program writes one PNG file for each picture, and <name of the run>.txt with one line for each DIME window.
 // The exit code is the number of windows with a wrong place and of pictures without a DIME window, at most 250.
-// Compile it with scripts\ListPositionTyping.manifest and put DIME.dll next to the program. The program follows the DPI of each monitor.
+// Compile it with /target:winexe and scripts\ListPositionTyping.manifest. Put DIME.dll next to the program. The program follows the DPI of each monitor.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -74,7 +74,7 @@ class ListPositionTyping
         keybd_event(Code(key), 0, 0, UIntPtr.Zero);
         await Task.Delay(30);
         keybd_event(Code(key), 0, 2, UIntPtr.Zero);
-        await Task.Delay(150);
+        await Task.Delay(70);
     }
 
     void Record(string name, System.Windows.Forms.Screen screen)
@@ -82,8 +82,9 @@ class ListPositionTyping
         var work = screen.WorkingArea;
         var caret = editor.GetRectFromCharacterIndex(editor.CaretIndex);
         int top = (int)editor.PointToScreen(caret.TopLeft).Y, bottom = (int)editor.PointToScreen(caret.BottomRight).Y;
-        lines.Add(String.Format("{0}\tline {1}-{2}\tcaret {3}\twork {4},{5},{6},{7}", name, top, bottom,
-            (int)editor.PointToScreen(caret.TopLeft).X, work.Left, work.Top, work.Right, work.Bottom));
+        int first = (int)editor.PointToScreen(editor.GetRectFromCharacterIndex(0).TopLeft).X, last = (int)editor.PointToScreen(caret.TopLeft).X;
+        lines.Add(String.Format("{0}\tline {1}-{2}\ttext {8}-{3}\twork {4},{5},{6},{7}", name, top, bottom,
+            last, work.Left, work.Top, work.Right, work.Bottom, first));
         int found = 0;
         EnumWindows(delegate(IntPtr window, IntPtr data) {
             var type = new StringBuilder(100);
@@ -94,9 +95,13 @@ class ListPositionTyping
             GetWindowRect(window, out box);
             bool inside = box.Left >= work.Left && box.Top >= work.Top && box.Right <= work.Right && box.Bottom <= work.Bottom;
             bool covers = box.Top < bottom && box.Bottom > top;
+            // A list that has no room above and below the line goes beside the text. Two pixels are for the rounding of the DPI.
+            int high = box.Bottom - box.Top;
+            bool beside = covers && high > top - work.Top && high > work.Bottom - bottom && (box.Left >= last - 2 || box.Right <= first + 2);
+            if (beside) covers = false;
             if (!inside || covers) ++wrong;
             lines.Add(String.Format("\t{0}\t{1},{2},{3},{4}\t{5}", type, box.Left, box.Top, box.Right, box.Bottom,
-                !inside ? "OUTSIDE" : covers ? "COVERS THE LINE" : "good"));
+                !inside ? "OUTSIDE" : covers ? "COVERS THE LINE" : beside ? "good, beside the text" : "good"));
             return true;
         }, IntPtr.Zero);
         if (found == 0) { ++wrong; lines.Add("\tNO DIME WINDOW"); }
@@ -137,7 +142,7 @@ class ListPositionTyping
                     SetWindowPos(handle, IntPtr.Zero, left, top, width, height, 0x14);
                     host.Activate();
                     editor.Focus();
-                    await Task.Delay(300);
+                    await Task.Delay(200);
                     if (GetForegroundWindow() != handle)
                     {
                         SetCursorPos(left + width / 2, top + height / 2);
@@ -152,7 +157,7 @@ class ListPositionTyping
                     foreach (string key in part[2].Split(' '))
                     {
                         if (key != "+") { await Press(key); continue; }
-                        await Task.Delay(500);
+                        await Task.Delay(300);
                         Record("monitor" + (number + 1) + "-" + part[0] + "-" + place.Name + "-" + ++picture, screens[number]);
                     }
                     await Press("ESC");
