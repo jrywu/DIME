@@ -1238,11 +1238,8 @@ std::shared_ptr<const LimeScores> CharacterScores()
 	}
 	if (!store.scores && !path.empty() && GetTickCount64() >= store.retry)
 	{
-		// 其他程式不共用檔案，或沒有讀取權限時，SQLite 會重試約 1.4 秒。先在這裡檢查，按鍵就不必等候。
-		const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
-		if (file != INVALID_HANDLE_VALUE)
+		if (Smart::readable(path))
 		{
-			CloseHandle(file);
 			if (auto* scores = static_cast<LimeScores*>(Smart::Model(path, std::wstring(), true).openScores()))
 				store.scores.reset(scores, [](LimeScores* old) { lime_scores_close(old); });
 		}

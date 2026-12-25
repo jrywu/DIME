@@ -90,6 +90,15 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+// 其他程式不共用檔案，或沒有讀取權限時，SQLite 會重試約 1.4 秒。先在這裡檢查，按鍵就不必等候。
+inline bool readable(const Text& file)
+{
+    const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(handle);
+    return true;
+}
+
 // 安裝目錄的初始詞庫。找不到安裝目錄時是空字串。
 inline Text installedDatabase()
 {

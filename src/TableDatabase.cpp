@@ -15,7 +15,7 @@ std::shared_ptr<Smart::Model> CTableDatabase::Open(bool personal)
         if (!directory.empty()) path = Smart::profileDatabase(directory, legacy);
         if (legacy) path.clear();
     }
-    if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return nullptr;
+    if (path.empty() || !Smart::readable(path)) return nullptr;
     auto model = std::make_shared<Smart::Model>(path, std::wstring(), true);
     return *model ? model : nullptr;
 }

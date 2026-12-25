@@ -427,6 +427,26 @@ namespace DIMEUnitTests
             same(keep, input.words(L"a"), L"The database is not in use again");
         }
 
+        // Another program holds the installed lime.db. The first key does not wait for it.
+        TEST_METHOD(HeldDatabaseDoesNotDelayTheKeys)
+        {
+            Profile profile(false, true, true);
+            { Connection db(profile.seed()); db.run(u8"UPDATE array SET word='乙' WHERE code='a'"); }
+            const HANDLE file = CreateFileW(profile.seed().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            const ULONGLONG start = GetTickCount64();
+            Input input(array, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+            const Text words = input.words(L"a");
+            const ULONGLONG time = GetTickCount64() - start;
+            CloseHandle(file);
+            Logger::WriteMessage((L"wait: " + std::to_wstring(time) + L" ms\n").c_str());
+            Assert::IsFalse(words.empty(), L"The file gives the candidates");
+            Assert::AreNotEqual(L"乙", words.substr(0, 1).c_str());
+            Assert::IsTrue(time < 1000, (std::to_wstring(time) + L" ms").c_str());
+            Sleep(2100);
+            same(L"乙", input.words(L"a").substr(0, 1), L"The database is not in use again");
+        }
+
         TEST_METHOD(ReadingSharesAreTheSame)
         {
             for (int charset = 0; charset < 3; ++charset)
