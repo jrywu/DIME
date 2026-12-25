@@ -5,11 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'release: make a release. test-signing: sign with the test certificate and make no release.'
+        description: 'release: make a release. test-signing: test certificate, no release. release-signing-test: release certificate, no release.'
         type: choice
         options:
           - release
           - test-signing
+          - release-signing-test
         default: release
 
 concurrency:
@@ -39,7 +40,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          POLICY: ${{ inputs.mode == 'release' && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
+          POLICY: ${{ (inputs.mode == 'release' || inputs.mode == 'release-signing-test') && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
           HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
         run: |
           stop() { echo "::error::$1"; exit 1; }
@@ -62,10 +63,16 @@ jobs:
               stop 'docs/DRAFT_RELEASE.md says that the installer has no signature. Correct the text first.'
             fi
           fi
+          if [ "$MODE" = release-signing-test ]; then
+            case "$GITHUB_REF" in
+              refs/heads/master | refs/heads/jrywu/dime-2.0) ;;
+              *) stop 'The mode release-signing-test must run on the branch master or jrywu/dime-2.0.' ;;
+            esac
+          fi
           echo 'signing=true' >> "$GITHUB_OUTPUT"
 
   # SignPath accepts only files that this workflow built on a GitHub-hosted runner.
-  # Each signing request of a release waits for the approval of the owner. The limit is one hour for each.
+  # Each request with the release certificate waits for the approval of the owner. The limit is one hour for each.
   sign:
     name: Build and sign
     needs: plan
@@ -78,7 +85,7 @@ jobs:
     env:
       RUST_VERSION: 1.100.1
       SIGNING_MODE: ${{ inputs.mode }}
-      SIGNING_POLICY: ${{ inputs.mode == 'release' && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
+      SIGNING_POLICY: ${{ (inputs.mode == 'release' || inputs.mode == 'release-signing-test') && vars.SIGNPATH_RELEASE_POLICY_SLUG || inputs.mode == 'test-signing' && vars.SIGNPATH_TEST_POLICY_SLUG || '' }}
     outputs:
       version: ${{ steps.version.outputs.short }}
     steps:
@@ -141,7 +148,7 @@ jobs:
 
       - name: Check the signed program files
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files amd64/DIME.dll,arm64/DIME.dll,x86/DIME.dll,DIMESettings.exe,DIMEInstallerCA_x64.dll,DIMEInstallerCA_x86.dll -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files amd64/DIME.dll,arm64/DIME.dll,x86/DIME.dll,DIMESettings.exe,DIMEInstallerCA_x64.dll,DIMEInstallerCA_x86.dll -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
 
       - name: Build the MSI files
         shell: pwsh
@@ -175,7 +182,7 @@ jobs:
 
       - name: Check the signed MSI files
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-64bit.msi,DIME-32bit.msi -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-64bit.msi,DIME-32bit.msi -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
 
       - name: Build the bundle and detach its engine
         shell: pwsh
@@ -210,7 +217,7 @@ jobs:
 
       - name: Check the signed engine
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal-engine.exe -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal-engine.exe -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
 
       - name: Attach the signed engine to the bundle
         shell: pwsh
@@ -241,7 +248,7 @@ jobs:
 
       - name: Check the signed bundle
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe -Signed -Trusted:$($env:SIGNING_MODE -eq 'release')
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
 
       - name: Make the ZIP file
         shell: pwsh
@@ -250,7 +257,7 @@ jobs:
       - name: Upload the signed files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.mode == 'release' && 'signed-release' || 'signed-test' }}
+          name: ${{ inputs.mode == 'release' && 'signed-release' || inputs.mode == 'release-signing-test' && 'signed-release-test' || 'signed-test' }}
           if-no-files-found: error
           path: |
             installer/DIME-Universal.exe
