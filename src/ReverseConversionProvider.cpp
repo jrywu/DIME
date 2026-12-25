@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "Private.h"
 #include "ReverseConversionProvider.h"
+#include "ReverseCodeNames.h"
 #include "DIME.h"
 
 
@@ -222,36 +223,26 @@ void CReverseConversionList::SetResultList(CDIMEArray<CCandidateListItem>* pCand
 		return;
 	}
 	*_resultString = L'\0';
+	if (radicals && !radicals->empty())
+	{
+		std::vector<std::wstring> codes;
+		for (UINT index = 0; index < pCandidateList->Count(); index++)
+		{
+			const auto& code = pCandidateList->GetAt(index)->_FindKeyCode;
+			codes.emplace_back(code.Get() ? code.Get() : L"", code.Get() ? code.GetLength() : 0);
+		}
+		StringCchCopy(_resultString, REVERSE_CONV_RESULT_LENGTH, ReverseCodeNames(codes, *radicals).c_str());
+		return;
+	}
 	for (UINT index = 0; index < pCandidateList->Count(); index++)
     {
-		if(pCandidateList->GetAt(index)->_FindKeyCode.GetLength() && radicals && !radicals->empty())
+		if(index)
 		{
-			if(index)
-			{
-				assert(wcslen(_resultString) + 2 < REVERSE_CONV_RESULT_LENGTH-1);
-				StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, L"|"); 
-			}
-			for(UINT i=0; i <pCandidateList->GetAt(index)->_FindKeyCode.GetLength(); i++)
-			{ // query keyname from keymap
-				map<WCHAR, PWCH>::iterator item = 
-					radicals->find(towupper(*(pCandidateList->GetAt(index)->_FindKeyCode.Get() + i)));
-				if(item != radicals->end() )
-				{
-					assert(wcslen(_resultString) + 1 < REVERSE_CONV_RESULT_LENGTH-1);
-					StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, item->second); 
-				}
-			}
+			assert(wcslen(_resultString) + 2 < REVERSE_CONV_RESULT_LENGTH-1);
+			StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, L", ");
 		}
-		else
-		{
-			if(index)
-			{
-				assert(wcslen(_resultString) + 2 < REVERSE_CONV_RESULT_LENGTH-1);
-				StringCchCat(_resultString, REVERSE_CONV_RESULT_LENGTH, L", ");
-			}
-			assert(wcslen(_resultString) + pCandidateList->GetAt(index)->_FindKeyCode.GetLength() < REVERSE_CONV_RESULT_LENGTH-1);
-			StringCchCatN(_resultString, REVERSE_CONV_RESULT_LENGTH, pCandidateList->GetAt(index)->_FindKeyCode.Get(), pCandidateList->GetAt(index)->_FindKeyCode.GetLength());
-		}
+		assert(wcslen(_resultString) + pCandidateList->GetAt(index)->_FindKeyCode.GetLength() < REVERSE_CONV_RESULT_LENGTH-1);
+		StringCchCatN(_resultString, REVERSE_CONV_RESULT_LENGTH, pCandidateList->GetAt(index)->_FindKeyCode.Get(), pCandidateList->GetAt(index)->_FindKeyCode.GetLength());
     }
 }
 
