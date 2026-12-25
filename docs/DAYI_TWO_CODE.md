@@ -15,7 +15,7 @@
 | `src/dayi.rs` | Lookup by `code3r`. Each character appears one time, at the position of its first row. |
 | `src/dayi2.rs` | The fixed marks, the two-key code of a row, and the key rules. One function receives the state and the key, and returns the action. |
 | `src/session.rs` | Deletion at the cursor, a cursor before the first character, and the phrase boundary. |
-| `src/selection.rs` | A phrase does not cross a boundary. Characters of a two-key unit are in score order. |
+| `src/selection.rs` | A phrase does not cross a boundary. DIME asks for the fixed order, so the characters of a two-key unit keep the order of the table. |
 
 New flags select these changes. Without the flags, 智慧選字 gives the same results as before.
 

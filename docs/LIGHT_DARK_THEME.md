@@ -17,7 +17,7 @@ A new per-IME setting **「色彩模式」** (Color Mode) will be stored in each
 enum class IME_COLOR_MODE : int
 {
     IME_COLOR_MODE_SYSTEM = 0,  // 跟隨系統模式 – follow Windows light/dark setting
-    IME_COLOR_MODE_LIGHT  = 1,  // 淺色模式     – always use light theme colors
+    IME_COLOR_MODE_LIGHT  = 1,  // 淡色模式     – always use light theme colors
     IME_COLOR_MODE_DARK   = 2,  // 深色模式     – always use dark theme colors
     IME_COLOR_MODE_CUSTOM = 3,  // 自訂         – use the 6 user-customised colors
 };
@@ -302,7 +302,7 @@ hwnd = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
 if (initDiag)
 {
     SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"跟隨系統模式"); // 0
-    SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"淺色模式");     // 1
+    SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"淡色模式");     // 1
     SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"深色模式");     // 2
     SendMessage(hwnd, CB_ADDSTRING, 0, (LPARAM)L"自訂");         // 3
 }
@@ -553,7 +553,7 @@ COLORREF bkColor = CConfig::GetEffectiveDarkMode()
 |-----------|--------------|--------------------------|----------------------|
 | 跟隨系統 | Light | Light preset | Light preset |
 | 跟隨系統 | Dark | Dark preset | Dark preset |
-| 淺色模式 | Dark | Light preset | Light preset |
+| 淡色模式 | Dark | Light preset | Light preset |
 | 深色模式 | Light | Dark preset | Dark preset |
 | 自訂 | Either | User's 6 custom colors | Light preset (not customisable) |
 | Legacy .ini, default colors | Either | System-follow (§4.3 path 1) | Follows system |
