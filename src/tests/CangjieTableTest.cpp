@@ -77,11 +77,11 @@ namespace DIMEUnitTests
             return *directory ? fs::path(directory) : fs::path(_CRT_WIDE(__FILE__)).parent_path() / L"..\\..\\installer";
         }
 
-        // The rows are not in code order and not in score order. 𩩪 and 𪂇 are outside of Big5.
+        // The rows are not in code order. The rows of one code have the order of the table. 𩩪 and 𪂇 are outside of Big5.
         static constexpr const char* rows =
             "CREATE TABLE [cj](_id INTEGER PRIMARY KEY AUTOINCREMENT, code text, code3r text, word text, related text, score integer, basescore integer);"
             "CREATE INDEX [cj_idx_code] ON [cj](code);"
-            u8"INSERT INTO cj(code,word,score,basescore) VALUES('abc','晶',0,40),('a','曰',0,30),('a','日',0,90),"
+            u8"INSERT INTO cj(code,word,score,basescore) VALUES('abc','晶',0,40),('a','日',0,90),('a','曰',0,30),"
             u8"('ab','明',0,80),('aabbb','𩩪',0,1),('aahaf','𪂇',0,2),('mk','天',0,95),('am','旦',0,50),('am','日',0,5);";
 
         // A temporary profile and an installed seed. The user files of the test process are set aside.

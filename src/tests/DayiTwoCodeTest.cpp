@@ -3497,7 +3497,7 @@ namespace DIMEIntegratedTests
                             UINT count = 0;
                             Assert::IsNotNull(host.ime->_pUIPresenter);
                             host.ime->_pUIPresenter->GetCount(&count);
-                            Assert::IsTrue(count > 1, name.c_str());
+                            Assert::IsTrue(count > 1, (name + L" start " + std::to_wstring(start) + L" pick " + std::to_wstring(pick) + L" count " + std::to_wstring(count) + L" " + host.store.text).c_str());
                             Text list;
                             for (UINT i = 0; i < count; ++i)
                             {
@@ -3591,7 +3591,7 @@ namespace DIMEIntegratedTests
                     const auto first = open();
                     Assert::IsTrue(first.size() > 1, name.c_str());
                     if (code == input.one) Assert::IsTrue(first == table, (name + L": the list has not the order of the table").c_str());
-                    else Assert::IsTrue(first[0].size() > first.back().size(), (name + L": no phrase").c_str());
+                    else Assert::IsTrue(first[0].size() > 1 && !IS_HIGH_SURROGATE(first[0][0]), (name + L": no phrase").c_str());
                     for (int pick = 1; pick <= 20; ++pick)
                     {
                         host.ime->_pUIPresenter->_SetCandidateSelection(1, FALSE);

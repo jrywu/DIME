@@ -420,7 +420,9 @@ namespace DIMEIntegratedTests
                     ReleaseDC(content, dc);
 
                     const int left = S(g_geo.contentMargin + g_geo.rowIconPadLeft + 2 * (g_geo.rowIconSize + g_geo.rowIconGap));
-                    const int middle = control.top + S(g_geo.ctrlHeight) / 2, half = S(g_geo.childRowH) / 2 - 1;
+                    const int middle = control.top + S(g_geo.ctrlHeight) / 2, half = S(row->description ? g_geo.rowHeight : g_geo.childRowH) / 2 - 1;
+                    // An explanation is the second line.
+                    const bool twoLines = row->description || text.cx > control.left - S(g_geo.rowLabelGap) - left;
                     // A busy PC can show the drawn label late, so take the picture again until the label is correct.
                     RECT ink = {};
                     const ULONGLONG start = GetTickCount64();
@@ -430,7 +432,7 @@ namespace DIMEIntegratedTests
                         ink = Ink({ left - S(2), middle - half, control.left, middle + half });
                         correct = ink.right > ink.left && ink.right <= control.left - S(4) &&
                             ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2) &&
-                            (text.cx > control.left - S(g_geo.rowLabelGap) - left) == (ink.bottom - ink.top > text.cy * 5 / 4);
+                            twoLines == (ink.bottom - ink.top > text.cy * 5 / 4);
                     } while (!correct && GetTickCount64() - start < 10000);
                     if (!correct) Picture(L"wrong-label");
                     const auto message = std::wstring(row->label) + L": ink " + std::to_wstring(ink.left) + L"-" + std::to_wstring(ink.right) +
@@ -441,8 +443,8 @@ namespace DIMEIntegratedTests
                     Assert::IsTrue(ink.right <= control.left - S(4), message.c_str());
                     Assert::IsTrue(ink.top > middle - half + S(2) && ink.bottom < middle + half - S(2), message.c_str());
                     const bool two = ink.bottom - ink.top > text.cy * 5 / 4;
-                    Assert::AreEqual(text.cx > control.left - S(g_geo.rowLabelGap) - left, two, message.c_str());
-                    wrapped += two;
+                    Assert::AreEqual(twoLines, two, message.c_str());
+                    wrapped += two && !row->description;
                 }
                 return wrapped;
             }
