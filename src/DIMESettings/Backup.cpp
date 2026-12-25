@@ -251,6 +251,9 @@ std::wstring rowsText(const Entries& entries)
             text += L"\n學習紀錄：已併入";
             if (!phrases.empty() && !pairs.empty() && (phrases != L"0" || pairs != L"0"))
                 text += L"。LIME 碼表中有 " + phrases + L" 個詞和 " + pairs + L" 組相鄰詞的紀錄";
+            const auto tooLong = number(entry, L"long");
+            if (!tooLong.empty() && tooLong != L"0")
+                partial += L"\n　" + label(entry) + L"：" + tooLong + L" 筆紀錄的詞超過八個字，因此沒有加入";
         }
         else if (entry.name == L"cj" && done) stored.push_back(L"倉頡的選字次數");
         else if (done) (has(entry, L"unused") || entry.name == L"related" || entry.name == L"dictionary" ? stored : merged).push_back(label(entry));
