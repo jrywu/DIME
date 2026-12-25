@@ -1934,12 +1934,15 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
         if (lr.description) {
             SelectObject(hdc, wd->hFontDesc);
             SetTextColor(hdc, tc.textSecondary);
-            RECT rcD = { labelLeft, curY + thisH / 2 - ScaleForDpi(g_geo.rowLabelMidOff, dpi), rcL.right, curY + thisH - ScaleForDpi(g_geo.rowDescBotOff, dpi) };
+            // End the description to the left of the switch. A narrow window shows an ellipsis.
+            int descRight = lr.type == RowType::Toggle
+                ? ctrlRightEdge - ScaleForDpi(g_geo.toggleW + g_geo.toggleLabelW, dpi) : rcL.right;
+            RECT rcD = { labelLeft, curY + thisH / 2 - ScaleForDpi(g_geo.rowLabelMidOff, dpi), descRight, curY + thisH - ScaleForDpi(g_geo.rowDescBotOff, dpi) };
             // 組字區最大長度小於碼表的最長字碼時，滿碼自動上字不會觸發。改顯示提示文字。
             WCHAR hint[64] = {};
             const bool showHint = lr.id == CTRL_FULL_CODE_AUTO_COMMIT && SettingsModel::FullCodeHint(
                 wd->snapshot.maxCodes, SettingsModel::GenericTableMaxCodeLength(), hint, _countof(hint));
-            DrawTextW(hdc, showHint ? hint : lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+            DrawTextW(hdc, showHint ? hint : lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
 
