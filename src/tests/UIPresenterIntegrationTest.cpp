@@ -19,6 +19,7 @@
 #include "../Config.h"
 #include "../CompositionProcessorEngine.h"
 #include "../UIPresenter.h"
+#include "../UIConstants.h"
 #include "../HorizontalCandidateWindow.h"
 #include "../DisplayAttributeInfo.h"
 
@@ -504,6 +505,32 @@ namespace DIMEIntegratedTests
             RECT fallback = {};
             indicator->_GetWindowRect(&fallback);
             Assert::AreEqual(bar.bottom + SHADOW_SPREAD / 2, fallback.top);
+        }
+
+        // A notification without a known position stays off the screen until DIME finds the position.
+        TEST_METHOD(NotificationWithoutAPositionStaysOffTheScreen)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            const auto mode = NOTIFY_TYPE::NOTIFY_CHN_ENG;
+            auto& indicator = ui._pNotifyWnds[static_cast<size_t>(mode)];
+            indicator = std::make_unique<CNotifyWindow>(nullptr, nullptr, mode);
+            indicator->_Resize(UI::DEFAULT_WINDOW_X, UI::DEFAULT_WINDOW_Y, 48, 24);
+            ui.ShowNotify(TRUE, 0, 0, mode);
+            Assert::IsTrue(indicator->_IsWindowVisible() != FALSE);
+            ui.ResetCompRange();
+            const RECT none = {};
+            RECT actual = {};
+            ui._RestackVisibleSlots(FALSE, none);
+            indicator->_GetWindowRect(&actual);
+            Assert::IsNull(MonitorFromRect(&actual, MONITOR_DEFAULTTONULL), L"The notification is on a monitor");
+            // The position is known now.
+            ui._notifyLocation = { 200, 200 };
+            ui._RestackVisibleSlots(FALSE, none);
+            indicator->_GetWindowRect(&actual);
+            Assert::AreEqual(200L, actual.left);
+            Assert::AreEqual(200L, actual.top);
         }
 
         TEST_METHOD(Issue140_FirstPaintUsesSelectedCellForRepeatedFormulaBarReads)

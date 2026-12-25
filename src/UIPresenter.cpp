@@ -1765,7 +1765,9 @@ void CUIPresenter::_RestackVisibleSlots(_In_ BOOL growUp, _In_ const RECT& textL
 	if (line.bottom <= line.top)
 		line = candVisible ? RECT{ cr.left, cr.top, cr.left, cr.top } : RECT{ anchor.x, anchor.y, anchor.x, anchor.y };
 	const RECT work = CBaseWindow::GetTextWorkArea(line, stackWidth);
-	const bool moved = CBaseWindow::FitStackAroundText(line, work, candVisible ? &cr : nullptr, &stack);
+	// Before DIME knows a position, the anchor is off the screen. The stack stays there.
+	const bool placed = candVisible || (anchor.x != UI::DEFAULT_WINDOW_X && anchor.y != UI::DEFAULT_WINDOW_Y);
+	const bool moved = placed && CBaseWindow::FitStackAroundText(line, work, candVisible ? &cr : nullptr, &stack);
 	if (moved) growUp = stack.top < line.top;
 
 	// Always iterate slots in index order (0 → N). When growing down, slot 0
@@ -1867,6 +1869,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// case too — not just the uninitialised case — to avoid reusing a stale
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
+				const bool caretPlaces = refreshLocation || _notifyLocation.y < 0; // A caret then gives the line of the notification.
 				RECT caretLine = { 0,0,0,0 };
 				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.
@@ -1963,7 +1966,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 					           _rectCompRange.top, _candLocation.y);
 					// The caret gives the line only if it also gave _notifyLocation.
 					const bool candShown = _pCandidateWnd && _pCandidateWnd->_IsWindowVisible();
-					const bool useCaret = caretUpdated && refreshLocation && !candShown;
+					const bool useCaret = caretUpdated && caretPlaces && !candShown;
 					_RestackVisibleSlots(growUp, (useCaret || _rectCompRange.bottom <= _rectCompRange.top) ? caretLine : _rectCompRange);
 				}
 				}
