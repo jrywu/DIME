@@ -34,6 +34,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Globals.h"
 #include "Private.h"
 #include "File.h"
+#include "PhoneticNewReadings.h"
+#include <unordered_map>
 #include "BaseStructure.h"
 #include <algorithm>
 #include <ShlObj.h>   // SHGetSpecialFolderPathW — used by CMemoryFile::BuildCachePath
@@ -379,11 +381,39 @@ namespace
     {
         while (line < end && (*line == L' ' || *line == L'\t')) ++line;
         if (line == end || *line == L'#' || *line == L'%') return true;
+        if (*line == L'"') ++line;
+        const WCHAR* const code = line;
         while (line < end && *line != L' ' && *line != L'\t') ++line;
+        const size_t length = line - code - (line > code && line[-1] == L'"' ? 1 : 0);
         while (line < end && (*line == L' ' || *line == L'\t')) ++line;
         if (line < end && *line == L'"') ++line;
-        return line < end && CPhoneticFile::Keeps(*line, scope);
+        return line < end && CPhoneticFile::KeepsRow(code, length, *line, scope);
     }
+
+    struct NewReadings
+    {
+        std::unordered_map<std::wstring, std::wstring> words;
+        NewReadings()
+        {
+            for (const WCHAR* p = NEW_PHONETIC_READINGS; *p; ++p)
+            {
+                const WCHAR* const tab = wcschr(p, L'\t');
+                const WCHAR* const end = wcschr(tab, L'\n');
+                words.emplace(std::wstring(p, tab), std::wstring(tab + 1, end));
+                p = end;
+            }
+        }
+    };
+}
+
+bool CPhoneticFile::KeepsRow(PCWSTR code, size_t codeLength, WCHAR ch, int scope)
+{
+    if (scope != FirstReadings) return Keeps(ch, scope);
+    if (wcschr(OLD_PHONETIC_CHARACTERS, ch)) return ch != 0;
+    if (!Keeps(ch, 0)) return false;
+    static const NewReadings added;
+    const auto found = added.words.find(std::wstring(code, codeLength));
+    return found == added.words.end() || found->second.find(ch) == std::wstring::npos;
 }
 
 bool CPhoneticFile::Keeps(WCHAR ch, int scope)

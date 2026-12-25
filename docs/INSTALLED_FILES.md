@@ -212,6 +212,8 @@ DIME 不會將 `TCFreq.cin` 和 `TCSC.cin` 複製到這個資料夾。這個資�
 
 「標準字集」依 Windows CP950 的編碼計算，包含 5,401 個常用字、7,652 個次常用字及 7 個倚天擴充字。相容漢字「兀、嗀」與「兀、嗀」分別計算。Unicode ExtA 包含標準字集的全部字元，因此也收錄相容漢字「兀」（`U+FA0C`）與「嗀」（`U+FA0D`）。
 
+「Big5 繁體中文」在手動選字和聯想預選時，不列出 1.3 版沒有的 2,931 筆讀音。清單在 `src/PhoneticNewReadings.h`，由 `scripts/list_new_phonetic_readings.py` 產生。智慧選字、反查輸入字根及其他兩個選項使用全部讀音。
+
 碼表收錄 CJK 基本區 20,633 字、擴充 A 區 6,579 字、擴充 B 區 42,684 字及相容漢字 537 字。每個漢字碼位只計一次，多音字則依讀音分別計算注音對照筆數。
 
 相異碼位數也包含 37 個注音符號與 4 個聲調符號。兩個 Unicode 選項另含「〇」。Unicode ExtAB 還包含 10,782 個私用區碼位和 2 個 [Unicode 非字元](https://www.unicode.org/faq/private_use.html)（`U+FFFFE`、`U+FFFFF`）。私用區字元需搭配對應字型才能正確顯示。

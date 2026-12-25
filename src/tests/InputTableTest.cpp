@@ -12,6 +12,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <set>
 
 #ifndef DIME_UNIT_TESTING
 #define DIME_UNIT_TESTING
@@ -380,6 +381,53 @@ namespace DIMEUnitTests
                 input.setup();
                 Assert::IsTrue(input.words(L"su3").find(L'你') != Text::npos);
             }
+        }
+
+        // Big5 繁體中文 in 手動選字 gives the lists of DIME 1.3. scripts/list_new_phonetic_readings.py prints the number and the hash of its phone.cin.
+        TEST_METHOD(PhoneticListsOfVersion13)
+        {
+            const auto check = [](bool database) {
+                Profile profile(database, false, true);
+                std::set<Text> codes;
+                std::ifstream file(installer() / L"bpmf-ext.cin", std::ios::binary);
+                const std::string raw{ std::istreambuf_iterator<char>(file), {} };
+                const Text table(reinterpret_cast<const wchar_t*>(raw.data()), raw.size() / sizeof(wchar_t));
+                for (size_t at = table.find(L"%chardef begin"); (at = table.find(L"\n\"", at)) != Text::npos; ++at)
+                    codes.insert(table.substr(at + 2, table.find(L'"', at + 2) - at - 2));
+                Assert::AreEqual(size_t(1541), codes.size());
+                Input input(phonetic, ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A_TO_J, 0);
+                unsigned lists = 0, value = 2166136261u;
+                for (const auto& code : codes)
+                {
+                    input.engine.PurgeVirtualKey();
+                    for (const WCHAR key : code) Assert::IsTrue(!!input.engine.AddVirtualKey(key), code.c_str());
+                    CDIMEArray<CCandidateListItem> items;
+                    input.engine.GetCandidateList(&items, FALSE, FALSE, FALSE);
+                    if (!items.Count())
+                    {
+                        if (database) Assert::IsTrue(input.engine.CharsetHidesCode(), code.c_str());
+                        continue;
+                    }
+                    ++lists;
+                    Text line = code + L"\t";
+                    for (UINT i = 0; i < items.Count(); ++i) line.append(items.GetAt(i)->_ItemString.Get(), items.GetAt(i)->_ItemString.GetLength());
+                    for (const WCHAR unit : line + L"\n") value = (value ^ unit) * 16777619u;
+                }
+                Assert::AreEqual(1323u, lists);
+                Assert::AreEqual(0x25f744bbu, value);
+                // 癌 has the new reading ㄞˊ. 智慧選字, the other sets and the reverse lookup have it.
+                Assert::IsTrue(input.words(L"96").find(L'癌') == Text::npos);
+                if (database) Assert::IsTrue(input.codes(L"癌").find(L"96") != Text::npos);
+                CConfig::SetPreselectCandidate(2);
+                input.setup();
+                Assert::IsTrue(input.words(L"96").find(L'癌') != Text::npos);
+                CConfig::SetPreselectCandidate(0);
+                CConfig::SetCharsetScope(1);
+                input.setup();
+                Assert::IsTrue(input.words(L"96").find(L'癌') != Text::npos);
+            };
+            check(true);
+            check(false);
         }
 
         // The message tells the user that the code is correct, but only when the setting hides all its characters.

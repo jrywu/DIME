@@ -143,6 +143,9 @@ public:
     static bool IsLegacyTable(PCWSTR path);
     // 字集篩選規則。ch 是候選字的第一個字元。篩選檔案和 lime.db 的查詢結果使用同一個規則。
     static bool Keeps(WCHAR ch, int scope);
+    // Big5 繁體中文，但不含 1.3 版沒有的讀音。見 PhoneticNewReadings.h。
+    static constexpr int FirstReadings = 3;
+    static bool KeepsRow(PCWSTR code, size_t codeLength, WCHAR ch, int scope);
     double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength) override;
 protected:
     BOOL SetupReadBuffer() override;

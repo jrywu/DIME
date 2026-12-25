@@ -249,7 +249,9 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
             delete _punctuation;
             _punctuation = nullptr;
         }
-        const int scope = CConfig::GetCharsetScope();
+        // 智慧選字需要全部讀音。反查輸入字根時，注音不是目前的輸入法。
+        const int scope = CConfig::GetCharsetScope() == 0 && CConfig::GetPreselectCandidate() != 2 && imeMode == Global::imeMode ?
+            CPhoneticFile::FirstReadings : CConfig::GetCharsetScope();
 		const UINT slot = (UINT)imeMode;
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phone.cin", pwszAppData);
 		// 使用者的 Phone.cin 優先，並列出其中的全部候選字。字集查詢範圍只用於內建的碼表。

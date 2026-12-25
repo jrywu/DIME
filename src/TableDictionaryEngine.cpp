@@ -883,7 +883,11 @@ bool CTableDictionaryEngine::FindSuppliedRows(DayiSearch search, const CStringRa
             switch (_supplied->filter)
             {
             case SuppliedTable::Filter::None: return true;
-            case SuppliedTable::Filter::Phonetic: return CPhoneticFile::Keeps(*row.word, _supplied->charset);
+            case SuppliedTable::Filter::Phonetic:
+                // 反查列出一個字的全部讀音。
+                if (search == DayiSearch::Word && _supplied->charset == CPhoneticFile::FirstReadings)
+                    return CPhoneticFile::Keeps(*row.word, 0) || CPhoneticFile::KeepsRow(row.code, row.codeLength, *row.word, CPhoneticFile::FirstReadings);
+                return CPhoneticFile::KeepsRow(row.code, row.codeLength, *row.word, _supplied->charset);
             default: return CMemoryFile::KeepsRow(row.code, row.codeLength, row.word, row.wordLength,
                 _supplied->filter == SuppliedTable::Filter::FourCodes);
             }
@@ -930,7 +934,7 @@ double CTableDictionaryEngine::ReadingShare(PCWSTR value, size_t length, PCWSTR 
             auto shares = std::make_unique<CReadingShares>();
             if (_supplied->database && _supplied->database->Rows(_supplied->table.c_str(), CTableDatabase::Search::Pattern, L"*",
                 [&] { shares->Clear(); }, [&](const CTableDatabase::Row& row) {
-                    if (CPhoneticFile::Keeps(*row.word, _supplied->charset))
+                    if (CPhoneticFile::KeepsRow(row.code, row.codeLength, *row.word, _supplied->charset))
                         shares->Add(std::wstring(row.code, row.codeLength), row.word, row.wordLength);
                 }))
             {
