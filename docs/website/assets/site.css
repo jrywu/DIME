@@ -69,7 +69,6 @@ svg { display: block; }
 /* Text parts */
 h1, h2, h3 { line-height: 1.25; text-wrap: balance; }
 p, li, dd { text-wrap: pretty; }
-.hero p { text-wrap: balance; }
 h2 { font-size: clamp(28px, 3.2vw, 40px); font-weight: 900; }
 h3 { font-size: 19px; font-weight: 700; }
 .soft { color: var(--text-soft); }
@@ -147,8 +146,7 @@ kbd {
   color: var(--blue);
   background: linear-gradient(var(--mark), var(--mark)) 0 88% / 100% .24em no-repeat;
 }
-.hero p { max-width: 27em; margin-top: 22px; font-size: 19px; }
-.actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 38px; }
 .shot {
   display: block;
   overflow: hidden;
@@ -163,7 +161,6 @@ kbd {
 /* First view without a picture */
 .hero:not(:has(.shot)) { padding: 72px 0 76px; text-align: center; }
 .hero:not(:has(.shot)) .frame { grid-template-columns: 1fr; }
-.hero:not(:has(.shot)) p { margin-inline: auto; }
 .hero:not(:has(.shot)) .actions { justify-content: center; }
 
 /* Dark band with three facts */
@@ -298,7 +295,7 @@ kbd {
   .name { font-size: 19px; gap: 10px; }
   .name img { width: 38px; height: 38px; }
   .hero, .hero:not(:has(.shot)) { padding: 40px 0 52px; }
-  .hero p { font-size: 18px; }
+  .actions { margin-top: 28px; }
   .part { padding: 56px 0; }
   .cards { gap: 14px; margin-top: 28px; }
   .features, .pages { grid-template-columns: 1fr; }

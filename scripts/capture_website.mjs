@@ -131,6 +131,6 @@ try {
   await send("Browser.close").catch(() => {});
 } finally {
   browser.kill();
-  await new Promise((done) => setTimeout(done, 500));
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // The browser can hold its profile for some seconds after it stops.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
 }

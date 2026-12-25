@@ -20,13 +20,13 @@ The groups follow the manual of LIME.
 | --- | --- | --- | --- |
 | 開始 | 00 | 手冊首頁 | 依您要做的事，找到對應的頁面。 |
 | 開始 | 01 | 安裝與升級 | 安裝、升級、移除 DIME，以及只保留需要的輸入法。 |
-| 日常使用 | 02 | 打字與選字 | 候選視窗、快捷鍵、萬用字元、標點、聯想詞和表情符號。 |
+| 日常使用 | 02 | 打字與選字 | 候選視窗、快捷鍵、萬用字元、標點、聯想字和表情符號。 |
 | 日常使用 | 03 | 智慧選字 | 開啟智慧選字、修改字詞、新增自己的詞，以及 DIME 記住哪些字詞。 |
 | 日常使用 | 04 | 各輸入法的用法 | 大易二碼、行列自動上字、注音符號表、倉頡符號碼和自建輸入法。 |
 | 日常使用 | 05 | 設定 | 說明外觀、聲音與通知、輸入設定的每個選項。 |
 | 資料與進階 | 06 | 自建詞庫 | 新增、檢查、匯入和匯出自己的字詞。 |
 | 資料與進階 | 07 | 備份與還原 | 備份資料、換電腦、還原 LIME 的備份檔和刪除學習紀錄。 |
-| 資料與進階 | 08 | 自訂碼表 | 載入 .cin 碼表，以及碼表和聯想詞表的格式。 |
+| 資料與進階 | 08 | 自訂碼表 | 載入 .cin 碼表，以及碼表和聯想詞彙表的格式。 |
 | 支援 | 09 | 疑難排解 | 輸入法沒有出現、升級後仍是舊版、查不到字等問題的處理步驟。 |
 | 支援 | 10 | 常見問題 | 簡短回答跨主題的問題，並列出已知限制。 |
 | 說明 | 11 | 隱私說明 | DIME 記錄什麼、存在哪裡，以及如何刪除。 |
@@ -41,7 +41,8 @@ The home page leaves out these details. Put each detail on the page in the table
 | No. | Detail |
 | --- | --- |
 | 01 | Check that the publisher is 「SignPath Foundation」 before you select 「是」. |
-| 02 | 聯想詞 stops while 智慧選字 is on. |
+| 02 | 聯想字 shows the words that often follow the last character. It learns which words the user types one after the other, and how often. |
+| 02 | The switch for 聯想字 in 「輸入設定」 has the name 「提示聯想字詞」. The settings hide it while 智慧選字 is on, and no 聯想字 appear. |
 | 02 | 聯想預選 compares only the first page of the candidate list, and only words with two characters. |
 | 02 | 聯想預選 does not change the selection key of a candidate. Enter sends the highlighted candidate. |
 | 02 | 字根反查 shows nothing while 智慧選字 is on. This comes from the code. Test it before you write it. |
@@ -65,7 +66,8 @@ Do not copy the text of LIME. The page opens with one sentence: DIME works witho
    - In 大易二碼模式, DIME also records the text that you send with Enter.
    - 倉頡 records how many times you select each character, also without 智慧選字.
    - DIME records the emoji that you use, so that it can show them first.
-   - 聯想詞 and 聯想預選 do not learn. They use a fixed list of words.
+   - 聯想字 records which words you type one after the other, and how often.
+   - DIME records nothing from a password field or a private window. Part 5 gives the details.
    - DIME keeps these records only in the personal data on your computer.
 2. **使用者詞庫與設定**
    - The words that you add, the tables that you load and the settings stay on your computer.
@@ -96,5 +98,6 @@ Do not copy the text of LIME. The page opens with one sentence: DIME works witho
 
 ## Points to complete before publication
 
+- Publish the website only together with the DIME 2.0 that contains the learning of 聯想字. Compare the texts about 聯想字 with that version.
 - Replace the README links in the section 「使用手冊」 and the link 「授權」 with links to the new pages.
 - Check that the latest release is DIME 2.0. The download links always give the latest release.
