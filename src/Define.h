@@ -121,7 +121,8 @@ enum class IME_COLOR_MODE : int
 #define CANDWND_DARK_PHRASE_COLOR        RGB(144, 238, 144)  // Phrase/green tint
 #define CANDWND_DARK_NUM_COLOR           RGB(128, 128, 128)  // Sequence number
 #define CANDWND_DARK_ITEM_BG_COLOR       RGB(30,  30,  30)   // Window background
-#define CANDWND_DARK_SELECTED_COLOR      RGB(30,  30,  30)   // Selected text
+#define CANDWND_DARK_SELECTED_COLOR      RGB(255, 255, 255)  // Selected text
+#define CANDWND_DARK_OLD_SELECTED_COLOR  RGB(30,  30,  30)   // Selected text up to 2.0 beta; the settings files of these versions contain it
 #define CANDWND_DARK_SELECTED_BG_COLOR   RGB(0,   120, 215)  // Selected highlight (Win10 blue)
 #define CANDWND_DARK_BORDER_COLOR        RGB(80,  80,  80)   // Window border
 

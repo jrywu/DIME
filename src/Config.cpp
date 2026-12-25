@@ -775,6 +775,9 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 								: IME_COLOR_MODE::IME_COLOR_MODE_LIGHT)
 							: IME_COLOR_MODE::IME_COLOR_MODE_CUSTOM;
 					}
+					// WriteConfig also stores the colors that the user never changed. The old default pair is not a choice of the user.
+					if (_darkSelectedColor == CANDWND_DARK_OLD_SELECTED_COLOR && _darkSelectedBGColor == CANDWND_DARK_SELECTED_BG_COLOR)
+						_darkSelectedColor = CANDWND_DARK_SELECTED_COLOR;
 				}
 				read = iniDictionaryFile->LoadedText() != nullptr;
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed

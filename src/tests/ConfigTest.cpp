@@ -1674,6 +1674,46 @@ namespace DIMEUnitTests
                 L"Dark factory default: SelectedBGColor");
         }
 
+        TEST_METHOD(DarkPalette_SelectedCandidateIsWhite)
+        {
+            const COLORREF savedText = CConfig::GetDarkSelectedColor();
+            const COLORREF savedBack = CConfig::GetDarkSelectedBGColor();
+            const COLORREF others[] = { CConfig::GetLightSelectedColor(), CConfig::GetLightSelectedBGColor(), CConfig::GetSelectedColor(), CConfig::GetSelectedBGColor() };
+            const COLORREF white = RGB(255, 255, 255), oldText = RGB(30, 30, 30), blue = RGB(0, 120, 215), red = RGB(200, 0, 0);
+
+            CConfig::ResetAllDefaults(IME_MODE::IME_MODE_ARRAY);
+            Assert::AreEqual((unsigned long)white, (unsigned long)CConfig::GetDarkSelectedColor(), L"Default of the dark theme");
+
+            // The settings file of an older version contains the old default. Each other pair is the choice of the user.
+            struct { COLORREF text, back, expected; } const cases[] = {
+                { oldText, blue, white }, { oldText, red, oldText }, { red, blue, red }, { white, blue, white } };
+            for (const auto& c : cases)
+            {
+                CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+                CConfig::SetDarkSelectedColor(c.text);
+                CConfig::SetDarkSelectedBGColor(c.back);
+                CConfig::SetLightSelectedColor(oldText);
+                CConfig::SetLightSelectedBGColor(blue);
+                CConfig::SetSelectedColor(oldText);
+                CConfig::SetSelectedBGColor(blue);
+                CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
+                CConfig::SetDarkSelectedColor(0x123456);
+                CConfig::LoadConfig(IME_MODE::IME_MODE_PHONETIC);   // the next call reads the file again
+                CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+                Assert::AreEqual((unsigned long)c.expected, (unsigned long)CConfig::GetDarkSelectedColor(), L"Text of the selected candidate");
+                Assert::AreEqual((unsigned long)c.back, (unsigned long)CConfig::GetDarkSelectedBGColor(), L"Background of the selected candidate");
+                for (const COLORREF color : { CConfig::GetLightSelectedColor(), CConfig::GetSelectedColor() })
+                    Assert::AreEqual((unsigned long)oldText, (unsigned long)color, L"The light theme and the own colors stay");
+            }
+            CConfig::SetLightSelectedColor(others[0]);
+            CConfig::SetLightSelectedBGColor(others[1]);
+            CConfig::SetSelectedColor(others[2]);
+            CConfig::SetSelectedBGColor(others[3]);
+            CConfig::SetDarkSelectedColor(savedText);
+            CConfig::SetDarkSelectedBGColor(savedBack);
+            CConfig::WriteConfig(IME_MODE::IME_MODE_ARRAY, FALSE);
+        }
+
         // ------------------------------------------------------------------
         // UT-PT-05: Backward compat — old INI with non-default colors and no
         //           ColorMode key infers CUSTOM (colors preserved in _itemXxx)
