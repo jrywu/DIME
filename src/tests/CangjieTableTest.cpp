@@ -508,7 +508,7 @@ namespace DIMEUnitTests
             // Each fifth character of the file, and all characters above U+FFFF. The rarest one is first in the table.
             const std::string data = bytes(installer() / L"TCFreq.cin");
             const Text file(reinterpret_cast<const wchar_t*>(data.data()), data.size() / sizeof(wchar_t));
-            Text mappings = L"a\t甲乙\r\na\t\U0002A6A5\r\na\t⾒\r\n";
+            Text mappings = L"a\t甲乙\r\na\t\U0002A6A5\r\na\t⾒\r\na\t的\r\n";
             size_t place = 0, large = 0;
             for (size_t tab = file.rfind(L'\t'); tab != Text::npos; tab = file.rfind(L'\t', tab - 1))
             {

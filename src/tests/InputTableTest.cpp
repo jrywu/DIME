@@ -102,6 +102,10 @@ namespace DIMEUnitTests
                 windows(L"\"fjz\"=\"契\"\r\n");
                 if (personal) copy(installer() / L"lime.db", lime());
                 if (installed) copy(installer() / L"lime.db", seed());
+#ifdef DIME_RUST_STORE
+                // It gives the order of * and ? when there is no installed database.
+                copy(installer() / L"TCFreq.cin", root / L"programs\\DIME\\TCFreq.cin");
+#endif
                 if (files)
                 {
                     for (const auto& name : names()) copy(installer() / name, root / L"programs\\DIME\\Tables" / name);

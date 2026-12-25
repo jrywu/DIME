@@ -822,7 +822,7 @@ namespace DIMEUnitTests
             {
                 CCandidateListItem* item = results.GetAt(i);
 
-                // Single character should have freq from table, phrase should use length
+                // Single character should have freq from table, phrase should have 1
                 if (item->_ItemString.GetLength() == 1)
                 {
                     Assert::IsTrue(item->_WordFrequency > 0,
@@ -830,8 +830,8 @@ namespace DIMEUnitTests
                 }
                 else
                 {
-                    Assert::AreEqual((int)item->_ItemString.GetLength(), item->_WordFrequency,
-                        L"Phrase frequency should equal length");
+                    Assert::AreEqual(1, item->_WordFrequency,
+                        L"Phrase frequency should be 1");
                 }
             }
 
