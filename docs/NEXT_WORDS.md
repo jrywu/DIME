@@ -1,0 +1,94 @@
+﻿# 聯想字: the next words
+
+After a commit, DIME lists the texts that can follow. The user can pick one with Shift and a digit, an arrow key or the mouse. 聯想預選 uses the same list to highlight a candidate. lime-core has the content, the order and the rules of the learning. DIME has no own list and no own learning code.
+
+## Where the parts are
+
+| Part | Place |
+|---|---|
+| Order | `src/rust/src/next/weighed.rs` |
+| Learning | `src/rust/src/uses.rs` |
+| Interface | `lime_model_next`, `lime_model_next_typed` and `lime_model_next_picked` in `src/rust/include/model.h` |
+| State of one input field | `Smart::NextWords` in `src/NextWords.h` |
+| List and commits | `CDIME::_HandleCandidateWorker` and `CDIME::_HandlePhraseFinalize` in `src/CandidateHandler.cpp` |
+| 聯想預選 | `CDIME::_Preselect` in `src/KeyHandler.cpp` |
+
+## Which mode uses what
+
+| 重碼選字方式 | 提示聯想字詞 | List | Highlight | Learning |
+|---|---|---|---|---|
+| 手動選字 | on | yes | first candidate | yes |
+| 手動選字 | off | no | first candidate | no |
+| 聯想預選 | on | yes | best candidate of the first page | yes |
+| 聯想預選 | off | no | best candidate of the first page | yes |
+| 智慧選字, 大易二碼模式 | hidden | no | their own rules | their own rules |
+
+The candidates of an input method always keep the order of the table. 聯想預選 only moves the highlight.
+
+## Order of the list
+
+DIME gives up to eight characters before the insertion point. Each text gets one value from the language model. The uses then move this value, from the shortest end of the text to the longest:
+
+`value = (uses - 0.75 + rest x value) / (all uses after this end + 50)`, with `rest = 50 + 0.75 x number of used texts`
+
+- The model decides while there are few uses. One accident has little weight.
+- A text moves up step by step.
+- The score is the only rule. The program has no list of words that it hides. A pair that the supplied model does not have is learned and shown as each other pair.
+- Only a pair or a phrase that the user deleted in LIME stays away.
+
+The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
+
+## Learning
+
+| Action | Row in `ngram` |
+|---|---|
+| The user types 好 after 我們 | context `@>們` and context `@>我們`, word 好, one use each |
+| The user picks a word that follows, for example 大學 after 台灣 | context 台灣, word 大學, one use |
+| The user picks the rest of a word, for example 民國 after 中華 | no context, word 中華民國, one use |
+| The user picks the first text of the list | nothing, because it is already the best |
+
+- 智慧選字 takes a used pair as a strong correction, and typed text is no correction. So typed pairs have their own context `@>`, and 智慧選字 does not read it.
+- Only Chinese characters count for typed text. A mark, an emoji, English text or a moved insertion point ends the chain.
+- With 繁簡轉換, DIME learns and searches with the text in 繁體, and the application gets 简体.
+- The write is in the background, as for 智慧選字.
+- DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.
+- An application that does not give the text before the insertion point has fewer typed pairs. Then DIME uses its last commits, if the insertion point did not move (only with 聯想預選). A pick always counts.
+
+The rows are in `%LOCALAPPDATA%\DIME\lime.db`. A backup contains them. LIME reads the same rows.
+
+## The own list of the user
+
+`%APPDATA%\DIME\Phrase.cin` stays where it is. DIME gives its rows to lime-core in each call, so nothing is converted or stored.
+
+- A row that the model knows keeps the better one of two values: the value of the model and the value of the fifth text of the model.
+- A row that the model does not know gets the value of the fifth text of the model.
+- Rows with the same value have the order of the file. They come before the text of the model with this value.
+- The uses move an own row as each other text.
+
+## Without a database
+
+If DIME cannot read lime.db, it shows `Phrase.cin`, or the list of Windows, as version 1.3. It learns nothing then. A build with the old C++ engine always does this.
+
+## Measurements
+
+`scripts/simulate_next_word_learning.py` simulates a user. It uses public speeches, and each speaker is one user. The numbers are the places in percent where the next text is the first, in the first five and in the first ten. 2,000 characters are one day. The settings come from other texts than these.
+
+| User | Time | Without learning | Weighed order |
+|---|---|---|---|
+| 1 | 1 month | 26.3 / 44.5 / 52.7 | 32.5 / 54.3 / 61.3 |
+| 1 | 3 months | 26.8 / 45.9 / 52.8 | 35.2 / 56.7 / 64.5 |
+| 1 | 6 months | 26.6 / 44.1 / 51.6 | 36.7 / 57.3 / 65.8 |
+| 2 | 1 month | 23.5 / 42.3 / 51.9 | 29.3 / 51.2 / 58.6 |
+| 2 | 3 months | 23.7 / 38.4 / 48.3 | 31.5 / 50.2 / 59.7 |
+| 2 | 6 months | 24.9 / 41.8 / 50.0 | 32.5 / 51.4 / 60.0 |
+| 3 | 1 month | 22.5 / 41.9 / 49.7 | 29.5 / 49.7 / 57.1 |
+| 3 | 3 months | 22.3 / 41.6 / 51.0 | 28.1 / 48.4 / 57.9 |
+| 3 | 6 months | 24.0 / 41.7 / 49.3 | 31.0 / 52.3 / 60.7 |
+| 4 | 1 month | 25.1 / 43.8 / 52.3 | 32.3 / 53.5 / 61.5 |
+| 4 | 3 months | 24.9 / 43.1 / 52.3 | 32.1 / 54.4 / 64.3 |
+| 4 | 6 months | 26.6 / 45.8 / 53.3 | 37.7 / 58.9 / 68.0 |
+
+- Texts of other people on other subjects do not get worse: 22.4 / 44.6 / 53.6 without learning, 24.0 / 45.5 / 55.1 with it.
+- One typing accident is the first text in at most 1.0 % of the cases, and in the first ten in at most 6.2 %. After one correct use it is the first text in at most 0.2 %.
+- An own list with 4,748 rows: of the rows that the user wants and that the model does not know, 40 % are in the first ten after one month. Without this rule it is 24 %. The other texts lose at most 0.3 points.
+- The file grows by about 1 MB in one month, 2.1 to 2.6 MB in three months and 3.6 to 4.5 MB in six months. The supplied file has 40.3 MB.
