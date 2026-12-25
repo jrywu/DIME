@@ -1,0 +1,14 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="DIME">
+  <title>DIME</title>
+  <defs>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="3" y1="3" x2="13" y2="13">
+      <stop offset="0" stop-color="#f1f4f6"/>
+      <stop offset="1" stop-color="#b4bfca"/>
+    </linearGradient>
+  </defs>
+  <circle cx="8" cy="8" r="8" fill="#6f8194"/>
+  <circle cx="8" cy="8" r="7" fill="url(#face)"/>
+  <path fill="#123c6b" fill-rule="evenodd" d="
+    M4 4H8.5A3.5 3.5 0 0 1 12 7.5V8.5A3.5 3.5 0 0 1 8.5 12H4Z
+    M6 6V10H8.5A1.5 1.5 0 0 0 10 8.5V7.5A1.5 1.5 0 0 0 8.5 6Z"/>
+</svg>
