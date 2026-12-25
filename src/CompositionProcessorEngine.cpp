@@ -255,6 +255,7 @@ bool CCompositionProcessorEngine::IsPhoneticPunctuation(WCHAR key) const
 
 void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding)
 {
+	_emptyCode.clear();
 	if (isArrayPhraseEnding && CConfig::FourCodeMode(Global::imeMode)) return;
 	debugPrint(L"CCompositionProcessorEngine::GetCandidateList(), isIncrementalWordSearch = %d, isWildcardSearch = %d, isArrayPhraseEnding =%d ", isIncrementalWordSearch, isWildcardSearch, isArrayPhraseEnding);
 	if (!IsDictionaryAvailable(Global::imeMode) || pCandidateList == nullptr || _keystrokeBuffer.Get() == nullptr)
@@ -613,6 +614,9 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 	}
 
 
+	if (!pCandidateList->Count() && !isWildcardSearch && !isArrayPhraseEnding && !IsEscapeInput() && !HasPhoneticPunctuation())
+		_emptyCode.assign(_keystrokeBuffer.Get(), _keystrokeBuffer.GetLength());
+
 	_candidateWndWidth = DEFAULT_CAND_ITEM_LENGTH + TRAILING_SPACE;
 	for (UINT index = 0; index < pCandidateList->Count();)
 	{
@@ -632,6 +636,32 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 
 	if(!isIncrementalWordSearch)
 		_hasWildcardIncludedInKeystrokeBuffer = FALSE; //remove has wildcard flag anyway
+}
+
+bool CCompositionProcessorEngine::CharsetHidesCode()
+{
+    CTableDictionaryEngine* const all = _pTableDictionaryEngine[(UINT)Global::imeMode];
+    if (_emptyCode.empty() || !all) return false;
+    CStringRange code;
+    code.Set(_emptyCode.c_str(), _emptyCode.size());
+    if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC) return all->HasHiddenWord(code);
+
+    std::vector<CTableDictionaryEngine*> engines{ all };
+    if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
+    {
+        engines.push_back(_pArrayExtBTableDictionaryEngine);
+        engines.push_back(_pArrayExtCDTableDictionaryEngine);
+        engines.push_back(_pArrayExtETableDictionaryEngine);
+    }
+    for (auto* engine : engines)
+    {
+        if (!engine) continue;
+        CDIMEArray<CCandidateListItem> items;
+        engine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
+        engine->CollectWord(&code, &items);
+        if (items.Count()) return true;
+    }
+    return false;
 }
 
 bool CCompositionProcessorEngine::HasExactDuplicates(const CDIMEArray<CCandidateListItem>& candidates, UINT pageSize)

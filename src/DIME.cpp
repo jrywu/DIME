@@ -1110,11 +1110,13 @@ void CDIME::DoBeep(BEEP_TYPE type)
 {
 	if (CConfig::GetDoBeep() || type == BEEP_TYPE::BEEP_ON_CANDI)
 		MessageBeep(MB_OK);
-	if (CConfig::GetDoBeepNotify() && type == BEEP_TYPE::BEEP_COMPOSITION_ERROR)
+	const bool hidden = CConfig::GetDoBeepNotify() && type != BEEP_TYPE::BEEP_ON_CANDI && _pCompositionProcessorEngine && _pCompositionProcessorEngine->CharsetHidesCode();
+	if (CConfig::GetDoBeepNotify() && (hidden || type == BEEP_TYPE::BEEP_COMPOSITION_ERROR))
 	{
 		CStringRange notify;
+		const PCWSTR text = hidden ? L"此碼的字不在字集查詢範圍內" : L"錯誤組字";
 		if (_pUIPresenter)
-            _pUIPresenter->ShowNotifyText(&notify.Set(L"錯誤組字", 4), 0, 1000, NOTIFY_TYPE::NOTIFY_BEEP);
+            _pUIPresenter->ShowNotifyText(&notify.Set(text, wcslen(text)), 0, hidden ? 2000 : 1000, NOTIFY_TYPE::NOTIFY_BEEP);
 	}
 		
 }

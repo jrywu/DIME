@@ -82,6 +82,7 @@ public:
     //     [out] pasrgWordString - Specified returns pointer of word as CStringRange.
     // returns
     //     none.
+    bool HasHiddenWord(const CStringRange& code);
     VOID CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CStringRange> *pWordStrings);
     VOID CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList);
 

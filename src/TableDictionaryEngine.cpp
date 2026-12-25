@@ -908,6 +908,18 @@ bool CTableDictionaryEngine::FindSuppliedRows(DayiSearch search, const CStringRa
     return false;
 }
 
+// 內建的注音碼表有這個字碼，但字集查詢範圍排除全部候選字。無法讀取 lime.db 時傳回 false。
+bool CTableDictionaryEngine::HasHiddenWord(const CStringRange& code)
+{
+    if (!_supplied || _supplied->filter != SuppliedTable::Filter::Phonetic || _supplied->charset == 2) return false;
+    std::vector<DayiRow> rows;
+    const int charset = _supplied->charset;
+    _supplied->charset = 2;
+    const bool found = FindSuppliedRows(DayiSearch::Exact, code, rows);
+    _supplied->charset = charset;
+    return found && !rows.empty();
+}
+
 double CTableDictionaryEngine::ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength)
 {
     if (!_supplied) return _pDictionaryFile->ReadingShare(value, length, key, keyLength);

@@ -48,6 +48,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 BOOL CCompositionProcessorEngine::AddVirtualKey(WCHAR wch)
 {
 	//debugPrint(L"CCompositionProcessorEngine::AddVirtualKey()");
+	_emptyCode.clear();
 	if (!wch)
 	{
 		return FALSE;

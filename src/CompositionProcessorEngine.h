@@ -112,6 +112,9 @@ public:
     {
         return HasPhoneticPunctuation() && *_keystrokeBuffer.Get() == L'`';
     }
+    // 最後一次查詢的字碼有候選字，但是全部不在字集查詢範圍內。
+    // 只在顯示錯誤訊息時查詢，一般按鍵不需要等待。
+    bool CharsetHidesCode();
     bool HasPhoneticPunctuation() const
     {
         return _keystrokeBuffer.GetLength() == 1 && _keystrokeBuffer.Get() &&
@@ -290,6 +293,7 @@ private:
 	
 
     BOOL _hasWildcardIncludedInKeystrokeBuffer;
+    std::wstring _emptyCode; // 最後一次查詢沒有候選字的字碼。
 
     TfClientId  _tfClientId;
 
