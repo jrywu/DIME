@@ -1404,6 +1404,16 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 
 #endif
 
+#ifdef DIME_RUST_STORE
+// 使用者資料夾有使用者修改過的字頻表。以前的 DIME 複製到這裡的字頻表不算。
+bool CCompositionProcessorEngine::HasOwnFrequencyTable()
+{
+	WCHAR folder[MAX_PATH] = {};
+	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
+	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCFreq.cin");
+}
+#endif
+
 BOOL CCompositionProcessorEngine::SetupTCFreqTable()
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupTCFreqTable() \n");
@@ -1460,29 +1470,6 @@ BOOL CCompositionProcessorEngine::GetTCFromSC(CStringRange* stringToConvert, CSt
 	//not yet implemented
 	return FALSE;
 }
-int CCompositionProcessorEngine::GetTCFreq(CStringRange* stringToFind)
-{
-	debugPrint(L"CCompositionProcessorEngine::GetTCFreq()");
-
-	if (_pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
-	if (_pTCFreqTableDictionaryEngine == nullptr) return -1;
-
-	if (stringToFind->GetLength() > 1) return (int)stringToFind->GetLength();
-
-	CDIMEArray<CCandidateListItem> candidateList;
-	_pTCFreqTableDictionaryEngine->CollectWord(stringToFind, &candidateList);
-	if (candidateList.Count() == 1)
-	{
-		return _wtoi(candidateList.GetAt(0)->_ItemString.Get());
-	}
-	else
-	{
-		return 0;
-	}
-
-
-}
-
 BOOL CCompositionProcessorEngine::GetSCFromTC(CStringRange* stringToConvert, CStringRange* convertedString)
 {
 	debugPrint(L"CCompositionProcessorEngine::GetSCFromTC()");

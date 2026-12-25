@@ -2435,8 +2435,8 @@ namespace DIMEIntegratedTests
                 Text result;
                 if (api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK)
                 {
-                    if (clear) api.exec(db, "UPDATE cj SET score=0 WHERE score<>0", nullptr, nullptr, nullptr);
-                    if (api.prepare_v2(db, "SELECT code||word||score FROM cj WHERE score<>0 ORDER BY code,word", -1, &stmt, nullptr) == SQLITE_OK)
+                    if (clear) api.exec(db, "DELETE FROM ngram WHERE context GLOB '@#cj/*'", nullptr, nullptr, nullptr);
+                    if (api.prepare_v2(db, "SELECT substr(context,6)||word||userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore<>0 ORDER BY context,word", -1, &stmt, nullptr) == SQLITE_OK)
                         while (api.step(stmt) == SQLITE_ROW) result += Text(static_cast<const wchar_t*>(api.column_text16(stmt, 0))) + L" ";
                     api.finalize(stmt);
                 }

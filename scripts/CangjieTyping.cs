@@ -42,7 +42,7 @@ class CangjieTyping
         IntPtr db;
         string file = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "DIME", "lime.db");
         if (!File.Exists(file) || sqlite3_open_v2(file, out db, 2, IntPtr.Zero) != 0) return;
-        int code = sqlite3_exec(db, "PRAGMA busy_timeout=3000; UPDATE cj SET score=0 WHERE score<>0; DELETE FROM ngram WHERE basescore IS NULL; UPDATE ngram SET userscore=0,customorder=NULL WHERE userscore<>0 OR customorder IS NOT NULL", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        int code = sqlite3_exec(db, "PRAGMA busy_timeout=3000; DELETE FROM ngram WHERE basescore IS NULL; UPDATE ngram SET userscore=0,customorder=NULL WHERE userscore<>0 OR customorder IS NOT NULL", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         sqlite3_close(db);
         if (code != 0) throw new InvalidOperationException("The learned data stayed: " + code);
     }

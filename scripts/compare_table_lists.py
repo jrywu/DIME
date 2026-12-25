@@ -131,6 +131,10 @@ def profile(folder, inputs, item, source, database):
             mode, scope = item['arguments'][:2]
             custom = 'PHONETIC-CUSTOM' if mode == 'phonetic' else 'ARRAY40-CUSTOM' if scope == 4 else 'ARRAY-CUSTOM'
             shutil.copyfile(inputs / f'{custom}.cin', roaming / f'{custom.replace("40", "")}.cin')
+        if item['arguments'][4]:
+            # DIME uses this file only if the user changed it. The new line changes no list. An earlier DIME copied the file without a change.
+            own = '\r\n# own\r\n' if item['arguments'][4] == 1 else ''
+            (roaming / 'TCFreq.cin').write_bytes((ROOT / 'installer/TCFreq.cin').read_bytes() + own.encode('utf-16-le'))
         for name in item['own']:
             # The date is later than the date of the supplied file.
             shutil.copyfile(inputs / 'own' / f'{name}.cin', roaming / f'{name}.cin')

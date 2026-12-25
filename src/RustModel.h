@@ -188,6 +188,8 @@ public:
 
     // A LimeEmoji* with the rows of the table emoji_data, or null. It does not need the model later. Close it with lime_emoji_close.
     void* openEmoji() { return lime_model_emoji_open(store); }
+    // A LimeScores* with the scores of the characters, or null. It does not need the model later. Close it with lime_scores_close.
+    void* openScores() { return lime_model_scores_open(store); }
     // The table emoji_user. The result is false for a database without this table.
     bool countEmoji(const Text& emoji, long long seconds) { return lime_model_emoji_use(store, view(emoji), seconds) != 0; }
     // The last used emoji come first.

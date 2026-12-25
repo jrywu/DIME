@@ -58,7 +58,7 @@ Branch: `jrywu/dime-emoji`, from `jrywu/dime-2.0` (`5f0fd08`). DIME 2.0 does not
 
 ## Open questions for the owner
 
-DIME uses the proposal until there is an answer.
+DIME uses the proposals. The owner answers the questions before the release of this version.
 
 | No. | Question | Proposal |
 |---:|---|---|

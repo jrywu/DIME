@@ -1,12 +1,14 @@
 ﻿// Dump the lists of 行列 or 注音 of one DIME source tree.
 // scripts\compare_table_lists.py builds this file with each DIME version that it compares.
-// Use: table_parity.exe <array|phonetic> <scope> <custom: 0|1|2> <smart: 0|1> <frequency: 0|1> <four codes: 0|1> <inputs> <output> [full]
+// Use: table_parity.exe <array|phonetic> <scope> <custom: 0|1|2> <smart: 0|1> <frequency: 0|1|2> <four codes: 0|1> <inputs> <output> [full|time]
 //   scope       the number of ARRAY_SCOPE, or of the 注音 character set
 //   custom      0 no own table, 1 the own table comes first, 2 the own table comes last
 //   smart       1 sets 智慧選字. The output then has the share of each reading of 注音
-//   frequency   1 sorts the characters of a wildcard list with TCFreq.cin
+//   frequency   1 sorts the characters of a wildcard list with TCFreq.cin. The profile must have a changed TCFreq.cin.
+//               2 sorts them with the scores of the model in lime.db
 //   four codes  1 sets the four-code mode of 行列
 //   full        write all candidates. Else a line has the number, a hash, and the first candidates of the list
+//   time        write the milliseconds of each list before the candidates
 // An input line is a key sequence in the buffer. These lines have another meaning:
 //   T:keys   type the keys of the 注音 keyboard, so that the syllable has a tone, or a wildcard for the tone
 //   Q:keys   the list of the 行列 key ' (phrases)
@@ -63,6 +65,7 @@ public:
         return true;
     }
     static void plain(CCompositionProcessorEngine& engine) { engine._isWildCardWordFreqSort = FALSE; }
+    static void model(CCompositionProcessorEngine& engine) { engine._isWildCardWordFreqSort = TRUE; }
 };
 }
 using Access = DIMEUnitTests::TableDictionaryEngineTest;
@@ -92,11 +95,12 @@ static std::vector<std::wstring> readInputs(const wchar_t* path)
 int wmain(int argc, wchar_t** argv)
 {
     const bool full = argc == 10 && !wcscmp(argv[9], L"full");
-    if (argc != 9 && !full) return 2;
+    const bool timed = argc == 10 && !wcscmp(argv[9], L"time");
+    if (argc != 9 && !full && !timed) return 2;
     const bool array = !wcscmp(argv[1], L"array");
     const auto mode = array ? IME_MODE::IME_MODE_ARRAY : IME_MODE::IME_MODE_PHONETIC;
     const int scope = _wtoi(argv[2]);
-    const bool smart = argv[4][0] == L'1', frequency = argv[5][0] == L'1';
+    const bool smart = argv[4][0] == L'1', frequency = argv[5][0] == L'1', model = argv[5][0] == L'2';
     Global::imeMode = mode;
     CConfig::SetIMEMode(mode);
     if (array) CConfig::SetArrayScope(static_cast<ARRAY_SCOPE>(scope));
@@ -113,6 +117,7 @@ int wmain(int argc, wchar_t** argv)
     engine.SetupDictionaryFile(mode);
     if (!engine.IsDictionaryAvailable(mode)) return 4;
     Access::plain(engine);
+    if (model) Access::model(engine);
     if (frequency)
     {
         WCHAR programs[MAX_PATH] = {};
@@ -187,7 +192,12 @@ int wmain(int argc, wchar_t** argv)
             else Access::buffer(engine, keys);
             if (keys.empty()) break;
             CDIMEArray<CCandidateListItem> found;
+            LARGE_INTEGER start, end, second;
+            QueryPerformanceCounter(&start);
             engine.GetCandidateList(&found, incremental, keys.find_first_of(L"*?") != std::wstring::npos, phrases);
+            QueryPerformanceCounter(&end);
+            QueryPerformanceFrequency(&second);
+            if (timed) out << (end.QuadPart - start.QuadPart) * 1000.0 / second.QuadPart << " ms ";
             write(line, incremental ? " +" : " =", found);
         }
     }

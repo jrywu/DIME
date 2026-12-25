@@ -211,7 +211,7 @@ def test(root, exe, seed, old_table=None):
     (a.roaming / "Cangjie.cin").write_bytes(SMALL_TABLE.format("金").encode("utf-16"))
     (a.roaming / "CANGJIE-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "CANGJIE-CUSTOM.cin").write_bytes(SMALL_TABLE.format("自訂").encode("utf-16"))
-    a.execute("UPDATE cj SET score=3 WHERE code='a' AND word='曰'")
+    a.execute("INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','曰',3)")
     (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
     shutil.copy(ROOT / "installer/Array.cin", a.roaming)
@@ -242,7 +242,7 @@ def test(root, exe, seed, old_table=None):
     check("the manifest has no path and no name", not any(p in manifest for p in private), manifest)
     db = sqlite3.connect(copy)
     rows = db.execute("SELECT count(*) FROM ngram").fetchone()[0], db.execute("SELECT count(*) FROM dayi").fetchone()[0]
-    picked = db.execute("SELECT code,word,score FROM cj WHERE score>0").fetchall()
+    picked = db.execute("SELECT substr(context,6),word,userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore>0").fetchall()
     db.close()
     check("the package has the selections of 倉頡", picked == [("a", "曰", 3)], picked)
     check("the package has all rows", rows == tuple(len(a.database()[t]) for t in ("ngram", "dayi")), rows)

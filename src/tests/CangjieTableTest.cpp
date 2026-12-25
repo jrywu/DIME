@@ -278,7 +278,7 @@ namespace DIMEUnitTests
         {
             Profile profile;
             { Input first; same(L"日曰", first.words(L"a")); }
-            Connection(profile.lime()).run(u8"UPDATE cj SET score=2 WHERE word='曰'");
+            Connection(profile.lime()).run(u8"INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','曰',2)");
             Input input;
             same(L"曰日", input.words(L"a"));
             CConfig::SetPreselectCandidate(1);
@@ -335,7 +335,7 @@ namespace DIMEUnitTests
                 Assert::AreEqual(L"0", db.text("SELECT count(*) FROM sqlite_master WHERE name='cj'").c_str());
                 Assert::AreEqual(L"40", db.text("SELECT userscore FROM ngram").c_str());
                 db.run(rows);
-                db.run(u8"UPDATE cj SET score=1 WHERE word='曰'");
+                db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','曰',1)");
             }
             input.setup();
             same(L"曰日", input.words(L"a"));
@@ -398,7 +398,7 @@ namespace DIMEUnitTests
             Profile profile;
             { Input first; same(L"日曰", first.words(L"a")); }
             Connection writer(profile.lime());
-            writer.run(u8"UPDATE cj SET score=2 WHERE word='曰'");
+            writer.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','曰',2)");
             Input input;
             for (int length : { 20, 100, 200, 300, 600 })
             {
@@ -432,14 +432,15 @@ namespace DIMEUnitTests
                 same(L"日曰", input.words(L"a"));
                 Smart::Model model;
                 Assert::IsTrue(model.learnChoices({}, { { L"^#c/a", L"曰" } }));
-                same(L"0", writer.text(u8"SELECT coalesce(score,0) FROM cj WHERE word='曰'"));
+                same(L"0", writer.text("SELECT count(*) FROM ngram WHERE context LIKE '@#%'"));
             }
             writer.run("DELETE FROM metadata WHERE key='unfinished_tables'");
             Input input;
             same(L"曰", input.words(L"a"));
         }
 
-        TEST_METHOD(PickRaisesTheScoreOfOneRow)
+        // The place of a character in the list of a code has its own row in ngram. The table does not change.
+        TEST_METHOD(PickCountsForOneCode)
         {
             Profile profile;
             Input input;
@@ -453,8 +454,45 @@ namespace DIMEUnitTests
             same(L"曰日", input.words(L"a"));
             same(L"日旦", input.words(L"am"));
             Connection db(profile.lime());
-            same(L"a曰1,am日1", db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY code)"));
-            same(L"0", db.text("SELECT count(*) FROM ngram WHERE userscore<>0"), L"A pick is not a word of the model");
+            same(L"@#cj/a曰1,@#cj/am日1", db.text("SELECT group_concat(context||word||userscore) FROM (SELECT * FROM ngram WHERE userscore<>0 ORDER BY context)"),
+                L"A pick is not a word of the model");
+            same(L"0", db.text("SELECT count(*) FROM cj WHERE score<>0"));
+        }
+
+        // A table without its own order of the characters gets the order of the model for a wildcard.
+        TEST_METHOD(WildcardOrderComesFromTheModel)
+        {
+            struct File
+            {
+                fs::path path, kept;
+                explicit File(const fs::path& file) : path(file), kept(file.wstring() + L".cangjie-test")
+                {
+                    if (fs::exists(path)) fs::rename(path, kept);
+                }
+                ~File()
+                {
+                    std::error_code error;
+                    fs::remove(path, error);
+                    if (fs::exists(kept, error)) fs::rename(kept, path, error);
+                }
+            };
+            Profile profile(true);
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            profile.userTable(L"a\t龘\r\nab\t甲乙\r\nac\t國\r\nad\t𠀀\r\nae\t我\r\naf\t的\r\nag\t丙丁\r\n");
+            Input input;
+            const wchar_t* wanted = L"的我國甲乙丙丁龘𠀀";
+            same(wanted, input.words(L"a*"));
+            same(L"的我國甲乙丙丁𠀀", input.words(L"a?"));
+            // The live list keeps the order of the table.
+            same(L"龘", input.live(L"a").substr(0, 1));
+            // An earlier DIME copied its own TCFreq.cin into this folder. It is not a file of the user.
+            fs::copy_file(installer() / L"TCFreq.cin", frequencies.path);
+            same(wanted, input.words(L"a*"));
+            Assert::IsNull(input.engine._pTCFreqTableDictionaryFile);
+            // A changed file stays in use. scripts/check_wildcard_order.py and compare_table_lists.py check its order.
+            std::ofstream(frequencies.path, std::ios::binary | std::ios::app) << "\r\n";
+            input.words(L"a*");
+            Assert::IsNotNull(input.engine._pTCFreqTableDictionaryFile);
         }
 
         // Facts of the supplied table. See data/README.md of lime-core for its sources.

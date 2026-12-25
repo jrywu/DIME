@@ -282,7 +282,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin'
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt'
     )) {
         Assert-FileExists "$base\$cin" $ctx
     }
@@ -300,6 +300,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # The 繁簡 table is a part of DIME.dll. An upgrade removes the file of an earlier version.
     Assert-FileAbsent "$base\TCSC.cin" $ctx
+    Assert-FileAbsent "$base\TCFreq.cin" $ctx
 
     # 13b. The bundled database has the name lime.db. No Phrase.db stays in the program folder.
     Assert-FileAbsent "$base\Phrase.db" $ctx

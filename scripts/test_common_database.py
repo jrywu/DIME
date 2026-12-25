@@ -39,6 +39,8 @@ KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi", "phonetic": "li
 ANDROID = ("databases/lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
 OLD_ANDROID = ("/databases/lime.db", "/shared_prefs.bak", "preferences/lime_prefs.json")
 IOS = ("lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
+# The characters that the user selected in the lists of 倉頡
+PICKS = "SELECT substr(context,6),word,userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore>0 ORDER BY 1,2"
 LEARNED = "SELECT context,word,basescore,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL OR basescore IS NULL ORDER BY 1,2"
 SCHEMA = ROOT / "src/rust/src/common/schema.sql"
 
@@ -238,17 +240,19 @@ def group_upgrade(root, options):
 def group_table(root, options):
     """A profile with another version of the table cj gets the values of the seed. The user keeps the learned scores."""
     values = "SELECT code,code3r,word,related,basescore FROM cj ORDER BY 1,3"
-    learning = "SELECT code,word,score FROM cj WHERE score<>0 ORDER BY 1,2"
+    # DIME 2.0 counted the selections in the column `score`. An upgrade copies these numbers into `ngram`.
+    learning = ("SELECT code,word,max(n) FROM (SELECT code,word,score AS n FROM cj WHERE score<>0 UNION ALL "
+                "SELECT substr(context,6),word,userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore<>0) GROUP BY 1,2 ORDER BY 1,2")
     information = "SELECT title,desc,keyboard FROM im WHERE code='cj' ORDER BY 1"
     computer = Computer(root, "電腦", options.exe)
     live = computer.local / "lime.db"
     shutil.copyfile(options.seed, live)
     # Other values in a third of the rows, another place for a fifth of the rows, one pair less, and one old pair
     sql(live, "UPDATE cj SET _id=_id+1000000 WHERE _id%5=0", "UPDATE cj SET basescore=basescore*2+1 WHERE _id%3=0", "DELETE FROM cj WHERE code='a' AND word='曰'",
-        "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7),('a','學',2,0)",
-        "UPDATE cj SET score=5 WHERE code='ab' AND _id%2=0", "UPDATE cj SET score=3 WHERE code='a' AND word='日'",
+        "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7),('a','學',0,0)",
+        "UPDATE cj SET score=5 WHERE code='ab' AND _id%2=0", "INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','日',3),('@#cj/a','學',2)",
         "UPDATE im SET desc='lime-core-cj-4-test' WHERE code='cj' AND title='version'")
-    learned, model = rows(live, learning), rows(live, LEARNED)
+    learned, model = rows(live, learning), [r for r in rows(live, LEARNED) if not r[0].startswith("@#cj/")]
     start = root / "earlier.db"
     shutil.copyfile(live, start)
     # DIME shows the characters of a code in this order. 學 of the user comes after the characters of the seed.
@@ -259,6 +263,7 @@ def group_table(root, options):
         check(f"{name}: the values and the pairs are those of the seed", rows(live, values) == expected)
         check(f"{name}: the order of the characters is that of the seed", rows(live, order) == rows(options.seed, order))
         check(f"{name}: the learned scores stay", len(learned) > 2 and rows(live, learning) == learned, learned)
+        check(f"{name}: ngram has all learned scores", rows(live, PICKS) == learned)
         check(f"{name}: the version is new", rows(live, information) == rows(options.seed, information))
         check(f"{name}: the database has no damage", one(live, "PRAGMA quick_check") == "ok")
         check(f"{name}: the next start has nothing to do", client.json("start")["result"] == 1)
@@ -273,7 +278,7 @@ def group_table(root, options):
     check("the start does not wait for the table", result["call"] < 20 and result["key"] < 200, result)
     check("no key failed", all(d["failed"] == 0 and d["keys"] > 200 for d in done), done)
     same("new table")
-    check("the model and its learning are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試"] == model)
+    check("the model and its learning are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試" and not r[0].startswith("@#cj/")] == model)
     for wait in (0.1, 0.3, 0.6):
         shutil.copyfile(start, live)
         process = client.start("start")
@@ -487,8 +492,8 @@ def group_restore(root, options):
         check(f"{name}: the tables of LIME stay under their own names",
               all(rows(live, f"SELECT code,word,score FROM {new} ORDER BY _id") == rows(source, f"SELECT code,word,score FROM {old} ORDER BY _id")
                   for old, new in KEPT.items() if old != "cj5") and rows(live, "SELECT code,word FROM custom") == [("q", "自建")])
-        # 倉頡 reads the table cj. It gets the selections of the user, and the table of LIME stays separate.
-        check(f"{name}: 倉頡 has the selections of LIME", rows(live, "SELECT code,word,score FROM cj WHERE score>0 ORDER BY code") ==
+        # 倉頡 reads the table cj and the selections in ngram. The table of LIME stays separate.
+        check(f"{name}: 倉頡 has the selections of LIME", rows(live, PICKS) ==
               [("a", "日", 4), ("xx", "日", 2)] and one(live, "SELECT count(*) FROM cj") > 100000)
         check(f"{name}: the Dayi table of DIME is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")])
         check(f"{name}: the supplied rows are the same",

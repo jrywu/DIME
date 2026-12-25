@@ -943,7 +943,6 @@ DIME 標誌使用美國 10 分硬幣正面照片（United States Mint image）�
 | `Emoji-LICENSE.txt` | 表情符號資料的來源與授權全文 |
 | `bpmf-ext.cin` | 注音主碼表（備用） |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
-| `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
 
 行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
 
@@ -1071,11 +1070,9 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 **詞頻與簡繁轉換表：**
 
-首次使用時，會自動從安裝目錄複製：
+使用萬用字元時，DIME 依 `lime.db` 的字頻排列候選字，最常用的字在前。DIME 不再安裝 `TCFreq.cin`。
 
-| 檔案 | 說明 |
-|------|------|
-| `TCFreq.cin` | 常用字頻率表 (使用萬用字元時以詞頻作排序) |
+`%APPDATA%\DIME` 中有自行修改過的 `TCFreq.cin` 時，DIME 依這個檔案排序。檔案內容與以前隨附的版本相同時，DIME 不使用這個檔案。DIME 不會修改或刪除這個檔案。
 
 DIME 使用程式內建的繁簡轉換表，不讀取 `%APPDATA%\DIME` 中的 `TCSC.cin`。DIME 不會修改或刪除這個檔案。
 

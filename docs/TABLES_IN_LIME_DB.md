@@ -67,7 +67,7 @@ The growth is a measurement with an index on `word`. The final file has no such 
 **Files without a table**
 
 - `TCSC.cin` stays a file on this branch. A later lime-core has the 繁簡 data in its code. Then no table is necessary.
-- `TCFreq.cin` stays a file until the owner saw the comparison of the orders. Its source and its license are unknown. An order from `ngram` can replace it: for each character, the sum of `10^basescore` of all words that contain the character. `txt/character-counts-report.md` on the branch `jrywu/character-counts` has the comparison. A `TCFreq.cin` of the user that differs from all supplied versions stays in use.
+- `TCFreq.cin` is not in the installer. Its source and its license are unknown. For `*` and `?`, lime-core calculates the order from `ngram`: for each character, the sum of `10^basescore` of all words that contain the character. `lime_scores_order` gives the order of a list, so LIME macOS can use the same function. [WILDCARD_ORDER_COMPARISON.md](WILDCARD_ORDER_COMPARISON.md) compares the two orders. A `TCFreq.cin` of the user that differs from all supplied versions stays in use.
 - `Generic.cin`, `Phrase.cin`, and the files of 自建詞庫 belong to the user. They stay files.
 
 **License.** `array_phrase` serves only 行列. No import and no search may use it for `ngram`, `related`, the next words, or another input method. `lime.db` and the notices name gontera/array30 and gontera/array40.
