@@ -2470,6 +2470,49 @@ namespace DIMEIntegratedTests
             Logger::WriteMessage((L"two-key us: " + two + L"\nfull-code us: " + full + L"\n").c_str());
         }
 
+        // The time of a key with the longest lists of 注音: u4 has 924 rows, and the first key a has 7,953 rows with 打字時同步組字.
+        TEST_METHOD(PhoneticKeyTime)
+        {
+            const TestFile phonetic(L"bpmf-ext.cin");
+            for (const int scope : { 0, 2 })
+                for (const int selection : { 0, 2 })
+                    for (const bool live : { false, true })
+                    {
+                        if (live && selection == 2) continue; // 智慧選字 has no live list.
+                        Host host(true, L"", false, IME_MODE::IME_MODE_PHONETIC, selection);
+                        CConfig::SetCharsetScope(scope);
+                        CConfig::SetPreselectCandidate(selection);
+                        CConfig::SetAutoCompose(live);
+                        CConfig::SetMakePhrase(FALSE);
+                        CConfig::WriteConfig(IME_MODE::IME_MODE_PHONETIC, FALSE);
+                        CConfig::LoadConfig(IME_MODE::IME_MODE_PHONETIC);
+                        using Clock = std::chrono::steady_clock;
+                        std::vector<std::pair<long long, Text>> times;
+                        long long first = 0;
+                        UINT most = 0;
+                        for (int round = 0; round < 6; ++round)
+                            for (const Text code : { L"u4", L"ru4", L"vu/6", L"a", L"xu4" })
+                            {
+                                host.Clear();
+                                for (const wchar_t key : code)
+                                {
+                                    const wchar_t one[] = { key, 0 };
+                                    const auto start = Clock::now();
+                                    host.Type(one);
+                                    times.emplace_back(std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count(), code + L"/" + one);
+                                    if (times.size() == 1) first = times[0].first;
+                                    UINT count = 0;
+                                    if (host.ime->_pUIPresenter) host.ime->_pUIPresenter->GetCount(&count);
+                                    most = (std::max)(most, count);
+                                }
+                            }
+                        std::sort(times.begin(), times.end());
+                        Logger::WriteMessage((L"注音 scope " + std::to_wstring(scope) + L" selection " + std::to_wstring(selection) + (live ? L" live" : L"") + L" us: first=" +
+                            std::to_wstring(first) + L" median=" + std::to_wstring(times[times.size() / 2].first) + L" p95=" + std::to_wstring(times[times.size() * 95 / 100].first) +
+                            L" max=" + std::to_wstring(times.back().first) + L" at " + times.back().second + L", longest list " + std::to_wstring(most) + L"\n").c_str());
+                    }
+        }
+
         // 倉頡 with the installed table. The host is the same as for 大易.
         static constexpr IME_MODE cangjie = IME_MODE::IME_MODE_CANGJIE;
         struct CangjieHost : Host
@@ -3153,13 +3196,13 @@ namespace DIMEIntegratedTests
                 std::unique_ptr<EmojiOn> on;
                 if (emoji) on = std::make_unique<EmojiOn>();
                 host.Clear();
-                host.Type(L"1j6");
-                Same(L"不", host.At(0));
+                host.Type(L"a83");
+                Same(L"馬", host.At(0));
                 const UINT words = host.Count() - UINT(EmojiPlaces(host).size());
                 Assert::IsTrue(words > 1 && words < page);
                 Assert::AreEqual(emoji, host.Count() > page, L"Only the emoji make a second page");
                 host.Press(VK_SPACE);
-                Same(L"不", host.store.text);
+                Same(L"馬", host.store.text);
                 Assert::IsFalse(host.Composing());
 
                 // These words have more than one page.
@@ -3173,7 +3216,7 @@ namespace DIMEIntegratedTests
             // On the page of the emoji, Space sends the marked emoji.
             EmojiOn on;
             host.Clear();
-            host.Type(L"1j6");
+            host.Type(L"a83");
             host.Press(VK_NEXT);
             const UINT place = UINT(host.ime->_pUIPresenter->_GetCandidateSelection());
             Assert::IsTrue(place > 0 && host.List()->_candidateList.GetAt(place)->_IsEmoji);

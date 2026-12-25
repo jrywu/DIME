@@ -204,7 +204,7 @@ Each ComboBox control's dropdown items, matching `PopulateControls()` in Setting
 | Index | Label | Snapshot value |
 |-------|-------|---------------|
 | 0 | 完整字集 | big5Filter = false |
-| 1 | 繁體中文 | big5Filter = true |
+| 1 | Big5 繁體中文 | big5Filter = true |
 
 **CTRL_NUMERIC_PAD** (九宮格數字鍵盤):
 
