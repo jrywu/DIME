@@ -146,7 +146,7 @@ kbd {
   color: var(--blue);
   background: linear-gradient(var(--mark), var(--mark)) 0 88% / 100% .24em no-repeat;
 }
-.actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 38px; }
+.actions { margin-top: 38px; }
 .shot {
   display: block;
   overflow: hidden;
@@ -161,21 +161,15 @@ kbd {
 /* First view without a picture */
 .hero:not(:has(.shot)) { padding: 72px 0 76px; text-align: center; }
 .hero:not(:has(.shot)) .frame { grid-template-columns: 1fr; }
-.hero:not(:has(.shot)) .actions { justify-content: center; }
 
 /* Dark band with three facts */
 .band { background: var(--band); color: var(--band-text); }
 .band ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; padding: 44px 0; }
-.band li { display: grid; grid-template-columns: 44px 1fr; gap: 0 16px; align-content: start; }
-.band svg {
-  grid-row: span 2;
-  width: 44px;
-  height: 44px;
-  padding: 10px;
-  border-radius: 13px;
-  background: var(--band-tint);
-  color: var(--band-blue);
-}
+.band li { display: grid; grid-template-columns: 56px 1fr; gap: 0 16px; align-content: start; }
+.band svg, .band img { grid-row: span 2; justify-self: center; }
+.band svg { width: 54px; height: 54px; margin: -2px 0; color: var(--band-blue); }
+/* The logo file has an empty edge. The margins make the visible lime 56 px wide. */
+.band img { width: 69px; height: 69px; margin: -10px -6px -10px -7px; }
 .band h3 { font-size: 17px; }
 .band p { margin-top: 5px; color: var(--band-soft); font-size: 15px; line-height: 1.65; }
 

@@ -7,6 +7,7 @@ The home page is `docs/website/index.html`. The manual pages do not exist yet.
 
 - `docs/website/` contains only the website. Publish this folder with a GitHub Pages workflow.
 - The other documents in `docs/` stay in place. They do not become part of the website.
+- `docs/website/assets/lime-logo.png` is an exact copy of `docs/assets/lime-icon.png` from `lime-ime/limeime`. Do not change it.
 - `scripts/crop_website_pictures.py` cuts the pictures of the first view from `txt/website-source/`.
 - `scripts/capture_website.mjs` takes the pictures in `txt/website-preview/`.
 
@@ -54,6 +55,7 @@ The home page leaves out these details. Put each detail on the page in the table
 | 07 | The backup file is not encrypted. Keep it in a safe place. |
 | 07 | DIME adds the learning records of a LIME backup to the personal data. DIME and LIME share the data only through a backup file. |
 | 11 | See the outline in the next section. |
+| 12 | The home page shows the logo of LIME. Give the source of the logo here, together with the license of LIME. |
 
 ## Outline of page 11, 隱私說明
 
