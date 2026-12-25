@@ -14,7 +14,8 @@ scores of the user. The group "lime-table" checks that the tables of a LIME user
 the word pairs of a LIME user from a text file stay. The group "renew" needs --old-seed with an earlier model. It checks that an earlier profile gets the new model and keeps
 the data of the user. The group "measure" needs typing_client_baseline.exe and --old-seed. It compares the times of the earlier DIME and of
 this version. Run it alone, because other programs change the times. The groups can run at the same time in more than one
-process. The script needs only the Python standard library. The exit code is the number of failed checks.
+process. The script needs only the Python standard library, and its SQLite must have FTS4. Some Conda versions of
+Python do not have it. The exit code is the number of failed checks.
 """
 import argparse
 import ctypes
@@ -31,10 +32,10 @@ import time
 import zipfile
 
 import test_backup_commands as commands
-from test_backup_commands import ROOT, Computer, check, items
+from test_backup_commands import ROOT, Computer, check, difference, items
 
 # The LIME tables that DIME fills from its own source. The table of LIME gets the second name.
-KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi"}
+KEPT = {"cj": "lime_cj", "cj5": "lime_cj5", "dayi": "lime_dayi", "phonetic": "lime_phonetic"}
 ANDROID = ("databases/lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
 OLD_ANDROID = ("/databases/lime.db", "/shared_prefs.bak", "preferences/lime_prefs.json")
 IOS = ("lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
@@ -494,10 +495,10 @@ def group_restore(root, options):
               supplied == (one(live, "SELECT count(basescore) FROM ngram"), one(live, "SELECT total(basescore) FROM ngram")))
         check(f"{name}: the settings stay", b"FontSize=33" in a.settings("dayi"))
         check(f"{name}: the open applications keep their generation", a.generation() == generation)
-        check(f"{name}: the report has a line for each table", {"ngram", "cj", "dayi", "phonetic", "custom", "related"} <= set(items(report, "rows", "done")), report)
+        check(f"{name}: the report has a line for each table", {"ngram", "cj", "dayi", "lime_phonetic", "custom", "related"} <= set(items(report, "rows", "done")), report)
         message = report["message"]
         check(f"{name}: the message is a complete result", "已併入 LIME 的資料" in message and "只還原了一部分" not in message
-              and "=" not in message.replace("BeforeRestore", ""), message)
+              and "=" not in message.replace("BeforeRestore", "") and "lime_" not in message, message)
         if not number:
             print("INFO message:", message)
         # A second restore changes nothing.
@@ -509,7 +510,7 @@ def group_restore(root, options):
         code, report = a.json("--backup", copy)
         check(f"{name}: backup of DIME", code == 0, report)
         code, report = b.json("--restore", copy)
-        check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.database() == a.database(), report)
+        check(f"{name}: a backup of DIME keeps the tables of LIME", code == 0 and b.content() == a.content(), difference(b.content(), a.content()))
 
 
 def group_pairs(root, options):
@@ -652,7 +653,7 @@ def group_trip(root, options):
     phone.backup(second := root / "from-lime-2.limedb")
     code, report = a.json("--restore", second)
     check("trip: a second trip changes no row of DIME", code == 0 and a.database() == before, report)
-    check("trip: LIME still has the learning of both", same(phone.learning))
+    check("trip: LIME still has the learning of both", same(phone.learning), rows(phone.learning, query))
 
 
 def group_states(root, options):
