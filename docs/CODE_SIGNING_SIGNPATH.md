@@ -204,11 +204,11 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 
 ## Version number in 2027
 
-Until 2026, the last part of the version was the date as `YMMDD`, for example `61224`. On 2027-01-01 it would be `70101`. The maximum is 65535, so WiX 6.0.2 stopped the build of the bundle with `System.OverflowException`.
+Until 2026-12-25, the last part of the version was the date as `YMMDD`, for example `61224`. On 2027-01-01 it would be `70101`. The maximum is 65535, so WiX 6.0.2 stopped the build of the bundle with `System.OverflowException`.
 
 Now the last part is the year and the day of the year, for example `27001` for 2027-01-01. `src/buildInfo.cmd` makes it. This format is good until the end of 2065. `scripts/test_build_version.ps1` tests it with dates in different years.
 
-- Windows Installer compares only the first three parts of the version. The third part is the number of commits, and it becomes larger with each build.
+- Windows Installer compares only the first three parts of the version. The third part is the number of commits, and it becomes larger with each commit.
 - The downgrade check of the installer (`DIMEInstallerCA.cpp`) compares all four parts. `27001` is smaller than `61224`, but the third part of a later build is larger. So the check sees an upgrade.
 - Two builds of the same commit have the same third part. The later build has a higher last part, also after a new year.
 

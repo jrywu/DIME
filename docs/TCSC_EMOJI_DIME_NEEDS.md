@@ -237,7 +237,7 @@ Size:
 
 No reason blocks the plan. Check these points.
 
-1. **Rust in the build.** The project default build is C++ (`docs/LIME_CORE.md`). The release script sets `DimeRustSession=true` (`installer/deploy-wix-installer.ps1:121`). Conversion in lime-core needs the core in every shipped build.
+1. **Rust in the build.** lime-core is the default engine of the project (`src/DimeCore.props`). Conversion in lime-core needs the core in every shipped build.
 2. **Length.** DIME assumes that conversion keeps the length. A word conversion that changes the length needs changes in `GetSCFromTC` and in the composition handling.
 3. **Each process.** DIME runs inside each application. Load data only on first use. Query SQLite. Do not copy whole tables into memory.
 4. **AppContainer.** DIME reads only the installed `lime.db` there (`SmartSelection.h:73-84`, `:953`). A read-only data file in Program Files fits this design. `emoji_user` cannot be written there.
@@ -297,7 +297,7 @@ A text filter at the three call sites of section 1 fits the plan. Learning must 
 | Key filter (注音, Shift, 行列, 大易, 倉頡) | C++ |
 | Table search | C++. lime-core supplies database rows for 大易, 倉頡 and smart selection. |
 | Candidate filter | C++ |
-| Smart selection, ranking, learning | lime-core with `DimeRustSession`. C++ (`SmartSelection.h`) otherwise. |
+| Smart selection, ranking, learning | lime-core. C++ (`SmartSelection.h`) only in a comparison build. |
 | 繁簡, full-width, punctuation | C++ |
 
 ## What DIME asks of lime-core

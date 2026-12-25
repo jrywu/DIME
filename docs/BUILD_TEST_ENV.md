@@ -59,19 +59,19 @@ foreach ($id in $packages) {
 
 Avoid importing personal browser data. A temporary Edge profile can still sign in automatically through Windows. Check the profile before testing.
 
-Install the [build tools](HOW_TO_BUILD.md#系統需求--system-requirements) for the targets you need. Install [Rust and its Windows targets](HOW_TO_BUILD.md#rust) for the DIME 2.0 core. Include WiX for installer tests. Select test runners that work on your Windows system.
+Install the [build tools](HOW_TO_BUILD.md#系統需求--system-requirements) for the targets you need. Install [Rust and its Windows targets](HOW_TO_BUILD.md#rust) for lime-core, the engine of DIME. Include WiX for installer tests. Select test runners that work on your Windows system.
 
 ## 3. Start a build session
 
 1. Use the [source and version checks](HOW_TO_BUILD.md#1-取得原始碼--get-source-code) to confirm the clone, branch and commit count.
-2. Run the [PowerShell setup](HOW_TO_BUILD.md#powershell) in the test account. It defines `Build-DimeTarget` and sets `$repo`, `$run`, `$rustCore`, `$osArch` and `$testTools`. Keep `$rustCore` set to `'true'` to test the Rust core. Save the paths to the clone and run directory.
+2. Run the [PowerShell setup](HOW_TO_BUILD.md#powershell) in the test account. It defines `Build-DimeTarget` and sets `$repo`, `$run`, `$engine`, `$osArch` and `$testTools`. Keep `$engine` empty to test DIME with lime-core. Save the paths to the clone and run directory.
 3. For local installer tests, [build all four Release targets](HOW_TO_BUILD.md#編譯所有平台--build-all-platforms). Keep this PowerShell session open for the test commands and packaging.
 
 ## 4. Run automated tests
 
 Use a dedicated Windows test profile. Some tests write settings or import custom tables. A different working directory alone does not isolate the profile. See [PR #156](%23156_ISSUE.md). On a PC without a dedicated profile, use [test_isolated_profile.ps1](../scripts/test_isolated_profile.ps1). It builds `DIME` and `DIMETests`, copies `installer\Array.cin` into the temporary profile, and runs the suite with `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP` and `TMP` set to a temporary folder. Run one configuration at a time. Keep logs and TRX reports in `$run`. The project files determine binary output paths.
 
-The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses a separate ARM64EC input method DLL. The [GitHub test workflow](../.github/workflows/DIME_tests.yml) uses a different runner and matrix. It tests the C++ and Rust cores separately.
+The ARM64 test DLL runs natively on ARM64 Windows. The universal installer uses a separate ARM64EC input method DLL. The [GitHub test workflow](../.github/workflows/DIME_tests.yml) uses a different runner and matrix. It tests the default build with lime-core and the old C++ engine separately.
 
 ### Choose the test matrix for your system
 
@@ -151,11 +151,11 @@ foreach ($arch in 'x64','x86') {
 if ($LASTEXITCODE) { throw 'Check test_binding.ps1' }
 ```
 
-`test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the C++ core. `test_binding.ps1` is in the Rust core submodule. It checks the C interface and repeated library loading.
+`test_rust_model.ps1` runs the Rust unit tests. It then compares database lookups, candidate selection, and composition edits with the old C++ engine. `test_binding.ps1` is in the Rust core submodule. It checks the C interface and repeated library loading.
 
 [compare_dayi_table.ps1](../scripts/compare_dayi_table.ps1) compares every Dayi candidate list with a baseline commit. It uses temporary profiles. With `-Package`, it builds three versions for [measure_dayi_table.ps1](../scripts/measure_dayi_table.ps1). See the [Dayi results](LIME_CORE.md#dayi-table-results).
 
-To compare the complete suite with the C++ core, open a second build session for a new `$run` directory. Set `$rustCore = 'false'`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](LIME_CORE.md#2-test-contract) for the required evidence.
+To compare the complete suite with the old C++ engine, open a second build session for a new `$run` directory. Set `$engine = @('/p:DimeRustSession=false')`, then rebuild and run the same matrix. The test DLL always writes to the same output path, so do not run both sessions at the same time. See the [Rust core test contract](LIME_CORE.md#2-test-contract) for the required evidence.
 
 ### Diagnose test failures
 
@@ -167,7 +167,7 @@ To compare the complete suite with the C++ core, open a second build session for
 
 ## 5. Verify a local installation
 
-Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. The packaging script rebuilds each DIME DLL with the Rust session. Save the paths to the clone and package. Close test applications and protect unsaved work.
+Create the [local test package](HOW_TO_BUILD.md#本機測試套件--local-test-package) in the build session. The packaging script rebuilds each DIME DLL. Save the paths to the clone and package. Close test applications and protect unsaved work.
 
 Open an elevated PowerShell session. Replace both example paths with the absolute paths from the build session. Keep this session open for installation and hash checks.
 
@@ -290,7 +290,7 @@ $page
 
 ## 7. Finish the run
 
-- Record the revision, Windows version, app versions, input method, build targets, core (C++ or Rust), `rustc` version and test results. Include the installer and DLL hashes, logs and any restart request.
+- Record the revision, Windows version, app versions, input method, build targets, engine (lime-core, or C++ for a comparison), `rustc` version and test results. Include the installer and DLL hashes, logs and any restart request.
 - Report automated tests and interactive checks separately. Distinguish verified cases, failures, early returns and cases that require a license or real hardware. For a flicker report, distinguish the first observed position from the final position.
 - Close test applications one at a time to free memory. Discard only documents created for the run. Remove temporary test profiles after their processes exit. Restore any test settings with `DIMESettings.exe`.
 - Run `git status --short` and `git diff --check`. Check generated `src\BuildInfo.h`, installer artifacts and README checksums. Keep local outputs out of source commits. Review generated changes separately from user edits.

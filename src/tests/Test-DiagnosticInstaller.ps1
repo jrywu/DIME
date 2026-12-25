@@ -14,7 +14,7 @@ $deploy = Get-Content (Join-Path $repoRoot "installer\deploy-wix-installer.ps1")
 
 $expected = @(
     "DIME.cpp", "ActiveLanguageProfileNotifySink.cpp", "ThreadMgrEventSink.cpp",
-    "ThreadFocusSink.cpp", "KeyEventSink.cpp", "Composition.cpp",
+    "ThreadFocusSink.cpp", "KeyEventSink.cpp", "KeyHandler.cpp", "Composition.cpp",
     "StartComposition.cpp", "EndComposition.cpp", "TextEditSink.cpp",
     "TfTextLayoutSink.cpp", "Server.cpp", "UIACaretTracker.cpp"
 )
