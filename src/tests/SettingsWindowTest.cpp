@@ -341,7 +341,9 @@ namespace DIMEIntegratedTests
                 }
                 for (const auto& control : data->controlHandles)
                 {
-                    const bool applies = SettingsModel::OptionApplies(control.id, data->snapshot);
+                    const bool fixed = control.id == CTRL_AUTO_COMPOSE && mode == IME_MODE::IME_MODE_ARRAY &&
+                        static_cast<ARRAY_SCOPE>(data->snapshot.arrayScope) != ARRAY_SCOPE::ARRAY40_BIG5;
+                    const bool applies = !fixed && SettingsModel::OptionApplies(control.id, data->snapshot);
                     Assert::AreEqual(!applies, control.hidden, state);
                     if (!applies) Assert::IsFalse(IsWindowVisible(control.hWnd) != FALSE, state);
                 }

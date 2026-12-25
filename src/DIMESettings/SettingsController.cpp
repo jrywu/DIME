@@ -239,7 +239,8 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
     switch (id) {
     case CTRL_SMART_BUFFER:       return smart;
     case CTRL_AUTO_COMPOSE:
-    case CTRL_MAKE_PHRASE:        return !smart;
+    case CTRL_MAKE_PHRASE:
+    case CTRL_REVERSE_CONVERSION: return !smart;    // 智慧選字的組字區不顯示反查的字根。
     case CTRL_ARRAY_AUTO_COMMIT:  return big5;
     // 行列40沒有 ' 查詞鍵，也沒有特別碼提示。
     case CTRL_ARRAY_SINGLE_QUOTE: return !array40 && !(big5 && s.arrayAutoCommit);
