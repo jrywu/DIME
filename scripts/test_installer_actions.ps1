@@ -6,6 +6,8 @@
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
 #   CleanupDimeDllBak: an installation keeps its new files at the next restart, also if an earlier removal could not delete
 #     a file with the same name. A removal keeps the entries of the files that Windows must delete.
+#   MoveLockedDimeDll and CleanupDimeDllBak: a second installation without a restart removes the move of the first one,
+#     and a failed installation keeps it. A removal removes all moves into the folder.
 #   ConfirmAndRemoveNsisInstall and CleanupDimeDllBak: no usable uninstaller of the old version stays. A small NSIS
 #     program stands for the old version. This part needs NSIS. Without NSIS, the test skips it.
 #
@@ -16,7 +18,8 @@
 #
 # The test compiles the source file in a folder in %TEMP% and removes the folder.
 # The NSIS program uses temporary keys in HKEY_CURRENT_USER, one for each registry view. The list of the files that
-# Windows changes at the next restart is in a third temporary key. The test removes these keys.
+# Windows changes at the next restart is in a third temporary key, and the state of the installer is in a fourth one.
+# The test removes these keys.
 # The test replaces the registry functions, the system and program folders, and the deletion at restart.
 # It refuses each change of a file outside its folder, so it cannot change an installed DIME.
 param(
@@ -70,13 +73,21 @@ static HANDLE WINAPI TestCreate(LPCWSTR name, DWORD access, DWORD share, LPSECUR
     WriteFile(outside, name, lstrlenW(name) * sizeof(wchar_t), &written, nullptr);
     return INVALID_HANDLE_VALUE;
 }
+// The parts that need the state of the installer set the variable DIME_TEST_STATE.
+static const wchar_t stateKey[] = L"$($testKey -replace '\\', '\\')-state";
+static bool HasState() { return GetEnvironmentVariableW(L"DIME_TEST_STATE", nullptr, 0) != 0; }
 static LSTATUS WINAPI TestOpen(HKEY, LPCWSTR path, DWORD, REGSAM access, PHKEY key)
 {
+    if (wcsstr(path, L"InstallerState") && HasState()) return RegOpenKeyExW(HKEY_CURRENT_USER, stateKey, 0, access, key);
     if (!wcsstr(path, L"Session Manager")) return ERROR_FILE_NOT_FOUND;
     return RegOpenKeyExW(HKEY_CURRENT_USER, L"$($testKey -replace '\\', '\\')-restart", 0, access, key);
 }
-static LSTATUS WINAPI NoKey(HKEY, LPCWSTR, DWORD, LPWSTR, DWORD, REGSAM, const LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD) { return ERROR_ACCESS_DENIED; }
-static LSTATUS WINAPI NoDelete(HKEY, LPCWSTR) { return ERROR_FILE_NOT_FOUND; }
+static LSTATUS WINAPI TestCreateKey(HKEY, LPCWSTR path, DWORD, LPWSTR, DWORD, REGSAM access, const LPSECURITY_ATTRIBUTES, PHKEY key, LPDWORD)
+{
+    if (!wcsstr(path, L"InstallerState") || !HasState()) return ERROR_ACCESS_DENIED;
+    return RegCreateKeyExW(HKEY_CURRENT_USER, stateKey, 0, nullptr, 0, access, nullptr, key, nullptr);
+}
+static LSTATUS WINAPI TestDeleteState(HKEY, LPCWSTR path) { return wcsstr(path, L"InstallerState") && HasState() ? RegDeleteKeyW(HKEY_CURRENT_USER, stateKey) : ERROR_FILE_NOT_FOUND; }
 static UINT WINAPI TestSystem(LPWSTR name, UINT) { lstrcpyW(name, L"system"); return 6; }
 // The entries of the old version are in the temporary keys.
 static LPCWSTR TestKey(bool narrow) { return narrow ? L"$($testKey -replace '\\', '\\')-32" : L"$($testKey -replace '\\', '\\')-64"; }
@@ -98,8 +109,8 @@ static DWORD WINAPI TestWait(HANDLE process, DWORD time) { return WaitForSingleO
 #define RemoveDirectoryW TestRemove
 #define GetEnvironmentVariableW TestVariable
 #define RegOpenKeyExW TestOpen
-#define RegCreateKeyExW NoKey
-#define RegDeleteKeyW NoDelete
+#define RegCreateKeyExW TestCreateKey
+#define RegDeleteKeyW TestDeleteState
 #define GetSystemDirectoryW TestSystem
 #define GetSystemWow64DirectoryW TestSystem
 #include "$($Source -replace '\\', '/')"
@@ -159,6 +170,20 @@ int wmain(int, wchar_t** argv)
         const UINT result = reinterpret_cast<Action>(GetProcAddress(actions, wcscmp(argv[1], L"old") ? "CleanupDimeDllBak" : "ConfirmAndRemoveNsisInstall"))(session);
         MsiCloseHandle(session);
         MsiEnableLogW(0, nullptr, 0);
+        return int(result);
+    }
+    if (!wcscmp(argv[1], L"start") || !wcscmp(argv[1], L"undo"))
+    {
+        MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
+        MSIHANDLE session = 0;
+        wchar_t package[MAX_PATH];
+        GetFullPathNameW(L"package.msi", MAX_PATH, package, nullptr);
+        if (MsiOpenPackageExW(package, MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE, &session)) return 11;
+        wchar_t list[600] = L"2.0|";
+        wcscat_s(list, argv[2]);
+        MsiSetPropertyW(session, L"CustomActionData", list);
+        const UINT result = reinterpret_cast<Action>(GetProcAddress(actions, wcscmp(argv[1], L"start") ? "RollbackMoveLockedDimeDll" : "MoveLockedDimeDll"))(session);
+        MsiCloseHandle(session);
         return int(result);
     }
     // The application uses this renamed DLL.
@@ -234,11 +259,47 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         Check "${kind}: a free file is deleted at once" (!(Test-Path "$folder\DIME.dll.2.0.0.0.00000000000000BB")) ''
         Check "${kind}: a free renamed table is deleted at once" (!(Test-Path "$root\Tables\Array.cin.2.0.0.0.00000000000000DD")) ''
         Check "${kind}: the deletions at restart are correct" (($pending -join '|') -eq ($expected -join '|')) ($pending -join '|')
-        $entries = if ($kind -eq 'remove') { $entries } else { $keep }
+        # A removal also removes the moves into the folder.
+        $entries = if ($kind -eq 'remove') { $entries | Select-Object -SkipLast 4 } else { $keep }
         $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
         Check "${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($entries -join '|')) ($found -join '|')
         if ($kind -eq 'install') { Check 'install: the live DLL and the live table stay' ((Test-Path "$folder\DIME.dll") -and (Test-Path "$root\Tables\Array.cin")) '' }
     }
+
+    # An installation wrote its lime.db to first.tmp, because a program held lime.db. There was no restart since then.
+    # free: the second installation can write lime.db. held: it must also wait for the restart. failed: it goes back.
+    # removal: DIME is removed.
+    $env:DIME_TEST_STATE = '1'
+    foreach ($kind in 'free', 'held', 'failed', 'removal') {
+        $root = "$work\second $kind\DIME"
+        New-Item -ItemType Directory "$root\amd64" | Out-Null
+        foreach ($name in 'lime.db', 'first.tmp') { Set-Content "$root\$name" $name }
+        $used = "$work\second $kind\version.dll"
+        Copy-Item "$env:SystemRoot\System32\version.dll" $used
+        $other = "*1\??\$work\other.tmp", "!\??\$work\lime.db"
+        $first = "*1\??\$root\lime.db", '', "*1\??\$root\first.tmp", "!\??\$root\lime.db"
+        $second = "*1\??\$root\lime.db", '', "\??\$root\second.tmp", "\??\$root\lime.db"
+        New-Item $restartKey -Force | Out-Null
+        New-ItemProperty $restartKey PendingFileRenameOperations -PropertyType MultiString -Value ($other + $first) | Out-Null
+        $env:DIME_TEST_PROGRAMS = "$work\second $kind"
+        $codes = @()
+        & .\driver.exe start "$root\amd64\DIME.dll"; $codes += $LASTEXITCODE
+        if ($kind -eq 'held') {
+            Set-Content "$root\second.tmp" 'second'
+            Set-ItemProperty $restartKey PendingFileRenameOperations ($other + $first + $second) -Type MultiString
+        }
+        if ($kind -eq 'failed') { & .\driver.exe undo '' } else { & .\driver.exe $(if ($kind -eq 'removal') { 'remove' } else { 'install' }) $used }
+        $codes += $LASTEXITCODE
+        $env:DIME_TEST_PROGRAMS = $null
+        $expected = $other + $(switch ($kind) { held { $first[0, 1] + $second } failed { $first } removal { $first[0, 1] } })
+        $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
+        Check "second ${kind}: the actions are successful" (!($codes -ne 0)) ($codes -join ' ')
+        Check "second ${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($expected -join '|')) ($found -join '|')
+        Check "second ${kind}: the file of the first installation is correct" ((Test-Path "$root\first.tmp") -eq ($kind -eq 'failed')) ''
+        if ($kind -eq 'held') { Check 'second held: the file of the second installation stays' (Test-Path "$root\second.tmp") '' }
+        Check "second ${kind}: no state stays" (!(Test-Path "HKCU:\$testKey-state")) ''
+    }
+    $env:DIME_TEST_STATE = $null
 
     if (Test-Path $MakeNsis) {
         # The file "stop" ends the uninstaller early, as the old version does if it cannot delete DIME.dll.
@@ -341,8 +402,8 @@ SectionEnd
 }
 finally {
     Set-Location $PSScriptRoot
-    $env:DIME_TEST_PROGRAMS = $env:DIME_TEST_X86 = $env:DIME_TEST_MENU = $null
-    @($keys.Values) + $restartKey | Where-Object { Test-Path $_ } | Remove-Item -Recurse -ErrorAction SilentlyContinue
+    $env:DIME_TEST_PROGRAMS = $env:DIME_TEST_X86 = $env:DIME_TEST_MENU = $env:DIME_TEST_STATE = $null
+    @($keys.Values) + $restartKey + "HKCU:\$testKey-state" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 exit $failures

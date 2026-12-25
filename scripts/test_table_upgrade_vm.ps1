@@ -12,12 +12,16 @@
 #   held    An upgrade while a program uses DIME, then a repair and a removal with this program still open. No program may
 #           keep the installed lime.db open. Also a locked Tables\Array.cin in a removal, and a new installation after it.
 #           Then a repair with a locked lime.db: the next restart must move the new file to lime.db.
+#   twice   A program holds lime.db during an upgrade. Then a second upgrade without a restart, and no program holds lime.db.
+#   removed The same, but a removal in place of the second upgrade. Run twice and removed one at a time, only on request.
+#           Restart the VM after each of them. Then run:
+#   restarted  The restart must keep the lime.db of the second upgrade. After a removal, no file may come back.
 #   files   No lime.db, and a damaged lime.db. DIME must read the .cin files.
 #   time    The time until the first key is complete and the memory, for the earlier 2.0 and the new DIME.
 #   smart   The time of a key with 智慧選字, for the earlier 2.0 and the new DIME, and the texts of both.
 # Use:
-#   test_table_upgrade_vm.ps1 -Computer <VM computer name> -Work <folder> [-Only own,copies,open,v2,lime,held,files,time,smart]
-# <folder> has old.msi (1.3.x), v2.msi (the earlier 2.0), new.msi, TableTyping.exe (compiled from scripts\TableTyping.cs),
+#   test_table_upgrade_vm.ps1 -Computer <VM computer name> -Work <folder> [-Only own,copies,open,v2,lime,held,files,time,smart,twice,removed,restarted]
+# <folder> has old.msi (1.3.x), v2.msi (the earlier 2.0), new.msi, first.msi (a 2.0 before new.msi; only for twice and removed), TableTyping.exe (compiled from scripts\TableTyping.cs),
 # lime-backup.limedb (a ZIP file with databases/lime.db; only for lime), inputs.txt with the inputs, and
 # sentences.txt with inputs of complete sentences (only for smart). The code zxzv must be free in the supplied Array.cin. The report is <Work>\report.txt.
 # The script stops when -Computer is not the name of this computer. This prevents a run on the host PC.
@@ -245,6 +249,36 @@ try {
         $entries = @((Get-ItemProperty $manager).PendingFileRenameOperations) -replace '^\*\d+' -replace '^!'
         $last = for ($i = 0; $i + 1 -lt $entries.Count; $i += 2) { if ("\??\$programs\lime.db" -in $entries[$i], $entries[$i + 1]) { $entries[$i + 1] } }
         Test-That 'the next restart puts the new lime.db in its place' (!$last -or @($last)[-1]) ($entries -match 'lime\.db|TBM' -join ' | ')
+    }
+    foreach ($kind in 'twice', 'removed' | Where-Object { $_ -in $Only }) {
+        Write-Line "== ${kind}: lime.db is held in the first upgrade, and there is no restart"
+        Clear-Dime
+        Invoke-Msi '/i' "$Work\v2.msi" "$kind-start"
+        # The upgrade removes the old version, and this closes each program that holds a file. With this policy, the program
+        # stays open, as when the user selects "Do not close applications".
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+        New-Item $policy -Force | Out-Null
+        Set-ItemProperty $policy DisableAutomaticApplicationShutdown 1 -Type DWord
+        $lock = [IO.File]::Open("$programs\lime.db", 'Open', 'Read', 'ReadWrite')
+        Invoke-Msi '/i' "$Work\first.msi" "$kind-first"
+        $lock.Dispose()
+        Remove-ItemProperty $policy DisableAutomaticApplicationShutdown
+        $manager = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+        $moves = @((Get-ItemProperty $manager).PendingFileRenameOperations -match 'DIME\\TBM')
+        Test-That 'the file of the first upgrade waits for the restart' ($moves.Count -gt 0) ($moves -join ' ')
+        # A mark shows this file also if both versions have the same lime.db.
+        Get-ChildItem "$programs\TBM*.tmp" | ForEach-Object { [IO.File]::AppendAllText($_.FullName, 'first') }
+        if ($kind -eq 'twice') { Invoke-Msi '/i' "$Work\new.msi" "$kind-second" } else { Invoke-Msi '/x' @(Get-Product)[0].PSChildName "$kind-removal" }
+        $hash = if (Test-Path "$programs\lime.db") { (Get-FileHash "$programs\lime.db").Hash } else { 'none' }
+        Set-Content "$Work\restart.txt" $hash
+        Write-Line "        before the restart: lime.db $hash, $((Get-ChildItem $programs -Name -ErrorAction SilentlyContinue) -join ' ')"
+        Write-Line "        entries: $((Get-ItemProperty $manager).PendingFileRenameOperations -match 'lime\.db|TBM' -join ' | ')"
+    }
+    if ('restarted' -in $Only) {
+        Write-Line '== restarted'
+        $hash = if (Test-Path "$programs\lime.db") { (Get-FileHash "$programs\lime.db").Hash } else { 'none' }
+        Test-That 'the restart did not change lime.db' ($hash -eq (Get-Content "$Work\restart.txt")) "lime.db $hash"
+        Test-That 'no temporary file stays' (!(Test-Path "$programs\TBM*.tmp")) ((Get-ChildItem $programs -Name -ErrorAction SilentlyContinue) -join ' ')
     }
     if ('files' -in $Only) {
         Write-Line '== files: no lime.db, then a damaged lime.db'

@@ -29,6 +29,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <string>
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
 
@@ -582,16 +583,13 @@ static const wchar_t* PendingPath(const wchar_t* entry)
     return *entry == L'!' ? entry + 1 : entry;  // "!" lets the move replace a file.
 }
 
-static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
+// Calls drop(source, destination) for each entry, and removes the entries for which the result is true.
+template <class Drop>
+static void FilterPendingOperations(Drop drop)
 {
     static const wchar_t kKey[] =
         L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
     static const wchar_t kVal[] = L"PendingFileRenameOperations";
-
-    // Build the \??\ prefix form of the target path
-    wchar_t ntPath[MAX_PATH + 8] = L"\\??\\";
-    lstrcatW(ntPath, targetPath);
-    int ntLen = lstrlenW(ntPath);
 
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE,
@@ -616,21 +614,8 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         return;
     }
 
+    // Walk pairs (src, dst) and copy the pairs that stay to out[]
     const wchar_t* end = buf + nWchars;
-    for (const wchar_t* q = buf; q < end && *q;)
-    {
-        q += lstrlenW(q) + 1;
-        if (q >= end) break;
-        if (CompareStringOrdinal(PendingPath(q), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL)
-        {
-            delete[] buf;
-            RegCloseKey(hKey);
-            return;
-        }
-        q += lstrlenW(q) + 1;
-    }
-
-    // Walk pairs (src, dst) and copy non-matching pairs to out[]
     wchar_t* out = new wchar_t[nWchars + 2]{};
     DWORD outLen = 0;
     bool changed = false;
@@ -646,9 +631,7 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         int dstLen = lstrlenW(dst);
         if (p < end) p += dstLen + 1;
 
-        // Case-insensitive comparison of source against our target. An empty destination is a deletion.
-        bool match = !*dst && CompareStringOrdinal(PendingPath(src), -1, ntPath, ntLen, TRUE) == CSTR_EQUAL;
-        if (match)
+        if (drop(src, dst))
         {
             changed = true;
             continue;  // drop this pair
@@ -670,6 +653,100 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
     delete[] buf;
     delete[] out;
     RegCloseKey(hKey);
+}
+
+static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
+{
+    // Build the \??\ prefix form of the target path
+    wchar_t ntPath[MAX_PATH + 8] = L"\\??\\";
+    lstrcatW(ntPath, targetPath);
+    const auto isTarget = [&](const wchar_t* entry) {
+        return CompareStringOrdinal(PendingPath(entry), -1, ntPath, -1, TRUE) == CSTR_EQUAL;
+    };
+    bool moved = false;
+    FilterPendingOperations([&](const wchar_t*, const wchar_t* dst) { moved = moved || isTarget(dst); return false; });
+    if (moved) return;
+    // An empty destination is a deletion.
+    FilterPendingOperations([&](const wchar_t* src, const wchar_t* dst) { return !*dst && isTarget(src); });
+}
+
+// ============================================================================
+// Moves of an earlier installation
+//
+// The user can install a second time, or remove DIME, without a restart. Then an entry of the first installation still
+// moves its TBM*.tmp to lime.db at the restart. It would replace the newer file, or bring the file back after a removal.
+// MoveLockedDimeDll saves these entries before Windows Installer copies files. After a successful installation,
+// CleanupDimeDllBak removes the saved entries and their TBM*.tmp files. The entries of this installation stay.
+// If the installation fails, all entries stay, and the restart completes the first installation.
+// ============================================================================
+static const wchar_t kOldMoves[] = L"old_moves";
+
+// "\??\C:\Program Files\DIME\", or an empty string.
+static std::wstring DimeFolderEntry()
+{
+    wchar_t pf[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH);
+    return pf[0] ? std::wstring(L"\\??\\") + pf + L"\\DIME\\" : std::wstring();
+}
+
+static bool StartsWith(const wchar_t* text, const std::wstring& start)
+{
+    return !start.empty() && lstrlenW(text) > static_cast<int>(start.size()) &&
+        CompareStringOrdinal(text, static_cast<int>(start.size()), start.c_str(), static_cast<int>(start.size()), TRUE) == CSTR_EQUAL;
+}
+
+static void SaveOldMoves()
+{
+    const std::wstring folder = DimeFolderEntry();
+    std::wstring moves;
+    FilterPendingOperations([&](const wchar_t* src, const wchar_t* dst) {
+        if (StartsWith(PendingPath(dst), folder)) moves.append(PendingPath(src)).push_back(L'\0');
+        return false;
+    });
+    DeleteInstallerStateValue(kOldMoves);
+    HKEY hk = nullptr;
+    if (moves.empty() || RegCreateKeyExW(HKEY_LOCAL_MACHINE, kStateKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                                         KEY_SET_VALUE, nullptr, &hk, nullptr) != ERROR_SUCCESS) return;
+    // c_str() gives the final terminator.
+    RegSetValueExW(hk, kOldMoves, 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(moves.c_str()),
+                   static_cast<DWORD>((moves.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(hk);
+}
+
+// A removal writes no move. So all moves into the folder are from an earlier installation.
+static void RemoveOldMoves(bool removal)
+{
+    std::wstring moves;
+    HKEY hk = nullptr;
+    if (!removal && RegOpenKeyExW(HKEY_LOCAL_MACHINE, kStateKey, 0, KEY_READ, &hk) == ERROR_SUCCESS)
+    {
+        DWORD type = 0, size = 0;
+        if (RegQueryValueExW(hk, kOldMoves, nullptr, &type, nullptr, &size) == ERROR_SUCCESS && type == REG_MULTI_SZ)
+        {
+            moves.resize(size / sizeof(wchar_t));
+            if (RegQueryValueExW(hk, kOldMoves, nullptr, &type, reinterpret_cast<BYTE*>(&moves[0]), &size) != ERROR_SUCCESS) moves.clear();
+        }
+        RegCloseKey(hk);
+    }
+    if (!removal && moves.empty()) return;
+
+    const std::wstring folder = DimeFolderEntry();
+    std::wstring files;
+    FilterPendingOperations([&](const wchar_t* src, const wchar_t* dst) {
+        if (!StartsWith(PendingPath(dst), folder)) return false;
+        const wchar_t* path = PendingPath(src);
+        bool old = removal;
+        for (const wchar_t* p = moves.c_str(); !old && *p; p += lstrlenW(p) + 1)
+            old = CompareStringOrdinal(p, -1, path, -1, TRUE) == CSTR_EQUAL;
+        if (old && StartsWith(path, folder)) files.append(path + 4).push_back(L'\0');  // without "\??\"
+        return old;
+    });
+    for (const wchar_t* p = files.c_str(); *p; p += lstrlenW(p) + 1)
+    {
+        WriteLog(L"[RemoveOldMoves] removed the move of an earlier installation:");
+        WriteLog(p);
+        DeleteFileW(p);
+    }
 }
 
 // Scrub PFRO for the live files in dir that match pattern.
@@ -798,6 +875,7 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
     const wchar_t* ver = tokens[0];
     int wixIdx = 0;
     int cinIdx = 0;
+    SaveOldMoves();
 
     // Promote "early_bak_N" InstallerState entries written by EarlyRenameForValidate
     // (immediate CA, Before="InstallValidate") to "wix_bak_K" so that
@@ -2210,6 +2288,7 @@ static void RemoveOldUninstaller(MSIHANDLE hInstall)
 static void CleanupBaks(MSIHANDLE hInstall, bool removal)
 {
     RemoveOldUninstaller(hInstall);
+    RemoveOldMoves(removal);  // Before DeleteInstallerState.
 
     // Process recorded bak paths.  Each entry is "src|bak"; delete only the bak.
     BakEntry entries[16] = {};
