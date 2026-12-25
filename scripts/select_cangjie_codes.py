@@ -124,7 +124,7 @@ def order(pair):
     return code, not in_big5(word), compatibility, not 0x4E00 <= ord(word) <= 0x9FFF, ord(word)
 
 
-def select(groups, sources, present, excluded=()):
+def select(groups, sources, present, excluded=()):  # FILTER C-04
     """present: the pairs (code, word) of the table. excluded: the names of the sources that must not supply a pair.
     Return the selected rows (code, word, source) and the pairs with a reason (group, code, word, reason)."""
     places = {name: set(pairs) for name, pairs in sources.items()}

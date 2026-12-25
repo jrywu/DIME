@@ -61,7 +61,7 @@ def parse(data, fields):
         csv.field_size_limit(10**9)
         rows = list(csv.DictReader(StringIO(text, newline="")))
     found = {"\n".join(clean(row.get(f)) for f in fields) for row in rows}
-    return sorted((t for t in found if len(han(t)) >= 10), key=digest)
+    return sorted((t for t in found if len(han(t)) >= 10), key=digest)  # FILTER M-08
 
 
 def articles(name):
@@ -80,7 +80,7 @@ def conversion():
     return dict(re.findall(r"^(.)\t(.)\r?$", data.stdout.decode("utf-16"), re.M))
 
 
-def tatoeba(part="model"):
+def tatoeba(part="model"):  # FILTER M-09
     """Return the sentences of one part: "test" is the first tenth in the order of the hash, "develop" is the second tenth.
 
     Only sentences with traditional characters stay. There is no conversion. The model never gets a sentence that has the
