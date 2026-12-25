@@ -243,33 +243,6 @@ std::vector<std::wstring> CDIME::_PickedEmoji(const Smart::Buffer& buffer)
     return result;
 }
 
-// 送出清單中選出的表情符號。它沒有聯想字詞，下一個字也不使用它選字。
-HRESULT CDIME::_CommitEmoji(TfEditCookie ec, ITfContext* context)
-{
-    const WCHAR* text = nullptr;
-    const auto length = _pUIPresenter->_GetSelectedCandidateString(&text);
-    if (!text || !length || length >= MAX_COMMIT_LENGTH || !_pComposition) return S_FALSE;
-    const std::wstring emoji(text, length);
-    ITfRange* range = nullptr;
-    bool allowed = false;
-    if (SUCCEEDED(_pComposition->GetRange(&range)) && range)
-    {
-        allowed = _PreselectionAllowed(ec, context, range);
-        range->Release();
-    }
-    CStringRange value;
-    const HRESULT hr = _AddComposingAndChar(ec, context, &value.Set(emoji.c_str(), emoji.size()));
-    if (hr != S_OK) return hr;
-    _ClearAutoSpace();
-    _ForgetPreviousCommit();
-    _HandleComplete(ec, context);
-    _DeleteCandidateList(TRUE, context);
-#ifdef DIME_EMOJI
-    if (allowed) Emoji::Count({ emoji });
-#endif
-    return S_OK;
-}
-
 // 把自訂詞庫中，可以接在最後一個字前面的詞寫入詞庫。
 bool CDIME::_SyncSmartPhrases(ULONGLONG deadline)
 {
@@ -574,7 +547,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	CStringRange notify;
 	const bool usesNextWords = _UsesNextWords();
 	const bool fromPhraseList = _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE;
-	bool learn = false, foundNextWords = false;
+	bool learn = false, foundNextWords = false, emoji = false;
 	std::wstring before;
 	std::vector<Smart::NextWord> nextWords;
 	
@@ -590,11 +563,11 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	if (!_IsComposing())
 		_StartComposition(pContext);
 
-	if (_pUIPresenter->_IsEmojiSelected()) return _CommitEmoji(ec, pContext);
-
+	// 表情符號和字詞使用相同的步驟，也列出聯想字。它沒有字碼，因此不查字根，也不轉換繁簡。
+	emoji = _pUIPresenter->_IsEmojiSelected();
 	candidateLen = _pUIPresenter->_GetSelectedCandidateString(&pCandidateString);
 
-	if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
+	if (!emoji && Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
 		// check if the _strokebuffer is array special code
 	{
 		
@@ -647,7 +620,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		lastChar.Set(_commitString + candidateLen - units, units);
 	}
 	//-----------------do reverse conversion notify. We should not show notify in UI-less mode, thus cancel reverse conversion notify in UILess Mode
-	if (!_IsUILessMode())
+	if (!_IsUILessMode() && !emoji)
 	{
 		// Defense in depth: also check CLSID/GUIDProfile, not just the cached pointer.
 		// If reload flag was ever missed (e.g. legacy stale .ini state), the cached
@@ -675,7 +648,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	//-----------------do  array spcial code notify. We should not show notify in UI-less mode, thus cancel forceSP mode in UILess Mode---
 	BOOL ArraySPFound = FALSE;            
-	if(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
+	if(!emoji && Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
 		!_IsUILessMode()  && !arrayUsingSPCode && (CConfig::GetArrayForceSP() || CConfig::GetArrayNotifySP()))
 	{
 		CStringRange specialCode;
@@ -686,7 +659,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	convertedString = commitString;
 	//----------------- do TC to SC covert if required----------------------------------------------------------------------------------
-	if(CConfig::GetDoHanConvert())
+	if(CConfig::GetDoHanConvert() && !emoji)
 	{
 		_pCompositionProcessorEngine->GetSCFromTC(&commitString, &convertedString);
 	}
@@ -700,7 +673,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	else
 	{
 		// 送出後組字範圍已結束，因此先讀取前文。
-		if (usesNextWords) learn = _ReadTextBefore(ec, pContext, fromPhraseList, before);
+		if (usesNextWords || emoji) learn = _ReadTextBefore(ec, pContext, fromPhraseList, before);
 		if (_isGameMode)
 		{
 			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
@@ -718,7 +691,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 		if (usesNextWords)
 		{
 			const std::wstring word(commitString.Get(), commitString.GetLength()), shown(convertedString.Get(), convertedString.GetLength());
-			const auto previous = _nextWords.context(before).text;
+			const auto previous = _nextWords.context(before);
 			if (learn && fromPhraseList) _nextWords.picked(word);
 			_nextWords.sent(before, word, shown);
 			const auto context = _nextWords.context(before + shown);
@@ -726,6 +699,9 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 			if (learn && !fromPhraseList) _nextWords.typed(previous, word);
 			before = context.text;
 		}
+#ifdef DIME_EMOJI
+		if (emoji && learn) Emoji::Count({ std::wstring(commitString.Get(), commitString.GetLength()) });
+#endif
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.

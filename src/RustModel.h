@@ -126,8 +126,7 @@ public:
 
     bool learnNext(const NextUse& use, int expected)
     {
-        return (use.kind ? lime_model_next_picked(store, view(use.before), use.characters, view(use.word), use.kind, expected) :
-            lime_model_next_typed(store, view(use.before), view(use.word), expected)) != 0;
+        return lime_model_next_picked(store, view(use.before), use.characters, view(use.word), use.kind, expected) != 0;
     }
 
     bool sync(const Text& head, const Words& suffixes)

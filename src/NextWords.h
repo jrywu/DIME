@@ -15,7 +15,9 @@ struct NextWord
     int kind = 0;   // LimeStore::NextKind 的位元。
 };
 
-// 使用者的一次輸入。kind 是 0 時，使用者自行輸入 word。其他值表示從清單選出 word。
+// 使用者的一次輸入。word 一律是從清單送出的字詞，不是逐字輸入的文字。
+// kind 是 0 時，word 來自輸入法的候選字清單，characters 是最後一次上字的字數，不知道時是 0。
+// 其他值表示從聯想字清單選出 word，characters 和 kind 是該項目的 before 和 kind。
 struct NextUse
 {
     std::wstring before, word;
@@ -47,7 +49,7 @@ public:
     // own 是自訂聯想詞表中，可以接在最後一個字後面的字詞。無法讀取詞庫時回傳 false。
     bool find(const Context& context, const std::vector<std::wstring>& own, int limit, std::vector<NextWord>& words);
     // 在背景寫入。呼叫端先確認欄位允許學習。lime-core 不計入規則以外的文字。
-    void typed(const std::wstring& before, const std::wstring& word) const;
+    void typed(const Context& before, const std::wstring& word) const;
     void picked(const std::wstring& word) const;
 
     // 離開輸入欄位時關閉詞庫，並忘記最近送出的文字。清單可能仍在畫面上，因此保留它的字串。

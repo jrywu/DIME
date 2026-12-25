@@ -30,13 +30,13 @@ Windows draws the flag of a country as two letters, and it draws the parts of a 
 
 ## Pick
 
-- **手動選字, 聯想預選:** DIME sends the emoji and ends the composition. It learns no word, no association list follows, and the next word has no previous word.
+- **手動選字, 聯想預選:** DIME sends the emoji and ends the composition, with the same steps as for a word. The emoji counts for 聯想字: after the text before it, and before the next word. The list of the next words follows if the user has taught a text after this emoji. See [NEXT_WORDS.md](NEXT_WORDS.md).
 - **智慧選字, 二碼模式:** the emoji replaces the word in the text. It is one unit: one press of Backspace deletes it, and one press of an arrow key moves over it. It ends the context, as punctuation does. DIME learns no word that contains it.
 - **二碼模式 with 即時選字:** the selection keys are also the mark keys. They select only words, and the next key gives its mark. The numeric keypad and the mouse select an emoji. The label of an emoji is the digit of the keypad. In the list that Down opens, the selection keys select all items.
 
 ## Use count
 
-DIME counts a use when the application gets the emoji. lime-core stores it in the table `emoji_user` of `lime.db`. The table has the emoji, the number of uses, and the time. It has no word and no context. DIME does not read these rows. LIME sorts by them after the restore of a backup of DIME.
+DIME counts a use when the application gets the emoji. lime-core stores it in the table `emoji_user` of `lime.db`. The table has the emoji, the number of uses, and the time. It has no word and no context. The pairs of 聯想字 are in the table `ngram`. DIME does not read these rows. LIME sorts by them after the restore of a backup of DIME.
 
 DIME counts no use in these cases:
 

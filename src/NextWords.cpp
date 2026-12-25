@@ -76,11 +76,11 @@ bool NextWords::find(const Context& context, const Words& own, int limit, std::v
     return false;
 }
 
-void NextWords::typed(const Text& previous, const Text& word) const
+void NextWords::typed(const Context& previous, const Text& word) const
 {
 #ifdef DIME_RUST_STORE
-    if (previous.empty() || word.empty()) return;
-    try { rememberNext({ previous, word }, _generation); }
+    if (previous.text.empty() || word.empty()) return;
+    try { rememberNext({ previous.text, word, previous.last, 0 }, _generation); }
     catch (...) {}
 #else
     UNREFERENCED_PARAMETER(previous);

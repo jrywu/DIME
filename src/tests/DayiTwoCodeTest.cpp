@@ -2712,7 +2712,7 @@ namespace DIMEIntegratedTests
         // the only candidate of their code, so Space sends them.
         struct NextWordHost : CangjieHost
         {
-            explicit NextWordHost(int selection, bool list = true) : CangjieHost(selection)
+            explicit NextWordHost(int selection, bool list = true, IME_MODE input = cangjie) : CangjieHost(selection, input)
             {
                 CConfig::SetMakePhrase(list);
                 CConfig::SetDoHanConvert(FALSE);
@@ -2725,11 +2725,21 @@ namespace DIMEIntegratedTests
                 for (UINT i = 0; Suggests() && i < Count(); ++i) words.push_back(At(i));
                 return words;
             }
-            // The user typed the word this number of times after the other text.
-            static void Teach(const wchar_t* before, const wchar_t* word, int times)
+            // The user typed the word this number of times after the other text. last is the number of characters of the last commit.
+            static void Teach(const wchar_t* before, const wchar_t* word, int times, int last = 0)
             {
                 Smart::Model model(profile->Lime().wstring());
-                for (int i = 0; i < times; ++i) Assert::IsTrue(model.learnNext({before, word}, -1));
+                for (int i = 0; i < times; ++i) Assert::IsTrue(model.learnNext({before, word, last}, -1));
+            }
+            // DIME does not send this text. The user typed it in the English mode or pasted it.
+            void AddByHand(const wchar_t* text)
+            {
+                const TS_TEXTCHANGE change = {LONG(store.text.size()), LONG(store.text.size()), LONG(store.text.size() + wcslen(text))};
+                store.text += text;
+                store.first = store.last = LONG(store.text.size());
+                store.sink->OnTextChange(0, &change);
+                store.sink->OnSelectionChange();
+                Pump();
             }
             static size_t Place(const Words& words, const wchar_t* word) { return std::find(words.begin(), words.end(), word) - words.begin(); }
             static Text Join(const Words& words) { Text all; for (const auto& word : words) all += word + L" "; return all; }
@@ -2920,6 +2930,80 @@ namespace DIMEIntegratedTests
             fs::remove(file);
         }
 
+        // An own table of the user with texts without a Chinese character. Each code with one text sends it with Space.
+        static constexpr wchar_t mixedTable[] = L"a\t天氣\r\nb\tOK\r\nc\t店\r\nd\t，\r\nh\t3C\r\no\t大\r\no\t太\r\np\t😀\r\nu\t房\r\nu\t店\r\n";
+        static fs::path MixedTable() { return ConversionTable::Folder() / L"Generic.cin"; }
+
+        // Each text from a list counts, whatever its characters are.
+        TEST_METHOD(NextWordsLearnEachPickedText)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const int selection : {0, 1})
+            {
+                NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                host.Type(L"a b c h p c ");
+                Same(L"天氣OK店3C😀店", host.store.text);
+                SameRows({L"@>氣=OK:1", L"@>天氣=OK:1", L"@>OK=店:1", L"@>店=3C:1", L"@>3C=😀:1", L"@>😀=店:1"});
+                // The list shows each learned text. The model has no text after OK.
+                host.Clear();
+                host.Type(L"a ");
+                const auto once = host.Suggestions();
+                Assert::IsTrue(NextWordHost::Place(once, L"OK") < once.size(), NextWordHost::Join(once).c_str());
+                host.Type(L"b ");
+                Same(L"店 ", NextWordHost::Join(host.Suggestions()).c_str());
+                NextWordHost::Teach(L"天氣", L"OK", 10);
+                host.Clear();
+                host.Type(L"a ");
+                const auto often = host.Suggestions();
+                Assert::IsTrue(NextWordHost::Place(often, L"OK") < 3, NextWordHost::Join(often).c_str());
+            }
+        }
+
+        // Punctuation from a list starts and ends no pair.
+        TEST_METHOD(NextWordsDoNotLearnPunctuation)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const int selection : {0, 1})
+            {
+                NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                host.Type(L"a d b d c ");
+                Same(L"天氣，OK，店", host.store.text);
+                SameRows({});
+            }
+        }
+
+        // DIME cannot know where such a text comes from. It can be a name of a user or a password.
+        TEST_METHOD(NextWordsDoNotLearnTextTypedByHand)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const int selection : {0, 1})
+            {
+                NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                host.Type(L"a ");
+                host.AddByHand(L"OK");
+                host.Type(L"c ");
+                Same(L"天氣OK店", host.store.text);
+                SameRows({});
+                host.AddByHand(L"5");
+                host.Type(L"b ");
+                Same(L"天氣OK店5OK", host.store.text);
+                SameRows({});
+            }
+        }
+
+        TEST_METHOD(NextWordsLearnNoMixedTextInAPrivateField)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const int selection : {0, 1})
+                for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD})
+                {
+                    NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                    host.store.scopes = {scope};
+                    host.Type(L"a b c p b ");
+                    SameRows({});
+                }
+        }
+
         TEST_METHOD(CangjieKeyTime)
         {
             using Clock = std::chrono::steady_clock;
@@ -2962,6 +3046,7 @@ namespace DIMEIntegratedTests
             static Text Uses(bool clear = false)
             {
                 Emoji::Wait();
+                Smart::LearningQueue::get().wait();
                 Smart::Sql api;
                 sqlite3* db = nullptr;
                 sqlite3_stmt* stmt = nullptr;
@@ -3052,8 +3137,8 @@ namespace DIMEIntegratedTests
                     host.Type(key);
                     Same(wanted[1].c_str(), host.store.text);
                     Assert::IsFalse(host.Composing());
-                    Assert::AreEqual(0u, host.Count(), L"No association list follows an emoji");
-                    Assert::AreEqual(ULONG(0), host.ime->_previousCommit.length, L"The next word does not use the emoji");
+                    Assert::AreEqual(0u, host.Count(), L"No text follows this emoji before the user teaches one");
+                    Assert::AreEqual(selection == 1, host.ime->_previousCommit.length != 0, L"Only 聯想預選 keeps the text before the next word");
                     Same((wanted[1] + L"1 ").c_str(), EmojiOn::Uses());
                     Same(L"", CangjieHost::Scores());
                     SameRows({});
@@ -3074,6 +3159,73 @@ namespace DIMEIntegratedTests
                     Same(L"大", host.store.text.substr(0, 1));
                     Same((wanted[1] + L"1 ").c_str(), EmojiOn::Uses());
                 }
+            }
+        }
+
+        // The emoji after the words of the list count for the next words as each other text. No emoji and no word moves.
+        TEST_METHOD(EmojiCountForTheNextWords)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const int selection : { 0, 1 })
+                for (const BOOL convert : { FALSE, TRUE })
+                {
+                    NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                    EmojiOn on;
+                    CConfig::SetDoHanConvert(convert);
+                    const auto wanted = Emoji::Find(L"大");
+                    Assert::AreEqual(Emoji::Limit, wanted.size());
+                    const auto same = [&] {
+                        Same(L"大", host.At(0));
+                        Same(L"太", host.At(1));
+                        for (size_t i = 0; i < wanted.size(); ++i) Same(wanted[i].c_str(), host.At(UINT(2 + i)), L"The order of the emoji");
+                    };
+                    const Text emoji = wanted[1], weather = convert ? L"天气" : L"天氣";
+                    host.Type(L"a o ");
+                    same();
+                    PickPlace(host, 3);
+                    Same((weather + emoji).c_str(), host.store.text);
+                    Assert::IsFalse(host.Composing());
+                    host.Type(L"c ");
+                    Same((weather + emoji + L"店").c_str(), host.store.text);
+                    // Uses waits until the emoji is written. SameRows does not wait for it.
+                    Same((emoji + L"1 ").c_str(), EmojiOn::Uses());
+                    SameRows({ L"@>氣=" + emoji + L":1", L"@>天氣=" + emoji + L":1", L"@>" + emoji + L"=店:1" });
+
+                    host.Clear();
+                    host.Type(L"a ");
+                    const auto words = host.Suggestions();
+                    Assert::IsTrue(NextWordHost::Place(words, emoji.c_str()) < words.size(), NextWordHost::Join(words).c_str());
+                    host.Type(L"o ");
+                    same();
+                    PickPlace(host, 3);
+                    Same(L"店 ", NextWordHost::Join(host.Suggestions()).c_str(), L"The list after the emoji");
+                    // 聯想預選 marks 店 after the emoji. The candidates keep their order.
+                    host.Type(L"u ");
+                    Same(L"房", host.At(0));
+                    Same(L"店", host.At(1));
+                    Assert::AreEqual(selection, int(host.ime->_pUIPresenter->_GetCandidateSelection()));
+                }
+        }
+
+        // Without 聯想字 and without 聯想預選, only the use of the emoji counts. A private field counts nothing.
+        TEST_METHOD(EmojiWithoutNextWords)
+        {
+            const TestFile table(MixedTable(), mixedTable);
+            for (const bool hidden : { false, true })
+            {
+                NextWordHost host(0, hidden, IME_MODE::IME_MODE_GENERIC);
+                EmojiOn on;
+                if (hidden) host.store.scopes = { IS_PRIVATE };
+                host.Type(L"a o ");
+                const auto places = EmojiPlaces(host);
+                Assert::IsTrue(!places.empty());
+                const auto emoji = ListItem(host, places[0]);
+                PickPlace(host, places[0]);
+                Same((L"天氣" + emoji).c_str(), host.store.text);
+                Assert::IsFalse(host.Suggests());
+                host.Type(L"c ");
+                Same(hidden ? L"" : (emoji + L"1 ").c_str(), EmojiOn::Uses());
+                SameRows({});
             }
         }
 

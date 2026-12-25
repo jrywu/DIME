@@ -530,7 +530,6 @@ private:
     std::vector<std::wstring> _SmartEmoji(size_t target);
     bool _ReplaceWithEmoji();
     static std::vector<std::wstring> _PickedEmoji(const Smart::Buffer& buffer);
-    HRESULT _CommitEmoji(TfEditCookie ec, ITfContext* context);
     size_t _emojiStart = 0, _emojiCount = 0; // 選出表情符號時，它取代 _smart 的這些字。
     Smart::Buffer _smart;
     Smart::Unit _arrayInput;

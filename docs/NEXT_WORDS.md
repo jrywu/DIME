@@ -8,9 +8,9 @@ After a commit, DIME lists the texts that can follow. The user can pick one with
 |---|---|
 | Order | `src/rust/src/next/weighed.rs` |
 | Learning | `src/rust/src/uses.rs` |
-| Interface | `lime_model_next`, `lime_model_next_typed` and `lime_model_next_picked` in `src/rust/include/model.h` |
+| Interface | `lime_model_next` and `lime_model_next_picked` in `src/rust/include/model.h` |
 | State of one input field | `Smart::NextWords` in `src/NextWords.h` |
-| List and commits | `CDIME::_HandleCandidateWorker` and `CDIME::_HandlePhraseFinalize` in `src/CandidateHandler.cpp` |
+| List and commits, also of an emoji | `CDIME::_HandleCandidateWorker` and `CDIME::_HandlePhraseFinalize` in `src/CandidateHandler.cpp` |
 | 聯想預選 | `CDIME::_Preselect` in `src/KeyHandler.cpp` |
 
 ## Which mode uses what
@@ -43,12 +43,17 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 | Action | Row in `ngram` |
 |---|---|
 | The user types 好 after 我們 | context `@>們` and context `@>我們`, word 好, one use each |
+| The user types OK from an own table after 天氣, or picks an emoji after it | context `@>氣` and context `@>天氣`, word OK or the emoji, one use each |
+| The user types 店 after OK, 3C or an emoji | context `@>OK`, `@>3C` or `@>` and the emoji, word 店, one use |
 | The user picks a word that follows, for example 大學 after 台灣 | context 台灣, word 大學, one use |
 | The user picks the rest of a word, for example 民國 after 中華 | no context, word 中華民國, one use |
 | The user picks the first text of the list | nothing, because it is already the best |
 
 - 智慧選字 takes a used pair as a strong correction, and typed text is no correction. So typed pairs have their own context `@>`, and 智慧選字 does not read it.
-- A typed text counts if it is from a list and has a Chinese character, for example 3C店. Numbers, letters, marks and emoji alone do not count. They and a moved insertion point end the chain.
+- Each text that DIME sends from a list counts, for example OK, 3C, 1234 or an emoji. The list then shows it. DIME gives these texts to lime-core with `kind` 0.
+- A text of punctuation and spaces only does not count. It starts and ends no pair.
+- A text that the user typed letter by letter, for example in the English mode, does not count. DIME does not send it, so DIME cannot see if it is a name or a password.
+- After a text without a Chinese character at its end, the first text of the pair is the complete last commit. DIME gives its number of characters (`NextWords::Context::last`). If DIME did not send the text directly before the insertion point, this number is 0 and the pair does not count.
 - With 繁簡轉換, DIME learns and searches with the text in 繁體, and the application gets 简体.
 - The write is in the background, as for 智慧選字.
 - DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.
