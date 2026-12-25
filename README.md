@@ -280,6 +280,8 @@ DIME倉頡使用倉頡三代的取碼方式。A 至 Y 鍵依序是「日月金�
 
 - **候選字順序**：常用字排在前面。您從候選清單選字後，DIME 會提高這個字在同一字碼的順序。使用智慧選字時，單字的初始順序不受選字次數影響，DIME 改用智慧選字的學習紀錄。
 - **字集**：「完整字集」包含 CJK 擴充區的漢字。「繁體中文」只列出 Big5 漢字。請在「輸入設定」的「字集查詢範圍」選擇。電腦需有支援擴充漢字的字型，才能顯示這些字。
+- **符號**：以 `Z` 開頭的字碼輸入符號，例如 `za` 是標點和圖形符號、`zbc` 是 ①、`zc` 是平假名、`zd` 是片假名、`zf` 是希臘字母。
+- **與 LIME 6 的差異**：LIME 6 另有 269 個取自全字庫 94.2 版的舊字碼，DIME 從未收錄。這些字都能用其他字碼輸入，原因和對照表請見[說明文件](docs/CANGJIE_COMMON_TABLE.md#the-removed-codes-of-cns11643-edition-942)（英文）。
 - **自訂碼表**：在「自定碼表」頁面載入倉頡碼表後，DIME 會改用您的碼表。刪除 `%APPDATA%\DIME\Cangjie.cin` 即可恢復內建碼表。使用自訂碼表時，DIME 不記錄選字次數。
 - **LIME 備份**：還原 LIME 的備份檔後，DIME倉頡會套用您在 LIME 累積的倉頡選字次數，並加入您在 LIME 學過而內建碼表沒有的字碼。DIME 仍使用內建碼表。
 
@@ -874,7 +876,7 @@ c	3v
 | 行列30、擴充字集、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（葉光哲，gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。DIME 只在行列輸入法使用行列詞庫。 |
 | 行列40（`Array40.cin`） | 取自 [gontera/array40](https://github.com/gontera/array40)，著作權為葉光哲（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。 |
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
-| 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
+| 倉頡三代 | 倉頡碼表在 `lime.db` 中，取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）、[Cangjie5](https://github.com/Jackchows/Cangjie5)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂））、[Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip)（Unicode License V3）和數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961)（[政府資料開放授權條款第1版](https://data.gov.tw/license)，16 筆字碼）。另有 115 筆字碼（多為符號）取自 [LIME](https://github.com/lime-ime/limeime) 的舊版倉頡碼表，該檔案沒有授權文字。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
 | 繁簡轉換表（`TCSC.cin`） | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 

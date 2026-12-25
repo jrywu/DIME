@@ -46,6 +46,16 @@ def check(name, good, detail=""):
     print(("PASS " if good else "FAIL ") + name + ("" if good else f": {detail}"))
 
 
+def difference(first, second):
+    """Name each table with different rows: the number of rows on both sides, and one row of each side."""
+    result = []
+    for table in sorted(first.keys() | second.keys()):
+        a, b = set(first.get(table, ())), set(second.get(table, ()))
+        if first.get(table) != second.get(table):
+            result.append((table, len(a), len(b), *(r[:120] for side in (a - b, b - a) for r in sorted(side)[:1])))
+    return result
+
+
 class Computer:
     def __init__(self, root, name, exe):
         self.home = root / name
@@ -80,6 +90,28 @@ class Computer:
         with sqlite3.connect(self.local / "lime.db") as db:
             tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
             rows = {t: sorted(map(repr, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
+        db.close()
+        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r]
+        return rows
+
+    def content(self):
+        """The data that a restore keeps: the rows in their order, without the row numbers.
+
+        A backup has no supplied rows. The restore reads them again, so their row numbers can change.
+        DIME reads the emoji only from the installed database, so a restored database has none of them.
+        The table `im` has names and values, and their order has no effect.
+        """
+        db = sqlite3.connect(self.local / "lime.db")
+        tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
+        rows = {}
+        for table in tables:
+            if table.startswith(("emoji_data", "emoji_fts")) or table == "sqlite_sequence":
+                continue
+            columns = [c[1] for c in db.execute(f'PRAGMA table_info("{table}")')]
+            ordered = "_id" in columns and table != "im"
+            names = ",".join(f'"{c}"' for c in columns if c != "_id")
+            found = map(repr, db.execute(f'SELECT {names} FROM "{table}"' + (" ORDER BY _id" if ordered else "")))
+            rows[table] = list(found) if ordered else sorted(found)
         db.close()
         rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r]
         return rows
@@ -151,6 +183,9 @@ def test(root, exe, seed, old_table=None):
     a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
     for computer in (a, b):
         shutil.copy(seed, computer.local / "lime.db")
+    # A backup has no supplied rows. The restore reads them from the installed database of the computers in this test.
+    (a.programs / "DIME").mkdir(parents=True)
+    shutil.copy(seed, a.programs / "DIME/lime.db")
 
     # Computer A: learning, settings, tables of the user, and files that are not user data.
     a.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue000\ue001',7)")
@@ -222,7 +257,7 @@ def test(root, exe, seed, old_table=None):
     b.run("--mode", "dayi", "--set", "FontSize", 40)
     (b.roaming / "Phone.cin").write_bytes(SMALL_TABLE.format("水").encode("utf-16"))
     (b.roaming / "Generic.cin").write_bytes(SMALL_TABLE.format("火").encode("utf-16"))
-    state, old = b.files(), b.database()
+    state, old = b.files(), b.content()
 
     # Refused files.
     def damage(content):
@@ -259,7 +294,7 @@ def test(root, exe, seed, old_table=None):
     generation = b.generation()
     code, report = b.json("--restore", package)
     check("restore", code == 0 and report["result"] == "ok", report)
-    check("the database is the same", b.database() == a.database())
+    check("the database is the same", b.content() == a.content(), difference(b.content(), a.content()))
     learned = b.database()["ngram"]
     check("the learned rows of the two-key mode are the same", all(
         [r for r in learned if repr(c) in r and repr(w) in r and str(1 + n) in r]
@@ -286,7 +321,7 @@ def test(root, exe, seed, old_table=None):
           and re.fullmatch(r"BeforeRestore-\d{8}-\d{6}\.limedb", pathlib.Path(backups[0]).name), backups)
     safety = pathlib.Path(backups[0])
     done = b.run("--restore", safety)
-    check("the safety backup restores the earlier database", done.returncode == 0 and b.database() == old, done)
+    check("the safety backup restores the earlier database", done.returncode == 0 and b.content() == old, difference(b.content(), old))
     check("the safety backup restores the earlier settings", b"FontSize=40" in b.settings("dayi"))
     check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
 
@@ -336,8 +371,8 @@ def test(root, exe, seed, old_table=None):
     shutil.copy(seed, later)
     db = sqlite3.connect(later)
     db.executescript("""DELETE FROM ngram; DELETE FROM metadata; ALTER TABLE ngram ADD COLUMN place INTEGER;
-        INSERT INTO ngram(context,word,userscore,customorder,place) VALUES('','新詞',7,NULL,3),('@z','移除',0,-2,NULL),('@z','以後',0,-9,NULL);
-        CREATE TABLE pair_decision(pword TEXT,cword TEXT); INSERT INTO pair_decision VALUES('你','們');""")
+        INSERT INTO ngram(context,word,userscore,customorder,place) VALUES('','測新詞',7,NULL,3),('@z','測移除',0,-2,NULL),('@z','測以後',0,-9,NULL);
+        CREATE TABLE later_data(pword TEXT,cword TEXT); INSERT INTO later_data VALUES('你','們');""")
     db.close()
     with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
         new.write(later, "databases/lime.db")
@@ -346,22 +381,22 @@ def test(root, exe, seed, old_table=None):
     code, report = e.json("--restore", refused)
     message = report.get("message", "")
     check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
-    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：pair_decision"):
+    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：later_data"):
         check(f"the message has: {part}", part in message, message)
     with sqlite3.connect(e.local / "lime.db") as db:
         rows = db.execute("SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY context,word").fetchall()
     db.close()
-    check("only the known data is in the database", rows == [("", "新詞", 7, None), ("@z", "移除", 0, -2)], rows)
+    check("only the known data is in the database", rows == [("", "測新詞", 7, None), ("@z", "測移除", 0, -2)], rows)
 
     # Only a table is unknown.
     db = sqlite3.connect(later)
-    db.executescript("DELETE FROM ngram; INSERT INTO ngram(context,word,userscore) VALUES('','新詞',8);")
+    db.executescript("DELETE FROM ngram; INSERT INTO ngram(context,word,userscore) VALUES('','測新詞',8);")
     db.close()
     with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
         new.write(later, "databases/lime.db")
     code, report = e.json("--restore", refused)
     check("a restore without one table is partial", code == 0 and report["result"] == "partial"
-          and "沒有還原：pair_decision" in report["message"] and "認得的欄位" not in report["message"], report)
+          and "沒有還原：later_data" in report["message"] and "認得的欄位" not in report["message"], report)
 
     # A live database without a header.
     damaged = bytes(len((b.local / "lime.db").read_bytes()))
@@ -370,7 +405,7 @@ def test(root, exe, seed, old_table=None):
     check("a backup names the damaged database", done[0] == 2 and done[1]["result"] == "live-database", done)
     code, report = b.json("--restore", package)
     entry = report["items"][0]
-    check("a restore repairs the damaged database", code == 0 and b.database() == a.database()
+    check("a restore repairs the damaged database", code == 0 and b.content() == a.content()
           and entry["detail"] == "damaged", report)
     with zipfile.ZipFile(entry["name"]) as file:
         check("the safety backup has the damaged bytes", file.read("databases/dime.sqlite") == damaged)
@@ -383,12 +418,12 @@ def test(root, exe, seed, old_table=None):
     rewrite(package, refused, old_name)
     d = Computer(root, "電腦 D", exe)
     code, report = d.json("--restore", refused)
-    check("a restore accepts the old name of the database", code == 0 and d.database() == a.database(), report)
+    check("a restore accepts the old name of the database", code == 0 and d.content() == a.content(), difference(d.content(), a.content()))
 
     # A new computer without a database.
     c = Computer(root, "電腦 C", exe)
     code, report = c.json("--restore", package)
-    check("restore on a computer without DIME data", code == 0 and c.database() == a.database(), report)
+    check("restore on a computer without DIME data", code == 0 and c.content() == a.content(), difference(c.content(), a.content()))
 
 
 if __name__ == "__main__":

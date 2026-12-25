@@ -15,7 +15,9 @@
 
 ### 倉頡輸入法
 
-- 內建倉頡三代碼表，安裝後即可使用。
+- 內建倉頡三代碼表，安裝後即可使用。DIME 和 LIME 使用同一份碼表。
+- 碼表另外收錄 1,143 筆 LIME 原有的字碼，包括以 Z 開頭的符號碼和部分簡化字、部首。這些字碼排在原有候選字之後，不改變原有的順序。
+- 與 LIME 6 的差異：LIME 6 另有 269 個取自全字庫 94.2 版的舊字碼，DIME 從未收錄。這些字都能用其他字碼輸入，對照表請見[說明文件](https://github.com/jrywu/DIME/blob/master/docs/CANGJIE_COMMON_TABLE.md#the-removed-codes-of-cns11643-edition-942)（英文）。
 - 可選擇「完整字集」或「繁體中文」。完整字集包含 CJK 擴充區的漢字，電腦需有支援這些字的字型。
 - DIME 會記住您選過的字，提高它在同一字碼的順序。
 - 也可以載入自己的倉頡碼表。
@@ -97,7 +99,7 @@
 ## 資料來源
 
 - 智慧選字詞庫：國家教育研究院通用詞頻表、MozTW 繁體中文例句、Tatoeba 華語例句，以及 12 個中央機關（構）的開放資料。
-- 倉頡碼表：Cangjie3-Plus 和 libcangjie。
+- 倉頡碼表：Cangjie3-Plus、libcangjie、Cangjie5、Unihan、數位發展部「CNS11643中文標準交換碼全字庫」和 LIME 舊版倉頡碼表。
 - 鍵盤配置資料：LIME（GPL v3）。
 - 行列30 碼表及行列詞庫：gontera/array30。行列40 碼表：gontera/array40。
 - 繁簡轉換表：OpenCC 1.4.2（Apache License 2.0），並經修改。

@@ -1,5 +1,8 @@
-# Auto detect text files and perform LF normalization
+﻿# Auto detect text files and perform LF normalization
 * text=auto
+
+# The documents state the SHA-256 value of these files.
+Tables/*.tsv text eol=lf
 
 # Custom for Visual Studio
 *.cs     diff=csharp
