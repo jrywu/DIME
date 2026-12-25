@@ -100,6 +100,36 @@ public:
         return lime_model_learn(store, changes.data(), changes.size(), words.size(), expected) != 0;
     }
 
+    // 聯想字。last 是最後一次上字的字數。own 是使用者的字詞，接在最後一個字後面。
+    // 前文的結尾不是中文字時，lime-core 只比對最後一次上字的完整文字。
+    bool next(const Text& text, int last, const Words& own, int limit, std::vector<NextWord>& words)
+    {
+        const int before = tail(text, 1).empty() ? last : 1;
+        std::vector<LimeStore::NextPair> pairs;
+        pairs.reserve(own.size());
+        for (const auto& word : own) pairs.push_back({view(word), before, 0});
+        struct State { std::vector<NextWord>& words; bool failed; } state{words, false};
+        words.clear();
+        const int done = lime_model_next(store, view(text), last, pairs.data(), pairs.size(), limit,
+            [](void* context, const LimeStore::NextWord* list, size_t count) {
+                auto& state = *static_cast<State*>(context);
+                // 例外不能穿過 Rust。
+                try
+                {
+                    for (size_t i = 0; i < count; ++i)
+                        state.words.push_back({Text(list[i].text.data, list[i].text.size), list[i].before, list[i].kind});
+                }
+                catch (...) { state.failed = true; }
+            }, &state);
+        return done != 0 && !state.failed;
+    }
+
+    bool learnNext(const NextUse& use, int expected)
+    {
+        return (use.kind ? lime_model_next_picked(store, view(use.before), use.characters, view(use.word), use.kind, expected) :
+            lime_model_next_typed(store, view(use.before), view(use.word), expected)) != 0;
+    }
+
     bool sync(const Text& head, const Words& suffixes)
     {
         std::vector<LimeStore::Text> values;
@@ -168,7 +198,7 @@ public:
         if (!added) { words.clear(); return true; }
         auto usual = [](void* context, int, LimeStore::Text, LimeStore::Text word) {
             auto& rest = *static_cast<std::vector<Text>*>(context);
-            rest.erase(std::remove(rest.begin(), rest.end(), std::wstring_view(word.data, word.size)), rest.end());
+            rest.erase(std::remove(rest.begin(), rest.end(), Text(word.data, word.size)), rest.end());
         };
         return lime_model_cj_rows(store, LimeStore::CangjieSearch::Supplied, view(code), usual, &words) != 0;
     }

@@ -212,6 +212,8 @@ rows=done lime_cj (added unused)
 rows=partial custom (partial other-table=2)
 ```
 
+In the line of `ngram`, `long` is the number of rows with more than eight characters in the phrase. They did not get into the learning. Phrases with two to eight characters did.
+
 The word `unused` means that DIME only keeps the table for LIME. A detail `<reason>=<number>` in a line with the status `done` is information. In a line with the status `partial`, these reasons are warnings:
 
 | Reason | Meaning |

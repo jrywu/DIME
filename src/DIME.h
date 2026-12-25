@@ -41,6 +41,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Compartment.h"
 #include <string>
 #include "SmartBuffer.h"
+#include "NextWords.h"
 #include "LanguageBar.h"
 
 #ifdef DIME_UNIT_TESTING
@@ -506,6 +507,12 @@ private:
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
     static bool _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
+    // 聯想字。docs/NEXT_WORDS.md 說明規則。
+    Smart::NextWords _nextWords;
+    bool _continuesCommit = false; // 這次組字緊接上一次送出的文字。應用程式無法提供前文時使用。
+    static bool _UsesNextWords();
+    bool _ReadTextBefore(TfEditCookie ec, ITfContext* context, bool picked, std::wstring& text);
+    bool _FindNextWords(const Smart::NextWords::Context& context, int limit, std::vector<Smart::NextWord>& words);
 #ifdef DIME_TWO_CODE
     bool _UsesTwoKeys() const;
     bool _TakesTwoKey(UINT code, WCHAR wch);

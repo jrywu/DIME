@@ -40,7 +40,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include "DIME.h"
@@ -950,7 +949,7 @@ std::vector<double> CTableDictionaryEngine::CangjieScores(const std::wstring& co
         for (UINT i = 0; i < candidates.Count(); ++i)
         {
             const auto& word = candidates.GetAt(i)->_ItemString;
-            const bool only = std::find(listed.begin(), listed.end(), std::wstring_view(word.Get(), word.GetLength())) != listed.end();
+            const bool only = std::find(listed.begin(), listed.end(), std::wstring(word.Get(), word.GetLength())) != listed.end();
             scores.push_back(only ? -std::numeric_limits<double>::infinity() : 0);
         }
     }

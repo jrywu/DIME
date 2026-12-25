@@ -147,7 +147,7 @@ void CDIME::_DismissPhraseList(TfEditCookie ec, ITfContext* context)
 void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool justCommitted)
 {
     _compositionPrefix = {};
-    _preselectAtInsertion = false;
+    _preselectAtInsertion = _continuesCommit = false;
     const auto previous = _previousCommit;
     const bool uninterrupted = _commitMouseSequence == _mouseSequence;
     _ForgetPreviousCommit();
@@ -168,7 +168,10 @@ void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool just
     GUITHREADINFO gui = { sizeof(gui) };
     if (justCommitted || (previous.anchored && GetGUIThreadInfo(GetCurrentThreadId(), &gui) &&
         previous.matches(context, Global::imeMode, gui)))
+    {
         _compositionPrefix = previous;
+        _continuesCommit = true;
+    }
 }
 
 //+---------------------------------------------------------------------------
@@ -628,6 +631,63 @@ bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange*
         !_HasInputScope(ec, context, range, IsPrivateOrPasswordScope);
 }
 
+// 智慧選字有自己的學習方式，也不顯示聯想字。
+bool CDIME::_UsesNextWords()
+{
+    const int selection = CConfig::GetPreselectCandidate();
+    return selection == 1 || (selection != 2 && CConfig::GetMakePhrase());
+}
+
+// 讀取插入點前面的文字，不含組字中的字根。欄位允許學習時才讀取，並回傳 true。
+bool CDIME::_ReadTextBefore(TfEditCookie ec, ITfContext* context, bool picked, std::wstring& text)
+{
+    text.clear();
+    if (_isGameMode || !context) return false;
+    Microsoft::WRL::ComPtr<ITfRange> range;
+    if (_pComposition)
+    {
+        if (FAILED(_pComposition->GetRange(&range))) return false;
+    }
+    else
+    {
+        TF_SELECTION selection = {};
+        ULONG count = 0;
+        if (context->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1) return false;
+        range.Attach(selection.range);
+    }
+    if (!range || !_PreselectionAllowed(ec, context, range.Get())) return false;
+    WCHAR previous[16];
+    LONG moved = 0;
+    ULONG read = 0;
+    if (FAILED(range->Collapse(ec, TF_ANCHOR_START)) || FAILED(range->ShiftStart(ec, -LONG(ARRAYSIZE(previous)), &moved, nullptr))) return true;
+    if (moved < 0)
+    {
+        if (SUCCEEDED(range->GetText(ec, 0, previous, ARRAYSIZE(previous), &read)) && read == ULONG(-moved)) text.assign(previous, read);
+    }
+    // 聯想字清單緊接上一次送出的文字。
+    else if (picked || _continuesCommit) text = _nextWords.recent();
+    return true;
+}
+
+bool CDIME::_FindNextWords(const Smart::NextWords::Context& context, int limit, std::vector<Smart::NextWord>& words)
+{
+    std::vector<std::wstring> own;
+    const auto& text = context.text;
+    if (!text.empty() && _pCompositionProcessorEngine->HasCustomPhrases())
+    {
+        const size_t units = text.size() >= 2 && IS_SURROGATE_PAIR(text[text.size() - 2], text[text.size() - 1]) ? 2 : 1;
+        CStringRange key;
+        CDIMEArray<CCandidateListItem> phrases;
+        _pCompositionProcessorEngine->GetCandidateStringInConverted(key.Set(text.data() + text.size() - units, units), &phrases, true);
+        for (UINT i = 0; i < phrases.Count(); ++i)
+        {
+            const auto& item = phrases.GetAt(i)->_ItemString;
+            if (item.Get() && item.GetLength()) own.emplace_back(item.Get(), item.GetLength());
+        }
+    }
+    return _nextWords.find(context, own, limit, words);
+}
+
 void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value)
 {
     // 點選聯想詞也會上字，須先取消前一次四碼上字的空白鍵記錄。
@@ -662,7 +722,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     if (!_PreselectionAllowed(ec, context, range)) { range->Release(); return 0; }
     const bool smart = CConfig::GetPreselectCandidate() == 2;
     WCHAR previous[17] = {};
-    const LONG capacity = smart ? 16 : 2;
+    const LONG capacity = 16;
     LONG moved = 0;
     ULONG read = 0;
     const bool shifted = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
@@ -764,6 +824,15 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     }
     else if (IS_HIGH_SURROGATE(previous[read - 1])) return 0;
 
+    if (!smart)
+    {
+        const bool unreadable = shifted && moved == 0 && !_nextWords.recent().empty();
+        std::vector<Smart::NextWord> words;
+        if (_FindNextWords(_nextWords.context(unreadable ? _nextWords.recent() : std::wstring(previous, read)), Smart::NextWords::SearchSize, words))
+            return CCompositionProcessorEngine::BestNextWord(candidates, words, _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
+    }
+
+    // 智慧選字，或沒有詞庫時的聯想預選。
     CStringRange key;
     key.Set(previous + read - len, len);
     CDIMEArray<CCandidateListItem> phrases;

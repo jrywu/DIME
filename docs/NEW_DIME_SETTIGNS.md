@@ -162,7 +162,7 @@ Complete row layout for every page, matching `SettingsPageLayout.cpp`.
 | CTRL_SPACE_AS_FIRST_CAND | Toggle | ToggleValue | 空白鍵為第一選字鍵 | — | GENERIC | — |
 | CTRL_AUTO_COMPOSE | Toggle | ToggleValue | 打字時同步組字 | — | ALL | — |
 | CTRL_CLEAR_ON_BEEP | Toggle | ToggleValue | 錯誤組字時清除字根 | — | ALL | — |
-| CTRL_MAKE_PHRASE | Toggle | ToggleValue | 提示聯想字詞 | — | ALL | — |
+| CTRL_MAKE_PHRASE | Toggle | ToggleValue | 提示聯想字詞 | 列出常接在後面的字詞，並學習您的習慣。 | ALL | — |
 | CTRL_EMOJI_CANDIDATE | Toggle | ToggleValue | 候選字包含表情符號 | — | ALL (hidden in the C++ build) | — |
 | CTRL_CUSTOM_TABLE_PRIORITY | Toggle | ToggleValue | 自建詞優先 | — | ALL | — |
 | CTRL_IME_SHIFT_MODE | ComboBox | None | 中英切換熱鍵 | — | ALL | — |
@@ -276,7 +276,7 @@ Each ComboBox control's dropdown items, matching `PopulateControls()` in Setting
 | 行列擴充碼表 | 特碼、簡碼、ExtB/CD/EFG、行列40、行列詞庫 | ExpandSection `∨` | U+E8F1 |
 | 注音主碼表 | 載入或更新注音輸入法主碼表 | None (button) | U+E82D |
 | 自建主碼表 | 載入或更新自建輸入法主碼表 | None (button) | U+E82D |
-| 聯想詞彙表 | 載入所有輸入法共用的聯想詞彙表 | None (button) | U+E82D |
+| 聯想詞彙表 | 載入自己的聯想詞彙表，和內建的聯想詞一起顯示 | None (button) | U+E82D |
 
 **行列擴充碼表 child rows** (expanded under parent):
 

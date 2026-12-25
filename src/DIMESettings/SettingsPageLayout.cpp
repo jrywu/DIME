@@ -54,7 +54,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_SPACE_AS_FIRST_CAND,   RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"空白鍵為第一選字鍵",   nullptr,                                SM_MODE_GENERIC,   false, L'\xE8C4' },
     { CTRL_AUTO_COMPOSE,          RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"打字時同步組字",       nullptr,                                SM_MODE_ALL,       false, L'\xE8D3' },
     { CTRL_CLEAR_ON_BEEP,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"錯誤組字時清除字根",   nullptr,                                SM_MODE_ALL,       false, L'\xE894' },
-    { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         nullptr,                                SM_MODE_ALL,       false, L'\xE82F' },
+    { CTRL_MAKE_PHRASE,           RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"提示聯想字詞",         L"列出常接在後面的字詞，並學習您的習慣。", SM_MODE_ALL,       false, L'\xE82F' },
     { CTRL_EMOJI_CANDIDATE,       RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"候選字包含表情符號",   L"列出相關的表情符號。", SM_MODE_ALL, false, L'\xE76E' },
     { CTRL_SMART_BUFFER,          RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"智慧選字保留長度",       nullptr,                                SM_MODE_ALL,       false, L'\xE8C1' },
     { CTRL_CUSTOM_TABLE_PRIORITY, RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"自建詞優先",           nullptr,                                SM_MODE_ALL,       false, L'\xE82E' },
@@ -145,7 +145,7 @@ static const LayoutCard s_loadTablePageLayout[] = {
       RowAction::None, s_loadCangjieRow, 1, 0, L'\xE82D', false },
     { L"自建主碼表",   L"載入或更新自建輸入法主碼表",
       RowAction::None, s_loadGenericRow, 1, 0, L'\xE82D', false },
-    { L"聯想詞彙表",   L"載入所有輸入法共用的聯想詞彙表",
+    { L"聯想詞彙表",   L"載入自己的聯想詞彙表，和內建的聯想詞一起顯示",
       RowAction::None, s_loadAssocRow, 1, 0, L'\xE82D', false },
 };
 

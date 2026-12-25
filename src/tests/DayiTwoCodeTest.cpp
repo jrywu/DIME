@@ -2665,6 +2665,218 @@ namespace DIMEIntegratedTests
             Same(L"", CangjieHost::Scores());
         }
 
+        // 聯想字. docs/NEXT_WORDS.md describes the rules. 我 has the code hqi and is the first of two candidates. 們 (oan) and 好 (vnd) are
+        // the only candidate of their code, so Space sends them.
+        struct NextWordHost : CangjieHost
+        {
+            explicit NextWordHost(int selection, bool list = true) : CangjieHost(selection)
+            {
+                CConfig::SetMakePhrase(list);
+                CConfig::SetDoHanConvert(FALSE);
+            }
+            ~NextWordHost() { CConfig::SetMakePhrase(TRUE); CConfig::SetDoHanConvert(FALSE); }
+            bool Suggests() const { return ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE; }
+            Words Suggestions()
+            {
+                Words words;
+                for (UINT i = 0; Suggests() && i < Count(); ++i) words.push_back(At(i));
+                return words;
+            }
+            // The user typed the word this number of times after the other text.
+            static void Teach(const wchar_t* before, const wchar_t* word, int times)
+            {
+                Smart::Model model(profile->Lime().wstring());
+                for (int i = 0; i < times; ++i) Assert::IsTrue(model.learnNext({before, word}, -1));
+            }
+            static size_t Place(const Words& words, const wchar_t* word) { return std::find(words.begin(), words.end(), word) - words.begin(); }
+            static Text Join(const Words& words) { Text all; for (const auto& word : words) all += word + L" "; return all; }
+        };
+
+        TEST_METHOD(NextWordsLearnTypedText)
+        {
+            for (const int selection : {0, 1})
+                for (const bool list : {true, false})
+                {
+                    NextWordHost host(selection, list);
+                    host.Type(L"hqi 1");
+                    Same(L"我", host.store.text);
+                    Assert::AreEqual(list, host.Suggests());
+                    if (list)
+                    {
+                        const auto words = host.Suggestions();
+                        Assert::AreEqual(size_t(Smart::NextWords::ListSize), words.size(), NextWordHost::Join(words).c_str());
+                        Assert::IsTrue(NextWordHost::Place(words, L"們") < 10, NextWordHost::Join(words).c_str());
+                    }
+                    // The next code closes the list and selects nothing from it.
+                    host.Type(L"oan vnd ");
+                    Same(L"我們好", host.store.text);
+                    // Without the list and without 聯想預選, nothing uses the pairs.
+                    if (selection || list) SameRows({L"@>我=們:1", L"@>們=好:1", L"@>我們=好:1"});
+                    else SameRows({});
+                }
+        }
+
+        // 智慧選字 learns in its own way. It shows no list.
+        TEST_METHOD(NextWordsAreNotForSmartSelection)
+        {
+            NextWordHost host(2);
+            host.Type(L"hqi oan ");
+            host.Press(VK_RETURN);
+            Same(L"我們", host.store.text);
+            Assert::IsFalse(host.Suggests());
+            for (const auto& row : Rows()) Assert::IsTrue(row.find(L"@>") == Text::npos, row.c_str());
+        }
+
+        // The build of the supplied model can leave out a pair. The user teaches it as each other pair.
+        TEST_METHOD(NextWordsLearnAPairThatTheModelDoesNotHave)
+        {
+            NextWordHost host(0);
+            const auto words = [&] {
+                std::vector<Smart::NextWord> found;
+                Assert::IsTrue(host.ime->_FindNextWords({L"我", 1}, Smart::NextWords::SearchSize, found));
+                Words result;
+                for (const auto& one : found) result.push_back(one.text);
+                return result;
+            };
+            const auto before = words();
+            Assert::AreEqual(before.size(), NextWordHost::Place(before, L"牫"), L"The model has no such pair");
+            host.Type(L"hqi 1hqi 2");
+            Same(L"我牫", host.store.text);
+            SameRows({L"@>我=牫:1"});
+            const auto once = words();
+            const size_t first = NextWordHost::Place(once, L"牫");
+            Assert::IsTrue(first > 0 && first < once.size(), std::to_wstring(first).c_str());
+            NextWordHost::Teach(L"我", L"牫", 10);
+            const size_t second = NextWordHost::Place(words(), L"牫");
+            Assert::IsTrue(second < first, (std::to_wstring(first) + L" " + std::to_wstring(second)).c_str());
+            NextWordHost::Teach(L"我", L"牫", 500);
+            host.Clear();
+            host.Type(L"hqi 1");
+            Same(L"牫", host.At(0));
+            // The list of the input method keeps the order of the table.
+            host.Clear();
+            host.ime->_DeleteCandidateList(TRUE, host.context);
+            host.Type(L"hqi ");
+            Same(L"我", host.At(0));
+            Same(L"牫", host.At(1));
+        }
+
+        // 聯想預選 marks the best candidate. No candidate moves.
+        TEST_METHOD(NextWordsMoveOnlyTheMark)
+        {
+            NextWordHost host(1);
+            const auto marked = [&] {
+                host.Clear();
+                host.Type(L"vnd a ");
+                Same(L"日", host.At(0));
+                Same(L"曰", host.At(1));
+                const auto place = host.ime->_pUIPresenter->_GetCandidateSelection();
+                host.ime->_HandleCancel(1, host.context);
+                host.ime->_DeleteCandidateList(TRUE, host.context);
+                return int(place);
+            };
+            Assert::AreEqual(0, marked());
+            NextWordHost::Teach(L"好", L"曰", 30);
+            Assert::AreEqual(1, marked());
+            NextWordHost::Teach(L"好", L"日", 300);
+            Assert::AreEqual(0, marked());
+        }
+
+        TEST_METHOD(NextWordsLearnAPick)
+        {
+            // The mouse and Enter use another way than the selection keys.
+            for (const bool enter : {true, false})
+                for (const UINT place : {0u, 1u, 3u})
+                {
+                    NextWordHost host(0);
+                    host.Type(L"hqi 1");
+                    const Text word = host.At(place);
+                    Assert::IsTrue(host.Suggests() && host.ime->_nextWords.list[place].text == word);
+                    const int kind = host.ime->_nextWords.list[place].kind;
+                    if (enter) PickPlace(host, place);
+                    else host.Press('1' + place, true);
+                    Same((L"我" + word).c_str(), host.store.text);
+                    // The first text is already the best, so this pick teaches nothing.
+                    if (!place) SameRows({});
+                    else SameRows({kind & LimeStore::NextFollowing ? L"我=" + word + L":1" : L"=我" + word + L":1"});
+                }
+        }
+
+        TEST_METHOD(NextWordsLearnNothingInAPrivateField)
+        {
+            for (const int selection : {0, 1})
+                for (const InputScope scope : {IS_PRIVATE, IS_PASSWORD})
+                {
+                    NextWordHost host(selection);
+                    host.store.scopes = {scope};
+                    host.Type(L"hqi 1oan vnd ");
+                    if (host.Suggests() && host.Count() > 1) PickPlace(host, 1);
+                    SameRows({});
+                }
+        }
+
+        // With 繁簡轉換, the application has 简体 text. The learning and the search use the text in 繁體.
+        TEST_METHOD(NextWordsUseTheTextBeforeTheConversion)
+        {
+            NextWordHost host(1);
+            CConfig::SetDoHanConvert(TRUE);
+            host.Type(L"hqi 1oan vnd ");
+            Same(L"我们好", host.store.text);
+            SameRows({L"@>我=們:1", L"@>們=好:1", L"@>我們=好:1"});
+            // A pick is in 简体 too.
+            host.Clear();
+            Rows(true);
+            NextWordHost::Teach(L"我", L"們", 500);
+            NextWordHost::Teach(L"我", L"個", 400);
+            host.Type(L"hqi 1");
+            Same(L"們", host.At(0));
+            Same(L"個", host.At(1));
+            host.Press('1', true);
+            Same(L"我们", host.store.text);
+            host.Clear();
+            host.Type(L"hqi 1");
+            PickPlace(host, 1);
+            Same(L"我个", host.store.text);
+            const auto rows = Rows();
+            Assert::IsTrue(std::any_of(rows.begin(), rows.end(), [](const Text& row) { return row == L"我=個:1" || row == L"=我個:1"; }), NextWordHost::Join(rows).c_str());
+        }
+
+        // The user has an own list. Its texts are on the first page, and the texts of the model are in the same list.
+        TEST_METHOD(NextWordsShowTheOwnList)
+        {
+            wchar_t roaming[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, TRUE);
+            const fs::path file = fs::path(roaming) / L"DIME\\Phrase.cin";
+            Assert::IsFalse(fs::exists(file), L"The temporary profile has an own list");
+            fs::create_directories(file.parent_path());
+            const Text text = L"\xFEFF%chardef begin\r\n\"我\"\t\"鑫鑫\"\r\n\"我\"\t\"們\"\r\n\"我\"\t\"淼\"\r\n%chardef end\r\n";
+            std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+            {
+                NextWordHost host(0);
+                Assert::IsTrue(host.engine->HasCustomPhrases());
+                host.Type(L"hqi 1");
+                const auto words = host.Suggestions();
+                const auto all = NextWordHost::Join(words);
+                Assert::AreEqual(size_t(Smart::NextWords::ListSize), words.size(), all.c_str());
+                Assert::IsTrue(NextWordHost::Place(words, L"鑫鑫") < NextWordHost::Place(words, L"淼") && NextWordHost::Place(words, L"淼") < 10, all.c_str());
+                Assert::AreEqual(ptrdiff_t(1), std::count(words.begin(), words.end(), L"們"), all.c_str());
+
+                // Without a database, the own list is complete and has the order of the file.
+                const fs::path empty = profile->root / L"empty";
+                fs::create_directories(empty);
+                Variable local(L"LOCALAPPDATA", empty.wstring()), programs(L"ProgramW6432", empty.wstring());
+                host.Clear();
+                host.ime->_DeleteCandidateList(TRUE, host.context);
+                host.ime->_nextWords.reset();
+                host.Type(L"hqi 1");
+                Same(L"鑫鑫 們 淼 ", NextWordHost::Join(host.Suggestions()));
+                PickPlace(host, 1);
+                Same(L"我們", host.store.text);
+            }
+            SameRows({});
+            fs::remove(file);
+        }
+
         TEST_METHOD(CangjieKeyTime)
         {
             using Clock = std::chrono::steady_clock;

@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma once
 #include <winsqlite/winsqlite3.h>
 #include "SmartBuffer.h"
+#include "NextWords.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -1222,6 +1223,7 @@ struct Pending
     HMODULE module = nullptr;
     Words words;
     Pairs pairs;
+    std::unique_ptr<NextUse> next; // 有值時，不使用 words 和 pairs。
     int generation = -1;
 };
 
@@ -1263,7 +1265,11 @@ inline bool store(const Pending& job, DWORD longest = 1600)
     {
         {
             Model model;
+#ifdef DIME_RUST_STORE
+            if (job.next ? model.learnNext(*job.next,job.generation) : model.learnChoices(job.words,job.pairs,job.generation)) return true;
+#else
             if (model.learnChoices(job.words,job.pairs,job.generation)) return true;
+#endif
             if (job.generation >= 0 && model.beginRead())
             {
                 Model::Read scope{model};
@@ -1288,13 +1294,9 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 }
 
 // 沒有讀取過詞庫時，無法確認選字使用的資料世代，因此不學習。
-inline void remember(Words words, Pairs pairs, int generation)
+inline void submit(std::unique_ptr<Pending> job)
 {
-    if (inAppContainer() || generation < 0) return;
-    std::unique_ptr<Pending> job(new Pending);
-    job->pairs = std::move(pairs);
-    job->words = std::move(words);
-    job->generation = generation;
+    if (inAppContainer() || job->generation < 0) return;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&job->module)) return;
     const HMODULE module = job->module;
     const Pending* const added = job.get();
@@ -1304,6 +1306,25 @@ inline void remember(Words words, Pairs pairs, int generation)
     queue.take(added);
     FreeLibrary(module);
 }
+
+inline void remember(Words words, Pairs pairs, int generation)
+{
+    std::unique_ptr<Pending> job(new Pending);
+    job->pairs = std::move(pairs);
+    job->words = std::move(words);
+    job->generation = generation;
+    submit(std::move(job));
+}
+
+#ifdef DIME_RUST_STORE
+inline void rememberNext(NextUse use, int generation)
+{
+    std::unique_ptr<Pending> job(new Pending);
+    job->next.reset(new NextUse(std::move(use)));
+    job->generation = generation;
+    submit(std::move(job));
+}
+#endif
 
 #ifdef DIME_RUST_STORE
 // 在個人詞庫加入 DIME 和 LIME 共用的資料表。每個程序對同一個詞庫只試一次。

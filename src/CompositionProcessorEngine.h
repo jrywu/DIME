@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "File.h"
 #include "PhoneticPunctuation.h"
+#include "NextWords.h"
 #ifdef DIME_RUST_SESSION
 #include "DayiTwoCode.h"
 #endif
@@ -138,6 +139,10 @@ public:
     void GetCandidateList(_Inout_ CDIMEArray<CCandidateListItem> *pCandidateList, BOOL isIncrementalWordSearch, BOOL isWildcardSearch, BOOL isArrayPhraseEnding = FALSE);
     void GetCandidateStringInConverted(CStringRange &searchString, _In_ CDIMEArray<CCandidateListItem> *pCandidateList, bool lookupOnly = false);
     static bool HasExactDuplicates(const CDIMEArray<CCandidateListItem>& candidates, UINT pageSize);
+    // 將候選字清單的選字鍵和寬度改為聯想字的設定。
+    void PreparePhraseList(const CDIMEArray<CCandidateListItem>& list);
+    // 第一頁中，在 words 裡排名最前面的候選字。沒有時是 0。候選字的順序不變。
+    static UINT BestNextWord(const CDIMEArray<CCandidateListItem>& candidates, const std::vector<Smart::NextWord>& words, UINT pageSize, bool incremental = false);
     static UINT FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize, bool incremental = false);
 
 	//reverse converion
