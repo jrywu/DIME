@@ -881,15 +881,17 @@ HRESULT CDIME::_HandlePhraseFinalize(TfEditCookie ec, _In_ ITfContext *pContext)
 
     phraseLen = (DWORD)_pUIPresenter->_GetSelectedCandidateString(&pPhraseString);
 
-    CStringRange phraseString, clearString;
+    CStringRange phraseString, convertedString;
     phraseString.Set(pPhraseString, phraseLen);
 
     if (phraseLen)
     {
+        convertedString = phraseString;
+        if (CConfig::GetDoHanConvert()) _pCompositionProcessorEngine->GetSCFromTC(&phraseString, &convertedString);
 
         // 遊戲降级模式：聯想詞同樣沒有 text store 可寫，改走降级提交分支送進遊戲。
-        if ((hr = _isGameMode ? _AddCharAndFinalize(ec, pContext, &phraseString)
-                              : _AddComposingAndChar(ec, pContext, &phraseString)) != S_OK)
+        if ((hr = _isGameMode ? _AddCharAndFinalize(ec, pContext, &convertedString)
+                              : _AddComposingAndChar(ec, pContext, &convertedString)) != S_OK)
         {
             return hr;
         }
