@@ -43,8 +43,13 @@ The home page leaves out these details. Put each detail on the page in the table
 | 01 | Check that the publisher is 「SignPath Foundation」 before you select 「是」. |
 | 02 | 聯想詞 stops while 智慧選字 is on. |
 | 02 | 聯想預選 compares only the first page of the candidate list, and only words with two characters. |
+| 02 | 聯想預選 does not change the selection key of a candidate. Enter sends the highlighted candidate. |
+| 02 | 字根反查 shows nothing while 智慧選字 is on. This comes from the code. Test it before you write it. |
 | 04 | In 倉頡, codes that start with Z give symbols. For example, `zbc` gives ①. |
+| 05 | 行列 30 can use the characters of CJK extensions A to J, and 注音 those of extensions A and B. The computer must have a font for these characters. |
+| 05 | The user selects either 聯想預選 or 智慧選字 for each input method. |
 | 05 | 繁簡轉換 converts each character separately. It does not look at the word. |
+| 07 | From LIME, use a complete backup. |
 | 07 | The backup file is not encrypted. Keep it in a safe place. |
 | 07 | DIME adds the learning records of a LIME backup to the personal data. DIME and LIME share the data only through a backup file. |
 | 11 | See the outline in the next section. |

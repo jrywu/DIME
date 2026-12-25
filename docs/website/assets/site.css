@@ -185,7 +185,6 @@ kbd {
 /* Sections and cards */
 .part { padding: 88px 0; }
 .part.tone { border-block: 1px solid var(--line); background: var(--page-soft); }
-.part .intro { max-width: 40em; margin-top: 12px; font-size: 18px; }
 .cards { display: grid; gap: 18px; margin-top: 40px; }
 .card { padding: 26px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
 .card p { margin-top: 10px; }
