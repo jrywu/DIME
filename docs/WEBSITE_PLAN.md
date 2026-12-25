@@ -33,6 +33,20 @@ The groups follow the manual of LIME.
 
 The home page shows pages 01 to 08. A page for developers comes later and is not part of the manual.
 
+## Details that the manual must give
+
+The home page leaves out these details. Put each detail on the page in the table.
+
+| No. | Detail |
+| --- | --- |
+| 01 | Check that the publisher is 「SignPath Foundation」 before you select 「是」. |
+| 02 | 聯想詞 stops while 智慧選字 is on. |
+| 04 | In 倉頡, codes that start with Z give symbols. For example, `zbc` gives ①. |
+| 05 | 繁簡轉換 converts each character separately. It does not look at the word. |
+| 07 | The backup file is not encrypted. Keep it in a safe place. |
+| 07 | DIME adds the learning records of a LIME backup to the personal data. |
+| 11 | If an application does not mark the purpose of a field, DIME possibly cannot recognize a password field or a private window. |
+
 ## Differences from the manual of LIME
 
 - 「管理輸入法」 becomes 「各輸入法的用法」, because DIME installs all input methods at once.
