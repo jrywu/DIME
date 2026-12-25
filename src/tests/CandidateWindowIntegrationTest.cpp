@@ -207,8 +207,8 @@ namespace DIMEIntegratedTests
             // Assert: Should return second item
             Assert::IsNotNull(pSelectedString, L"Selected string should not be null");
             Assert::AreEqual((DWORD)5, length, L"String length should be 5");
-            // String content may vary, just verify we got a valid string
-            Assert::IsTrue(wcslen(pSelectedString) > 0, L"Should return non-empty string");
+            // The string has no terminator. Its length is the return value.
+            Assert::IsTrue(std::wstring(pSelectedString, length) == L"Item2", L"Should return the second string");
 
             // Cleanup
             delete pCandWnd;
@@ -380,8 +380,8 @@ namespace DIMEIntegratedTests
             // Assert: Should return correct string
             Assert::IsNotNull(pString, L"String should not be null");
             Assert::AreEqual((DWORD)5, length, L"Length should be 5");
-            // String content verification - just check we got a valid string
-            Assert::IsTrue(wcslen(pString) > 0, L"Should return non-empty string");
+            // The string has no terminator. Its length is the return value.
+            Assert::IsTrue(std::wstring(pString, length) == L"Item2", L"Should return the string at index 2");
 
             // Cleanup
             delete pCandWnd;

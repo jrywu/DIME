@@ -1168,6 +1168,14 @@ namespace DIMEIntegratedTests
         }
 
 #ifdef DIME_TWO_CODE
+        TEST_METHOD(PreservedKeysHaveTheFullDescription)
+        {
+            Host host;
+            host.engine->SetupPreserved(host.manager, host.client);
+            Same(L"Show Config Pages", host.engine->_PreservedKey_Config.Description);
+            Same(Global::ImeModeDescription, host.engine->_PreservedKey_IMEMode.Description);
+        }
+
         // Windows sends Shift+Space as a preserved key.
         TEST_METHOD(ShiftSpaceAddsABlank)
         {
@@ -2563,6 +2571,9 @@ namespace DIMEIntegratedTests
                     CConfig::SetArrayScope(scope);
                     Assert::IsTrue(!!host.engine->SetupDictionaryFile(IME_MODE::IME_MODE_ARRAY, 0x0404));
                     host.engine->SetupKeystroke(IME_MODE::IME_MODE_ARRAY);
+                    // The end keys must come from the table that is in use now.
+                    Assert::IsTrue(host.engine->_pEndkey ==
+                        host.engine->_pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_ARRAY]->GetEndkey());
                     host.engine->SetupCandidateListRange(IME_MODE::IME_MODE_ARRAY);
                     host.Type(L"fjz ");
                     host.Press(VK_DOWN);

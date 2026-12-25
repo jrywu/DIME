@@ -366,7 +366,9 @@ namespace DIMEIntegratedTests
                 pAug->CreateFile(augPath, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ),
                 L"Augmented file must open for reading");
 
-            size_t augLines = CountDataLines(pAug->GetReadBufferPointer(), pAug->GetFileSize());
+            // The first read removes the byte order mark from the size. So get the pointer before the size.
+            const WCHAR* augBuf = pAug->GetReadBufferPointer();
+            size_t augLines = CountDataLines(augBuf, pAug->GetFileSize());
 
             CMemoryFile memAug(pAug);
             const WCHAR* augFiltBuf = memAug.GetReadBufferPointer();

@@ -643,6 +643,8 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
 void CCompositionProcessorEngine::SetupKeystroke(IME_MODE imeMode)
 {
 	debugPrint(L"SetupKeystroke for imeMode %d", imeMode);
+    // The end keys are in the table engine. A reload can have deleted the engine that the old pointer uses.
+    _pEndkey = _pTableDictionaryEngine[(UINT)imeMode] ? _pTableDictionaryEngine[(UINT)imeMode]->GetEndkey() : nullptr;
     if (!IsDictionaryAvailable(imeMode))
     {
         return;
@@ -964,7 +966,7 @@ void CCompositionProcessorEngine::SetPreservedKey(const CLSID clsid, TF_PRESERVE
 		return;
 	}
 
-	StringCchCopy((LPWSTR)pXPreservedKey->Description, srgKeystrokeBufLen, pwszDescription);
+	StringCchCopy((LPWSTR)pXPreservedKey->Description, srgKeystrokeBufLen + 1, pwszDescription);
 
 	return;
 }
@@ -999,6 +1001,7 @@ BOOL CCompositionProcessorEngine::InitPreservedKey(_In_ XPreservedKey* pXPreserv
 		size_t lenOfDesc = 0;
 		if (StringCchLength(pXPreservedKey->Description, STRSAFE_MAX_CCH, &lenOfDesc) != S_OK)
 		{
+			pKeystrokeMgr->Release();
 			return FALSE;
 		}
 		pKeystrokeMgr->PreserveKey(tfClientId, pXPreservedKey->Guid, &preservedKey, pXPreservedKey->Description, static_cast<ULONG>(lenOfDesc));
