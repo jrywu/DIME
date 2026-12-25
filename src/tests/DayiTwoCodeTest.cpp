@@ -2752,16 +2752,19 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(at - plane.begin() < 4, L"The emoji of the whole word come first");
             for (const wchar_t* word : { L"日本", L"臺灣", L"國旗", L"一" })
                 for (const auto& emoji : Emoji::Find(word)) Assert::IsTrue(Emoji::CanDraw(emoji), word);
-            Assert::IsTrue(Emoji::Find(L"國旗").empty(), L"No flag of a country");
+            Assert::AreEqual(Emoji::Limit, Emoji::Find(L"國旗").size(), L"The flags of countries");
+            const auto japan = Emoji::Find(L"日本");
+            Assert::IsTrue(std::find(japan.begin(), japan.end(), L"\U0001F1EF\U0001F1F5") != japan.end(), L"The flag of 日本");
             Assert::IsTrue(Emoji::Find(L"").empty());
             Assert::IsTrue(Emoji::Find(L"\xD800").empty());
             Assert::IsTrue(Emoji::Find(Text(150, L'國')).empty());
 
-            for (const wchar_t* emoji : { L"\U0001F600", L"\u2764\uFE0F", L"\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", L"\U0001F6A9" })
+            // Also a flag of letters, a keycap, and the flag of England.
+            for (const wchar_t* emoji : { L"\U0001F600", L"\u2764\uFE0F", L"\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", L"\U0001F6A9",
+                                          L"\U0001F1F9\U0001F1FC", L"1\uFE0F\u20E3", L"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F" })
                 Assert::IsTrue(Emoji::CanDraw(emoji), emoji);
-            // A flag of letters, a keycap, the flag of England, an unused code, and two emoji that make no sequence.
-            for (const wchar_t* emoji : { L"\U0001F1F9\U0001F1FC", L"1\uFE0F\u20E3", L"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
-                                          L"\U0001FAFF", L"\U0001F600\U0001F600", L"" })
+            // An unused code would be an empty box.
+            for (const wchar_t* emoji : { L"\U0001FAFF", L"" })
                 Assert::IsFalse(Emoji::CanDraw(emoji), emoji);
         }
 

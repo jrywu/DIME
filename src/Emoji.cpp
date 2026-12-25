@@ -95,7 +95,7 @@ public:
         WCHAR face[LF_FACESIZE] = {};
         GetTextFaceW(_dc, ARRAYSIZE(face), face);
         // Without the font, Windows selects another one.
-        if (!_wcsicmp(face, FontName)) _width = Width(L"\xD83D\xDE00");
+        _ready = !_wcsicmp(face, FontName);
     }
     ~FontCheck()
     {
@@ -109,18 +109,8 @@ public:
 
     bool CanDraw(const std::wstring& emoji)
     {
-        if (!_width || emoji.empty()) return false;
-        // In one color, a flag of letters shows only its letters, and the frame of a keycap does not fit its digit.
-        if (emoji.find(L'\x20E3') != std::wstring::npos) return false;
-        for (size_t i = 0; i + 1 < emoji.size(); ++i)
-        {
-            const WCHAR low = emoji[i + 1];
-            if (emoji[i] == 0xD83C && low >= 0xDDE6 && low <= 0xDDFF) return false; // U+1F1E6 to U+1F1FF
-            if (emoji[i] == 0xDB40 && low >= 0xDC20 && low <= 0xDC7F) return false; // U+E0020 to U+E007F
-        }
-        // The parts of a sequence that the font cannot join are next to each other.
-        const int width = Width(emoji);
-        return width > 0 && width <= _width + _width / 4;
+        // Windows shows a flag as two letters. The application gets the complete emoji and can show the flag.
+        return _ready && !emoji.empty() && Width(emoji) > 0;
     }
 
 private:
@@ -166,7 +156,7 @@ private:
     HFONT _font = nullptr;
     HGDIOBJ _old = nullptr;
     SCRIPT_CACHE _cache = nullptr;
-    int _width = 0; // The width of one emoji.
+    bool _ready = false; // The emoji font is selected.
 };
 
 LimeEmoji* Open()
