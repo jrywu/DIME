@@ -99,6 +99,7 @@
   <li><div>下載 <a href="https://github.com/jrywu/DIME/releases/latest/download/DIME-Universal.zip">DIME-Universal.zip</a>，並解壓縮。</div></li>
   <li><div>執行 DIME-Universal.exe。</div></li>
   <li><div>Windows 詢問是否允許變更時，確認發行者是「SignPath Foundation」，再選擇「是」。</div></li>
+  <!-- Picture of the Windows question comes here: uac-light.png and uac-dark.png -->
   <li><div>按 <kbd>Windows</kbd> + <kbd>Space</kbd>，選擇要使用的 DIME 輸入法。</div></li>
 </ol>
 <p>安裝後會新增 DIME大易、DIME行列、DIME注音、DIME倉頡和 DIME自建。使用 DIME自建前，請先<a href="tables.html#load">載入碼表</a>。</p>
@@ -116,12 +117,21 @@
 <h2 id="choose">只保留需要的輸入法</h2>
 <ol class="steps">
   <li><div>開啟 Windows 的「設定」→「時間與語言」→「語言與地區」。</div></li>
-  <li><div>點選「中文（台灣）」旁的「⋯」，再選擇「語言選項」。</div></li>
+  <li><div>點選「繁體中文 (台灣)」或「中文 (台灣)」旁的「⋯」，再選擇「語言選項」。</div></li>
   <li><div>在「鍵盤」清單中，點選不需要的輸入法旁的「⋯」，再選擇「移除」。</div></li>
 </ol>
-<p>Windows 10 請選擇「語言」→「中文（台灣）」→「選項」，再點選不需要的輸入法並移除。</p>
+<figure>
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="../assets/manual/languages-phone-dark.png" width="686" height="648">
+    <source media="(max-width: 600px)" srcset="../assets/manual/languages-phone-light.png" width="686" height="648">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/languages-dark.png" width="1330" height="648">
+    <img src="../assets/manual/languages-light.png" width="1330" height="648" alt="Windows 的「鍵盤」清單，列出 DIME大易、DIME行列、DIME注音、DIME倉頡和 DIME自建。">
+  </picture>
+</figure>
+<p>Windows 10 請選擇「語言」→「中文 (台灣)」→「選項」，再點選不需要的輸入法並移除。</p>
 <h3>清單中沒有要移除的輸入法</h3>
 <ul class="points">
+  <li>「鍵盤」清單只有微軟注音：先用「新增鍵盤」加入不需要的 DIME 輸入法，再將它移除，立即生效。剛安裝後可能發生這種情況。</li>
   <li>「鍵盤」清單是空的：先用「新增鍵盤」逐一加入五種 DIME 輸入法，再移除不需要的。</li>
   <li>只缺少 DIME倉頡：先用「新增鍵盤」加入它，再將它移除。升級後可能發生這種情況。</li>
 </ul>

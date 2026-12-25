@@ -102,11 +102,12 @@
 </ol>
 <figure>
   <picture>
-    <source media="(max-width: 600px)" srcset="../assets/manual/tables-phone.png" width="680" height="939">
-    <img src="../assets/manual/tables.png" width="1036" height="939" alt="「載入碼表」頁面，列出大易、行列、注音、倉頡和自建的主碼表，以及行列擴充碼表和聯想詞彙表。每一項都有「載入」按鈕。">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/tables-dark.png" width="1218" height="852">
+    <img src="../assets/manual/tables-light.png" width="1218" height="852" alt="「載入碼表」頁面的「行列擴充碼表」，有特別碼、簡碼、Unicode 擴充字集和行列40 的碼表。每一項都有「載入」按鈕。">
   </picture>
+  <figcaption>這裡是「行列擴充碼表」。五種輸入法的主碼表和聯想詞彙表也在同一頁。</figcaption>
 </figure>
-<p>載入注音碼表後，請將「字集查詢範圍」設為「標準字集」。其他字集使用內建的碼表。</p>
+<p>您載入的注音碼表不受「字集查詢範圍」影響，會列出其中所有的字。</p>
 
 <h2 id="undo">改回內建的碼表</h2>
 <ol class="steps">
@@ -153,7 +154,7 @@ ba 把
     <tr><td><code>%ename</code> <code>%cname</code></td><td>輸入法的英文和中文名稱</td></tr>
     <tr><td><code>%encoding</code></td><td>檔案的編碼</td></tr>
     <tr><td><code>%selkey</code></td><td>選字鍵，最多 10 個</td></tr>
-    <tr><td><code>%endkey</code></td><td>結束字碼的按鍵，例如注音的聲調</td></tr>
+    <tr><td><code>%endkey</code></td><td>結束字碼的按鍵，例如注音的聲調。注音碼表沒有這一行時，打完聲調還要按空白鍵</td></tr>
     <tr><td><code>%keyname</code></td><td>每個按鍵顯示的字根</td></tr>
     <tr><td><code>%chardef</code></td><td>每個字碼輸出的字詞</td></tr>
     <tr><td><code>%sorted 1</code></td><td>字碼已經排序，可以加快查字</td></tr>

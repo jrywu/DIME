@@ -52,13 +52,11 @@ Each fact has one main page. Other pages give only a short sentence and a link.
 
 The order of the candidates never changes because of use. This also applies to emoji. Only the list of 聯想字 changes its order.
 
-## Pictures to replace
+## Picture to add
 
-Make these pictures with the final DIME 2.0, in light and dark. The pictures must not show personal data.
-
-- Settings: 重碼選字方式, 外觀設定, 自建詞庫, 載入碼表, and 備份與還原. The present pictures are light only, and the text in them is small.
-- Input: the candidate list, closed and open. The present pictures are light only.
-- Missing: the Windows question with the publisher SignPath Foundation, the list of 聯想字, 聯想預選, the marked word in 智慧選字, 二碼模式, the symbol table of 注音, the emoji, and the language options of Windows.
+One picture is missing: the Windows question with the publisher SignPath Foundation, in light and dark.
+Make it with the signed file of DIME 2.0. The picture must not show personal data.
+A comment in `docs/website/manual/install.html` marks its place.
 
 ## Differences from the manual of LIME
 

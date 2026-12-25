@@ -104,6 +104,15 @@
   <li><div>按 <kbd>Enter</kbd> 送出整段文字。</div></li>
 </ol>
 <p>候選清單會一直顯示，用清單上標示的符號鍵選字，也可以用數字鍵盤或滑鼠。關閉「即時選字」後，按 <kbd>↓</kbd> 才會顯示清單，並可用數字鍵選字。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/two-code-phone-dark.png" width="696" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/two-code-phone-light.png" width="696" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/two-code-dark.png" width="1240" height="174">
+    <img src="../assets/manual/two-code-light.png" width="1240" height="174" alt="組字區是「今天天氣很好」，已選取「好」字。候選清單有「很好」、「好」等字詞，左邊標示符號鍵，「好」反白。">
+  </picture>
+  <figcaption>按清單上「很好」左邊的 <kbd>'</kbd>，就會選取「很好」。</figcaption>
+</figure>
 <p>按 <kbd>Enter</kbd> 送出的文字，即使沒有改過，DIME 也會記住，供二碼模式下次選字。</p>
 <p>標點也用二碼輸入：</p>
 <table class="codes">
@@ -148,6 +157,14 @@
 <p>使用智慧選字時，DIME 會先輸入第一個標點。要改選時，按 <kbd>↓</kbd> 展開清單。例如輸入「好嗎」，按 <kbd>Shift</kbd> + <kbd>.</kbd>，再按 <kbd>↓</kbd>、<kbd>2</kbd>，就會得到「好嗎？」。</p>
 <h3 id="symbols">符號表</h3>
 <p>按數字 1 左邊的 <kbd>`</kbd> 鍵，可以開啟符號表，輸入引號、箭頭、數學符號、希臘字母等符號。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/symbols-phone-dark.png" width="648" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/symbols-phone-light.png" width="648" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/symbols-dark.png" width="1240" height="174">
+    <img src="../assets/manual/symbols-light.png" width="1240" height="174" alt="注音的符號表，前五項依序是「、」、，、。和．，每一項的左邊有數字鍵。">
+  </picture>
+</figure>
 <table class="codes">
   <thead><tr><th>符號</th><th>按鍵</th><th>符號</th><th>按鍵</th></tr></thead>
   <tbody>
@@ -157,18 +174,21 @@
 </table>
 <p>其他符號的按鍵，請查閱<a href="https://github.com/jrywu/DIME/blob/master/docs/PHONETIC_SYMBOLS.md">注音符號表</a>。</p>
 <h3>鍵盤和罕用字</h3>
-<p>在「鍵盤對應選擇」中選擇標準鍵盤或倚天鍵盤。要輸入罕用字，請將「字集查詢範圍」改為「Unicode ExtA」或「Unicode ExtAB」，電腦要有支援這些字的字型。</p>
+<p>在「鍵盤對應選擇」中選擇標準鍵盤或倚天鍵盤。</p>
+<p>「字集查詢範圍」預設是「Big5 繁體中文」。使用手動選字或聯想預選時，候選字和順序都與 1.3 版相同。要輸入罕用字或罕用讀音，請改為「Unicode ExtA」或「Unicode ExtAB」，電腦要有支援這些字的字型。</p>
 
 <h2 id="cangjie">倉頡</h2>
 <p>DIME 使用倉頡三代。以 Z 開頭的字碼可以輸入符號：</p>
 <table class="codes">
-  <thead><tr><th>符號</th><th>字碼</th><th>符號</th><th>字碼</th></tr></thead>
+  <thead><tr><th>符號</th><th>字碼</th><th>選取方式</th></tr></thead>
   <tbody>
-    <tr><td>※</td><td>za</td><td>①</td><td>zbc</td></tr>
-    <tr><td>℃</td><td>zzai</td><td>あ</td><td>zc</td></tr>
+    <tr><td>℃</td><td>zzai</td><td>直接輸入</td></tr>
+    <tr><td>①</td><td>zbc</td><td>清單的第 1 個</td></tr>
+    <tr><td>あ</td><td>zc</td><td>清單的第 2 個</td></tr>
+    <tr><td>※</td><td>za</td><td>在清單後面的頁</td></tr>
   </tbody>
 </table>
-<p>「字集查詢範圍」預設是「完整字集」，包含罕用字。只需要常用字時，請改為「繁體中文」。</p>
+<p>「字集查詢範圍」預設是「完整字集」，包含罕用字。只需要常用字時，請改為「Big5 繁體中文」。</p>
 
 <h2 id="generic">自建</h2>
 <p>載入 .cin 碼表後，就能使用其他輸入法。步驟請見<a href="tables.html#load">載入碼表</a>。</p>

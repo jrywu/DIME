@@ -102,7 +102,12 @@
 <h2 id="candidates">候選視窗</h2>
 <p>有多個候選字時，按選字鍵或用滑鼠選取。下圖是注音「ㄕˋ」的候選字，按 <kbd>2</kbd> 就會送出「是」。</p>
 <figure>
-  <img src="../assets/manual/candidates.png" width="721" height="128" alt="橫向的候選視窗，依序是市、是、事、世、士、勢、識、室、示，選字鍵是 1 至 9。「是」以藍底反白。">
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/candidates-phone-dark.png" width="682" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/candidates-phone-light.png" width="682" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/candidates-dark.png" width="1240" height="174">
+    <img src="../assets/manual/candidates-light.png" width="1240" height="174" alt="注音「ㄕˋ」的候選視窗，候選字依序是市、是、事、世、士、勢，每個字的左邊有選字鍵。第一個字「市」反白。">
+  </picture>
 </figure>
 <table>
   <thead><tr><th>按鍵</th><th>作用</th></tr></thead>
@@ -115,13 +120,26 @@
   </tbody>
 </table>
 <figure>
-  <img src="../assets/manual/candidates-open.png" width="721" height="320" alt="展開後的候選視窗，顯示五列候選字。只有第一列顯示選字鍵 1 至 9。">
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/candidates-open-phone-dark.png" width="682" height="452">
+    <source media="(max-width: 480px)" srcset="../assets/manual/candidates-open-phone-light.png" width="682" height="452">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/candidates-open-dark.png" width="1240" height="452">
+    <img src="../assets/manual/candidates-open-light.png" width="1240" height="452" alt="展開後的候選視窗，顯示五列候選字。只有第一列顯示選字鍵。">
+  </picture>
   <figcaption>展開後，選字鍵只對顯示數字的那一列有效。</figcaption>
 </figure>
 <p>要改用直排，請在<a href="settings.html#appearance">外觀設定</a>中關閉「橫向排列候選字」。</p>
 
 <h2 id="next-words">聯想字</h2>
 <p>送出一個字後，DIME 會列出常接在後面的字詞。例如輸入「中華」後，會列出「民國」。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/next-words-phone-dark.png" width="652" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/next-words-phone-light.png" width="652" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/next-words-dark.png" width="1240" height="174">
+    <img src="../assets/manual/next-words-light.png" width="1240" height="174" alt="文字「中華」的下方列出聯想字，依序是民國、隊、電信、民族、路。">
+  </picture>
+</figure>
 <ul class="points">
   <li>按住 <kbd>Shift</kbd>，再按 <kbd>1</kbd> 至 <kbd>0</kbd> 選取，也可以用滑鼠點選。</li>
   <li>超過一頁時，點選清單右側的箭頭，可以展開更多聯想字。</li>
@@ -133,6 +151,14 @@
 <h2 id="preselect">聯想預選</h2>
 <p>候選清單出現時，DIME 會反白第一頁中最可能接在前文後面的候選字，按 <kbd>Enter</kbd> 就能送出。候選字的順序和選字鍵都不變。</p>
 <p>例如用行列輸入「人」之後，候選字有「1 產」和「2 性」，DIME 會反白「性」。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/preselect-phone-dark.png" width="682" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/preselect-phone-light.png" width="682" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/preselect-dark.png" width="1240" height="174">
+    <img src="../assets/manual/preselect-light.png" width="1240" height="174" alt="已輸入「人」，候選視窗有「1 產」和「2 性」，「性」反白。">
+  </picture>
+</figure>
 <p>要使用時，請在「輸入設定」中，將「重碼選字方式」改為「聯想預選」。</p>
 
 <h2 id="shortcuts">快捷鍵</h2>
@@ -174,6 +200,14 @@
 
 <h2 id="emoji">表情符號</h2>
 <p>在「輸入設定」中開啟「候選字包含表情符號」後，候選清單會在所有字詞之後列出相關的表情符號，最多八個。例如輸入「飛機」，清單最後會有飛機的表情符號。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/emoji-phone-dark.png" width="704" height="452">
+    <source media="(max-width: 480px)" srcset="../assets/manual/emoji-phone-light.png" width="704" height="452">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/emoji-dark.png" width="1240" height="452">
+    <img src="../assets/manual/emoji-light.png" width="1240" height="452" alt="輸入「飛機」後展開的候選清單。單字之後是表情符號，飛機的表情符號反白。">
+  </picture>
+</figure>
 <ul class="points">
   <li>只有一個候選字時，DIME 會直接送出，不列出表情符號。</li>
   <li>使用萬用字元時，不會列出表情符號。</li>
