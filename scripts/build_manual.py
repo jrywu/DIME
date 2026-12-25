@@ -28,7 +28,7 @@ START, END = "<!-- content -->", "<!-- /content -->"
 PAGES = [
     ("開始", "index", "手冊首頁", "DIME 輸入法的使用手冊。"),
     ("開始", "install", "安裝與升級", "安裝、升級、移除，以及只保留需要的輸入法"),
-    ("日常使用", "typing", "打字與選字", "候選視窗、快捷鍵、聯想字、萬用字元和標點"),
+    ("日常使用", "typing", "打字與選字", "候選視窗、快捷鍵、聯想字、萬用字元和表情符號"),
     ("日常使用", "smart-selection", "智慧選字", "改字、加詞和學習方式"),
     ("日常使用", "methods", "各輸入法的用法", "大易、行列、注音、倉頡和自建的專屬功能"),
     ("日常使用", "settings", "設定", "每個設定選項的作用"),
@@ -163,6 +163,8 @@ def check():
                 continue
             file, _, key = link.partition("#")
             target = (path.parent / file).resolve() if file else path
+            if target.suffix == ".txt" and target.exists():
+                continue
             if target not in pages:
                 page.problems.append(f"no page: {link}")
             elif key and key not in pages[target].ids:

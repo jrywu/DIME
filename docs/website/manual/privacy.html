@@ -1,0 +1,161 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隱私說明：DIME 輸入法使用手冊</title>
+<meta name="description" content="DIME 記錄哪些資料、存在哪裡，以及如何刪除">
+<link rel="icon" type="image/svg+xml" href="../assets/dime-logo-small.svg">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <a class="button line" href="../index.html#download">下載</a>
+  </div>
+</header>
+
+<div class="frame manual" id="top">
+  <nav class="list" aria-label="手冊頁面">
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html" aria-current="page"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </nav>
+  <details class="list">
+    <summary>手冊目錄</summary>
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html" aria-current="page"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </details>
+
+  <main>
+    <div class="title">
+      <h1>隱私說明</h1>
+      <ul>
+        <li><a href="#learning">DIME 記錄的內容</a></li>
+        <li><a href="#private">不會記錄的情況</a></li>
+        <li><a href="#storage">存放的位置</a></li>
+        <li><a href="#backup">備份檔</a></li>
+        <li><a href="#network">網路</a></li>
+        <li><a href="#delete">刪除資料</a></li>
+      </ul>
+    </div>
+    <article>
+<!-- content -->
+<p class="lead">DIME 不連線網路，也不傳送您輸入的內容。學習紀錄只存在您的電腦。</p>
+
+<h2 id="learning">DIME 記錄的內容</h2>
+<p>DIME 記錄的內容，依您使用的功能而不同：</p>
+<table>
+  <thead><tr><th>功能</th><th>記錄的內容</th></tr></thead>
+  <tbody>
+    <tr><td>智慧選字</td><td>您從候選清單選取並送出的字詞、選取的字前面的文字，以及自己新增的詞。沒有修改就送出的建議字詞，不會記錄。</td></tr>
+    <tr><td>二碼模式</td><td>按 <kbd>Enter</kbd> 送出的文字，沒有修改也會記錄。從清單選取的字，選取時就會記錄。</td></tr>
+    <tr><td>聯想字、聯想預選</td><td>哪些中文字詞接在前一、兩個字後面，以及次數。直接輸入的文字也會記錄。</td></tr>
+    <tr><td>表情符號</td><td>您用過哪些表情符號，以及次數。</td></tr>
+  </tbody>
+</table>
+<p>不想讓 DIME 記錄時，請使用手動選字，並關閉「提示聯想字詞」和「候選字包含表情符號」。大易也要關閉「二碼模式」。</p>
+
+<h2 id="private">不會記錄的情況</h2>
+<ul class="points">
+  <li>密碼欄位：按鍵直接送到應用程式，DIME 不處理也不記錄。</li>
+  <li>瀏覽器的私密視窗：可以照常輸入中文，但 DIME 不記錄。</li>
+  <li>Windows 的登入畫面，以及詢問是否允許變更的畫面。</li>
+  <li>部分從 Microsoft Store 安裝的程式。</li>
+</ul>
+<p>密碼欄位和私密視窗由應用程式標示。如果應用程式沒有標示，DIME 可能無法辨識，仍會記錄。</p>
+
+<h2 id="storage">存放的位置</h2>
+<table>
+  <thead><tr><th>資料夾</th><th>內容</th></tr></thead>
+  <tbody>
+    <tr><td><code>%LOCALAPPDATA%\DIME</code></td><td>學習紀錄、在智慧選字中新增的詞，以及還原前的自動備份</td></tr>
+    <tr><td><code>%APPDATA%\DIME</code></td><td>設定、自建詞庫和載入的碼表</td></tr>
+  </tbody>
+</table>
+<p>這些檔案沒有加密。能使用您的 Windows 帳號的人，就可能讀取它們。</p>
+
+<h2 id="backup">備份檔</h2>
+<p>DIME 只在您按「備份」時建立備份檔，並存放在您選擇的位置，另外只在還原前自動備份。備份檔沒有加密，請妥善保管。</p>
+<p>DIME 不會自動和萊姆輸入法交換資料。只有您還原備份檔時，才會加入萊姆的資料。</p>
+
+<h2 id="network">網路</h2>
+<p>DIME、設定程式和安裝程式都沒有傳送或下載資料的功能，也不檢查更新。Windows 檢查程式的數位簽章時，可能會自行連線。</p>
+
+<h2 id="delete">刪除資料</h2>
+<p>學習紀錄可以隨時<a href="backup.html#delete">全部刪除</a>。移除 DIME 時，上述兩個資料夾都會保留。不再需要時，請自行刪除。</p>
+<!-- /content -->
+    </article>
+    <nav class="turn" aria-label="上一頁和下一頁">
+      <a class="back" href="faq.html"><span>上一頁</span>常見問題</a>
+      <a class="next" href="license.html"><span>下一頁</span>授權</a>
+    </nav>
+  </main>
+</div>
+
+<footer class="end">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <nav aria-label="頁尾">
+      <a href="https://github.com/jrywu/DIME/issues">回報問題</a>
+      <a href="https://github.com/jrywu/DIME">GitHub</a>
+      <a href="license.html">授權</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

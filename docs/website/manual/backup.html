@@ -1,0 +1,169 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>備份與還原：DIME 輸入法使用手冊</title>
+<meta name="description" content="換電腦、還原萊姆的備份和刪除學習紀錄">
+<link rel="icon" type="image/svg+xml" href="../assets/dime-logo-small.svg">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <a class="button line" href="../index.html#download">下載</a>
+  </div>
+</header>
+
+<div class="frame manual" id="top">
+  <nav class="list" aria-label="手冊頁面">
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html" aria-current="page"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </nav>
+  <details class="list">
+    <summary>手冊目錄</summary>
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html" aria-current="page"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </details>
+
+  <main>
+    <div class="title">
+      <h1>備份與還原</h1>
+      <ul>
+        <li><a href="#save">備份</a></li>
+        <li><a href="#restore">還原</a></li>
+        <li><a href="#lime">還原手機版萊姆的備份</a></li>
+        <li><a href="#delete">刪除學習紀錄</a></li>
+      </ul>
+    </div>
+    <article>
+<!-- content -->
+<p class="lead">DIME 可以將個人資料存成一個檔案，在同一部或另一部電腦還原。</p>
+
+<h2 id="save">備份</h2>
+<ol class="steps">
+  <li><div>開啟「DIME設定」，從左側選擇「備份與還原」。</div></li>
+  <li><div>按「備份」，選擇儲存的位置。</div></li>
+</ol>
+<figure>
+  <picture>
+    <source media="(max-width: 600px)" srcset="../assets/manual/backup-phone.png" width="515" height="290">
+    <img src="../assets/manual/backup.png" width="870" height="390" alt="「備份與還原」頁面，有「備份」和「還原」兩個按鈕。">
+  </picture>
+</figure>
+<p>備份檔包含：</p>
+<ul class="points">
+  <li>學習紀錄，以及您在智慧選字中新增的詞。</li>
+  <li>五種輸入法的設定。</li>
+  <li>自建詞庫，以及您載入的碼表。</li>
+</ul>
+<p><b>備份檔沒有加密，其中有您輸入過的字詞。請存放在安全的位置。</b></p>
+
+<h2 id="restore">還原</h2>
+<ol class="steps">
+  <li><div>在「備份與還原」按「還原」，選擇 .limedb 備份檔。</div></li>
+  <li><div>DIME 會列出備份檔的內容。確認後開始還原。</div></li>
+</ol>
+<p>還原會取代目前的學習紀錄、新增的詞和設定，也會取代備份檔中有的碼表和自建詞庫。2.0 版的備份檔不能在舊版 DIME 還原。</p>
+<h3 id="undo">回到還原前的狀態</h3>
+<p>每次還原前，DIME 會自動備份目前的資料，並保留最近 5 份。要回到還原前，請再按「還原」，在檔名的位置輸入 <code>%LOCALAPPDATA%\DIME</code> 開啟資料夾，再選擇最新的 BeforeRestore 檔案。</p>
+
+<h2 id="lime">還原手機版萊姆的備份</h2>
+<ol class="steps">
+  <li><div>在 Android 或 iOS 的萊姆輸入法（LIME）建立完整備份。</div></li>
+  <li><div>將備份檔（.zip 或 .limedb）複製到電腦。</div></li>
+  <li><div>在 DIME 按「還原」，選擇這個檔案。</div></li>
+</ol>
+<p>萊姆的學習紀錄會加入 DIME 目前的紀錄，不會取代它們。重複還原同一個檔案，也不會重複計算。</p>
+<ul class="points">
+  <li>萊姆的設定不會還原。</li>
+  <li>備份後才在萊姆刪除的詞，還原後會再出現。</li>
+</ul>
+<p>DIME 的備份檔也能在萊姆還原，但萊姆必須是支援新格式的版本。</p>
+
+<h2 id="delete">刪除學習紀錄</h2>
+<p>DIME 目前不能只刪除一筆紀錄或一個新增的詞，只能全部刪除。從萊姆還原的紀錄也會一起刪除。</p>
+<ol class="steps">
+  <li><div>登出 Windows，再重新登入。先不要使用 DIME 輸入。</div></li>
+  <li><div>按 <kbd>Windows</kbd> + <kbd>R</kbd>，貼上 <code>%LOCALAPPDATA%\DIME</code>，再按「確定」。</div></li>
+  <li><div>刪除 lime.db。如果有 Phrase.db，也請刪除。</div></li>
+  <li><div>不再需要的 BeforeRestore 檔案，也請刪除。這些自動備份含有學習紀錄。</div></li>
+</ol>
+<p>您自己儲存的備份檔也有學習紀錄。還原這些檔案後，紀錄會再出現。</p>
+<p>設定、自建詞庫和載入的碼表不會刪除。</p>
+<!-- /content -->
+    </article>
+    <nav class="turn" aria-label="上一頁和下一頁">
+      <a class="back" href="phrases.html"><span>上一頁</span>自建詞庫</a>
+      <a class="next" href="tables.html"><span>下一頁</span>自訂碼表</a>
+    </nav>
+  </main>
+</div>
+
+<footer class="end">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <nav aria-label="頁尾">
+      <a href="https://github.com/jrywu/DIME/issues">回報問題</a>
+      <a href="https://github.com/jrywu/DIME">GitHub</a>
+      <a href="license.html">授權</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,356 @@
+﻿DIME 智慧選字詞庫
+
+lime.db 由 DIME 專案製作，依 CC BY 4.0 授權。https://creativecommons.org/licenses/by/4.0/
+使用或散布 lime.db 時，請標示「DIME 智慧選字詞庫」、上述授權，以及是否修改。
+下列資料仍適用各自的授權。散布 lime.db 時，請一併保留本文件的來源與授權聲明。
+DIME 依下列資料篩選漢字詞、斷詞、找出新詞、統計相鄰詞次數，並換算單詞及雙詞分數。
+各提供者未認可或推薦 DIME，也不為本詞庫擔保。
+
+國家教育研究院「通用詞頻表」（定稿 1141208），CC BY 4.0
+https://coct.naer.edu.tw/page.jsp?ID=41
+https://creativecommons.org/licenses/by/4.0/
+
+MozTW 及貢獻者，繁體中文例句，CC0 1.0
+https://github.com/moztw/cc0-sentences/tree/b473f2a3ee52/zh-TW
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Tatoeba 及貢獻者，華語例句，CC BY 2.0 FR
+https://tatoeba.org/zh-tw/downloads
+https://creativecommons.org/licenses/by/2.0/fr/
+例句作者名單：https://github.com/jrywu/DIME/blob/master/docs/TATOEBA_CONTRIBUTORS.txt
+DIME 只取用繁體例句的一部分，斷詞後統計相鄰詞次數。詞庫不含完整例句。
+
+下列數位發展部資料，CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+數位發展部，2026，數位發展部新聞發布
+https://data.gov.tw/dataset/163760
+數位發展部，2026，數位發展部常見問題澄清
+https://data.gov.tw/dataset/163762
+數位發展部，2026，數位發展部資通安全署新聞稿
+https://data.gov.tw/dataset/175337
+
+下列政府開放資料，提供機關、年份及資料名稱如下：
+衛生福利部食品藥物管理署，2026，本署新聞公告資料集
+https://data.gov.tw/dataset/11060
+衛生福利部食品藥物管理署，2026，食藥闢謠專區資料集
+https://data.gov.tw/dataset/17148
+環境部，2026，環保新聞
+https://data.gov.tw/dataset/6298
+內政部警政署，2026，各警察機關新聞發布
+https://data.gov.tw/dataset/7505
+內政部警政署，2026，165反詐騙諮詢專線－詐騙闢謠專區
+https://data.gov.tw/dataset/38262
+國家發展委員會，2026，國家發展委員會新聞稿
+https://data.gov.tw/dataset/22927
+國家科學及技術委員會，2026，科技大觀園新知專欄
+https://data.gov.tw/dataset/41257
+客家委員會，2026，客家委員會新聞稿(語料庫)
+https://data.gov.tw/dataset/178226
+勞動部勞動力發展署，2026，勞動力發展署─新聞稿
+https://data.gov.tw/dataset/11205
+國立科學工藝博物館，2026，國立科學工藝博物館即時新聞
+https://data.gov.tw/dataset/173797
+經濟部智慧財產局，2026，專利問答集
+https://data.gov.tw/dataset/16414
+新竹科學園區管理局，2026，新竹科學園區管理局常見問答
+https://data.gov.tw/dataset/41245
+金融監督管理委員會，2026，金管會民意信箱FAQ
+https://data.gov.tw/dataset/11024
+此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+政府資料開放授權條款：https://data.gov.tw/license
+
+McBopomofo 的 BPMFMappings.txt（讀音）及 phrase.occ（詞頻），MIT 授權。著作權聲明及授權全文見下方。
+https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2/Source/Data
+
+lime.db 是 DIME 和 LIME 共用的資料庫，另含下列資料：
+
+聯想詞（資料表 related）
+由上述語言模型產生。DIME 選出詞對，將機率換算成整數，並調低部分數值。授權與語言模型相同，為 CC BY 4.0。
+
+倉頡三代碼表（資料表 cj）
+DIME 將原始資料轉為資料表、重新排列候選字、移除重複的字碼，並加入部分字碼。這些專案的作者未製作、審查或認可本產品。
+Cangjie3-Plus，MIT 授權，授權全文見下方「Cangjie3-Plus 倉頡三代碼表」。
+https://github.com/Arthurmcarthur/Cangjie3-Plus/tree/41ff4f3dcd44d286052ee2c7fde569af54be0182
+libcangjie 1.4.0 的 data/table.txt（部分字碼），公眾領域。
+https://gitlab.freedesktop.org/cangjie/libcangjie
+作者聲明：The data in the table.txt file is hereby placed under the Public Domain
+Cangjie5（部分字碼），MIT 授權，著作權聲明及授權全文見下方「Cangjie5 倉頡五代碼表」。
+https://github.com/Jackchows/Cangjie5/tree/c9b64e77951cba48bdfa5de8eaedd1a908666b9b
+Unicode Unihan Database 18.0.0 的 kCangjie（部分字碼），Unicode License V3，授權全文見下方「Unicode Unihan Database」。
+https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip
+全字庫的 CNS_cangjie.txt（16 筆字碼）：
+數位發展部 2026 CNS11643中文標準交換碼全字庫 20260805
+此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
+政府資料開放授權條款：https://data.gov.tw/license
+來源網站：https://www.cns11643.gov.tw 及 https://data.gov.tw/dataset/5961
+LIME 舊版倉頡碼表 cj_CJK.lime（115 筆字碼，多為符號）。其中 55 筆見於 OpenVanilla 的 cj.cin。這些檔案沒有授權文字，DIME 不知道適用的授權。
+https://github.com/lime-ime/limeime/blob/cce963c6a/cj_CJK.lime
+常用字清單用於挑選字碼：數位發展部 2026 CNS11643中文標準交換碼全字庫，政府資料開放授權條款。
+https://data.gov.tw/dataset/5961
+部分字碼依維基教科書「倉頡輸入法」說明的規則推導，字的部件取自 BabelStone 的 IDS.TXT（Andrew West，Unicode 16.0，2025-06-27）。該檔案允許任何人自由使用。
+https://www.babelstone.co.uk/CJK/IDS.TXT
+候選字順序使用 McBopomofo 的 phrase.occ，MIT 授權。
+字頻分數（basescore）由「DIME 智慧選字詞庫」計算而得，已換算為整數並依字碼調整。授權與語言模型相同，為 CC BY 4.0。
+
+字頻表（TCFreq.cin）
+字頻由「DIME 智慧選字詞庫」計算而得，將包含同一個字的詞的機率相加，並換算為整數。授權與語言模型相同，為 CC BY 4.0。
+
+鍵盤配置的名稱與設定（資料表 keyboard，22 筆）
+LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
+https://github.com/lime-ime/limeime
+
+表情符號（資料表 emoji_data）
+取自 Unicode 和 emojibase，不適用上述的 CC BY 4.0。來源、著作權聲明及授權全文見同一資料夾的 Emoji-LICENSE.txt。
+
+lime.db 不含大易碼表。
+
+DIMESettings.exe 的還原功能另含由 LIME 的資料算出的數值，用來辨識備份檔中原有的分數：
+聯想詞（由 LIME 6.1.38 的 lime.db 的資料表 related 產生，64,325 筆）：每一筆的部分雜湊值和分數，不含文字。
+快倉（資料表 scj，由 Database/scj.limedb 產生）：每一筆的分數，以及全部內容的一個 SHA-256 值，不含字碼和文字。
+LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
+https://github.com/lime-ime/limeime
+
+行列碼表及行列詞庫（檔名以 Array 開頭的 .cin 檔案）
+行列碼表（行列30、擴充字集、簡碼、特別碼）及行列詞庫取自 https://github.com/gontera/array30 ，由老刀（gontera）整理。行列輸入法發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表。行列詞庫由廖明德先生無償授權第三方輸入法軟體作者，在開發行列輸入法軟體時採用。DIME 只在行列輸入法使用行列詞庫。行列40 碼表取自 https://github.com/gontera/array40 ，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。
+
+繁簡轉換表（DIME 程式中的 lime-core 和 TCSC.cin）
+取自 Open Chinese Convert（OpenCC）1.4.2，並經修改。Apache License 2.0，授權全文見同一資料夾的 OpenCC-LICENSE.txt。
+https://github.com/BYVoid/OpenCC
+Copyright 2010-2026 Carbo Kuo and contributors
+
+智慧選字程式改寫自 Yahoo! KeyKey 的 Manjusri，未使用其詞庫。
+https://github.com/YahooArchive/KeyKey/tree/81e05f070c070af65cac21e8da28ca4ff2d58905
+
+Copyright (c) 2012, Yahoo! Inc.  All rights reserved.
+
+Redistribution and use of this software in source and binary forms,
+with or without modification, are permitted provided that the following
+conditions are met:
+
+* Redistributions of source code must retain the above
+  copyright notice, this list of conditions and the
+  following disclaimer.
+
+* Redistributions in binary form must reproduce the above
+  copyright notice, this list of conditions and the
+  following disclaimer in the documentation and/or other
+  materials provided with the distribution.
+
+* Neither the name of Yahoo! Inc. nor the names of its
+  contributors may be used to endorse or promote products
+  derived from this software without specific prior
+  written permission of Yahoo! Inc.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+McBopomofo 注音對照表與標點符號表（將注音符號轉成大千鍵碼，合併重複的標點及符號）
+https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFPunctuations.txt
+https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFMappings.txt
+MIT License
+
+Copyright (c) 2011-2026 Mengjuei Hsieh et al.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Cangjie3-Plus 倉頡三代碼表
+https://github.com/Arthurmcarthur/Cangjie3-Plus
+MIT License
+
+Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂）
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Cangjie5 倉頡五代碼表
+https://github.com/Jackchows/Cangjie5
+MIT License
+
+Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂）
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Unicode Unihan Database
+https://www.unicode.org/license.txt
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2026 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+DIMESettings.exe 的備份與還原功能使用下列 Rust 套件。DIME 依 MIT 授權使用這些套件。
+
+adler2 2.0.1
+https://github.com/oyvindln/adler2
+
+block-buffer 0.12.3
+https://github.com/RustCrypto/utils
+Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+cfg-if 1.0.5
+https://github.com/rust-lang/cfg-if
+Copyright (c) 2014 Alex Crichton
+
+cpufeatures 0.3.2
+https://github.com/RustCrypto/utils
+Copyright (c) 2020-2026 The RustCrypto Project Developers
+
+crc32fast 1.5.6
+https://github.com/srijs/rust-crc32fast
+Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
+
+crypto-common 0.2.2
+https://github.com/RustCrypto/traits
+Copyright (c) 2021-2026 RustCrypto Developers
+
+digest 0.11.3
+https://github.com/RustCrypto/traits
+Copyright (c) 2017-2025 RustCrypto Developers; Copyright (c) 2017 Artyom Pavlov
+
+flate2 1.1.11
+https://github.com/rust-lang/flate2-rs
+Copyright (c) 2014-2026 Alex Crichton
+
+hybrid-array 0.4.16
+https://github.com/RustCrypto/hybrid-array
+Copyright (c) 2022-2026 The RustCrypto Project Developers
+
+itoa 1.0.19
+https://github.com/dtolnay/itoa
+
+memchr 2.8.4
+https://github.com/BurntSushi/memchr
+Copyright (c) 2015 Andrew Gallant
+
+miniz_oxide 0.9.1
+https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+Copyright 2013-2014 RAD Game Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC; Copyright (c) 2017 Frommi; Copyright (c) 2017-2024 oyvindln
+
+serde_core 1.0.230
+https://github.com/serde-rs/serde
+
+serde_json 1.0.157
+https://github.com/serde-rs/json
+
+sha2 0.11.3
+https://github.com/RustCrypto/hashes
+Copyright (c) 2016-2026 The RustCrypto Project Developers; Copyright (c) 2016 Artyom Pavlov; Copyright (c) 2009-2013 Mozilla Foundation; Copyright (c) 2006-2009 Graydon Hoare
+
+simd-adler32 0.3.10
+https://github.com/mcountryman/simd-adler32
+Copyright (c) [2021] [Marvin Countryman]
+
+typenum 1.20.1
+https://github.com/paholg/typenum
+Copyright (c) 2014 Paho Lurie-Gregg
+
+zmij 1.0.23
+https://github.com/dtolnay/zmij
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
