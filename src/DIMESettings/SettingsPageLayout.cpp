@@ -47,7 +47,7 @@ static const LayoutRow s_inputSettingsRows[] = {
     { CTRL_SHIFT_ENGLISH_PUNCTUATION_MODE, RowType::ComboBox, RowAction::None,     CTRL_NONE, 0, L"Shift英數模式其他符號鍵行為", nullptr,                              SM_MODE_ALL,       false, L'\xF110' },
     { CTRL_PHONETIC_PUNCTUATION, RowType::Toggle, RowAction::ToggleValue, CTRL_NONE, 0, L"注音標點符號", L"按 Shift 搭配符號鍵輸入中文標點，按反引號（`）開啟符號表。", SM_MODE_PHONETIC, false, L'\xE8F2' },
     { CTRL_PHONETIC_KB,           RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"鍵盤對應選擇",         nullptr,                                SM_MODE_PHONETIC,  false, L'\xE765' },
-    { CTRL_MAX_CODES,             RowType::Edit,     RowAction::None,        CTRL_NONE, 0, L"組字區最大長度",       nullptr,                                SM_MODE_ALL,       false, L'\xE8C1' },
+    { CTRL_MAX_CODES,             RowType::Edit,     RowAction::None,        CTRL_NONE, 0, L"組字區最大長度",       nullptr,                                SM_MODE_MAX_CODES, false, L'\xE8C1' },
     // --- Candidate settings ---
     { CTRL_ARROW_KEY_SW_PAGES,    RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"以方向鍵換頁",         nullptr,                                SM_MODE_ALL,       false, L'\xE76C' },
     { CTRL_SPACE_AS_PAGEDOWN,     RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"以空白鍵換頁",         nullptr,                                SM_MODE_ALL,       false, L'\xE75D' },
