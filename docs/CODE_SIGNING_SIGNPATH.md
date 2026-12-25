@@ -89,7 +89,7 @@ Do the steps in this order. If SignPath already made a part for you, for example
 **Before SignPath**
 
 1. Turn on two-factor authentication for your GitHub account: <https://github.com/settings/security>.
-2. Decide about the open points in [Terms](#terms). First: `TCFreq.cin` and the 行列 phrases. If you are not sure, ask SignPath.
+2. Read the open points in [Terms](#terms).
 3. Merge this branch into the branch of DIME 2.0 and push it. Then put the [new section](#readme-new-section) into the README, and `docs/CODE_SIGNING_POLICY.md`, on `master`. SignPath sees the README of `master` as the home page.
 
 **In SignPath**
@@ -222,7 +222,7 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 
 | Term | Facts |
 |---|---|
-| OSI license for all components | The terms do not say if data files are components. These data have free terms, but no license of the OSI list: the language model (CC BY 4.0, with sources in CC0, CC BY 2.0 FR, and the 政府資料開放授權條款), the 行列30 tables (free permission of the inventor), the 行列40 table (free permission with the name of the source), the 注音 table and a part of the 倉頡 table (public domain). Ask SignPath. |
+| OSI license for all components | The terms do not say if data files are components. These data have free terms, but no license of the OSI list: the language model (CC BY 4.0, with sources in CC0, CC BY 2.0 FR, and the 政府資料開放授權條款), the 行列30 tables (free permission of the inventor), the 行列40 table (free permission with the name of the source), the 注音 table and a part of the 倉頡 table (public domain). |
 | Sign only your own binaries | The Burn engine is a file of WiX with the data of DIME. WiX demands a signature for it. Ask SignPath if request 3 is permitted. |
 | Multi-factor authentication | It is mandatory for GitHub and for SignPath. We did not check the account. The owner confirms it. |
 | Warning before a change of the system | Windows asks for administrator rights, and the user must select 「安裝」. The windows of the installer do not say that it adds five input methods for all users, removes an old DIME, and runs a command at the next sign-in. The README tells the user about the input methods and the removal of an old version. A possible sentence for the first page: 「安裝程式會為所有使用者新增五種 DIME 輸入法，並移除舊版 DIME。」 |
