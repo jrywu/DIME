@@ -1,7 +1,7 @@
 ﻿<#
 Purpose: Check the page 備份與還原 of DIMESettings.exe in the real window and capture pictures.
 Use:     pwsh -File scripts/Test-BackupPage.ps1 -Exe src/Release/DIMESettings.exe -Seed installer/lime.db -OutDir txt/backup-pictures
-Notes:   Build DIMESettings with DimeRustSession=true.
+Notes:   Build DIMESettings.
          The program runs with a temporary USERPROFILE, so it does not read or write the real DIME profile.
          The script stops the process instead of closing it, so the saved window position does not change.
          The script tests a temporary copy with a different single-instance name. Thus an open settings window stays as it is.

@@ -556,7 +556,7 @@ $msbuild = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Curr
 & $msbuild installer\wix\DIMEInstallerCA\DIMEInstallerCA.vcxproj /p:Configuration=Release /p:Platform=Win32 /t:Rebuild
 ```
 
-Build the full installer set from the repository root. The script rebuilds each DIME DLL with the Rust session before packaging.
+Build the full installer set from the repository root. The script rebuilds each DIME DLL before packaging.
 ```powershell
 .\installer\deploy-wix-installer.ps1
 ```

@@ -133,13 +133,13 @@ git rev-parse --is-shallow-repository
 git rev-list HEAD --count
 ```
 
-若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`。切換版本後請重新建置所有安裝程式所需的目標。
+若 `--is-shallow-repository` 傳回 `true`，請執行 `git fetch --unshallow` 並再次檢查。[BuildInfo.cmd](../src/BuildInfo.cmd) 依提交次數產生 `src\BuildInfo.h` 中的組建編號。原始碼 ZIP 缺少 Git 紀錄。未提交的變更不會增加編號。版本格式為 `2.0.<提交次數>`，檔案版本另有第四部分，以年份和當年第幾天表示建置日期，例如 2027-01-01 是 `27001`。`scripts\test_build_version.ps1` 會以不同年份的日期測試版本編號。切換版本後請重新建置所有安裝程式所需的目標。
 
-If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
+If the clone is shallow, run `git fetch --unshallow` and check again. `BuildInfo.cmd` uses the commit count for the build number in `src\BuildInfo.h`. A source ZIP lacks this history. The version format is `2.0.<commit count>`. The file version has a fourth part, the year and the day of the year of the build, for example `27001` for 2027-01-01. `scripts\test_build_version.ps1` tests the version with dates in different years. Uncommitted edits keep the same number. Rebuild all installer targets after a revision change.
 
-Rust 核心位於 Git 子模組 `src\rust`，來源是 [lime-core](https://github.com/jrywu/lime-core)。上述指令會取得子模組。`git submodule status` 應列出 `src/rust` 及其提交編號。只建置 C++ 核心時不需要子模組。若以 Rust 核心建置但缺少子模組，MSBuild 會回報找不到 Rust 核心。
+Rust 核心位於 Git 子模組 `src\rust`，來源是 [lime-core](https://github.com/jrywu/lime-core)。上述指令會取得子模組。`git submodule status` 應列出 `src/rust` 及其提交編號。缺少子模組時，MSBuild 會回報找不到 Rust 核心。只有比較測試用的舊 C++ 引擎不需要子模組。
 
-The Rust core is the Git submodule `src\rust`. Its source is [lime-core](https://github.com/jrywu/lime-core). The commands above get the submodule. `git submodule status` must show `src/rust` and its commit. A build of the C++ core does not need the submodule. If you build the Rust core without the submodule, MSBuild reports that the Rust core is missing.
+The Rust core is the Git submodule `src\rust`. Its source is [lime-core](https://github.com/jrywu/lime-core). The commands above get the submodule. `git submodule status` must show `src/rust` and its commit. Without the submodule, MSBuild reports that the Rust core is missing. Only the old C++ engine for comparison tests does not need it.
 
 ### 2. 開啟專案 / Open Project
 
@@ -194,31 +194,31 @@ $run = Join-Path $repo ('txt\TestResults\{0}-{1}' -f (git rev-parse --short HEAD
 New-Item -ItemType Directory -Path $run -Force | Out-Null
 $run
 
-# Build the Rust core. Use 'false' only to build the C++ core for comparison.
-$rustCore = 'true'
+# DIME uses lime-core. Set this to @('/p:DimeRustSession=false') only to build the old C++ engine for a comparison.
+$engine = @()
 
 function Build-DimeTarget($Target, $Platform, $Configuration = 'Release') {
     $log = Join-Path $run "$Target-$Platform-$Configuration.log"
     & $msbuild src\DIME.sln "/t:$Target" "/p:Platform=$Platform" `
-        "/p:Configuration=$Configuration" "/p:DimeRustSession=$rustCore" /m:3 /verbosity:minimal /nologo *> $log
+        "/p:Configuration=$Configuration" @engine /m:3 /verbosity:minimal /nologo *> $log
     if ($LASTEXITCODE) { throw "Build failed. Inspect $log" }
     Get-Content $log -Tail 1
 }
 ```
 
-`Build-DimeTarget` 使用 `DimeRustSession=true` 建置 Rust 核心。Visual Studio 的一般建置及未加此屬性的 MSBuild 指令仍會使用 C++ 核心。若要在 Visual Studio 建置 Rust 核心，請先關閉 Visual Studio，再從已設定 `$env:DimeRustSession = 'true'` 的 PowerShell 開啟方案。切換核心後，請重新建置所有目標。
+DIME 使用 lime-core。Visual Studio、MSBuild 和封裝指令碼不加任何選項時，都會建置相同的引擎。`DimeRustSession=false` 會改為建置舊的 C++ 學習與選字引擎，只供比較測試使用。切換引擎後，請重新建置所有目標。每種建置都包含 `.cin` 和 Windows 碼表檔案的讀取程式，`lime.db` 沒有所需碼表時會使用它。
 
-`Build-DimeTarget` uses `DimeRustSession=true` to build the Rust core. A normal Visual Studio build and an MSBuild command without this property still use the C++ core. To build the Rust core in Visual Studio, close Visual Studio first. Then open the solution from a PowerShell session where `$env:DimeRustSession = 'true'` is set. Rebuild all targets after you change the core.
+DIME uses lime-core. Visual Studio, MSBuild, and the packaging script build the same engine when you set no option. `DimeRustSession=false` builds the old C++ learning and selection engine, only for comparison tests. Rebuild all targets after you change the engine. Each build contains the reader for `.cin` and Windows table files. DIME uses it if `lime.db` does not have the necessary table.
 
-`DimeRustSession=true` 也會在 DIMESettings 加入「備份與還原」。這項功能使用 Cargo 和 `src\rust\Cargo.lock` 列出的套件，第一次建置須連上網路。C++ 核心的 DIMESettings 沒有這項功能。`DIME.dll` 不使用這些套件。
+DIMESettings 的「備份與還原」使用 Cargo 和 `src\rust\Cargo.lock` 列出的套件，第一次建置須連上網路。以 `DimeRustSession=false` 建置的 DIMESettings 沒有這項功能。`DIME.dll` 不使用這些套件。
 
-`DimeRustSession=true` also adds backup and restore to DIMESettings. This feature uses Cargo and the crates in `src\rust\Cargo.lock`, so the first build needs a network connection. DIMESettings with the C++ core does not have this feature. `DIME.dll` does not use these crates.
+Backup and restore in DIMESettings uses Cargo and the crates in `src\rust\Cargo.lock`, so the first build needs a network connection. DIMESettings from a build with `DimeRustSession=false` does not have this feature. `DIME.dll` does not use these crates.
 
 若變更 `installer\` 的隨附碼表，請執行 `python scripts\list_supplied_table_hashes.py`。備份功能用這份清單分辨隨附碼表和使用者的碼表。
 
-倉頡碼表在 `lime.db` 中，只有 Rust 核心會讀取。使用 C++ 核心時，倉頡輸入法只能使用 `%APPDATA%\DIME\Cangjie.cin`。
+倉頡碼表在 `lime.db` 中，由 lime-core 讀取。以 `DimeRustSession=false` 建置時，倉頡輸入法只能使用 `%APPDATA%\DIME\Cangjie.cin`。
 
-The 倉頡 table is in `lime.db`, and only the Rust core reads it. With the C++ core, the 倉頡 input method works only with `%APPDATA%\DIME\Cangjie.cin`.
+The 倉頡 table is in `lime.db`, and lime-core reads it. In a build with `DimeRustSession=false`, the 倉頡 input method works only with `%APPDATA%\DIME\Cangjie.cin`.
 
 After you change a supplied table in `installer\`, run `python scripts\list_supplied_table_hashes.py`. The backup uses this list to find the tables that belong to the user.
 
@@ -311,15 +311,15 @@ The WiX installer produces a Burn bundle (`DIME-Universal.exe`) containing two M
 - `DIME-64bit.msi` — 64 位元 Windows (AMD64 + ARM64)
 - `DIME-32bit.msi` — 32 位元 Windows
 
-DIME 2.0 的 WiX 安裝程式一律包含 Rust 核心。封裝指令碼會先檢查 Git 子模組、Rust 工具鏈及四個 Windows 目標，再依序建置各平台。
+WiX 安裝程式只負責安裝 DIME。封裝指令碼以專案的預設設定建置 DIME，並會先檢查 Git 子模組、Rust 工具鏈及四個 Windows 目標，再依序建置各平台。
 
-The DIME 2.0 WiX installers always include the Rust session. The script checks the submodule, Rust toolchain, and four Windows Rust targets before it builds.
+The WiX installers only install DIME. The packaging script builds DIME with the default settings of the project. It checks the submodule, Rust toolchain, and four Windows Rust targets before it builds.
 
 #### 本機測試套件 / Local test package
 
-在建置時使用的 PowerShell 工作階段執行下列指令。指令碼會以 Rust 組字階段重新建置各平台的 DIME DLL，並建置 x64 與 Win32 的 MSI 自訂動作。測試套件存放在 `$run\installer`，並略過 ZIP 與 README 校驗碼更新。
+在建置時使用的 PowerShell 工作階段執行下列指令。指令碼會重新建置各平台的 DIME DLL，並建置 x64 與 Win32 的 MSI 自訂動作。測試套件存放在 `$run\installer`，並略過 ZIP 與 README 校驗碼更新。
 
-Run this block in the build session. The script rebuilds all DIME DLLs with the Rust session and builds the x64 and Win32 custom actions. The options below put the bundle and both MSIs in `$run\installer` and skip ZIP creation and README checksum updates.
+Run this block in the build session. The script rebuilds all DIME DLLs and builds the x64 and Win32 custom actions. The options below put the bundle and both MSIs in `$run\installer` and skip ZIP creation and README checksum updates.
 
 ```powershell
 $package = Join-Path $run 'installer'

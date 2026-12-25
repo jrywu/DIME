@@ -24,7 +24,7 @@
     </Link>
   </ItemDefinitionGroup>
   <Target Name="CheckRustBackupSource">
-    <Error Condition="!Exists('$(RustBackupSource)Cargo.toml')" Text="The Rust core is missing: $(RustBackupSource)Cargo.toml. Run 'git submodule update --init' in the repository root. A build without DimeRustSession does not need the Rust core." />
+    <Error Condition="!Exists('$(RustBackupSource)Cargo.toml')" Text="The Rust core is missing: $(RustBackupSource)Cargo.toml. Run 'git submodule update --init' in the repository root. Only a build of the old C++ engine (DimeRustSession=false) does not need it." />
   </Target>
   <Target Name="CompileRustBackup" BeforeTargets="ClCompile" DependsOnTargets="CheckRustBackupSource" Inputs="@(RustBackupInputs)" Outputs="$(RustBackupLib)">
     <Exec Command="cargo rustc --locked --lib --crate-type staticlib --features backup $(RustBackupFlags) --release --target i686-pc-windows-msvc --manifest-path &quot;$(RustBackupSource)Cargo.toml&quot; --target-dir &quot;$(RustBackupTarget.TrimEnd('\'))&quot;" />

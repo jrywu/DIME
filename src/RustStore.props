@@ -33,7 +33,7 @@
     </Link>
   </ItemDefinitionGroup>
   <Target Name="CheckRustStoreSource">
-    <Error Condition="!Exists('$(RustStoreSource)lib.rs')" Text="The Rust core is missing: $(RustStoreSource)lib.rs. Run 'git submodule update --init' in the repository root. A build without DimeRustStore, DimeRustSelection and DimeRustSession does not need the Rust core." />
+    <Error Condition="!Exists('$(RustStoreSource)lib.rs')" Text="The Rust core is missing: $(RustStoreSource)lib.rs. Run 'git submodule update --init' in the repository root. Only a build of the old C++ engine (DimeRustSession=false) does not need it." />
   </Target>
   <Target Name="CompileRustStore" BeforeTargets="ClCompile" DependsOnTargets="CheckRustStoreSource" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
     <Exec Command="rustc --edition 2024 --crate-name lime_core --crate-type staticlib --target $(RustStoreArch)-pc-windows-msvc $(RustStoreOptions) &quot;$(RustStoreSource)lib.rs&quot; -o &quot;$(RustStoreLib)&quot;" />

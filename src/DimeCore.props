@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- lime-core is the engine of DIME. A build without options uses it, and so does the installer. -->
+  <!-- DimeRustSession=false builds the old C++ learning and selection engine for the comparison tests. -->
+  <!-- DimeRustStore=true or DimeRustSelection=true uses only a part of lime-core, also for a comparison. -->
+  <!-- The reader for .cin and Windows table files (TableDictionaryEngine) is in each build. -->
+  <PropertyGroup>
+    <DimeRustSession Condition="'$(DimeRustSession)'=='' And '$(DimeRustStore)'!='true' And '$(DimeRustSelection)'!='true'">true</DimeRustSession>
+  </PropertyGroup>
+</Project>

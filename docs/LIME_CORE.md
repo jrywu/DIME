@@ -10,28 +10,30 @@ See the [four-platform plan](DIME_LIME_MACOS_PORT.md) for work on macOS, Android
 
 ## Current status
 
-On 2026-12-22, DIME had implemented and committed stages 0 through 4 on `jrywu/dime-2.0`. The default project build uses C++. Set `DimeRustSession=true` to use all three Rust components.
+On 2026-12-22, DIME had implemented and committed stages 0 through 4 on `jrywu/dime-2.0`. lime-core is the default engine of DIME. A build without options uses all three Rust components.
 
 The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME 2.0 uses a commit of the branch `jrywu/emoji-han-for-dime-2.0` at `src/rust`. This branch has the core of DIME 2.0 with 繁簡, the emoji, and the scores of the characters. The crate is `lime_core`. The C interface uses the `lime_` prefix.
+
+The options below are for comparison tests. `DimeRustSession=false` builds the old C++ learning and selection engine. The proposal is to remove that engine after DIME 2.0. The reader for `.cin` and TTS files is in each build. It is the fallback if `lime.db` has no table for the input method.
 
 | Build option | Rust component |
 |---|---|
 | `DimeRustStore=true` | SQLite profile store, queries, upgrades, and learning writes |
 | `DimeRustSelection=true` | Store, ranking, segmentation, and correction menus |
-| `DimeRustSession=true` | Store, selection engine, and desktop composition edits |
+| `DimeRustSession=true` (default) | Store, selection engine, and desktop composition edits |
 
 DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) parsing, CIN lookup, the Dayi shortcut rule, settings, the user interface, and installer actions. DIME also keeps the C++ adapters `RustModel.h`, `RustSelection.h`, and `RustSession.h`. The `RustStore.props` file connects the core to MSBuild. The DIME test suite and comparison clients use DIME headers and the bundled language model. They stay in DIME. The core repository contains the Rust source, C interface headers, unit tests, and the standalone binding test.
 
 ### DIME 2.0 release
 
-The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. Making Rust the default is planned. The [DIME 2.0 packaging script](../installer/deploy-wix-installer.ps1) rebuilds every DIME DLL with the Rust session before it creates the installers. The project build still defaults to C++ for comparison. The Rust session uses the [common database](#step-2-common-schema) of DIME and LIME. The model tables in it keep the v3 format.
+The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. DIME uses lime-core. The [packaging script](../installer/deploy-wix-installer.ps1) builds each DIME DLL with the default settings of the project and puts it into the installers. lime-core uses the [common database](#step-2-common-schema) of DIME and LIME. The model tables in it keep the v3 format.
 
 The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The [common schema](#step-2-common-schema) and the restore of LIME backups are complete on the branch `jrywu/connect-common-db`.
 
 ### Open checks
 
 - Native ARM execution remains open. The binding and the Windows input method built for the applicable ARM targets.
-- Repeat the application checks before making Rust the default. Include protected input, AppContainer, two processes with one profile, and a pending learning write during shutdown.
+- Repeat the application checks before the release of DIME 2.0. Include protected input, AppContainer, two processes with one profile, and a pending learning write during shutdown.
 - Add a platform layer for Android, iOS, and macOS. Their current Cargo checks cover only the text test interface. The layer must supply SQLite access, file publication, paths, and UTF-16 conversion. The model, selection, and session interfaces need pure C headers that use `uint16_t`.
 
 ## Clone, build, and test DIME
@@ -49,10 +51,10 @@ Use an MSVC developer shell with Rust and the x64 and x86 Windows MSVC Rust targ
 
 ```powershell
 Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
-msbuild src\DIME.sln /p:Configuration=Release /p:Platform=x64 /p:DimeRustSession=true
+msbuild src\DIME.sln /p:Configuration=Release /p:Platform=x64
 ```
 
-Run the full suite with a disposable Windows profile. The tests write to the profile’s DIME folders. Run the two core builds in sequence. They use the same output paths.
+Run the full suite with a disposable Windows profile. The tests write to the profile’s DIME folders. Run the builds of the two engines in sequence. They use the same output paths.
 
 ```powershell
 .\scripts\test_isolated_profile.ps1 -Core cpp -Platforms x64,Win32 -Configurations Release,Debug
@@ -679,7 +681,7 @@ All 88 Smart Array WPF screenshots matched the reference files byte for byte. Th
 
 Five x64 Release runs per build alternated the execution order. The median total for `u4`, `g4`, `ru4`, and `wu0` was 21.872 ms with C++ and 21.264 ms with Rust. This small sample measures candidate collection and selection together. It does not establish a general speed improvement.
 
-The x64 Release DLL grew from 2,580,992 bytes with the current C++ store to 3,285,504 bytes with Rust. The Rust build adds five Windows system imports. Check deployment on supported Windows versions before changing the default.
+The x64 Release DLL grew from 2,580,992 bytes with the current C++ store to 3,285,504 bytes with Rust. The Rust build adds five Windows system imports. Check deployment on supported Windows versions before the release.
 
 The standard Rust MSVC targets support Windows 10 and later. DIME 2.0 has the same requirement. The x64 Release `DIME.dll` with the Rust session imports `ProcessPrng` from `bcryptprimitives.dll`. Windows cannot load the DLL if a required import is missing. This build was not tested on Windows 8. The [installers reject Windows 8](MSI_INSTALLER.md#windows-version-check). Do not distribute a Rust build to Windows 8 users.
 
@@ -701,10 +703,10 @@ Five alternating x64 Release runs per build gave median totals of 23.448 ms for 
 
 ### Stage 4 Windows composition session
 
-The session option enables the Rust store and selection engine. Use the Stage 2 toolchain and run this command from the repository root.
+This stage is the default. It includes the Rust store and selection engine. Use the Stage 2 toolchain and run this command from the repository root.
 
 ```powershell
-msbuild src\DIME.sln /p:DimeRustSession=true /p:Configuration=Release /p:Platform=x64
+msbuild src\DIME.sln /p:Configuration=Release /p:Platform=x64
 ```
 
 The [Rust session](https://github.com/jrywu/lime-core/blob/v0.1.0/src/session.rs) calculates edits from the current unit metadata. It handles insertion, deletion, cursor movement, marking, correction locks, Array slots, menu highlights, UTF-16 offsets, and prefix removal. Rust rebuilds the graph inside a read transaction and closes the transaction before Windows receives the result.
@@ -715,7 +717,7 @@ The [prefix handler](../src/CandidateHandler.cpp) waits for the host to accept t
 
 The [session replay](../src/tests/RustParity/selection_parity.cpp) adds insertion, deletion, marking limits, invalid corrections, UTF-16 offsets, and prefix decisions to the Stage 3 traces. The [Windows integration test](../src/tests/TSFCoreLogicIntegrationTest.cpp) exercises range rejection, acceptance, and focus loss during the range change and cleanup. It also checks text rejection and formatting errors after text acceptance.
 
-Before the follow-up fixes, Win32 and x64 passed all 715 tests in Debug and Release. Each run included the original 714 test identities and `SmartSessionPrefixRelease`. The reports showed no skips. The default C++ x64 Release build also passed the prefix and shared selection fixture tests. ARM64 tests and the ARM64X input method built in Debug and Release. Native ARM execution remains open.
+Before the follow-up fixes, Win32 and x64 passed all 715 tests in Debug and Release. Each run included the original 714 test identities and `SmartSessionPrefixRelease`. The reports showed no skips. The C++ x64 Release build also passed the prefix and shared selection fixture tests. ARM64 tests and the ARM64X input method built in Debug and Release. Native ARM execution remains open.
 
 Both x86 and x64 matched all 952 replay lines, including 40 additional session records. All seven Rust tests passed on each architecture. The x64 Release WPF run matched all 88 reference screenshots, settings, text, and caret traces.
 
@@ -723,7 +725,7 @@ The x64 Release DLL measured 3,327,488 bytes. This adds 36,352 bytes to Stage 3.
 
 ### Stage 4 follow-up checks
 
-The 2026-12-22 retest passed all 715 tests in each Rust-session Win32 and x64 Debug and Release run. The default C++ x64 Release run also passed all 715. The verifier found every expected result. The x64 Release WPF run matched all 88 screenshots, text, and caret traces.
+The 2026-12-22 retest passed all 715 tests in each Rust-session Win32 and x64 Debug and Release run. The C++ x64 Release run also passed all 715. The verifier found every expected result. The x64 Release WPF run matched all 88 screenshots, text, and caret traces.
 
 The extended `SmartSessionPrefixRelease` test covers two failure cases. A formatting error after text acceptance must keep the accepted state. A host focus change during a range edit must remove the accepted prefix. A separate fix permits the model to stay available after a failed `DETACH`. That fix has no separate test.
 

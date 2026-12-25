@@ -81,6 +81,9 @@
     <None Include="rust\Cargo.toml">
       <Filter>Rust Core</Filter>
     </None>
+    <None Include="DimeCore.props">
+      <Filter>Rust Core</Filter>
+    </None>
     <None Include="RustStore.props">
       <Filter>Rust Core</Filter>
     </None>

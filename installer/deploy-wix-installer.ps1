@@ -8,7 +8,7 @@
 # 4. Calculates SHA-256 checksums for both .exe and .zip
 # 5. Updates README.md with the checksums
 #
-# Builds the Rust Release targets before packaging.
+# Builds the Release targets of DIME before packaging.
 #
 # A release signs its files between the steps. For this, -Stage runs one part of the work:
 #   Binaries  Build the DLL and EXE files and copy them to this folder.
@@ -49,7 +49,7 @@ Write-Host "====================================================================
 Write-Host ""
 
 # ==============================================================================
-# Step 0: Check the tools and build the Rust Release targets
+# Step 0: Check the tools and build the Release targets
 # ==============================================================================
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $sourceDir = Join-Path $repoRoot 'src'
@@ -132,20 +132,24 @@ $srcDir = if ($OutputDir -ne '') {
 
 if ($Stage -in 'All', 'Binaries') {
 $solution = Join-Path $sourceDir 'DIME.sln'
-$properties = @('/p:DimeRustSession=true')
+# MSBuild reads environment variables as properties. The installer must have the default engine.
+if ($env:DimeRustStore -or $env:DimeRustSelection -or ($env:DimeRustSession -and $env:DimeRustSession -ne 'true')) {
+    throw 'An environment variable selects a different engine. Remove DimeRustStore, DimeRustSelection, and DimeRustSession.'
+}
+$properties = @()
 if ($DiagnosticLogging) {
     $properties += '/p:DiagnosticLogging=true', '/p:RunCodeAnalysis=false'
 }
 
 # The builds share BuildInfo.h. Run them in sequence.
 foreach ($platform in 'ARM64EC', 'x64', 'Win32') {
-    Write-Host "Building DIME Release|$platform with the Rust session..." -ForegroundColor Yellow
+    Write-Host "Building DIME Release|$platform ..." -ForegroundColor Yellow
     & $msbuildExe $solution /t:DIME:Rebuild /p:Configuration=Release "/p:Platform=$platform" @properties /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) { throw "DIME Release|$platform build failed." }
 }
 
 Write-Host 'Building DIME Settings Release|Win32...' -ForegroundColor Yellow
-& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /p:DimeRustSession=true /nologo /v:minimal
+& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) { throw 'DIME Settings Release|Win32 build failed.' }
 
 # ==============================================================================

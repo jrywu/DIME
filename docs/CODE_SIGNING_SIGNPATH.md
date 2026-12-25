@@ -13,8 +13,6 @@ SignPath Foundation accepted DIME on 2026-12-25. This document has the plan, the
 | Release | DIME 2.0 waits for the release signature. |
 | Terms | Some are open. See [Terms](#terms). |
 
-**A release after 2026-12-31 fails without a change of the version number.** See [Version number in 2027](#version-number-in-2027).
-
 ## Which files get a signature
 
 One release needs **4 signing requests** for 10 files. The order is important, because a signature must be in a file before the next file contains it.
@@ -175,7 +173,6 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 | Open-source license for all components | **`TCFreq.cin` has an unknown source and an unknown license.** It is in the repository since 2015, and the installer supplies it. `Phrase-LICENSE.txt` does not name it. The report on the branch `jrywu/character-counts` shows that DIME can calculate the order from `lime.db`. |
 | Open-source license for all components | **The 行列 phrases have a limit.** `Array-Phrase.cin` and the table `array_phrase` come from a paid program. Its inventor permits their use by authors of 行列 input methods. This is not an open-source license. |
 | Open-source license for all components | **115 倉頡 codes have no known license.** They come from the old table of LIME: 102 codes, most of them symbols, and 13 codes that are also in the ibus table. The files have no license text. The owner decided to supply them in DIME 2.0. The README and `Phrase-LICENSE.txt` name the source and say that it has no license text. See [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md). |
-| Same version in all files | The build of the bundle fails from 2027-01-01. See [Version number in 2027](#version-number-in-2027). |
 
 ### Open
 
@@ -207,11 +204,15 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 
 ## Version number in 2027
 
-The last part of the version is the date as `YMMDD`, for example `61224`. On 2027-01-01 it becomes `70101`. The maximum in a Windows file version is 65535.
+Until 2026-12-25, the last part of the version was the date as `YMMDD`, for example `61224`. On 2027-01-01 it would be `70101`. The maximum is 65535, so WiX 6.0.2 stopped the build of the bundle with `System.OverflowException`.
 
-We tested WiX 6.0.2 with the version `2.0.930.70101`. The MSI file is possible. The bundle stops with `System.OverflowException`. So `deploy-wix-installer.ps1` cannot make `DIME-Universal.exe` from that day, with or without a signature.
+Now the last part is the year and the day of the year, for example `27001` for 2027-01-01. `src/buildInfo.cmd` makes it. This format is good until the end of 2065. `scripts/test_build_version.ps1` tests it with dates in different years.
 
-This branch does not change the version number. A possible correction in `src/buildInfo.cmd` is the date as the year and the day of the year, for example `27001`. This number is smaller than `61224`. The number of commits is the third part of the version and always becomes larger, so a new build still has a higher version.
+- Windows Installer compares only the first three parts of the version. The third part is the number of commits, and it becomes larger with each commit.
+- The downgrade check of the installer (`DIMEInstallerCA.cpp`) compares all four parts. `27001` is smaller than `61224`, but the third part of a later build is larger. So the check sees an upgrade.
+- Two builds of the same commit have the same third part. The later build has a higher last part, also after a new year.
+
+On 2026-12-25 we built the complete installer with the date 2027-01-01, and the MSI files and the bundle with a version of 2030. In a virtual machine, the bundle of 2027 upgraded 1.3.644, 2.0.940.61224, and 2.0.997.61225. Each upgrade left one DIME with the new version, and the downgrade check found no downgrade.
 
 ## Test
 

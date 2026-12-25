@@ -14,7 +14,7 @@ $deploy = Get-Content (Join-Path $repoRoot "installer\deploy-wix-installer.ps1")
 
 $expected = @(
     "DIME.cpp", "ActiveLanguageProfileNotifySink.cpp", "ThreadMgrEventSink.cpp",
-    "ThreadFocusSink.cpp", "KeyEventSink.cpp", "Composition.cpp",
+    "ThreadFocusSink.cpp", "KeyEventSink.cpp", "KeyHandler.cpp", "Composition.cpp",
     "StartComposition.cpp", "EndComposition.cpp", "TextEditSink.cpp",
     "TfTextLayoutSink.cpp", "Server.cpp", "UIACaretTracker.cpp"
 )
@@ -34,7 +34,9 @@ foreach ($token in @('Push-Location $PSScriptRoot', '-SkipChecksumUpdate', '-Dia
     if (-not $builder.Contains($token)) { throw "Builder missing $token" }
 }
 
-foreach ($token in @('/p:DimeRustSession=true', '/p:Configuration=Release', '/p:RunCodeAnalysis=false', '/p:DiagnosticLogging=true')) {
+# The installer uses the default engine of the project.
+if ($deploy.Contains('/p:DimeRust')) { throw 'Deployment script selects an engine' }
+foreach ($token in @('/p:Configuration=Release', '/p:RunCodeAnalysis=false', '/p:DiagnosticLogging=true')) {
     if (-not $deploy.Contains($token)) { throw "Deployment script missing $token" }
 }
 
