@@ -41,6 +41,9 @@ OLD_ANDROID = ("/databases/lime.db", "/shared_prefs.bak", "preferences/lime_pref
 IOS = ("lime.db", "shared_prefs.bak", "preferences/lime_prefs.json")
 LEARNED = "SELECT context,word,basescore,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL OR basescore IS NULL ORDER BY 1,2"
 SCHEMA = ROOT / "src/rust/src/common/schema.sql"
+# Words that only the earlier model has. Two models can differ in very few words, so the group "renew" adds these words to the earlier
+# one. The characters are rare, and no supplied text has them in this order.
+ONLY_EARLIER = [chr(0x3400 + i) + chr(0x3B00 + i) + chr(0x4500 + i) for i in range(1000)]
 
 
 def sql(path, *statements):
@@ -316,11 +319,15 @@ def group_renew(root, options):
     old = Computer(root, "舊電腦", options.exe)
     live = old.local / "lime.db"
     version3(options.old_seed, live)
-    # Learning for a supplied row that the new model does not have.
+    # Learning for supplied rows that the new model does not have. The real words come first.
     db = sqlite3.connect(live)
+    db.executemany("INSERT INTO ngram(context,word,basescore) VALUES('',?,-6)", [(word,) for word in ONLY_EARLIER])
     db.execute("ATTACH ? AS seed", (str(options.seed),))
-    gone = db.execute("SELECT context,word FROM main.ngram AS m WHERE context='' AND basescore IS NOT NULL AND length(word)=2 "
-                      "AND NOT EXISTS(SELECT 1 FROM seed.ngram AS s WHERE s.context=m.context AND s.word=m.word) LIMIT 5").fetchall()
+    gone = db.execute("SELECT context,word FROM main.ngram AS m WHERE context='' AND basescore IS NOT NULL AND length(word)>=2 "
+                      "AND NOT EXISTS(SELECT 1 FROM seed.ngram AS s WHERE s.context=m.context AND s.word=m.word)").fetchall()
+    added = set(ONLY_EARLIER)
+    print("INFO words that only the earlier model has:", sum(word not in added for _, word in gone), "real,", sum(word in added for _, word in gone), "added")
+    gone = sorted(gone, key=lambda row: (row[1] in added, row[1]))[:5]
     db.executemany("UPDATE main.ngram SET userscore=6 WHERE context=? AND word=?", gone)
     db.commit()
     db.close()
@@ -365,7 +372,9 @@ def group_renew(root, options):
     check("the candidates are those of a new database with the data of the user", client.trace() == trace)
 
     # The text of the old supplied rows must not stay in unused parts of the file or of a backup.
-    words = [{r[0] for r in rows(path, "SELECT word FROM ngram WHERE context='' AND length(word)>=3")} for path in (options.old_seed, options.seed)]
+    # A word with learning stays, so it is no old text.
+    words = [{r[0] for r in rows(path, "SELECT word FROM ngram WHERE context='' AND basescore IS NOT NULL AND userscore=0 AND length(word)>=3")}
+             for path in (start, options.seed)]
     supplied, before, after = options.seed.read_bytes(), start.read_bytes(), live.read_bytes()
     old_words = [w.encode() for w in sorted(words[0] - words[1]) if w.encode() not in supplied]
     package = root / "renewed.limedb"
@@ -567,8 +576,18 @@ def group_pairs(root, options):
 
     # LIME 7 writes the list of its supplied pairs. A later table then gives the marks for the pairs that the user edited.
     name = "the list and the marks of LIME 7"
-    phone, later = Phone(root, "LIME 7", options.tools), root / "later.db"
+    phone, published, later = Phone(root, "LIME 7", options.tools), root / "published.db", root / "later.db"
+
+    def with_list(path, *statements):
+        """The supplied pairs as LIME publishes them. The list of the pairs comes last. DIME needs no list, so its file has none."""
+        shutil.copyfile(options.seed, path)
+        sql(path, *statements)
+        subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", path], check=True, stdout=subprocess.DEVNULL)
+
     code, lines = phone.call("lime_related_update", phone.database, options.seed)
+    check(f"{name}: LIME refuses a file without the list", code != 0 and lines[-1][3] == "no-list", (code, lines))
+    with_list(published)
+    code, lines = phone.call("lime_related_update", phone.database, published)
     check(f"{name}: LIME takes the supplied pairs", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base") > 0, lines)
     raised = rows(phone.database, """SELECT max(_id),pword,cword,(SELECT max(basescore) FROM related AS m WHERE m.pword=r.pword) FROM related AS r
         WHERE score=0 AND basescore<(SELECT max(basescore) FROM related AS m WHERE m.pword=r.pword) GROUP BY pword ORDER BY 1 LIMIT 300""")
@@ -578,9 +597,7 @@ def group_pairs(root, options):
     db.commit()
     db.close()
     # The later table is without some pairs, and it has other numbers.
-    shutil.copyfile(options.seed, later)
-    sql(later, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
-    subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", later], check=True, stdout=subprocess.DEVNULL)
+    with_list(later, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
     code, lines = phone.call("lime_related_update", phone.database, later)
     check(f"{name}: LIME writes the marks", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base WHERE part>=1000000") > 0, lines)
     package = root / "lime7.limedb"

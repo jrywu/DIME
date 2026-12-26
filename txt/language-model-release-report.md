@@ -74,8 +74,7 @@ Of the 32 groups, 6 are better, 21 are equal, and 5 are worse. All changes are i
 | Backup and restore | All checks passed |
 | Unit tests of lime-core | 423 of 423 |
 
-- One check of the group `renew` in `test_common_database.py` needs more than 500 old words that the new model does not have. Here only 5 are gone, so this check cannot pass. The check with a learned old word needed a small change of the script, because the 5 words have three or four characters.
-- Two checks of the group `pairs` fail with the message `no-list`. They fail in the same way with the `lime.db` before this change. The supplied file has no list of the LIME pairs.
+- Three checks of `test_common_database.py` failed because of their test data, and the script is corrected. The group `renew` needed more than 500 words that only the earlier model has, but there are 5. It now adds 1,000 words of its own to the earlier model. The group `pairs` gave LIME a file without the list of the supplied pairs. It now makes the list, as LIME does.
 - The new `TCFreq.cin` needs a new entry in `src/DIMESettings/SuppliedTables.h`. Without it, the test `WildcardOrderComesFromTheModel` fails. So build the programs again for a release.
 
 ## The model without the filter for names (2026-12-25)
