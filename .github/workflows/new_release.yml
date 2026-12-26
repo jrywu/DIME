@@ -190,7 +190,7 @@ jobs:
 
       - name: Check the bundle and its engine
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe,DIME-Universal-engine.exe
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal.exe,burn-engine/DIME-Universal.exe
 
       - name: Upload the unsigned files (Burn engine)
         id: upload-engine
@@ -199,7 +199,7 @@ jobs:
           name: unsigned-engine
           if-no-files-found: error
           path: |
-            installer/DIME-Universal-engine.exe
+            installer/burn-engine/DIME-Universal.exe
 
       - name: Sign the Burn engine (request 3 of 4)
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
@@ -211,13 +211,13 @@ jobs:
           artifact-configuration-slug: ${{ vars.SIGNPATH_BUNDLE_CONFIG_SLUG || 'bundle' }}
           github-artifact-id: ${{ steps.upload-engine.outputs.artifact-id }}
           wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: installer
+          output-artifact-directory: installer/burn-engine
           parameters: |
             version: ${{ toJSON(steps.version.outputs.version) }}
 
       - name: Check the signed engine
         shell: pwsh
-        run: ./scripts/check_signing_files.ps1 -Folder installer -Files DIME-Universal-engine.exe -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
+        run: ./scripts/check_signing_files.ps1 -Folder installer -Files burn-engine/DIME-Universal.exe -Signed -Trusted:$($env:SIGNING_MODE -ne 'test-signing')
 
       - name: Attach the signed engine to the bundle
         shell: pwsh

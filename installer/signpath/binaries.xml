@@ -18,7 +18,7 @@
       <include path="DIMEInstallerCA_x64.dll" />
       <include path="DIMEInstallerCA_x86.dll" />
       <for-each>
-        <authenticode-sign description="DIME 輸入法" description-url="https://github.com/jrywu/DIME" />
+        <authenticode-sign />
       </for-each>
     </pe-file-set>
   </zip-file>

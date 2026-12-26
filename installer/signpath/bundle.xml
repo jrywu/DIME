@@ -2,7 +2,7 @@
 <!--
   Signing requests 3 and 4 of 4: the detached Burn engine, and then the complete bundle.
   Slug in SignPath: bundle. See docs/CODE_SIGNING_SIGNPATH.md.
-  Each request has one file: DIME-Universal-engine.exe or DIME-Universal.exe.
+  Each request has one file with the name DIME-Universal.exe.
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>
@@ -10,7 +10,7 @@
   </parameters>
   <zip-file>
     <pe-file path="DIME-Universal*.exe" product-name="DIME" product-version="${version}" file-version="${version}" company-name="Jeremy Wu">
-      <authenticode-sign description="DIME 輸入法" description-url="https://github.com/jrywu/DIME" />
+      <authenticode-sign />
     </pe-file>
   </zip-file>
 </artifact-configuration>

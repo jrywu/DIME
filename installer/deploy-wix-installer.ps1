@@ -13,7 +13,7 @@
 # A release signs its files between the steps. For this, -Stage runs one part of the work:
 #   Binaries  Build the DLL and EXE files and copy them to this folder.
 #   Msi       Build both MSI files from the files in this folder.
-#   Bundle    Build DIME-Universal.exe, and detach its Burn engine as DIME-Universal-engine.exe.
+#   Bundle    Build DIME-Universal.exe, and detach its Burn engine as burn-engine\DIME-Universal.exe.
 #   Attach    Put the engine back into DIME-Universal.exe.
 #   Package   Make the ZIP file and the checksums.
 # Without -Stage, the script does all the work and signs nothing.
@@ -381,7 +381,10 @@ Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
 } # end of the MSI files
 
 # SignPath cannot open a Burn bundle, so the engine needs its own signature.
-$engineFile = "$srcDir\DIME-Universal-engine.exe"
+# SignPath puts the file name into the signature, and Windows shows it in the UAC window. So the engine has the name of
+# the bundle, and it has its own folder. The unsigned copy is for the check after the signature.
+$engineFile = "$srcDir\burn-engine\DIME-Universal.exe"
+$unsignedEngine = "$srcDir\burn-engine\unsigned\DIME-Universal.exe"
 
 if ($Stage -in 'All', 'Bundle') {
 # Build Burn Bundle (DIME-Universal.exe)
@@ -402,13 +405,17 @@ Write-Host "  DIME-Universal.exe built successfully!" -ForegroundColor Green
 } # end of the bundle
 
 if ($Stage -eq 'Bundle') {
+    New-Item -ItemType Directory -Force -Path (Split-Path $unsignedEngine) | Out-Null
     & $wix.Source burn detach "$srcDir\DIME-Universal.exe" -engine $engineFile
     if ($LASTEXITCODE -ne 0) { throw 'Could not detach the Burn engine.' }
+    Copy-Item -LiteralPath $engineFile -Destination $unsignedEngine -Force
 }
 if ($Stage -eq 'Attach') {
+    & "$PSScriptRoot\..\scripts\check_burn_engine.ps1" -Unsigned $unsignedEngine -Signed $engineFile
     $attached = "$srcDir\DIME-Universal-attached.exe"
     & $wix.Source burn reattach "$srcDir\DIME-Universal.exe" -engine $engineFile -o $attached
     if ($LASTEXITCODE -ne 0) { throw 'Could not attach the Burn engine.' }
+    & "$PSScriptRoot\..\scripts\check_burn_engine.ps1" -Unsigned $unsignedEngine -Signed $engineFile -Bundle $attached
     Move-Item -LiteralPath $attached -Destination "$srcDir\DIME-Universal.exe" -Force
 }
 if ($Stage -notin 'All', 'Package') {
