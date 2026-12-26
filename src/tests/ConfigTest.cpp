@@ -516,6 +516,21 @@ namespace DIMEUnitTests
             Assert::AreEqual<UINT>(24, CConfig::GetFontSize(), L"The window reads the new settings");
         }
 
+        // Two versions of the same size in less than 16 ms. DIME sees the second one.
+        TEST_METHOD(EachVersionOfAFileHasItsOwnMark)
+        {
+            const std::wstring path = GetConfigFilePath(IME_MODE::IME_MODE_DAYI) + L".marks";
+            std::vector<ProfileFiles::Mark> marks;
+            for (int i = 0; i < 60; ++i)
+            {
+                Assert::IsTrue(ProfileFiles::WriteText(path.c_str(), i % 2 ? L"a" : L"b", 1));
+                const auto mark = ProfileFiles::Look(path.c_str());
+                Assert::IsTrue(std::find(marks.begin(), marks.end(), mark) == marks.end(), std::to_wstring(i).c_str());
+                marks.push_back(mark);
+            }
+            DeleteFileW(path.c_str());
+        }
+
         // A program that reads the file at any time gets complete settings. So a process that stops cannot leave half of a file.
         TEST_METHOD(AReaderGetsCompleteSettings)
         {

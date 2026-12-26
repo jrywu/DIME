@@ -114,7 +114,7 @@ public:
         good = fclose(_file) == 0 && good;
         _file = nullptr;
         // Read the complete file again before it replaces the old one.
-        good = good && size > 0 && Readable(ULONGLONG(size)) && Replace(_temporary, _path, onlyNew);
+        good = good && size > 0 && Readable(ULONGLONG(size)) && NewTime() && Replace(_temporary, _path, onlyNew);
         const DWORD error = GetLastError();
         if (!good) DeleteFileW(_temporary.c_str());
         SetLastError(error);
@@ -128,6 +128,20 @@ private:
         fclose(_file);
         _file = nullptr;
         DeleteFileW(_temporary.c_str());
+    }
+    // The clock of Windows moves about each 16 ms. A second version of the same size in this time must have another Mark, so
+    // its time is a little later than the time of the old file.
+    bool NewTime() const
+    {
+        const Mark old = Look(_path.c_str()), next = Look(_temporary.c_str());
+        if (!old.exists || next.written > old.written || old.written - next.written > 10000000) return true;
+        const ULONGLONG time = old.written + 1;
+        const FILETIME written = { DWORD(time), DWORD(time >> 32) };
+        const HANDLE file = CreateFileW(_temporary.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE) return true;
+        SetFileTime(file, nullptr, nullptr, &written);
+        CloseHandle(file);
+        return true;
     }
     bool Readable(ULONGLONG size) const
     {
