@@ -10,7 +10,7 @@
   </parameters>
   <zip-file>
     <pe-file path="DIME-Universal*.exe" product-name="DIME" product-version="${version}" file-version="${version}" company-name="Jeremy Wu">
-      <authenticode-sign />
+      <authenticode-sign description="DIME 輸入法" description-url="https://github.com/jrywu/DIME" />
     </pe-file>
   </zip-file>
 </artifact-configuration>

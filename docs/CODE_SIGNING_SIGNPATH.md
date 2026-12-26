@@ -27,6 +27,7 @@ One release needs **4 signing requests** for 10 files. The order is important, b
 - **SignPath has no support for a WiX Burn bundle.** Its [list of file formats](https://docs.signpath.io/artifact-configuration/reference) does not have it. For SignPath, the bundle is a usual EXE file. So the workflow uses the [way of WiX](https://docs.firegiant.com/wix/tools/signing/): detach the engine, sign it, attach it again, and sign the bundle.
 - **Requests 3 and 4 cannot be one request.** The bundle contains the signed engine.
 - **Requests 1 and 2 cannot be one request.** SignPath can sign files in an MSI file, but the custom action DLL is not one of these files. It is in the table `Binary`. It must have its signature before the build of the MSI.
+- **The three configurations give the program name and the web address of each signature.** Windows shows the name `DIME 輸入法` in the UAC window. Without `description`, SignPath makes a name from the file and the repository, such as "DIME-Universal-engine.exe by github.com/jrywu/DIME.git". After a change of an XML file, paste the complete text into SignPath again.
 - `DIME-Universal.zip` gets no signature. It contains the signed `DIME-Universal.exe`.
 - Files of WiX in the installer stay as WiX made them.
 
