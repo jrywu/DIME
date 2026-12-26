@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <MLang.h>
 #include <shellscalingapi.h>
 #include "Globals.h"
+#include "ProfileFiles.h"
 #include "DIME.h"
 #include "DictionarySearch.h"
 #include "File.h"
@@ -169,6 +170,9 @@ ColorInfo CConfig::colors[6] =
 };
 
 struct _stat CConfig::_initTimeStamp = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }; //zero the timestamp
+static ProfileFiles::Mark s_loaded;		// the state of the settings file that LoadConfig read
+static ProfileFiles::Mark s_written;	// the state after the last change by this process
+static bool s_shared = false;			// this process checked the permissions of the settings folder
 
 
 // Load colors[] from the palette for the given mode.
@@ -376,27 +380,34 @@ void CConfig::ApplyIMEColorSet(CUIPresenter* pPresenter, bool isPhraseMode)
 //
 //----------------------------------------------------------------------------
 
-VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
+// Return TRUE if the file has the settings in memory. With confirmUpdated, a change by another program stays in the file. The
+// function then tells the user and reads the file again. An error leaves the old file as it was.
+BOOL CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 {
 	debugPrint(L"CConfig::WriteConfig() \n");
-
-	struct _stat initTimeStamp;
-	BOOL failed = _wstat(_pwszINIFileName, &initTimeStamp) != 0;
-	BOOL updated = FALSE;
-		if(!failed)
-			updated = difftime(initTimeStamp.st_mtime, _initTimeStamp.st_mtime) > 0;
-
-	if(confirmUpdated && !failed && updated)
+	LPCWSTR text = L"新設定未生效!\n設定檔已被其他程式更新，請避免在兩個程式同時開啟設定頁面。";
 	{
-		//The config file is updated
-		MessageBox(GetFocus(), L"新設定未生效!\n設定檔已被其他程式更新，請避免在兩個程式同時開啟設定頁面。",
-			L"設定錯誤", MB_ICONERROR);
-		LoadConfig(imeMode);
+		const ProfileFiles::Lock lock;
+		const auto now = ProfileFiles::Look(_pwszINIFileName);
+		if (!confirmUpdated || !now.exists || now == s_loaded || now == s_written)
+		{
+			if (WriteConfigFile(imeMode, FALSE)) return TRUE;
+			if (!confirmUpdated) return FALSE;
+			text = L"新設定未生效!\n無法寫入設定檔，原來的設定沒有改變。請檢查磁碟空間和資料夾的權限。";
+		}
 	}
-	if(!confirmUpdated || failed || !updated)
+	MessageBox(GetFocus(), text, L"設定錯誤", MB_ICONERROR);
+	_configIMEMode = IME_MODE::IME_MODE_NONE; // read the file again
+	LoadConfig(imeMode);
+	return FALSE;
+}
+
+// Write a new settings file, and replace the old one in one step. onlyNew keeps a file that another program made.
+BOOL CConfig::WriteConfigFile(IME_MODE imeMode, BOOL onlyNew)
+{
 	{
-		FILE* fp;
-		_wfopen_s(&fp, _pwszINIFileName, L"w, ccs=UTF-16LE"); // overwrite the file
+		ProfileFiles::NewFile file(_pwszINIFileName, L"w, ccs=UTF-16LE");
+		FILE* const fp = file.get();
 		if (fp)
 		{
 			fwprintf_s(fp, L"[Config]\n");
@@ -455,10 +466,12 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			if (SUCCEEDED(StringFromCLSID(_reverseConverstionCLSID, &pbstr)))
 			{
 				fwprintf_s(fp, L"ReverseConversionCLSID = %s\n", pbstr);
+				CoTaskMemFree(pbstr);
 			}
 			if (SUCCEEDED(StringFromCLSID(_reverseConversionGUIDProfile, &pbstr)))
 			{
 				fwprintf_s(fp, L"ReverseConversionGUIDProfile = %s\n", pbstr);
+				CoTaskMemFree(pbstr);
 			}
 
 			fwprintf_s(fp, L"ReverseConversionDescription = %s\n", _reverseConversionDescription);
@@ -496,11 +509,14 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			}
 			fwprintf_s(fp, L"NumericPad = %d\n", _numericPad);
 			if (_loadTableMode) fwprintf_s(fp, L"LoadTableMode = 1\n");
-			fclose(fp);
+			if (file.Commit(onlyNew != FALSE))
+			{
+				s_written = ProfileFiles::Look(_pwszINIFileName);
+				return TRUE;
+			}
 		}
 	}
-
-
+	return FALSE;
 }
 
 void CConfig::SetIMEMode(IME_MODE imeMode)
@@ -716,8 +732,6 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	debugPrint(L"CConfig::loadConfig() \n");
 	SetIMEMode (imeMode);
 
-	PACL pOldDACL = NULL, pNewDACL = NULL;
-	PSECURITY_DESCRIPTOR pSD = NULL;
 	BOOL bRET = FALSE;
 	BOOL read = FALSE;	// the settings in memory are from the file
 
@@ -725,10 +739,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	{
 		debugPrint(L"CConfig::loadConfig() config file = %s exists\n", _pwszINIFileName);
 		struct _stat initTimeStamp;
+		const auto mark = ProfileFiles::Look(_pwszINIFileName);
 		BOOL failed = _wstat(_pwszINIFileName, &initTimeStamp) != 0;  //error for retrieving timestamp
 		BOOL updated = FALSE;
 		if (!failed)
-			updated = difftime(initTimeStamp.st_mtime, _initTimeStamp.st_mtime) > 0;
+			updated = difftime(initTimeStamp.st_mtime, _initTimeStamp.st_mtime) > 0 || mark != s_loaded;
 
 		debugPrint(L"CConfig::loadConfig() wstat failed = %d, config file updated = %d\n", failed, updated);
 		if (failed || updated || _configIMEMode!=imeMode)
@@ -743,7 +758,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 			CFile* iniDictionaryFile;
 			iniDictionaryFile = new (std::nothrow) CFile();
-			if (iniDictionaryFile && (iniDictionaryFile)->CreateFile(_pwszINIFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE))
+			if (iniDictionaryFile && (iniDictionaryFile)->CreateFile(_pwszINIFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE))
 			{
 				CTableDictionaryEngine* iniTableDictionaryEngine;
 				iniTableDictionaryEngine = new (std::nothrow) CTableDictionaryEngine(MAKELCID(1028, SORT_DEFAULT), iniDictionaryFile, DICTIONARY_TYPE::INI_DICTIONARY);//CHT:1028
@@ -784,45 +799,21 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 				delete iniDictionaryFile;
 				SetDefaultTextFont();
 				_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
+				s_loaded = mark;
 				_configIMEMode = imeMode;
 			}
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
-			// Here, the read right is granted once to "ALL APPLICATION PACKAGES" when loaded in desktop mode, so as all metro apps can at least read the user settings in config.ini.
-			// WriteConfig below writes the settings in memory. Without a successful read, these are the defaults and would replace the settings of the user.
+			// A desktop program gives this right. It checks the folder one time, and it does not write the settings file for this.
 #ifdef DIMESettings
-			if (read && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && (!s_shared || !_appPermissionSet) && imeMode != IME_MODE::IME_MODE_NONE)
 #else
-			if (read && !CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (read && !CDIME::_IsStoreAppMode() && (!s_shared || !_appPermissionSet) && imeMode != IME_MODE::IME_MODE_NONE)
 #endif
 			{
-				EXPLICIT_ACCESS ea;
-				// Get a pointer to the existing DACL (Conditionally).
-				DWORD dwRes = GetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &pOldDACL, NULL, &pSD);
-				if (ERROR_SUCCESS != dwRes) goto ErrorExit;
-				// Initialize an EXPLICIT_ACCESS structure for the new ACE.
-				ZeroMemory(&ea, sizeof(EXPLICIT_ACCESS));
-				ea.grfAccessPermissions = GENERIC_READ;
-				ea.grfAccessMode = GRANT_ACCESS;
-				ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-				ea.Trustee.TrusteeForm = TRUSTEE_IS_NAME;
-				ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-				ea.Trustee.ptstrName = (LPWCH) L"Everyone";
-				// Create a new ACL that merges the new ACE into the existing DACL.
-				dwRes = SetEntriesInAcl(1, &ea, pOldDACL, &pNewDACL);
-				if (ERROR_SUCCESS != dwRes) goto ErrorExit;
-				if (Global::isWindows8)
-				{
-					ea.Trustee.TrusteeForm = TRUSTEE_IS_NAME;
-					ea.Trustee.ptstrName = (LPWCH) L"ALL APPLICATION PACKAGES";
-					dwRes = SetEntriesInAcl(1, &ea, pNewDACL, &pNewDACL);
-					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
-				}
-				if (pNewDACL)
-					SetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, pNewDACL, NULL);
-
+				ProfileFiles::ShareWithSandboxes(_pwzsDIMEProfile);
+				s_shared = true;
 				_appPermissionSet = TRUE;
-				WriteConfig(imeMode, FALSE);
 			}
 		}
 	}
@@ -839,18 +830,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 			: IME_COLOR_MODE::IME_COLOR_MODE_LIGHT;
 
 		if (imeMode != IME_MODE::IME_MODE_NONE)
-			WriteConfig(imeMode, FALSE); // config.ini is not there. create one.
+		{
+			const ProfileFiles::Lock lock;
+			WriteConfigFile(imeMode, TRUE); // config.ini is not there. create one.
+		}
 	}
-
-
-
-
-
-ErrorExit:
-	if (pNewDACL != NULL)
-		LocalFree(pNewDACL);
-	if (pSD != NULL)
-		LocalFree(pSD);
 	return bRET;  // return TRUE if the config file updated
 }
 
@@ -999,7 +983,7 @@ BOOL CConfig::TableHasCodes(_In_ LPCWSTR path)
 
 BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode, _In_ BOOL suppressUI)
 {
-	FILE *fpr, *fpw;
+	FILE *fpr;
 	errno_t ret;
 	BOOL success = TRUE;
 	ret = _wfopen_s(&fpr, pathToLoad, (customTableMode) ? L"r, ccs=UTF-16LE" : L"r, ccs=UTF-8"); // custom table custom.txt in roaming profile is in UTF-16LE encoding.
@@ -1011,7 +995,10 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 	}
 	else
 	{
-		if (_wfopen_s(&fpw, pathToWrite, L"w+, ccs=UTF-16LE") == 0)
+		// The old table stays until the new one is complete.
+		ProfileFiles::NewFile table(pathToWrite, L"w+, ccs=UTF-16LE");
+		FILE* const fpw = table.get();
+		if (fpw)
 		{
 			WCHAR line[MAX_COMMIT_LENGTH] = { 0 }, key[MAX_KEY_LENGTH] = { 0 }, value[MAX_VALUE_LENGTH] = { 0 }, escapedKey[MAX_KEY_LENGTH] = { 0 },
 				escapedValue[MAX_VALUE_LENGTH] = { 0 },	sep[MAX_KEY_LENGTH] = { 0 }, others[MAX_COMMIT_LENGTH] = { 0 };
@@ -1120,9 +1107,8 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 
 		}
 		if (customTableMode) fwprintf_s(fpw, L"%s", L"%chardef end\n");
-		fclose(fpw);
-
-
+		const ProfileFiles::Lock lock;
+		success = !ferror(fpr) && table.Commit();
 	}
 		else
 		{

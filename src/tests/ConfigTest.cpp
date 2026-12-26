@@ -4,6 +4,8 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include "Config.h"
+#include "ProfileFiles.h"
+#include "File.h"
 #include "Globals.h"
 #include <memory>
 #include <thread>
@@ -14,6 +16,7 @@
 #include <sys/stat.h>
 #include <shlwapi.h>
 #include <aclapi.h>
+#include <sddl.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -426,6 +429,306 @@ namespace DIMEUnitTests
         {
             for (const auto& each : SettingLines(mode)) if (each == line) return true;
             return false;
+        }
+
+        static std::string Bytes(const std::wstring& path)
+        {
+            std::ifstream stream(path, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(stream), {});
+        }
+
+        // The permission step at the start does not write the settings file.
+        TEST_METHOD(TheFirstLoadDoesNotWriteTheSettings)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            WriteShortFile(mode, L"FontSize = 18\nALineOfALaterVersion = 7\n");
+            const auto path = GetConfigFilePath(mode);
+            const auto before = Bytes(path);
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+            Assert::IsTrue(CConfig::GetAppPermissionSet() != FALSE, L"The permission step must run");
+            Assert::IsTrue(before == Bytes(path), L"The file must not change");
+        }
+
+        // Another program changes the file two times in one second.
+        TEST_METHOD(TwoChangesInOneSecondAreNoticed)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            const auto path = GetConfigFilePath(mode);
+            const auto write = [&](const wchar_t* text, ULONGLONG part) {
+                WriteShortFile(mode, text);
+                const HANDLE file = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+                const ULONGLONG time = 133000000000000000ull + part; // One moment in 2022, in units of 100 ns
+                const FILETIME stamp = { DWORD(time), DWORD(time >> 32) };
+                Assert::IsTrue(SetFileTime(file, nullptr, nullptr, &stamp) != FALSE);
+                CloseHandle(file);
+            };
+            write(L"FontSize = 18\n", 1);
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            Assert::AreEqual<UINT>(18, CConfig::GetFontSize());
+            write(L"FontSize = 24\n", 2);
+            CConfig::LoadConfig(mode);
+            Assert::AreEqual<UINT>(24, CConfig::GetFontSize());
+        }
+
+        // The settings window has old settings, and another program wrote new ones in the same second. The new ones stay.
+        TEST_METHOD(AChangeInOneSecondIsNotOverwritten)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            const auto path = GetConfigFilePath(mode);
+            const auto stamp = [&] {
+                const HANDLE file = CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                static ULONGLONG part = 0;
+                const ULONGLONG time = 133000000000000000ull + ++part;
+                const FILETIME value = { DWORD(time), DWORD(time >> 32) };
+                SetFileTime(file, nullptr, nullptr, &value);
+                CloseHandle(file);
+            };
+            WriteShortFile(mode, L"FontSize = 18\n");
+            stamp();
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            WriteShortFile(mode, L"FontSize = 24\n");
+            stamp();
+            // Close the message of the settings window.
+            std::atomic<bool> stop{ false };
+            std::atomic<int> messages{ 0 };
+            std::thread user([&, thread = GetCurrentThreadId()] {
+                for (; !stop; Sleep(50))
+                    EnumThreadWindows(thread, [](HWND window, LPARAM count) -> BOOL {
+                        WCHAR name[16] = {};
+                        GetClassNameW(window, name, ARRAYSIZE(name));
+                        if (wcscmp(name, L"#32770") || !IsWindowVisible(window)) return TRUE;
+                        ++*reinterpret_cast<std::atomic<int>*>(count);
+                        PostMessageW(window, WM_CLOSE, 0, 0);
+                        return TRUE;
+                    }, reinterpret_cast<LPARAM>(&messages));
+            });
+            CConfig::SetFontSize(30);
+            CConfig::WriteConfig(mode, TRUE);
+            stop = true;
+            user.join();
+            Assert::IsTrue(HasLine(mode, L"FontSize = 24"), L"The settings of the other program");
+            Assert::IsTrue(messages > 0, L"The user gets a message");
+            Assert::AreEqual<UINT>(24, CConfig::GetFontSize(), L"The window reads the new settings");
+        }
+
+        // A program that reads the file at any time gets complete settings. So a process that stops cannot leave half of a file.
+        TEST_METHOD(AReaderGetsCompleteSettings)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            const auto path = GetConfigFilePath(mode);
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            CConfig::SetFontSize(20);
+            CConfig::WriteConfig(mode, FALSE);
+            const size_t size = Bytes(path).size();
+            std::atomic<bool> stop{ false };
+            std::atomic<int> reads{ 0 }, partial{ 0 }, refused{ 0 };
+            std::thread reader([&] {
+                while (!stop)
+                {
+                    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+                    if (file == INVALID_HANDLE_VALUE) { ++refused; continue; }
+                    std::vector<char> data(size + 100);
+                    DWORD count = 0;
+                    if (!ReadFile(file, data.data(), DWORD(data.size()), &count, nullptr) || count != size) ++partial;
+                    ++reads;
+                    CloseHandle(file);
+                }
+            });
+            for (int i = 0; i < 200; ++i)
+            {
+                CConfig::SetFontSize(20 + i % 2);
+                CConfig::WriteConfig(mode, FALSE);
+            }
+            stop = true;
+            reader.join();
+            Logger::WriteMessage((L"reads=" + std::to_wstring(reads) + L" partial=" + std::to_wstring(partial) + L" refused=" + std::to_wstring(refused) + L"\n").c_str());
+            Assert::IsTrue(reads > 100);
+            Assert::AreEqual(0, int(partial));
+            Assert::IsTrue(HasLine(mode, L"FontSize = 21"), L"The last settings");
+        }
+
+        // The file cannot change, for example because the disk is full or another program does not share it. The old file stays.
+        TEST_METHOD(AFailedWriteKeepsTheOldFiles)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            const auto path = GetConfigFilePath(mode);
+            WriteShortFile(mode, L"FontSize = 18\n");
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            const auto before = Bytes(path);
+            const std::wstring temporary = path + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            Assert::IsTrue(CreateDirectoryW(temporary.c_str(), nullptr) != FALSE);
+            CConfig::SetFontSize(30);
+            const BOOL written = CConfig::WriteConfig(mode, FALSE);
+            RemoveDirectoryW(temporary.c_str());
+            Assert::IsFalse(written != FALSE);
+            Assert::IsTrue(before == Bytes(path));
+            {
+                const auto lock = Lock(mode);
+                Assert::IsFalse(CConfig::WriteConfig(mode, FALSE) != FALSE, L"A program does not share the file");
+            }
+            Assert::IsTrue(before == Bytes(path));
+            Assert::IsTrue(GetFileAttributesW(temporary.c_str()) == INVALID_FILE_ATTRIBUTES, L"No temporary file stays");
+            Assert::IsTrue(CConfig::WriteConfig(mode, FALSE) != FALSE);
+            Assert::IsTrue(HasLine(mode, L"FontSize = 30"));
+
+            // The own list and its table
+            const std::wstring folder = path.substr(0, path.rfind(L'\\') + 1), text = folder + L"TestCustom.txt", table = folder + L"TestCustom.cin";
+            Assert::IsTrue(ProfileFiles::WriteText(text.c_str(), L"a 日\r\n", 5));
+            Assert::IsTrue(CConfig::parseCINFile(text.c_str(), table.c_str(), TRUE, TRUE) != FALSE);
+            const auto oldTable = Bytes(table);
+            Assert::IsTrue(ProfileFiles::WriteText(text.c_str(), L"a 月\r\n", 5));
+            const std::wstring second = table + L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            Assert::IsTrue(CreateDirectoryW(second.c_str(), nullptr) != FALSE);
+            Assert::IsFalse(CConfig::parseCINFile(text.c_str(), table.c_str(), TRUE, TRUE) != FALSE);
+            RemoveDirectoryW(second.c_str());
+            Assert::IsTrue(oldTable == Bytes(table));
+            // DIME has the table open. The new table still replaces it.
+            {
+                CFile open;
+                Assert::IsTrue(open.CreateFile(table.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+                Assert::IsTrue(CConfig::parseCINFile(text.c_str(), table.c_str(), TRUE, TRUE) != FALSE);
+                Assert::IsTrue(open.IsFileUpdated() != FALSE, L"DIME notices the new table, also in the same second");
+            }
+            Assert::IsFalse(oldTable == Bytes(table));
+            DeleteFileW(text.c_str());
+            DeleteFileW(table.c_str());
+        }
+
+        static size_t Blocks()
+        {
+            PROCESS_HEAP_ENTRY entry = {};
+            size_t blocks = 0;
+            const HANDLE heap = GetProcessHeap();
+            HeapLock(heap);
+            while (HeapWalk(heap, &entry)) blocks += (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) != 0;
+            HeapUnlock(heap);
+            return blocks;
+        }
+
+        TEST_METHOD(TheSettingsLeakNoMemory)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            WriteShortFile(mode, L"FontSize = 18\n");
+            const auto work = [&] {
+                NewProcess(); // The permission step runs again.
+                CConfig::LoadConfig(mode);
+                CConfig::WriteConfig(mode, FALSE);
+            };
+            for (int i = 0; i < 20; ++i) work();
+            const size_t before = Blocks();
+            for (int i = 0; i < 200; ++i) work();
+            const size_t after = Blocks();
+            Logger::WriteMessage((L"blocks " + std::to_wstring(before) + L" " + std::to_wstring(after) + L"\n").c_str());
+            // Each load keeps one short text for other threads. See ResetAllDefaults.
+            Assert::IsTrue(after < before + 400, L"The number of blocks grows");
+        }
+
+        // The permissions of the folder. DIME 1.3 gave Everyone the right to read. The programs in a sandbox keep it.
+        TEST_METHOD(OnlySandboxesOfTheUserReadTheFolder)
+        {
+            const std::wstring folder = GetConfigFilePath(IME_MODE::IME_MODE_DAYI) + L".folder", inside = folder + L"\\Old.ini", later = folder + L"\\New.ini";
+            CreateDirectoryW(folder.c_str(), nullptr);
+            // The user alone, without the rights of the parent folder
+            HANDLE self = nullptr;
+            BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+            DWORD length = 0;
+            LPWSTR name = nullptr;
+            Assert::IsTrue(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &self) != FALSE);
+            Assert::IsTrue(GetTokenInformation(self, TokenUser, user, sizeof(user), &length) && ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, &name));
+            CloseHandle(self);
+            const std::wstring rights = std::wstring(L"D:P(A;OICI;FA;;;") + name + L")(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+            LocalFree(name);
+            PSECURITY_DESCRIPTOR owner = nullptr;
+            Assert::IsTrue(ConvertStringSecurityDescriptorToSecurityDescriptorW(rights.c_str(), SDDL_REVISION_1, &owner, nullptr) != FALSE);
+            Assert::IsTrue(SetFileSecurityW(folder.c_str(), DACL_SECURITY_INFORMATION, owner) != FALSE);
+            LocalFree(owner);
+            // The entries of 1.3
+            for (const wchar_t* name : { L"Everyone", L"ALL APPLICATION PACKAGES" })
+            {
+                PACL old = nullptr, list = nullptr;
+                PSECURITY_DESCRIPTOR descriptor = nullptr;
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, GetNamedSecurityInfoW(folder.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old, nullptr, &descriptor));
+                EXPLICIT_ACCESSW entry = {};
+                entry.grfAccessPermissions = GENERIC_READ;
+                entry.grfAccessMode = GRANT_ACCESS;
+                entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+                entry.Trustee.TrusteeForm = TRUSTEE_IS_NAME;
+                entry.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+                entry.Trustee.ptstrName = const_cast<LPWSTR>(name);
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, SetEntriesInAclW(1, &entry, old, &list));
+                Assert::AreEqual<DWORD>(ERROR_SUCCESS, SetNamedSecurityInfoW(const_cast<LPWSTR>(folder.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, list, nullptr));
+                LocalFree(list);
+                LocalFree(descriptor);
+            }
+            Assert::IsTrue(ProfileFiles::WriteText(inside.c_str(), L"x", 1));
+            const auto text = [](const std::wstring& path) {
+                PSECURITY_DESCRIPTOR descriptor = nullptr;
+                LPWSTR value = nullptr;
+                GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, &descriptor);
+                ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, DACL_SECURITY_INFORMATION, &value, nullptr);
+                const std::wstring result = value ? value : L"";
+                LocalFree(value);
+                LocalFree(descriptor);
+                return result;
+            };
+            const auto has = [&](const std::wstring& path, const wchar_t* sid) { return text(path).find(std::wstring(L";;;") + sid + L")") != std::wstring::npos; };
+            Assert::IsTrue(has(folder, L"WD") && has(inside, L"WD") && has(inside, L"AC"), text(folder).c_str());
+
+            Assert::IsTrue(ProfileFiles::ShareWithSandboxes(folder.c_str()));
+            Assert::IsTrue(ProfileFiles::WriteText(later.c_str(), L"x", 1));
+            Logger::WriteMessage((text(folder) + L"\n" + text(inside) + L"\n").c_str());
+            for (const auto& path : { folder, inside, later })
+            {
+                Assert::IsFalse(has(path, L"WD"), (L"Everyone: " + path + text(path)).c_str());
+                Assert::IsTrue(has(path, L"AC"), (L"Applications: " + path + text(path)).c_str());
+                Assert::IsTrue(has(path, L"RC"), (L"Restricted: " + path + text(path)).c_str());
+            }
+            // The second call has nothing to do.
+            const auto same = text(folder);
+            Assert::IsTrue(ProfileFiles::ShareWithSandboxes(folder.c_str()));
+            Assert::AreEqual(same.c_str(), text(folder).c_str());
+
+            // A program with a restricted token, such as the sandbox of a PDF reader, reads the file and cannot change it.
+            HANDLE process = nullptr, limited = nullptr, impersonation = nullptr;
+            Assert::IsTrue(OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY, &process) != FALSE);
+            // The groups that a sandbox usually keeps. Windows needs Everyone and Users to find the drive.
+            BYTE sids[3][SECURITY_MAX_SID_SIZE];
+            SID_AND_ATTRIBUTES restricting[3] = {};
+            const WELL_KNOWN_SID_TYPE groups[] = { WinRestrictedCodeSid, WinWorldSid, WinBuiltinUsersSid };
+            for (int i = 0; i < 3; ++i)
+            {
+                DWORD size = SECURITY_MAX_SID_SIZE;
+                CreateWellKnownSid(groups[i], nullptr, sids[i], &size);
+                restricting[i].Sid = sids[i];
+            }
+            Assert::IsTrue(CreateRestrictedToken(process, 0, 0, nullptr, 0, nullptr, 3, restricting, &limited) != FALSE);
+            Assert::IsTrue(DuplicateToken(limited, SecurityImpersonation, &impersonation) != FALSE);
+            DWORD error = 0;
+            const auto opens = [&](DWORD rights) {
+                Assert::IsTrue(SetThreadToken(nullptr, impersonation) != FALSE);
+                const HANDLE file = CreateFileW(inside.c_str(), rights, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+                error = file == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+                RevertToSelf();
+                if (file == INVALID_HANDLE_VALUE) return false;
+                CloseHandle(file);
+                return true;
+            };
+            const bool reads = opens(GENERIC_READ);
+            const std::wstring answer = L"The restricted program reads the settings, error " + std::to_wstring(error);
+            const bool writes = opens(GENERIC_WRITE);
+            for (const HANDLE handle : { process, limited, impersonation }) CloseHandle(handle);
+            DeleteFileW(inside.c_str());
+            DeleteFileW(later.c_str());
+            RemoveDirectoryW(folder.c_str());
+            Assert::IsTrue(reads, answer.c_str());
+            Assert::IsFalse(writes, L"The restricted program cannot write");
         }
 
         // 行列, 注音 with a locked file, 行列 again. The 繁簡 key then writes the file of 行列.

@@ -186,6 +186,7 @@ private:
     static void UpdateScrollInfo(WindowData* wd);
     static void RepositionControlsForScroll(WindowData* wd);
     static void ApplyAndSave(WindowData* wd);
+    static bool Save(WindowData* wd);
     static bool LayoutOptionCards(WindowData* wd, int ctrlRight, UINT dpi);
     static void UpdateOptionVisibility(WindowData* wd);
     static void PopulateControls(WindowData* wd);

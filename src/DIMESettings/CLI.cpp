@@ -691,6 +691,14 @@ static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 // Command: --set
 // ---------------------------------------------------------------------------
+// An error leaves the old settings file as it was.
+static int SaveConfig(IME_MODE mode, FILE* err)
+{
+    if (CConfig::WriteConfig(mode, FALSE)) return 0;
+    fwprintf_s(err, L"Error: failed to write the settings file (error %lu)\n", GetLastError());
+    return 2;
+}
+
 static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
 {
     CConfig::LoadConfig(args.mode);
@@ -720,8 +728,7 @@ static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
     }
 
     // Write config (FALSE = skip concurrent-modification check)
-    CConfig::WriteConfig(args.mode, FALSE);
-    return 0;
+    return SaveConfig(args.mode, err);
 }
 
 // ---------------------------------------------------------------------------
@@ -736,8 +743,7 @@ static int HandleReset(const CLIArgs& args, FILE* out, FILE* err)
     // any previously loaded values (e.g. FontSize=30) are discarded.
     CConfig::LoadConfig(args.mode);
     CConfig::ResetAllDefaults(args.mode);
-    CConfig::WriteConfig(args.mode, FALSE);
-    return 0;
+    return SaveConfig(args.mode, err);
 }
 
 // ---------------------------------------------------------------------------
@@ -842,25 +848,13 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
     SettingsModel::GetCustomTableTxtPath(args.mode, txtPath, MAX_PATH);
     SettingsModel::GetCustomTableCINPath(args.mode, cinPath, MAX_PATH);
 
-    HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE)
-    {
-        fwprintf_s(err, L"Error: could not open %s for writing (error %lu)\n",
-            txtPath, GetLastError());
-        delete[] text;
-        return 2;
-    }
-    DWORD written = 0;
-    WCHAR bom = 0xFEFF;
-    BOOL writeOk = WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr)
-                && WriteFile(hFile, text, (DWORD)(wlen * sizeof(WCHAR)), &written, nullptr);
-    CloseHandle(hFile);
+    // An error leaves the old file as it was.
+    const bool writeOk = ProfileFiles::WriteText(txtPath, text, wlen);
+    const DWORD writeError = GetLastError();
     delete[] text;
-
     if (!writeOk)
     {
-        fwprintf_s(err, L"Error: failed to write %s\n", txtPath);
+        fwprintf_s(err, L"Error: failed to write %s (error %lu)\n", txtPath, writeError);
         return 2;
     }
 

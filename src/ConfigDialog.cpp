@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <MLang.h>
 #include <shellscalingapi.h>
 #include "Globals.h"
+#include "ProfileFiles.h"
 #include "resource.h"
 #include "DIME.h"
 #include "DictionarySearch.h"
@@ -562,7 +563,7 @@ static LRESULT CALLBACK CustomTable_SubclassWndProc(HWND hwnd, UINT uMsg, WPARAM
 		{
 			LOGFONT lf = {};
 			if (GetObject(hF, sizeof(lf), &lf) && lf.lfHeight != 0)
-				debugPrint(L"RichEdit WM_SETFONT: %s lfHeight=%d redraw=%d", lf.lfFaceName, lf.lfHeight, (int)lParam);
+				debugPrint(L"RichEdit WM_SETFONT: %s lfHeight=%d", lf.lfFaceName, lf.lfHeight);
 			else
 				debugPrint(L"RichEdit WM_SETFONT: hFont=%p GetObject failed or lfHeight=0", (void*)hF);
 		}
@@ -615,7 +616,7 @@ static LRESULT CALLBACK CustomTable_SubclassWndProc(HWND hwnd, UINT uMsg, WPARAM
 		CHARFORMAT2W cfNew = {};
 		cfNew.cbSize = sizeof(cfNew);
 		SendMessageW(hwnd, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cfNew);
-		debugPrint(L"WM_CHAR 0x%x: face=%s charset=%d yHeight=%d", (UINT)wParam, cfNew.szFaceName, cfNew.bCharSet, cfNew.yHeight);
+		debugPrint(L"WM_CHAR: face=%s charset=%d yHeight=%d", cfNew.szFaceName, cfNew.bCharSet, cfNew.yHeight);
 		return r;
 	}
 	else if (uMsg == WM_NCDESTROY)
@@ -782,7 +783,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 						cf.crTextColor = errorChar;  // CYAN / cyan-blue
 						SendMessageW(hEdit, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
 
-						debugPrint(L"Line %d: Invalid char '%c' (0x%04X) at pos %zu (Level 3)", li, c, c, i);
+						debugPrint(L"Line %d: Invalid char at pos %zu (Level 3)", li, i);
 					}
 				}
 			}
@@ -800,7 +801,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 
 				if (allAsciiLetters) {
 					valid = TRUE;
-					debugPrint(L"Line %d quick accept: all ASCII letters, key = %s", li, key.c_str());
+					debugPrint(L"Line %d quick accept: all ASCII letters", li);
 				}
 				else
 				{
@@ -814,16 +815,16 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 						{
 							// Normal build: use engine's full validation logic
 							ok = pEngine->ValidateCompositionKeyCharFull(c) ? TRUE : FALSE;
-							debugPrint(L"Line %d engine validation: char '%c' (0x%04X) is %s",
-									  li, c, c, ok ? L"valid" : L"invalid");
+							debugPrint(L"Line %d engine validation: char is %s",
+									  li, ok ? L"valid" : L"invalid");
 						}
 						else
 						{
 							// fallback: basic range check same as inline ValidateCompositionKeyChar
 							WCHAR cu = towupper(c);
 							ok = (cu >= 32 && cu <= 32 + MAX_RADICAL) ? TRUE : FALSE;
-							debugPrint(L"Line %d fallback validation: char '%c' (0x%04X) is %s",
-									  li, c, c, ok ? L"valid" : L"invalid");
+							debugPrint(L"Line %d fallback validation: char is %s",
+									  li, ok ? L"valid" : L"invalid");
 						}
 
 						if (!ok)
@@ -841,8 +842,8 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 							cf.crTextColor = errorChar;  // CYAN / cyan-blue
 							SendMessageW(hEdit, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
 
-							debugPrint(L"Line %d: Invalid char '%c' (0x%04X) at pos %zu (Level 3)",
-									  li, c, c, i);
+							debugPrint(L"Line %d: Invalid char at pos %zu (Level 3)",
+									  li, i);
 						}
 					}
 				}
@@ -2124,9 +2125,9 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-CUSTOM.cin");
 				}
 				// export and parse as before
-				exportCustomTableFile(hDlg, imeMode, pathToLoad);
+				const BOOL exported = exportCustomTableFile(hDlg, imeMode, pathToLoad);
 				// parse custom.txt file to UTF-16 and internal format
-				if (!parseCINFile(pathToLoad, pathToWrite, TRUE))
+				if (exported && !parseCINFile(pathToLoad, pathToWrite, TRUE))
 					MessageBox(GetFocus(), L"自建詞庫載入發生錯誤 !!", L"DIME 自訂詞庫", MB_ICONERROR);
 			}
 
@@ -2608,8 +2609,6 @@ BOOL CConfig::exportCustomTableFile(_In_ HWND hDlg, IME_MODE imeMode, _In_ LPCWS
 	BOOL success = TRUE;
 	DWORD dwDataLen;
 	LPWSTR customText = nullptr;
-	HANDLE hCustomTableFile = NULL;
-	DWORD lpNumberOfBytesWritten = 0;
 	WCHAR byteOrder = 0xFEFF;
 
 	dwDataLen = GetWindowTextLength(GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE));
@@ -2623,28 +2622,14 @@ BOOL CConfig::exportCustomTableFile(_In_ HWND hDlg, IME_MODE imeMode, _In_ LPCWS
 	ZeroMemory(customText, (dwDataLen + 1)*sizeof(WCHAR));
 	GetDlgItemText(hDlg, IDC_EDIT_CUSTOM_TABLE, customText, dwDataLen + 1);
 
-	// Create a file to save custom table
-	if ((hCustomTableFile = CreateFile(pathToWrite, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)) == INVALID_HANDLE_VALUE)
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
-
-	//Write Byte order mark to the file if the first byte of buf is not BOM
-
-	if (customText[0] != byteOrder && !WriteFile(hCustomTableFile, (LPCVOID)&byteOrder, (DWORD)sizeof(WCHAR), &lpNumberOfBytesWritten, NULL))
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
-	// Write the custom table text to the file
-	if (!WriteFile(hCustomTableFile, (LPCVOID)customText, (DWORD)dwDataLen*sizeof(WCHAR), &lpNumberOfBytesWritten, NULL))
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
+	// Without an own byte order mark. An error leaves the old file as it was.
+	if (customText[0] == byteOrder)
+		success = ProfileFiles::WriteText(pathToWrite, customText + 1, dwDataLen - 1);
+	else
+		success = ProfileFiles::WriteText(pathToWrite, customText, dwDataLen);
+	if (!success)
+		MessageBox(GetFocus(), L"無法儲存自建詞庫，原來的詞庫沒有改變。", L"DIME 自訂詞庫", MB_ICONERROR);
 Cleanup:
-	if (hCustomTableFile) CloseHandle(hCustomTableFile);
 	if (customText) delete[]customText;
 
 	return success;

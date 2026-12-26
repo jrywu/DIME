@@ -208,6 +208,9 @@
     <ClInclude Include="PhoneticNewReadings.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ProfileFiles.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="File.h">
       <Filter>Header Files</Filter>
     </ClInclude>

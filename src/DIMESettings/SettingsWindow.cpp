@@ -23,6 +23,7 @@
 #pragma comment(lib, "msimg32.lib")
 #include "..\Globals.h"
 #include "..\Config.h"
+#include "..\ProfileFiles.h"
 #include "..\CompositionProcessorEngine.h"
 #include "..\TfInputProcessorProfile.h"
 #include "..\BuildInfo.h"
@@ -1432,7 +1433,17 @@ void SettingsWindow::ApplyAndSave(WindowData* wd)
 {
     UpdateOptionVisibility(wd);
     SettingsModel::ApplyToConfig(wd->snapshot);
-    CConfig::WriteConfig(wd->currentMode);
+    Save(wd);
+}
+
+// Write the settings. If another program changed the file, or after an error, show the values of the file.
+bool SettingsWindow::Save(WindowData* wd)
+{
+    if (CConfig::WriteConfig(wd->currentMode, TRUE)) return true;
+    CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
+    wd->snapshot = SettingsModel::LoadFromConfig();
+    RebuildContentArea(GetParent(wd->hContentArea), wd);
+    return false;
 }
 
 void SettingsWindow::UpdateTheme(HWND hWnd, WindowData* wd)
@@ -3815,7 +3826,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             case RowAction::ResetDefaults:
             {
                 CConfig::ResetAllDefaults(wd->currentMode);
-                CConfig::WriteConfig(wd->currentMode);
+                if (!Save(wd)) break;
                 CConfig::LoadConfig(wd->currentMode);
                 wd->snapshot = SettingsModel::LoadFromConfig();
                 RebuildContentArea(GetParent(hWnd), wd);
@@ -3930,21 +3941,15 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 // Persist — UTF-16+BOM .txt then parseCINFile(customTableMode=TRUE).
                 WCHAR txtPath[MAX_PATH] = {};
                 GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-                HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (hFile != INVALID_HANDLE_VALUE) {
-                    DWORD written = 0;
-                    WCHAR bom = 0xFEFF;
-                    WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                    WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                    CloseHandle(hFile);
-                    WCHAR cinPath[MAX_PATH] = {};
-                    GetCustomTableCINPath(wd->currentMode, cinPath, MAX_PATH);
-                    if (!CConfig::parseCINFile(txtPath, cinPath, TRUE))
-                        ThemedMessageBox(GetParent(hWnd), L"自建詞庫載入發生錯誤！", L"DIME 自建詞庫", MB_ICONERROR);
-                }
+                WCHAR cinPath[MAX_PATH] = {};
+                GetCustomTableCINPath(wd->currentMode, cinPath, MAX_PATH);
+                // After an error, the old files stay and the user can save again.
+                const bool saved = ProfileFiles::WriteText(txtPath, text, dwLen) && CConfig::parseCINFile(txtPath, cinPath, TRUE);
                 delete[] text;
-                EnableSaveButton(wd, FALSE);   // not dirty until next edit
+                if (saved)
+                    EnableSaveButton(wd, FALSE);   // not dirty until next edit
+                else
+                    ThemedMessageBox(GetParent(hWnd), L"無法儲存自建詞庫。DIME 仍使用原來的詞庫，您輸入的內容還在這個視窗中。\n請檢查磁碟空間，並關閉正在使用詞庫的程式，再儲存一次。", L"DIME 自建詞庫", MB_ICONERROR);
                 break;
             }
             case RowAction::ExportCustomTable:
@@ -4163,7 +4168,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     wd->colorGridExpanded = (wd->snapshot.colorMode == 3);
                     // Only save the color mode enum — don't overwrite palette colors
                     CConfig::SetColorMode((IME_COLOR_MODE)wd->snapshot.colorMode);
-                    CConfig::WriteConfig(wd->currentMode);
+                    if (!Save(wd)) break;
                     // Load the new mode's palette into snapshot for preview
                     CConfig::LoadColorsForMode((IME_COLOR_MODE)wd->snapshot.colorMode);
                     const ColorInfo* clrs = CConfig::GetColors();

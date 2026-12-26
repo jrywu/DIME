@@ -106,6 +106,8 @@ DWORD sharedMode, _Inout_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD 
 
     StringCchCopyN(_pFileName, fullPathLen + 1, pFileName, fullPathLen);
 
+	// A new version of the file can replace this one while a program reads it.
+	if (desiredAccess == GENERIC_READ) sharedMode |= FILE_SHARE_DELETE;
 	_fileHandle = ::CreateFile(_pFileName, desiredAccess, sharedMode,
         lpSecurityAttributes, creationDisposition, flagsAndAttributes, templateFileHandle);
 
@@ -114,6 +116,7 @@ DWORD sharedMode, _Inout_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD 
         return FALSE;
     }
 
+	_mark = ProfileFiles::Look(pFileName);
 	_wstat(pFileName, & _timeStamp);
     DWORD fileSize = ::GetFileSize(_fileHandle, NULL);
     
@@ -223,7 +226,8 @@ const WCHAR* CFile::GetReadBufferPointer(_Inout_opt_ BOOL *fileReloaded)
 		struct _stat timeStamp;
 		if (_wstat(_pFileName, &timeStamp) || //error for retrieving timestamp
 			(long(timeStamp.st_mtime>>32) != long(_timeStamp.st_mtime>>32)) ||  // or the timestamp not match previous saved one.
-			(long(timeStamp.st_mtime) != long(_timeStamp.st_mtime)) )			// then load the config. skip otherwise
+			(long(timeStamp.st_mtime) != long(_timeStamp.st_mtime)) ||
+			_mark != ProfileFiles::Look(_pFileName))			// then load the config. skip otherwise
 		{
 			debugPrint(L"the file is updated and need to reload");
 			if (_fileHandle)
@@ -252,7 +256,8 @@ BOOL CFile::IsFileUpdated()
 	struct _stat timeStamp;
 	if (_wstat(_pFileName, &timeStamp) || //error for retrieving timestamp
 		(long(timeStamp.st_mtime>>32) != long(_timeStamp.st_mtime>>32)) ||  // or the timestamp not match previous saved one.
-		(long(timeStamp.st_mtime) != long(_timeStamp.st_mtime)) )			// then load the config. skip otherwise
+		(long(timeStamp.st_mtime) != long(_timeStamp.st_mtime)) ||
+		_mark != ProfileFiles::Look(_pFileName))			// then load the config. skip otherwise
 		return TRUE;
 	else
 		return FALSE;

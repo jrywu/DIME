@@ -38,6 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <wchar.h>
 #include <string>
 #include <unordered_map>
+#include "ProfileFiles.h"
 #include <vector>
 
 class CFile
@@ -102,6 +103,7 @@ private:
     LPWSTR _pFileName;
 
 	struct _stat _timeStamp;
+	ProfileFiles::Mark _mark;    // Two changes in one second have the same _timeStamp.
 };
 
 // Windows TTS 碼表。lime.db 提供 [Text] 的對應時，不在記憶體保留這個區段。

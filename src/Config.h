@@ -360,7 +360,7 @@ public:
 	static void setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT layout) { _phoneticKeyboardLayout = layout; }
 	static PHONETIC_KEYBOARD_LAYOUT getPhoneticKeyboardLayout() { return _phoneticKeyboardLayout; }
 
-	static VOID WriteConfig(IME_MODE imeMode, BOOL silent = FALSE);
+	static BOOL WriteConfig(IME_MODE imeMode, BOOL confirmUpdated = FALSE);
 	static BOOL LoadConfig(IME_MODE imeMode);
 	static struct _stat GetInitTimeStamp() { return _initTimeStamp; }
 	// The file has at least one code in its %chardef section. A table without codes would replace a good table.
@@ -469,6 +469,7 @@ private:
 
 	static int _charsetScope;
 
+	static BOOL WriteConfigFile(IME_MODE imeMode, BOOL onlyNew);
 	static struct _stat _initTimeStamp;
 
 	static CDIMEArray <LanguageProfileInfo> *_reverseConvervsionInfoList;
