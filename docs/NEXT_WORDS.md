@@ -51,7 +51,8 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 
 - 智慧選字 takes a used pair as a strong correction, and typed text is no correction. So typed pairs have their own context `@>`, and 智慧選字 does not read it.
 - Each text that DIME sends from a list counts, for example OK, 3C, 1234 or an emoji. The list then shows it. DIME gives these texts to lime-core with `kind` 0.
-- A text of punctuation and spaces only does not count. It starts and ends no pair.
+- A text of punctuation and spaces only does not count. It starts and ends no pair. A sign such as %, ° or ※ is no punctuation, so it counts.
+- A text that starts with `@`, `~`, `*`, `+`, `-` or `!#e/` does not count, because `ngram` uses these starts for internal rows.
 - A text that the user typed letter by letter, for example in the English mode, does not count. DIME does not send it, so DIME cannot see if it is a name or a password.
 - After a text without a Chinese character at its end, the first text of the pair is the complete last commit. DIME gives its number of characters (`NextWords::Context::last`). If DIME did not send the text directly before the insertion point, this number is 0 and the pair does not count.
 - With 繁簡轉換, DIME learns and searches with the text in 繁體, and the application gets 简体.

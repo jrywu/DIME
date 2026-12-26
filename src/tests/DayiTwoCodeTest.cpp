@@ -2972,6 +2972,24 @@ namespace DIMEIntegratedTests
             }
         }
 
+        // A sign such as ※ or ％ is no punctuation. It counts as each other text, and a comma still starts and ends no pair.
+        TEST_METHOD(NextWordsLearnASign)
+        {
+            const TestFile table(MixedTable(), L"a\t天氣\r\nb\t※\r\nc\t店\r\nd\t，\r\nh\t％\r\n");
+            for (const int selection : {0, 1})
+            {
+                NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                host.Type(L"a b c d b h d ");
+                Same(L"天氣※店，※％，", host.store.text);
+                SameRows({L"@>氣=※:1", L"@>天氣=※:1", L"@>※=店:1", L"@>※=％:1"});
+                host.Clear();
+                host.Type(L"a ");
+                const auto words = host.Suggestions();
+                Assert::IsTrue(NextWordHost::Place(words, L"※") < words.size(), NextWordHost::Join(words).c_str());
+                Assert::AreEqual(words.size(), NextWordHost::Place(words, L"，"), NextWordHost::Join(words).c_str());
+            }
+        }
+
         // DIME cannot know where such a text comes from. It can be a name of a user or a password.
         TEST_METHOD(NextWordsDoNotLearnTextTypedByHand)
         {
