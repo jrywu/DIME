@@ -81,7 +81,7 @@ In this build, `_IsKeyEaten` sets `CATEGORY_CANDIDATE` and `FUNCTION_CANCEL` for
 
 The list stayed open in Windows 11 Notepad. It closed in the Run dialog. The tests did not record whether the edit session ran.
 
-### Conclusions and open items
+### Conclusions
 
 - The change in `da1be3c` likely caused the failure for `Backspace` and `Delete`. The tests did not include an earlier build.
 - The cause of the Notepad result is not known. No debug log shows if Notepad refuses the edit session or delays it.

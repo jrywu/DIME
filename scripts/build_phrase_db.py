@@ -18,7 +18,7 @@ from model_sources import MANIFEST, RUN, articles, han, moztw, news, read, tatoe
 ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")  # FILTER M-10
 
-# 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 LIME_CORE_LD_QP.md 第 14 節。
+# 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 DESIGN_ONE_DATABASE.md 第 5 節。
 DATA_VERSION = 3
 # 以下數值以調整用的語料選出，沒有使用測試語料。見 txt/language-model-release-report.md。
 OPTIONS = {

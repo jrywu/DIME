@@ -844,5 +844,5 @@ LIME found 14 simplified, Japanese or old forms, for example 没有 and 会社. 
 
 1. Done: the fixed copies are safe.
 2. Decide about the word list. Then build the model one more time, with the rules for wrong forms, and repeat the tests.
-3. Do the upgrade of existing profiles (section 14 of `docs/LIME_CORE_LD_QP.md`). Without it, present users keep the old data.
+3. Do the upgrade of existing profiles (section 5 of `docs/DESIGN_ONE_DATABASE.md`). Without it, present users keep the old data.
 4. Decide about the origin of `phrase.occ`. The list of our own words stays out.

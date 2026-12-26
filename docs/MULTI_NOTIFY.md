@@ -1,4 +1,4 @@
-# Multi-Notify — Plan
+﻿# Multi-Notify — Plan
 
 - **Status:** Planning
 - **Driver:** Issue #127 extension. After the per-`NOTIFY_OTHERS` probe widening (already shipped), reverse-lookup and special-code hints both track the caret correctly. The remaining defect: in Array IM the special-code hint **overwrites** the reverse-lookup hint inside the single shared notify window, so the user only ever sees one of the two.
@@ -201,7 +201,7 @@ Add a single-line `debugPrint` in `ShowNotifyText` and `ClearNotify` indicating 
 
 Eases problem-report triage in `%APPDATA%\DIME\debug.txt`.
 
-## Risks / open items
+## Limits and assumptions
 
 - **`NOTIFY_OTHERS` removal is breaking inside the codebase.** Any leftover reference compiles-error immediately (`enum class`), so the compiler enforces full migration. Grep before commit.
 - **Wire-format reuse of `NOTIFY_TYPE` in `lParam`.** [NotifyWindow.cpp:187](../src/NotifyWindow.cpp#L187) passes `(LPARAM)_notifyType`. Reordering the enum (we add new values) is process-local — no persistence — so safe.

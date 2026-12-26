@@ -837,13 +837,12 @@ Window placement (position, size, maximized state) is persisted in the registry 
 - Section title cover (fixed on scroll)
 - Real-time custom phrase validation (3-level color highlighting)
 
-### Remaining Work
+### Structure
 
-- [x] `SyncToggleToSnapshot` moved to `SettingsController.cpp` (pure logic, no HWND)
-- [x] `ValidateLine` moved to `SettingsController.cpp` (pure line validation, returns error level + range)
-- [x] `WM_DPICHANGED` handling (resize + font recreation + content rebuild)
-- [x] Responsive sidebar collapse (hidden below `sidebarCollapseBreak` width, content takes full width)
-- [ ] Move remaining controller logic: PopulateControls, combo items (requires HWND abstraction)
+- `SyncToggleToSnapshot` and `ValidateLine` are in `SettingsController.cpp`. They need no window.
+- The code that fills the controls and the lists of the combo boxes stays in `SettingsWindow.cpp`, because it needs the windows.
+- `WM_DPICHANGED` changes the size of the window, makes the fonts again, and builds the content again.
+- The sidebar is hidden below the width `sidebarCollapseBreak`. The content then has the full width.
 
 ### Related Documentation
 
@@ -864,7 +863,7 @@ Window placement (position, size, maximized state) is persisted in the registry 
 | `DWMWA_CAPTION_COLOR` | No | No | Partial | Yes |
 | Anti-aliased toggles (GDI+) | Yes | Yes | Yes | Yes |
 | Per-monitor DPI (initial) | No | Yes | Yes | Yes |
-| Per-monitor DPI (runtime `WM_DPICHANGED`) | No | No | No (not implemented) | No (not implemented) |
+| Per-monitor DPI (runtime `WM_DPICHANGED`) | No | Yes | Yes | Yes |
 | `SetWindowTheme("DarkMode_CFD")` combos | No | No | Yes | Yes |
 | Segoe MDL2 Assets icons | No (fallback to no icon) | No | Yes | Yes |
 | Segoe Fluent Icons | No | No | No | Yes (auto via MDL2 fallback) |

@@ -2,7 +2,7 @@
 
 The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after the words of the candidate list. `lime.db` has the data, and lime-core has the search (`include/lime_emoji.h`). The C++ build has no emoji.
 
-[EMOJI_HAN_PLAN.md](EMOJI_HAN_PLAN.md) has the open questions for the owner. This document describes the present code.
+The rules of the search are in `docs/DESIGN_EMOJI.md` and `docs/DESIGN_FILTERS.md` of lime-core, on its branch `main`. A list of 聯想字詞 has no emoji of its own, because it appears after each character.
 
 ## Setting
 
@@ -65,7 +65,7 @@ DIME counts no use in these cases:
 - `Emoji::Font` selects `Segoe UI Emoji` in the size of the candidate font. The font of the user can lack an emoji.
 - The emoji have the baseline and the color of the words, also in the selected item and in the dark theme.
 - The vertical window becomes wider if an emoji needs more space. The horizontal window measures each item with its own font.
-- DIME draws the emoji in one color. Color needs Direct2D and is later work.
+- DIME draws the emoji in one color. Color needs Direct2D, and DIME draws with GDI.
 
 ## Tests
 

@@ -18,7 +18,7 @@ installer/bpmf-punctuations.cin	a4818a7d3691aa51bb204cc227daddc0efcd256676d9828c
 scripts/add_input_tables.py	8db8141cc3a23779f65bebde440eef0fdaf65132924d5beb516882c7f582b6a9		it copies each row of the input tables and gives array, array40 and phonetic the values of the language model
 scripts/build_lime_db.py	a06379e87a112557b9e1bfc662a13d9a2dd119ff808dc8925d893520e069f2c8		a row that is also in cj.tsv gives only one row
 scripts/build_model_source_variants.py	69f4c7eda0714fa6869091ffc8fa6f5413861c6fa7bdb34d94055df76451bb11		it makes models for tests
-scripts/build_phrase_db.py	fa422f3be3bf32b8ad1e701d435fd05a290ddcabd3a86ae409a7dd9ac922a29c	M-02, M-03, M-05, M-07, M-08, M-10, M-11, M-12, M-13, M-14, M-15	M-04 and M-06 are removed
+scripts/build_phrase_db.py	ea722043a78c44e749c0fa34e240776398fc86d2e94e5558cc026f6190dbb706	M-02, M-03, M-05, M-07, M-08, M-10, M-11, M-12, M-13, M-14, M-15	M-04 and M-06 are removed
 scripts/build_tcfreq_table.py	33b2f9b93355d57f281f5206e118340a0810f35d316f362aa6dd6b2df06e8e3e		the scores of all characters of the model
 scripts/build_tcsc_table.py	666b3e04f18a094cda7e0aaad52b5b18c2003ee1dbc35cd2250807d7fc00f1ee		it copies the table of lime-core
 scripts/check_emoji_search.py	-		it checks, measures, or draws. It makes no supplied data.

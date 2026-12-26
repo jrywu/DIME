@@ -1,4 +1,4 @@
-# Issue #135 — Firefox search-bar autocomplete popup covers the **associated** candidate window
+﻿# Issue #135 — Firefox search-bar autocomplete popup covers the **associated** candidate window
 
 - **Repository:** jrywu/DIME
 - **Reporter:** rmmaniac
@@ -42,9 +42,9 @@ Both `CCandidateWindow` and Firefox's autocomplete popup use `WS_EX_TOPMOST`. Am
 
 **Result: did NOT fix the symptom.** Phrase candidate still covered by Firefox popup. Reverted from `src/UIPresenter.cpp`.
 
-## Why the speculative fix failed — open questions
+## Why the speculative fix failed — three possible causes
 
-Three reasons the one-shot re-promotion can fail to land. Until we have `DEBUG_PRINT` evidence, all three are open hypotheses:
+Three reasons the one-shot re-promotion can fail to land. The trace below confirmed H2 and disproved H1 and H3:
 
 **H1 — Wrong branch is being taken.** Maybe the phrase-show path doesn't actually take the reuse branch; `_pCandidateWnd` could be `nullptr` here for some host-specific reason, sending us through `MakeCandidateWindow` (which already does implicit topmost-band promotion — yet the bug still occurs). If so, the speculative fix never executed in the failing scenario.
 
@@ -59,7 +59,7 @@ Three reasons the one-shot re-promotion can fail to land. Until we have `DEBUG_P
 - The owner of the popup (passed as `parentWndHandle` to `_CreateMainWindow`) being lowered by TSF / focus mechanics, dragging owned popups down with it.
 - Firefox using a different layering mechanism (DWM-based panel, child window of a different process, etc.) that DIME can't out-stamp via standard `SetWindowPos`.
 
-We don't have enough evidence to pick. Hence: `DEBUG_PRINT` first.
+The `DEBUG_PRINT` trace gave the evidence.
 
 ## Investigation plan — `DEBUG_PRINT` instrumentation
 
@@ -307,9 +307,9 @@ else
 - Shadow window's `WM_WINDOWPOSCHANGING` handler ([CandidateWindow.cpp:441-473](../src/CandidateWindow.cpp#L441-L473)) only forces `SWP_NOZORDER` when `hwndInsertAfter == _pShadowWnd->_GetWnd()`. We pass `HWND_TOPMOST` (not the shadow), so the guard doesn't trip. Shadow `_OnOwnerWndMoved` only fires when we actually re-stamp (i.e. a competitor was detected), which is rare.
 - Cost: 33 Hz timer tick + GW_HWNDPREV chain walk (5-20 syscalls) while visible. Modern Windows handles millions of syscalls/sec — utterly below noise floor. When no competitor, zero `SetWindowPos`. When competitor exists, exactly one `SetWindowPos` per tick to win the race.
 
-### Open TODO (out of scope for #135)
+### Limit: the timer of `CBaseWindow` in the candidate window
 
-**`_StartTimer` / `_OnTimerID` mechanism silently fails on `CCandidateWindow`.** Iteration 2 confirmed `_pTimerUIObj` was set correctly and `SetTimer` succeeded, but `_OnTimerID` was never invoked for the `STAY_ON_TOP_TIMER_ID` — the WM_TIMER message never reached `CBaseWindow::_WindowProc`'s dispatcher (no `CCandidateWindow::_OnTimer():` log lines even with `DEBUG_PRINT` enabled). The same code path works for `NotifyWindow` / `ScrollBarWindow`, so this is candidate-window-specific. Not investigated further because the raw `TIMERPROC` workaround is just as correct and well-isolated. If this mechanism is ever needed on the candidate window (e.g. for fade animation revival), root-cause it first.
+**`_StartTimer` / `_OnTimerID` mechanism silently fails on `CCandidateWindow`.** Iteration 2 confirmed `_pTimerUIObj` was set correctly and `SetTimer` succeeded, but `_OnTimerID` was never invoked for the `STAY_ON_TOP_TIMER_ID` — the WM_TIMER message never reached `CBaseWindow::_WindowProc`'s dispatcher (no `CCandidateWindow::_OnTimer():` log lines even with `DEBUG_PRINT` enabled). The same code path works for `NotifyWindow` / `ScrollBarWindow`, so this is candidate-window-specific. The cause is not known. The candidate window uses the raw `TIMERPROC`, which works. No code uses `_StartTimer` for the candidate window.
 
 ## Verification
 

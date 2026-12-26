@@ -6,7 +6,7 @@ Use one Rust core, one SQLite schema, and one database workflow for DIME and LIM
 
 Start with Windows and use the C++ implementation as the reference. Keep existing behavior and every test. Compare both builds with the same keystrokes, application events, and database input. A passing suite covers only the behavior that it exercises.
 
-See the [four-platform plan](DIME_LIME_MACOS_PORT.md) for work on macOS, Android, and iOS. Plan changes to predictions, scoring, and the database format separately from the Windows replacement.
+The work for macOS, Android, and iOS belongs to LIME. Its plan is `docs/LIME_MACOS_PORT.md` in lime-core. Plan changes to predictions, scoring, and the database format separately from the Windows replacement.
 
 ## Current status
 
@@ -30,11 +30,9 @@ The Windows target is Windows 10 or later. DIME v1.3.730 is the last version tha
 
 The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The [common schema](#step-2-common-schema) and the restore of LIME backups are complete on the branch `jrywu/connect-common-db`.
 
-### Open checks
+### Limits of the tests
 
-- Native ARM execution remains open. The binding and the Windows input method built for the applicable ARM targets.
-- Repeat the application checks before the release of DIME 2.0. Include protected input, AppContainer, two processes with one profile, and a pending learning write during shutdown.
-- Add a platform layer for Android, iOS, and macOS. Their current Cargo checks cover only the text test interface. The layer must supply SQLite access, file publication, paths, and UTF-16 conversion. The model, selection, and session interfaces need pure C headers that use `uint16_t`.
+The programs for ARM64 and ARM64EC build without an error, but no test ran on a PC with an ARM processor. All other tests ran on Windows 11 for x64, with the x64 and the x86 builds.
 
 ## Clone, build, and test DIME
 
@@ -444,7 +442,7 @@ Provide the same DBServer operations to desktop settings, the Windows command li
 | Per-IM learning backup | Keep code preferences and learned mappings for one table replacement. Exclude global counts from the merge. |
 | Table export | Export only the selected dictionary or association list. Exclude private model records and synchronization state. |
 
-Include a manifest with format versions, content digests, included resources, and any exclusions. LIME restores must also recognize existing archives with `lime.db`, `preferences/lime_prefs.json`, and supported legacy preferences. Preserve the [iOS hot snapshot and restore protocol](DIME_LIME_MACOS_PORT.md#current-backup-and-restore-paths). Never substitute a stale cold copy when the keyboard cannot publish a backup.
+Include a manifest with format versions, content digests, included resources, and any exclusions. LIME restores must also recognize existing archives with `lime.db`, `preferences/lime_prefs.json`, and supported legacy preferences. Preserve the iOS hot snapshot and restore protocol (`docs/LIME_MACOS_PORT.md` in lime-core). Never substitute a stale cold copy when the keyboard cannot publish a backup.
 
 Restore into staging first. Validate archive paths, sizes, required entries, checksums, SQLite integrity, and supported versions. Upgrade older data in staging. Reuse the replacement and recovery procedure above. Restore recorded counts exactly. Never add them to the current counts. Separate database success from preference or notification failures so retries cannot repeat a restore.
 
@@ -661,8 +659,6 @@ The full suite passed 754 of 754 tests after the merge and 755 of 755 tests at `
 
 `SmartSelectionDatabase` failed one time during these runs. The cause was a script that read `installer/lime.db` in the same tree at the same time. The model upgrade in that test attaches this file and needs an exclusive lock on it if the process can write to the file. A reader makes the upgrade fail, and the model then keeps version 1 until the next start. The failure occurs each time while a reader has the file open. It does not occur if the process cannot write to the seed. This is the usual condition for an installed DIME, so the failure is a problem of the test environment. The C++ core uses the same statements.
 
-These checks remain open: typing in applications with an installed build, an AppContainer process, native ARM execution, and LIME with this database.
-
 ### Stage 2 Windows store
 
 Use an MSVC developer shell with `rustc`, Cargo, and the matching Windows MSVC Rust targets installed. Run these commands from the repository root.
@@ -679,7 +675,7 @@ The [comparison client](../src/tests/RustParity/model_parity.cpp) checks a dispo
 
 The Rust build passed all 714 existing tests in each Win32 and x64 Debug and Release run. Test identities matched the corrected reference. The reports showed no skips. Both architectures also passed all six Rust tests. The ARM64 tests and the combined ARM64X input method built in Debug and Release. Native ARM execution remains open.
 
-All 88 Smart Array WPF screenshots matched the reference files byte for byte. The four runs also matched the table hashes, settings, text, and caret traces. Other application checks remain open.
+All 88 Smart Array WPF screenshots matched the reference files byte for byte. The four runs also matched the table hashes, settings, text, and caret traces.
 
 Five x64 Release runs per build alternated the execution order. The median total for `u4`, `g4`, `ru4`, and `wu0` was 21.872 ms with C++ and 21.264 ms with Rust. This small sample measures candidate collection and selection together. It does not establish a general speed improvement.
 
@@ -792,6 +788,6 @@ For each build, report the baseline and replacement test identities, pass counts
 
 Treat associated phrase improvements as a separate feature after the replacement passes. First compare vocabulary completion and next-word prediction against the existing list. Keep user-defined order and the current display rules.
 
-Follow the [four-platform plan](DIME_LIME_MACOS_PORT.md) for SQLite dictionary import, LIME’s integrated language model, and shared database maintenance. Retain iOS cold and hot ownership. Keep desktop composition and mobile LD/QP sessions separate. Share the Rust store, query engine, and language model where their behavior agrees.
+Follow the plan of LIME (`docs/LIME_MACOS_PORT.md` in lime-core) for SQLite dictionary import, LIME’s integrated language model, and shared database maintenance. Retain iOS cold and hot ownership. Keep desktop composition and mobile LD/QP sessions separate. Share the Rust store, query engine, and language model where their behavior agrees.
 
 The Windows replacement is complete only when the Rust implementation runs the current features, **every test passes**, and **all existing behavior is preserved**.

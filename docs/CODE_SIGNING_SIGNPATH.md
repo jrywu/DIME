@@ -174,19 +174,18 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 
 | Term | Facts |
 |---|---|
-| Open-source license for all components | **`TCFreq.cin` has an unknown source and an unknown license.** It is in the repository since 2015, and the installer supplies it. `Phrase-LICENSE.txt` does not name it. The report on the branch `jrywu/character-counts` shows that DIME can calculate the order from `lime.db`. |
 | Open-source license for all components | **The 行列 phrases have a limit.** `Array-Phrase.cin` and the table `array_phrase` come from a paid program. Its inventor permits their use by authors of 行列 input methods. This is not an open-source license. |
 | Open-source license for all components | **115 倉頡 codes have no known license.** They come from the old table of LIME: 102 codes, most of them symbols, and 13 codes that are also in the ibus table. The files have no license text. The owner decided to supply them in DIME 2.0. The README and `Phrase-LICENSE.txt` name the source and say that it has no license text. See [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md). |
 
-### Open
+### Points that the terms do not settle
 
 | Term | Facts |
 |---|---|
 | OSI license for all components | The terms do not say if data files are components. These data have free terms, but no license of the OSI list: the language model (CC BY 4.0, with sources in CC0, CC BY 2.0 FR, and the 政府資料開放授權條款), the 行列30 tables (free permission of the inventor), the 行列40 table (free permission with the name of the source), the 注音 table and a part of the 倉頡 table (public domain). |
-| Sign only your own binaries | The Burn engine is a file of WiX with the data of DIME. WiX demands a signature for it. Ask SignPath if request 3 is permitted. |
-| Multi-factor authentication | It is mandatory for GitHub and for SignPath. We did not check the account. The owner confirms it. |
-| Warning before a change of the system | Windows asks for administrator rights, and the user must select 「安裝」. The windows of the installer do not say that it adds five input methods for all users, removes an old DIME, and runs a command at the next sign-in. The README tells the user about the input methods and the removal of an old version. A possible sentence for the first page: 「安裝程式會為所有使用者新增五種 DIME 輸入法，並移除舊版 DIME。」 |
-| Code signing policy on the home page | The README of DIME 2.0 has it. The README of `master` gets it with the merge of DIME 2.0. |
+| Sign only your own binaries | The Burn engine is a file of WiX with the data of DIME. WiX demands a signature for it, so request 3 signs it. |
+| Multi-factor authentication | It is mandatory for GitHub and for SignPath. The repository cannot show if the account of the owner uses it. |
+| Warning before a change of the system | Windows asks for administrator rights, and the user must select 「安裝」. The windows of the installer do not say that it adds five input methods for all users, removes an old DIME, and runs a command at the next sign-in. The README tells the user about the input methods and the removal of an old version. |
+| Code signing policy on the home page | The README of DIME 2.0 has it. |
 | Review of changes of other persons | Pull request 156 is from another person. `master` has no branch protection, so GitHub does not force a review. |
 | Build from source | The workflow builds all programs from source. `lime.db` is a finished data file in the repository, and the workflow does not make it. |
 
