@@ -16,10 +16,10 @@ from compare_phrase_frequency import load_naer
 from model_sources import MANIFEST, RUN, articles, han, moztw, news, read, tatoeba
 
 ROOT = Path(__file__).resolve().parent.parent
-HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")
+HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")  # FILTER M-10
 
 # 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 LIME_CORE_LD_QP.md 第 14 節。
-DATA_VERSION = 2
+DATA_VERSION = 3
 # 以下數值以調整用的語料選出，沒有使用測試語料。見 txt/language-model-release-report.md。
 OPTIONS = {
     "limit": 250_000,      # 每個新聞來源最多取用的漢字數
@@ -50,14 +50,14 @@ OWN_SCORE = -7.5
 
 # 簡體、日本或舊印刷字形，以及臺灣通用的字形。每組兩個字，前者換成後者，次數因此合併。
 # 只列 Big5（cp950）沒有的字。臺灣人名、地名和專有名詞使用的字不列入，例如「堃、峯、舘、温、酶」。
-FORMS = str.maketrans(dict(
+FORMS = str.maketrans(dict(  # FILTER M-14
     "内內 麽麼 啓啟 脚腳 値值 説說 诗詩 会會 条條 爲為 靭韌 别別 没沒 衆眾 鎭鎮 綫線 滙匯 着著 册冊 却卻 号號 响響 够夠 奬獎 寛寬 "
     "强強 抛拋 撃擊 敍敘 来來 様樣 歳歲 毎每 楽樂 沢澤 産產 絶絕 綉繡 葱蔥 蔵藏 衞衛 鈎鉤 鑛礦 顔顏 駅驛 駡罵 鷄雞 黄黃 个個 医醫 "
     "塩鹽 螨蟎 岀出 抺抹 鬪鬥 劵券 猫貓".split()))
 
 # 這些簡體字在 Big5 也有，而且在「皇后、制度、系統」中是正確的字。所以要比較整個詞。
 # 換成右邊的字後，若得到的詞常見至少 10 倍，就不收原來的詞，例如「關系」和「關係」。
-WORD_FORMS = {"于": "於", "后": "後", "制": "製", "系": "係繫", "干": "乾幹", "体": "體", "征": "徵", "余": "餘"}
+WORD_FORMS = {"于": "於", "后": "後", "制": "製", "系": "係繫", "干": "乾幹", "体": "體", "征": "徵", "余": "餘"}  # FILTER M-14
 
 # 臺灣常見的姓。只用來找出新聞中的人名，不寫入詞庫。
 SURNAMES = set("陳林黃張李王吳劉蔡楊許鄭謝洪郭邱曾廖賴徐周葉蘇莊呂江何蕭羅高潘簡朱鍾游彭詹胡施沈余盧梁趙顏柯翁魏孫戴"
@@ -74,12 +74,8 @@ STOP = set("的 是 在 有 和 與 及 等 也 都 不 了 為 於 以 將 並 
            "一 二 三 四 五 六 七 八 九 十 兩 第 約 共 近 達 逾 含 依 經 於是 持續 進行 表示 指出 說明 提供 透過 相關 包括 包含 可能 已經 還 還是 沒有 沒 讓 給 用 做 去 來 說 看 "
            "句 篇 層 條 張 屆 場 家 間 隻 支 份 組 站 級 號 款 種 位於 立 赴 涉 型 著 偵辦 總隊 大隊 再次 務必 即將".split())
 # 兩個單字的詞可以包含上列的字，例如「此次」。但量詞和「第、許、止」的組合不是詞。
-UNITS = re.compile("^[之句層字圖項件時]|[第許止]$")
-# 地方行政區與機關、颱風與「姓名＋職稱」不當成新詞。
-OFFICES = "(?:副?(?:總統|院長|部長|署長|主委|市長|縣長|局長|處長|司長)|[政常]?務?次長)"
+UNITS = re.compile("^[之句層字圖項件時]|[第許止]$")  # FILTER M-13
 SURNAME = "[" + "".join(sorted(SURNAMES)) + "]"
-EVENT = re.compile("颱風|[縣市](?:政府|警察局)|[縣市].*[鄉鎮市區村里]$|^.{1,3}[縣鄉鎮]$|(?<!園)(?<!地)(?<!社)區$"
-                   f"|^{SURNAME}.{{0,2}}{OFFICES}$|^{OFFICES}{SURNAME}.{{0,2}}$")
 COMMON = set("的是在有和與及等也都不了為於以將並而或到由就之其會可能要再更最很被把從向對此該這那各每無未已又則且如若因所自至"
              "上下中大小人年月日時分多少一二三四五六七八九十百千萬")
 
@@ -103,7 +99,7 @@ def segment(text, lexicon):
     return words[::-1]
 
 
-def find_names(texts):
+def find_names(texts):  # FILTER M-02
     # 名字旁邊有職稱或稱謂時，把姓名收入名單。之後在所有新聞中移除名單上的姓名。
     titles = "|".join(sorted(TITLES, key=lambda t: (-len(t), t)))
     before = re.compile(rf"(?:聯絡人|連絡人|發言人|承辦人|{titles})[\s:：]*({SURNAME}[\u4e00-\u9fff]{{2}})(?![\u4e00-\u9fff])")
@@ -115,7 +111,7 @@ def find_names(texts):
     return names
 
 
-def hide_names(words, names):
+def hide_names(words, names):  # FILTER M-02
     # 斷詞後連續單字若是「姓＋名」，把該處當成句子的邊界。名單上的姓名也一樣處理。
     parts, part, i = [], [], 0
     while i < len(words):
@@ -138,10 +134,6 @@ def hide_names(words, names):
     return [p for p in parts + [part] if p]
 
 
-def contact_line(line):
-    return re.search(r"聯絡|連絡|電話|分機|傳真|[Ee]-?mail|信箱|撰稿|供稿|攝影|發稿|\d{2,4}-\d{3,4}", line) and len(han(line)) < 80
-
-
 def collect(lexicon, options, skip=lambda text: False):
     """依來源統計詞、詞對與相鄰字。skip 供評估程式保留測試語料。"""
     counts = {}
@@ -149,13 +141,13 @@ def collect(lexicon, options, skip=lambda text: False):
     for name in news():
         size, texts[name] = 0, []
         for article in articles(name):
-            if size >= options["limit"]:
+            if size >= options["limit"]:  # FILTER M-07
                 break
-            article = "\n".join(line for line in article.translate(FORMS).splitlines() if not contact_line(line))
+            article = article.translate(FORMS)
             size += len(han(article))
             texts[name].append(article)
     # Tatoeba 的例句常用「湯姆」和「瑪麗」。把這些名字當成句子的邊界。
-    texts["tatoeba"] = [re.sub("湯姆|瑪[麗莉]亞?", " ", line.translate(FORMS)) for line in tatoeba()]
+    texts["tatoeba"] = [re.sub("湯姆|瑪[麗莉]亞?", " ", line.translate(FORMS)) for line in tatoeba()]  # FILTER M-05
     names = {n for n in find_names(t for name in news() for t in texts[name]) if n not in lexicon}
     for name, items in texts.items():
         words, pairs, neighbors, runs, edges = Counter(), Counter(), Counter(), [], []
@@ -174,7 +166,7 @@ def collect(lexicon, options, skip=lambda text: False):
                 words.update(w for w in part if HAN.fullmatch(w))
                 here.update((a, b) for a, b in zip(part, part[1:]) if HAN.fullmatch(a) and HAN.fullmatch(b))
                 count_neighbors(part, near)
-            once = options["once"] and name in MANIFEST and name not in ("moztw", "tatoeba")
+            once = options["once"] and name in MANIFEST and name not in ("moztw", "tatoeba")  # FILTER M-08
             pairs.update(set(here) if once else here)
             neighbors.update(set(near) if once else near)
             runs += parts
@@ -187,7 +179,7 @@ def beside_number(text):
     return text.lstrip(" \u3000")[:1].isalnum()
 
 
-def new_words(counts, lexicon, names=()):
+def new_words(counts, lexicon, names=()):  # FILTER M-13
     """找出相鄰的詞合成的新詞。條件是次數、來源數、結合程度，以及前後接續的字夠多樣。"""
     single, found = Counter(), defaultdict(lambda: [0, set(), Counter(), Counter()])
     for name, (_, _, _, runs, _) in counts.items():
@@ -219,7 +211,7 @@ def new_words(counts, lexicon, names=()):
         varied = min(1 - max(side.values(), default=0) / n for side in (left, right))
         if cohesion >= (1.5 if n >= 50 and len(sources) >= 6 else 2) and varied >= 0.5:
             word = "".join(parts)
-            if not EVENT.search(word) and not any(word[i:i+3] in names for i in range(len(word) - 2)):
+            if not any(word[i:i+3] in names for i in range(len(word) - 2)):
                 result[word] = result.get(word, 0) + n
     return {w: log10(n / total) - 1 for w, n in result.items()}
 
@@ -337,7 +329,7 @@ def phrase_scores(lexicon, deduction):
             if n > 0 and w not in lexicon}
 
 
-def wrong_words(rows):
+def wrong_words(rows):  # FILTER M-14
     # 找出簡體寫法的詞。沒有單詞分數的詞使用讀音資料的最低分數。
     score = {word: value for (context, word), value in rows.items() if not context}
     words = score.keys() | {word for context, word in rows if context.startswith("@")}
@@ -394,7 +386,7 @@ def model_rows(options, skip=lambda text: False, collected=None):
     # 以國教院詞頻為主。其他語料補足未收錄的詞，降低低頻詞對的權重。
     words = sum((c[0] for c in counts.values()), Counter())
     for word, n in words.items():
-        if word in counts["moztw"][0] or n >= 3:
+        if word in counts["moztw"][0] or n >= 3:  # FILTER M-10
             lexicon.setdefault(word, log10(n / words.total()) - 1)
     # 詞頻換算的分數優先，因為資料較多。
     scores = phrase_scores(lexicon, options["phrases"]) if options["phrases"] is not None else {}
@@ -413,11 +405,11 @@ def model_rows(options, skip=lambda text: False, collected=None):
     if options["phrases"] is not None:
         # 只有讀音的詞也要有空白前文的資料列。其他輸入法依第一個字查詞，沒有注音。
         rows.update({("", word): score for (_, word), score in readings.items()
-                     if word not in lexicon and (options["rare"] or score > -7.5)})
+                     if word not in lexicon and (options["rare"] or score > -7.5)})  # FILTER M-15
     # 姓後面的詞可能是名字，例如「林」接「俊秀」。新聞的這種詞對全部不用。
     person = lambda a: a in SURNAMES and a not in COMMON
     kept = {}
-    for index, sources, least in ((1, options["sources"], options["moztw"]), (2, options["characters"], options["single"])):
+    for index, sources, least in ((1, options["sources"], options["moztw"]), (2, options["characters"], options["single"])):  # FILTER M-11, M-12
         merged = Counter()
         for name, c in counts.items():
             weight = 1 if name in ("moztw", "tatoeba") else options["weight"]
@@ -434,7 +426,7 @@ def model_rows(options, skip=lambda text: False, collected=None):
         kept[index] = {(a, b): log10(max(n - 0.75, 0.1) / (totals[a] + 20)) for (a, b), n in merged.items()
                        if own[a, b] >= least or other[a, b] >= enough or
                        support[a, b] >= sources and
-                       (own[a, b] or not person(a) or index == 2 and not options["surnames"])}
+                       (own[a, b] or not person(a) or index == 2 and not options["surnames"])}  # FILTER M-03
     rows.update(kept[1])
     # 補充資料的查詢鍵以「~」開頭。
     extra = {("~" + a, b): score - 1 for (a, b), score in kept[2].items() if (a, b) not in kept[1]}

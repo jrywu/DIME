@@ -210,14 +210,15 @@ def lists():
 def names():
     """Look for names of persons in the new model.
 
-    The list comes from the contact lines, which the builder removes before it counts, and from the titles in all texts.
+    The list comes from the contact lines and from the titles in all texts.
     The output has only counts, and no names.
     """
     surname = "[" + "".join(sorted(builder.SURNAMES)) + "]"
+    sign = re.compile(r"聯絡|連絡|電話|分機|傳真|[Ee]-?mail|信箱|撰稿|供稿|攝影|發稿|\d{2,4}-\d{3,4}")
     contact, title = set(), set()
     for source in news():
         for article in articles(source):
-            for line in filter(builder.contact_line, article.splitlines()):
+            for line in (line for line in article.splitlines() if sign.search(line) and len(han(line)) < 80):
                 contact.update(re.findall(rf"(?:人|者|窗口|長|員|師|士|正)[\s:：、]*({surname}[\u4e00-\u9fff]{{2}})(?![\u4e00-\u9fff])", line))
         title |= builder.find_names(articles(source)).keys()
     rows = {(c, w) for c, w, _ in database(TESTS / "model-F.db")}

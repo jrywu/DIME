@@ -1,0 +1,55 @@
+﻿# Place: DIME; DIME model
+file	SHA-256	filters	reason
+Tables/cangjie-more-codes.tsv	654a9ae179011451a3e4157e13af1b4cb65fb9063fcb6d97e357d1e47cea78ca		the codes that C-04 keeps, and the two codes viyuz and yzylm
+installer/Array-Ext-B.cin	f630d4231d69e4f7fc2cd67003f67cd5aebfb24eb11361e7e6aa0bd54decfaf0		an input table. The script copies each row.
+installer/Array-Ext-CD.cin	7dbdb27d323d76d3316966d7e2b6aa225e95293cbad2e8bf50090233c5a586ca		an input table. The script copies each row.
+installer/Array-Ext-EF.cin	faae2c70ab9ffc89ab54fc5d666e23dd026499e838e6729828d28e40ca05f9e6		an input table. The script copies each row.
+installer/Array-Phrase.cin	ec54745033be47c547f43643226f125c5bdbebbd86e910281912e0e188e454bf		an input table. The script copies each row.
+installer/Array-shortcode.cin	b8a07bcb22e99be4ab2588bb819782fdcbe48a5ce02552c39aa606aaf4c5e29b		an input table. The script copies each row.
+installer/Array-special.cin	b9b640947c9775e8b3de1d3c831b137b10bf2b9f8e0005dee7a2395cd608565b		an input table. The script copies each row.
+installer/Array.cin	2b784089333aef0b52628e730f23622579af8b6a5759c1c164c4a0d5c0b51850		an input table. The script copies each row.
+installer/Array40.cin	837709ffcb92dc5a2465e46559bb286856a0c194cfec562ce4ac6307d3fbe8fa		an input table. The script copies each row.
+installer/TCFreq.cin	46877ec92f6d82920fbfa77482db5d7a703e7f3f6789734d75cb94678a346a9e		the character counts of the new model
+installer/TCSC.cin	ac16a0f4d201469fc92f006adf2d006dd10c24821767ab98d9c2115152473a8d		the list of M-09
+installer/bpmf-ext.cin	b3bee066c5e7d4f946ef33eb91812f4bf24df2873ea689628574c68f0602e780		an input table. The script copies each row.
+installer/bpmf-punctuations.cin	a4818a7d3691aa51bb204cc227daddc0efcd256676d9828c51897196f5cfbed3		an input table. The script copies each row.
+scripts/add_input_tables.py	12a368cdcc2b999f85388374ae5097b980473baacf16e0edb221e96fc0c29827		it copies each row of the input tables
+scripts/build_lime_db.py	a06379e87a112557b9e1bfc662a13d9a2dd119ff808dc8925d893520e069f2c8		a row that is also in cj.tsv gives only one row
+scripts/build_model_source_variants.py	69f4c7eda0714fa6869091ffc8fa6f5413861c6fa7bdb34d94055df76451bb11		it makes models for tests
+scripts/build_phrase_db.py	fa422f3be3bf32b8ad1e701d435fd05a290ddcabd3a86ae409a7dd9ac922a29c	M-02, M-03, M-05, M-07, M-08, M-10, M-11, M-12, M-13, M-14, M-15	M-04 and M-06 are removed
+scripts/build_tcfreq_table.py	33b2f9b93355d57f281f5206e118340a0810f35d316f362aa6dd6b2df06e8e3e		the scores of all characters of the model
+scripts/build_tcsc_table.py	666b3e04f18a094cda7e0aaad52b5b18c2003ee1dbc35cd2250807d7fc00f1ee		it copies the table of lime-core
+scripts/check_emoji_search.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/check_table_order.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/check_wildcard_order.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/compare_cangjie_tables.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/compare_phrase_frequency.py	7a0646215fc4470aa2e4fdd495ccdd4703b657ff35f06017b2b0f14cc849a384		a list of words for tests
+scripts/compare_table_lists.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/compare_wildcard_order.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_joined_phrases.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_model_sources.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_next_words.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_phonetic.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_rare_readings.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/evaluate_release_model.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/list_new_phonetic_readings.py	-		it writes a list for the setting 字集查詢範圍. It makes no data of the database.
+scripts/list_removed_cangjie_codes.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/list_supplied_table_hashes.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/make_cangjie_icon.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/make_dayi_inputs.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/make_dime_logo.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/make_table_inputs.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/measure_rare_readings.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/measure_smart_buffer.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/model_sources.json	165b1dee6a05a56fbe04682d9ad869f48e910c5b28dafac2f46f612ea8f7fe18		the addresses of the sources
+scripts/model_sources.py	f91931f1cb73c992a72d21e9e5e1b783e6b0bb7614d40df6c99fbb8f282d841f	M-08, M-09	
+scripts/own_words.txt	c6ee60569e4c1df649ca8734886efb9d23b8637aba7eb439b68a5f10456a5133		more words. The release does not use the file.
+scripts/render_logo_overview.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/report_model_source_differences.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/select_cangjie_codes.py	334c73e1127887fcf5a078c82ccfff5044a56249b0e9e85c17cbd68f5447e0b7	C-04	
+scripts/simulate_next_word_learning.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/test_backup_commands.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/test_cangjie_codes.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/test_common_database.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/verify_rust_baseline.py	-		it checks, measures, or draws. It makes no supplied data.
+txt/cangjie-codes-not-selected.tsv	6cac111c7e0856a7116a7328d0a0b2c88faeac9ff5cc8eecabf7d98c5ba8865e		the codes that C-04 leaves out

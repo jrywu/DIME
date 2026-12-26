@@ -10,8 +10,8 @@ The language model is not final. Make this file again when an input changes. See
 |---|---|
 | `user_version` | 105, the version of the LIME tables |
 | `ngram_schema` in `metadata` | 3, the version of `ngram` |
-| `ngram_data` in `metadata` | 2, the version of the supplied model rows |
-| `related_rows` in `metadata` | 93393, the number of supplied rows in `related` |
+| `ngram_data` in `metadata` | 3, the version of the supplied model rows |
+| `related_rows` in `metadata` | 93396, the number of supplied rows in `related` |
 
 DIME needs the first two values to accept the file.
 
@@ -19,9 +19,9 @@ DIME needs the first two values to accept the file.
 
 | Table | Rows | Source | License |
 |---|---:|---|---|
-| `ngram` | 603,758 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
-| `related` | 93,393 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
-| `cj` | 119,087 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, [Cangjie5](https://github.com/Jackchows/Cangjie5) at `c9b64e7`, [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, and [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805 (16 codes). 115 more codes come from the old table `cj_CJK.lime` of [LIME](https://github.com/lime-ime/limeime). [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md) has the details. | MIT. The table of libcangjie is in the public domain. The codes of Unihan have the Unicode License V3. The codes of CNS11643 have the [政府資料開放授權條款第1版](https://data.gov.tw/license). The old table of LIME has no license text. The `basescore` values are CC BY 4.0, the same as the model. |
+| `ngram` | 603,881 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
+| `related` | 93,396 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
+| `cj` | 119,089 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, [Cangjie5](https://github.com/Jackchows/Cangjie5) at `c9b64e7`, [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, and [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805 (16 codes). 115 more codes come from the old table `cj_CJK.lime` of [LIME](https://github.com/lime-ime/limeime). [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md) has the details. | MIT. The table of libcangjie is in the public domain. The codes of Unihan have the Unicode License V3. The codes of CNS11643 have the [政府資料開放授權條款第1版](https://data.gov.tw/license). The old table of LIME has no license text. The `basescore` values are CC BY 4.0, the same as the model. |
 | `array` | 32,851 | 行列30: `installer/Array.cin` | See the [table of licenses in README.md](../README.md). |
 | `array40` | 14,738 | 行列40: `installer/Array40.cin` | See the [table of licenses in README.md](../README.md). |
 | `phonetic` | 97,925 | 注音: `installer/bpmf-ext.cin` | See the [table of licenses in README.md](../README.md). |
@@ -84,17 +84,18 @@ DIME does this only for a table that DIME supplied. The version of such a table 
 
 3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
 4. If the sources of the model changed, change the notices in `installer/Phrase-LICENSE.txt`.
-5. Run the tests again. See [Tests after a new language model](#tests-after-a-new-language-model).
+5. Run `python scripts/build_tcfreq_table.py`, and commit `installer/TCFreq.cin`. Then run `python scripts/list_supplied_table_hashes.py`, and build the programs again. The programs contain a list of all supplied tables, and `TCFreq.cin` changes with the model.
+6. Run the tests again. See [Tests after a new language model](#tests-after-a-new-language-model).
 
 `cj.tsv` comes from `scripts/pack_lime_tables.py` of lime-core. That script needs the present table packages of LIME, so this repository cannot make the file. `data/README.md` of lime-core explains the values. The seed script puts the rows of `Tables/cangjie-more-codes.tsv` behind the rows of `cj.tsv`. It adds the start of the SHA-256 value of all these rows to the `version` of `cj`. After a change of these rows, run `python scripts/test_cangjie_codes.py`.
 
 `--tables <commit>` selects the commit of lime-core with the scripts for `cj` and `related`. A release with different model rows needs a larger `--ngram-data`. Give the last released file with `--previous`. The script then checks this number.
 
-The present number is 2. The test versions of DIME 2.0 with the number 1 had a filter for names of persons in the model. The larger number gives the new rows to a profile that already has the number 1. The learning of the user stays.
+The present number is 3. The test versions of DIME 2.0 with the number 1 had a filter for names of persons in the model. The test versions with the number 2 had a filter for contact lines and a filter for names of events and offices. The larger number gives the new rows to a profile that already has the number 1 or 2. The learning of the user stays.
 
 ## Tests after a new language model
 
-The programs read `lime.db` from the installation folder, so you do not need to build them again. The tests of the settings window, the MSI actions, and the other parts of the program do not use the model.
+The programs read `lime.db` from the installation folder, so you do not need to build them again for a new `lime.db`. A new `TCFreq.cin` needs a new build, see step 5 above. The tests of the settings window, the MSI actions, and the other parts of the program do not use the model.
 
 Run these tests in a test VM. The groups in one row can run at the same time.
 
@@ -111,10 +112,10 @@ The present file has these inputs:
 
 | Input | Value |
 |---|---|
-| Language model | `lime-no-surname-rule.db`, SHA-256 `5737f4a05a05f8a2ca78b80d5bec364a3b05629adf69e18ee838037dd9526b6c` |
-| Scripts and data for `cj` and `related` | lime-core `cc263e9` |
-| `cj.tsv` | SHA-256 `7690583f7ece8d35fcaf45fee60696ef966d82113e956f6eb6594f3a18cd5627` |
-| `cangjie-more-codes.tsv` | SHA-256 `db1f88effa1b6b38be8b0da03dbf7c291d605a44961c3837cd5510af26dd6692` |
-| `related.tsv` | SHA-256 `4ecf8563d9b06a7475cf107c41b85eb9f877dea97a56c11c78296acf6c3e4704` |
+| Language model | `lime-fewer-filters.db`, SHA-256 `a91f1251e6493da0c470169b7c7cce919c6cd9ec5b9e3e472fa0bbcdfb13af6a` |
+| Scripts and data for `cj` and `related` | lime-core `5d77eb5` |
+| `cj.tsv` | SHA-256 `42b3d3770f02545849de8e04c32cbcbe5fadf7b74889c03c8b4701bc8f1e86ed` |
+| `cangjie-more-codes.tsv` | SHA-256 `64eb6f6e18af0770a0c2261e183cfa1f4cc1c780451207023fbbdd7afab8244f` |
+| `related.tsv` | SHA-256 `9db2494cfccb2ae1d724f8664dc85505ad1c84dbf713bbf0fa78e460172301e0` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `a404b44eb1b8058a0efcc4899f5e103444a9c2f5090e2644a8fe4d850f7c912e` |
+| Result | SHA-256 `c32a874e2df9baf7d3d49d42b07b4e2facb01d9603e1b89a6825ae32a6cc8ae6` |

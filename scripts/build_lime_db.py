@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / 'src' / 'rust'
 # The data for cj and the scripts are on the branch jrywu/cangjie-tables of lime-core.
-TABLES = 'cc263e9'
+TABLES = '5d77eb5'
 MORE_CODES = ROOT / 'Tables' / 'cangjie-more-codes.tsv'
 MORE_COLUMNS = ('code', 'word', 'source')
 # The basescore of an added row. src/reader.rs and src/cj.rs of lime-core keep these rows behind the other ones.
@@ -80,11 +80,14 @@ def read_more_codes(path):
 
 def add_codes(content, pairs):
     """Put the pairs behind all rows of cj.tsv, with the sign of an added row. So they come after the other candidates in
-    each list, and no first candidate changes."""
-    present = {(fields[0], fields[2]) for fields in (line.split('\t') for line in content.decode('utf-8-sig').split('\n')[1:-1])}
-    if len(set(pairs)) != len(pairs) or present & set(pairs):
+    each list, and no first candidate changes. A pair that is also in cj.tsv, such as a code that starts with z, has only
+    this row. So no pair is there two times."""
+    added = set(pairs)
+    if len(added) != len(pairs):
         raise SystemExit('an additional code of cj is there two times')
-    return content + ''.join(f'{code}\t\t{word}\t\t0\t{ADDED}\n' for code, word in pairs).encode('utf-8')
+    head, *lines = content.decode('utf-8-sig').split('\n')[:-1]
+    lines = [line for line in lines if tuple(line.split('\t')[0:3:2]) not in added]
+    return ''.join(f'{line}\n' for line in (head, *lines)).encode('utf-8') + ''.join(f'{code}\t\t{word}\t\t0\t{ADDED}\n' for code, word in pairs).encode('utf-8')
 
 
 def take_values(folder, file, more):
@@ -100,7 +103,7 @@ def take_values(folder, file, more):
     (folder / 'cj.tsv').write_bytes(content)
     path = folder / 'im.tsv'
     text = path.read_bytes().decode('utf-8-sig')
-    text, count = re.subn(r'(?m)^(cj\tamount\t)(\d+)', lambda match: f'{match[1]}{int(match[2]) + len(more)}', text)
+    text, count = re.subn(r'(?m)^(cj\tamount\t)(\d+)', lambda match: match[1] + str(content.count(b'\n') - 1), text)
     if count != 1:
         raise SystemExit(f'im.tsv has {count} rows for amount')
     version = hashlib.sha256(content).hexdigest()[:8]
