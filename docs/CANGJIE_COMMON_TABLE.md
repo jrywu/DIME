@@ -4,21 +4,25 @@ LIME sent a list of 1,412 pairs of code and character. LIME has these pairs in i
 
 `Tables/cangjie-more-codes.tsv` has the selected pairs with the source of each pair. `scripts/build_lime_db.py` puts them behind all other rows of `cj`.
 
+The file also has two codes that are not in the list of LIME: `viyuz` for 𢇖 and `yzylm` for 𣥒. They come from Cangjie3-Plus. A rule of the build left out codes with the letter z until 2026-12-26, so the earlier tables did not have them. The two codes are at the end of the file, so no other row moves.
+
 ## Result
 
 | Group | Pairs |
 |---|---:|
 | Pairs in the list of LIME | 1,412 |
-| **Selected** | **1,143** |
+| **Selected from the list** | **1,143** |
 | - from a source with a free license | 1,028 |
 | - from the old table of LIME, without a license text | 115 |
 | Left out: only in the edition 94.2 of CNS11643 | 269 |
+| Two more codes with z from Cangjie3-Plus | 2 |
+| **Added rows in `cj`** | **1,145** |
 
 The section [The removed codes](#the-removed-codes-of-cns11643-edition-942) explains the 269 pairs. A bad effect in a list is no reason to leave a pair out. The rules below prevent such an effect in the code that searches.
 
 ## Rule 1: the added rows
 
-**The sign.** An added row has the `basescore` -1. The present table has no value below 0. The value 0 is not a sign, because 106,427 present rows also have it. The sign needs no new column. The builder, an upgrade, a backup, and a restore copy `basescore`, so they keep the sign.
+**The sign.** An added row has the `basescore` -1. The present table has no value below 0. The value 0 is not a sign, because 106,425 present rows also have it. The sign needs no new column. The builder, an upgrade, a backup, and a restore copy `basescore`, so they keep the sign.
 
 **The rule.** An added row never takes the place of a present row.
 
@@ -40,7 +44,7 @@ lime-core has the rule in `src/reader.rs` and `src/cj.rs`. DIME has no own code 
 
 **Checks of the sign.**
 
-1. LIME 6 shows the added rows last. We ran its SQL statement for a code on the table with 1,012 added rows, with 4,900 queries. No row was hidden, and no first candidate changed. The other 131 rows have the same sign. The app itself did not run.
+1. LIME 6 shows the added rows last. We ran its SQL statement for a code on the table with 1,012 added rows, with 4,900 queries. No row was hidden, and no first candidate changed. The other 133 rows have the same sign. The app itself did not run.
 2. No code uses the `basescore` of `cj` as a weight. 智慧選字 uses only the language model. LIME 6 only tests if the value is above 0, or 2 or more, and sorts by it. We also typed 9,440 texts through 智慧選字 of DIME. Each text had one of the 236 codes with a longer list. All texts, menus, and scores were the same with both tables.
 3. A renewal, a backup, a restore, and a merge of the scores of LIME keep the sign. lime-core has tests for them.
 
@@ -63,7 +67,7 @@ Examples:
 | ！ in 倉頡 | `zxaj`, `zxau`, `zzf`, `!` | nothing | 重難日十, 重難日山, 重重火 |
 | ㄅ in 行列 | `w0` | 2^ | 2^0 |
 
-The names of the 倉頡 keys stay as they are: 日, 月, 金, and so on. We compared the text for each character of the earlier 倉頡 table. For 101,591 characters, it is the same. For the other 559 characters, the new codes follow the present text. In 行列, the text of 991 characters now also shows the digit. In 行列40 and 注音, no text changes.
+The names of the 倉頡 keys stay as they are: 日, 月, 金, and so on. We compared the text for each character of the earlier 倉頡 table. For 101,589 characters, it is the same. For the other 561 characters, the new codes follow the present text. In 行列, the text of 991 characters now also shows the digit. In 行列40 and 注音, no text changes.
 
 DIME has the rule in `src/ReverseCodeNames.h`. lime-core has it in `src/reader.rs`, for the search of a word. There the names come from `imkeys` and `imkeynames` in the table `im`. The 倉頡 tables do not have these rows, so lime-core uses the letters a to z for them. If the names of a table are not known, all its codes stay.
 
@@ -175,16 +179,16 @@ The `version` of `cj` in the table `im` contains the SHA-256 value of all rows. 
 | Comparison of `cj` | Number |
 |---|---:|
 | Rows before | 117,944 |
-| Rows after | 119,087 |
-| Added rows | 1,143 |
+| Rows after | 119,089 |
+| Added rows | 1,145 |
 | Codes before | 92,212 |
-| Codes after | 92,623 |
-| New codes | 411 |
+| Codes after | 92,625 |
+| New codes | 413 |
 | New codes that start with z | 130 |
 | Codes with a changed first candidate | 0 |
 | Codes with a longer list | 236 |
 | New characters and symbols | 442 |
-| Characters with more codes | 559 |
+| Characters with more codes | 561 |
 | Incomplete codes, checked | 116,830 |
 | Incomplete codes with another first candidate in the live list | 0 |
 | Incomplete codes with another place of a present candidate | 0 |
@@ -195,7 +199,7 @@ The live list was checked with all characters and with the Big5 characters only.
 
 The Rust core of DIME gave the same result for all codes and all incomplete codes: the earlier list is always the start of the new list, and only added rows follow. The C++ code of DIME showed all 92,212 codes of the earlier table in the same order, with the candidate list and with 智慧選字.
 
-The database of the test version 2.0.940 got the new table in an upgrade. Before it, the user had learned 300 characters of 倉頡. All scores and all learned words stayed, and all 1,143 rows had the sign.
+The database of the test version 2.0.940 got the new table in an upgrade. Before it, the user had learned 300 characters of 倉頡. All scores and all learned words stayed, and all 1,143 rows of that version had the sign.
 
 The tables of 行列 and 注音 have the same rows as before. Only `cj` and its rows in `im` changed.
 
@@ -207,7 +211,7 @@ A SHA-256 value shows that DIME and LIME have the same rows in the same order. T
 
 | Table | Rows | Code and word | Code, word, and `basescore` |
 |---|---:|---|---|
-| `cj` | 119,087 | `f6bfcd89c945768c141e5432523d04556bc8fbc11e9b5746902bd019492827f3` | `f7a5b3c01bbbc4dad29dbca6d269a89112ac2fe65d1825b4ded14d077b5a7d52` |
+| `cj` | 119,089 | `da025d4397c34a2cd4b00479734e0f52d285487bdca4ef7edcd0f004ff0654fc` | `0200d3b465a07563f56d55b0c7465743d3718c95e01854b2a46e7b69761e277b` |
 | `array` | 32,851 | `2f8b3c1e0509c29e4b65fd2316dc35134685f8acde25b63ee39da2147cb16571` | `6221f5d39d9ac6b360b7ea4423042b1fa3d21eb7d689ab234a2ce014fbd0709c` |
 | `phonetic` | 97,925 | `c8bfdd1fa22f7b4452f2a0d83cb0c09a686237b333992308691a04d2939f705d` | `fdc0095498bdcecf03dbb263681918577506ca9950224d21bed699fbfba45d2c` |
 

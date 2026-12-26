@@ -16,9 +16,58 @@ The new model is ready for a release. It has no data from UD Chinese-GSD and no 
 
 Build it again with `python scripts/build_phrase_db.py`.
 
+## The model without the filters for contact lines, events, and offices (2026-12-26)
+
+**This model is now in `installer/lime.db`. The sections below describe the models before it.**
+
+The builder no longer has these two filters:
+
+- The filter for contact lines (`contact_line`). It left out lines with a telephone number or an address.
+- The filter for names of events and offices (`EVENT` with `OFFICES`).
+
+Good words such as 聯絡電話, 統一編號, and 新北市政府 were missing because of them. The filter for names of private persons stays.
+
+- Model: 19,275,776 bytes, SHA-256 `a91f1251e6493da0c470169b7c7cce919c6cd9ec5b9e3e472fa0bbcdfb13af6a`. Two builds gave the same bytes.
+- `installer/lime.db`: 40,361,984 bytes, SHA-256 `c32a874e2df9baf7d3d49d42b07b4e2facb01d9603e1b89a6825ae32a6cc8ae6`. Two builds gave the same bytes. `ngram_data` is 3.
+
+| Part | Before | Now | Change |
+|---|---:|---:|---|
+| Words | 188,782 | 188,812 | 35 new, 5 gone |
+| Word pairs | 156,480 | 156,525 | 65 new, 20 gone |
+| Extra character pairs | 111,226 | 111,274 | 170 new, 122 gone |
+| Readings | 147,270 | 147,270 | 10 with another value |
+| `ngram`, all rows | 603,758 | 603,881 | Most scores change by a very small amount, because the total count is larger. |
+| `related` | 93,393 | 93,396 | 97 new, 94 gone |
+| `cj` | 119,087 | 119,089 | 2 new codes: `viyuz` and `yzylm`. 291 rows have another `basescore`. |
+| `TCFreq.cin` | 8,790 | 8,790 | 245 characters with another value |
+
+**New words:** 不要相信、丹娜絲颱風、全民參與、卓院長、南投縣政府、可洽、唐部長、執行成效、客服專線、專案辦公室、尋求專業、屏東縣政府、彰化縣警察局、應立即、新北市政府、林部長、業務專區、檢舉專線、統一編號、總統賴清德、聯絡資訊、聯絡電話、自身財產安全、臺中市政府、臺南市政府、苗栗縣三義鄉、蔡英文總統、賴清德總統、賴總統、跨縣市、逕洽、選舉期間、鄭副院長、青年返鄉、高雄市美濃區.
+
+**Words that are gone:** 小撇步, 開幕儀式, 立即通知, 資訊透明, and 非必要. They are normal words. Another rule now leaves them out: a word from the texts needs 12 places and a cohesion of 2 or more.
+
+- 小撇步 and 開幕儀式 have 11 places. The limit for the text of each source is the same, and the contact lines now use a part of it. So the last articles do not count.
+- 立即通知 (1.992), 資訊透明 (1.995), and 非必要 (1.989) have a cohesion just below 2.
+
+The present rows of `cj`, `array`, `array40`, and `phonetic` have the same place as before. The two new codes are at the end of `cj`.
+
+**Accuracy:** the eight texts have 131,073 characters in total. Each number is the change of the correct characters.
+
+| Text | Characters | 注音 | 大易 | 大易, two keys | 行列 |
+|---|---:|---:|---:|---:|---:|
+| gsd-dev | 16,513 | 0 | 0 | 0 | 0 |
+| gsd-test | 15,588 | 0 | 0 | −1 | 0 |
+| MozTW, held out | 19,796 | −4 | 0 | −2 | 0 |
+| News | 20,014 | +6 | 0 | +2 | 0 |
+| Tatoeba | 16,155 | −1 | 0 | +1 | 0 |
+| Stories | 20,009 | −1 | 0 | 0 | 0 |
+| News of four more agencies | 20,045 | +2 | 0 | 0 | 0 |
+| Tatoeba, new sentences | 2,953 | +1 | 0 | +1 | 0 |
+
+Of the 32 groups, 6 are better, 21 are equal, and 5 are worse. All changes are inside the range of chance. The largest loss is 4 of 19,796 characters.
+
 ## The model without the filter for names (2026-12-25)
 
-**This model is now in `installer/lime.db`. The sections below describe the model before it.**
+**A newer model replaced this model. See the section above.**
 
 The builder no longer has the filter for names of persons (`like_name`). All other rules are the same.
 

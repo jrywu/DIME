@@ -87,9 +87,13 @@ class BuildStep(unittest.TestCase):
         self.assertEqual(seed.add_codes(self.CONTENT, []), self.CONTENT)
 
     def test_repeated_pair_is_an_error(self):
-        for pairs in ([('a', '日')], [('b', '月'), ('b', '月')]):
-            with self.assertRaises(SystemExit):
-                seed.add_codes(self.CONTENT, pairs)
+        with self.assertRaises(SystemExit):
+            seed.add_codes(self.CONTENT, [('b', '月'), ('b', '月')])
+
+    def test_pair_of_the_table_has_only_the_added_row(self):
+        content = self.CONTENT + 'za\t\t※\t\t0\t7\nza\t\t〈\t\t0\t0\n'.encode()
+        self.assertEqual(seed.add_codes(content, [('a', '㕬'), ('za', '〈'), ('za', '※')]),
+                         self.CONTENT + 'a\t\t㕬\t\t0\t-1\nza\t\t〈\t\t0\t-1\nza\t\t※\t\t0\t-1\n'.encode())
 
     def test_file_format(self):
         with tempfile.TemporaryDirectory() as folder:

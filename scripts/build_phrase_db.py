@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{1,8}")  # FILTER M-10
 
 # 詞庫資料的版本。每次發布不同的詞庫時加 1，見 lime-core 的 LIME_CORE_LD_QP.md 第 14 節。
-DATA_VERSION = 2
+DATA_VERSION = 3
 # 以下數值以調整用的語料選出，沒有使用測試語料。見 txt/language-model-release-report.md。
 OPTIONS = {
     "limit": 250_000,      # 每個新聞來源最多取用的漢字數
@@ -75,11 +75,7 @@ STOP = set("的 是 在 有 和 與 及 等 也 都 不 了 為 於 以 將 並 
            "句 篇 層 條 張 屆 場 家 間 隻 支 份 組 站 級 號 款 種 位於 立 赴 涉 型 著 偵辦 總隊 大隊 再次 務必 即將".split())
 # 兩個單字的詞可以包含上列的字，例如「此次」。但量詞和「第、許、止」的組合不是詞。
 UNITS = re.compile("^[之句層字圖項件時]|[第許止]$")  # FILTER M-13
-# 地方行政區與機關、颱風與「姓名＋職稱」不當成新詞。
-OFFICES = "(?:副?(?:總統|院長|部長|署長|主委|市長|縣長|局長|處長|司長)|[政常]?務?次長)"
 SURNAME = "[" + "".join(sorted(SURNAMES)) + "]"
-EVENT = re.compile("颱風|[縣市](?:政府|警察局)|[縣市].*[鄉鎮市區村里]$|^.{1,3}[縣鄉鎮]$|(?<!園)(?<!地)(?<!社)區$"  # FILTER M-06
-                   f"|^{SURNAME}.{{0,2}}{OFFICES}$|^{OFFICES}{SURNAME}.{{0,2}}$")
 COMMON = set("的是在有和與及等也都不了為於以將並而或到由就之其會可能要再更最很被把從向對此該這那各每無未已又則且如若因所自至"
              "上下中大小人年月日時分多少一二三四五六七八九十百千萬")
 
@@ -138,10 +134,6 @@ def hide_names(words, names):  # FILTER M-02
     return [p for p in parts + [part] if p]
 
 
-def contact_line(line):  # FILTER M-04
-    return re.search(r"聯絡|連絡|電話|分機|傳真|[Ee]-?mail|信箱|撰稿|供稿|攝影|發稿|\d{2,4}-\d{3,4}", line) and len(han(line)) < 80
-
-
 def collect(lexicon, options, skip=lambda text: False):
     """依來源統計詞、詞對與相鄰字。skip 供評估程式保留測試語料。"""
     counts = {}
@@ -151,7 +143,7 @@ def collect(lexicon, options, skip=lambda text: False):
         for article in articles(name):
             if size >= options["limit"]:  # FILTER M-07
                 break
-            article = "\n".join(line for line in article.translate(FORMS).splitlines() if not contact_line(line))
+            article = article.translate(FORMS)
             size += len(han(article))
             texts[name].append(article)
     # Tatoeba 的例句常用「湯姆」和「瑪麗」。把這些名字當成句子的邊界。
@@ -219,7 +211,7 @@ def new_words(counts, lexicon, names=()):  # FILTER M-13
         varied = min(1 - max(side.values(), default=0) / n for side in (left, right))
         if cohesion >= (1.5 if n >= 50 and len(sources) >= 6 else 2) and varied >= 0.5:
             word = "".join(parts)
-            if not EVENT.search(word) and not any(word[i:i+3] in names for i in range(len(word) - 2)):
+            if not any(word[i:i+3] in names for i in range(len(word) - 2)):
                 result[word] = result.get(word, 0) + n
     return {w: log10(n / total) - 1 for w, n in result.items()}
 
