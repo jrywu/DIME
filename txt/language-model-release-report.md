@@ -65,6 +65,19 @@ The present rows of `cj`, `array`, `array40`, and `phonetic` have the same place
 
 Of the 32 groups, 6 are better, 21 are equal, and 5 are worse. All changes are inside the range of chance. The largest loss is 4 of 19,796 characters.
 
+**Tests:** the DIME tests and the upgrade tests ran in a test VM with the new `lime.db`.
+
+| Test | Result |
+|---|---|
+| DIME tests that read the database or the tables, x64 and Win32 | 189 of 189 on each platform |
+| Upgrade from a used database with `ngram_data` 1, and from one with 2 | The learning, the phrases, and the own words stay. This includes the learning of the 5 words that are gone. |
+| Backup and restore | All checks passed |
+| Unit tests of lime-core | 423 of 423 |
+
+- One check of the group `renew` in `test_common_database.py` needs more than 500 old words that the new model does not have. Here only 5 are gone, so this check cannot pass. The check with a learned old word needed a small change of the script, because the 5 words have three or four characters.
+- Two checks of the group `pairs` fail with the message `no-list`. They fail in the same way with the `lime.db` before this change. The supplied file has no list of the LIME pairs.
+- The new `TCFreq.cin` needs a new entry in `src/DIMESettings/SuppliedTables.h`. Without it, the test `WildcardOrderComesFromTheModel` fails. So build the programs again for a release.
+
 ## The model without the filter for names (2026-12-25)
 
 **A newer model replaced this model. See the section above.**
