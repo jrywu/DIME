@@ -315,11 +315,11 @@ Write-Host "  Copied CA DLLs to staging dir" -ForegroundColor Gray
 # The released files must not contain a folder of the user who builds them.
 foreach ($file in 'amd64\DIME.dll', 'arm64\DIME.dll', 'x86\DIME.dll', 'DIMESettings.exe', 'DIMEInstallerCA_x64.dll', 'DIMEInstallerCA_x86.dll') {
     $bytes = [IO.File]::ReadAllBytes("$PSScriptRoot\$file")
-    foreach ($encoding in [Text.Encoding]::Latin1, [Text.Encoding]::Unicode) {
+    foreach ($encoding in [Text.Encoding]::GetEncoding('iso-8859-1'), [Text.Encoding]::Unicode) {
         $text = $encoding.GetString($bytes)
         foreach ($folder in $env:USERPROFILE, $repoRoot) {
             foreach ($path in $folder, $folder.Replace('\', '/')) {
-                if ($text.Contains($path, [StringComparison]::OrdinalIgnoreCase)) { throw "$file contains the local path $path." }
+                if ($text.IndexOf($path, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "$file contains the local path $path." }
             }
         }
     }
