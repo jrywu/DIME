@@ -519,6 +519,7 @@ STDAPI CLangBarItemButton::GetTooltipString(_Out_ BSTR *pbstrToolTip)
 //----------------------------------------------------------------------------
 
 STDAPI CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, _In_ const RECT *prcArea)
+try
 {
     click;pt;
     prcArea;
@@ -534,6 +535,7 @@ STDAPI CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, _In_ const RECT *
 	
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -542,6 +544,7 @@ STDAPI CLangBarItemButton::OnClick(TfLBIClick click, POINT pt, _In_ const RECT *
 //----------------------------------------------------------------------------
 //#define MENUITEM_INDEX_OPENCLOSE 2
 STDAPI CLangBarItemButton::InitMenu(_In_ ITfMenu *pMenu)
+try
 {
 	pMenu;
 	/*
@@ -560,6 +563,7 @@ STDAPI CLangBarItemButton::InitMenu(_In_ ITfMenu *pMenu)
 	*/
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -568,11 +572,13 @@ STDAPI CLangBarItemButton::InitMenu(_In_ ITfMenu *pMenu)
 //----------------------------------------------------------------------------
 
 STDAPI CLangBarItemButton::OnMenuSelect(UINT wID)
+try
 {
     wID;
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

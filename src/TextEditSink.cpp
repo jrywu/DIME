@@ -61,6 +61,7 @@ LONG CDIME::_CaretPosition(ITfContext* context, TfEditCookie ec)
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadOnly, __RPC__in_opt ITfEditRecord *pEditRecord)
+try
 {
 	debugPrint(L"CDIME::OnEndEdit()\n");
     BOOL isSelectionChanged;
@@ -128,6 +129,7 @@ STDAPI CDIME::OnEndEdit(__RPC__in_opt ITfContext *pContext, TfEditCookie ecReadO
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

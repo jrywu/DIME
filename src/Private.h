@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -49,4 +49,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "initguid.h"
 #include "msctf.h"
 #include "ctffunc.h"
+#include <new>
+
+// TSF calls DIME through COM, and a C++ exception must not go through COM. Put `try` before the body of the function,
+// and this macro after the body.
+#define CATCH_AT_COM_BORDER \
+    catch (const std::bad_alloc&) { return E_OUTOFMEMORY; } \
+    catch (...) { return E_FAIL; }
 #endif

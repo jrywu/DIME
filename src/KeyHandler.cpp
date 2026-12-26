@@ -184,7 +184,7 @@ void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool just
 
 HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, bool justCommitted)
 {
-	debugPrint(L"CDIME::_HandleCompositionInput(), _candidateMode = %d, wch = %c (0x%x)", _candidateMode, wch, wch);
+	debugPrint(L"CDIME::_HandleCompositionInput(), _candidateMode = %d", _candidateMode);
     ITfRange* pRangeComposition = nullptr;
     TF_SELECTION tfSelection;
     ULONG fetched = 0;
@@ -220,12 +220,12 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 
         if (pCompositionProcessorEngine->AddVirtualKey(wch))
         {
-            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
+            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey succeeded");
             _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
         }
         else
         {
-            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey FAILED with wch=%c (0x%x)", wch, wch);
+            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey FAILED");
             if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
                 DoBeep(BEEP_TYPE::BEEP_WARNING);
             else
@@ -281,12 +281,12 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Add virtual key to composition processor engine
 	if (pCompositionProcessorEngine->AddVirtualKey(wch))
 	{
-		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
+		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey succeeded");
 		_HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
 	}
 	else
 	{
-		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey FAILED with wch=%c (0x%x)", wch, wch);
+		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey FAILED");
 		if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else
@@ -541,32 +541,46 @@ static bool IsPrivateOrPasswordScope(InputScope scope)
     return scope == IS_PRIVATE || IsPasswordScope(scope);
 }
 
-// 輸入範圍由應用程式提供，須透過唯讀屬性查詢。應用程式提供無法讀取的內容時，視為符合。
-bool CDIME::_HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope))
+// 輸入範圍由應用程式提供，須透過唯讀屬性查詢。
+// No：沒有符合的輸入範圍。應用程式不支援輸入範圍（沒有值或 E_NOTIMPL）時也是 No。
+// Unknown：應用程式回報錯誤，或提供無法讀取的內容。欄位可能是密碼欄位，因此不得學習，也不得讀取前文。
+CDIME::ScopeAnswer CDIME::_HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope))
 {
-    ITfReadOnlyProperty* property = nullptr;
-    if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return false;
+    const auto failure = [](const WCHAR* step, HRESULT hr) {
+        debugPrint(L"CDIME::_HasInputScope() %s = 0x%08X", step, hr);
+        return ScopeAnswer::Unknown;
+    };
+    Microsoft::WRL::ComPtr<ITfReadOnlyProperty> property;
+    HRESULT hr = context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property);
+    if (hr == E_NOTIMPL || (SUCCEEDED(hr) && !property)) return ScopeAnswer::No;
+    if (FAILED(hr)) return failure(L"GetAppProperty", hr);
     VARIANT v = {};
-    bool found = false;
-    if (SUCCEEDED(property->GetValue(ec, range, &v)) && v.vt == VT_UNKNOWN && v.punkVal)
+    hr = property->GetValue(ec, range, &v);
+    // Windows 在應用程式沒有提供輸入範圍時傳回 E_FAIL。這種應用程式與一般欄位相同。
+    if (hr == E_FAIL || hr == E_NOTIMPL) return ScopeAnswer::No;
+    if (FAILED(hr)) return failure(L"GetValue", hr);
+    ScopeAnswer answer = ScopeAnswer::No;
+    if (v.vt == VT_UNKNOWN && v.punkVal)
     {
-        ITfInputScope* scope = nullptr;
-        if (SUCCEEDED(v.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) && scope)
+        Microsoft::WRL::ComPtr<ITfInputScope> scope;
+        InputScope* scopes = nullptr;
+        UINT count = 0;
+        hr = v.punkVal->QueryInterface(IID_PPV_ARGS(&scope));
+        if (SUCCEEDED(hr)) hr = scope->GetInputScopes(&scopes, &count);
+        if (FAILED(hr) || (count && !scopes))
         {
-            InputScope* scopes = nullptr;
-            UINT count = 0;
-            if (SUCCEEDED(scope->GetInputScopes(&scopes, &count)))
-            {
-                if (count && !scopes) found = true;
-                for (UINT i = 0; scopes && i < count; ++i) found = found || match(scopes[i]);
-            }
-            CoTaskMemFree(scopes);
-            scope->Release();
+            failure(L"GetInputScopes", hr);
+            answer = ScopeAnswer::Unknown;
         }
+        else
+            for (UINT i = 0; i < count; ++i)
+                if (match(scopes[i])) answer = ScopeAnswer::Yes;
+        CoTaskMemFree(scopes);
     }
+    else if (v.vt != VT_EMPTY && v.vt != VT_NULL && v.vt != VT_UNKNOWN)
+        answer = ScopeAnswer::Unknown;
     VariantClear(&v);
-    property->Release();
-    return found;
+    return answer;
 }
 
 class CPasswordEditSession : public CEditSessionBase
@@ -582,7 +596,8 @@ public:
         TF_SELECTION selection = {};
         ULONG count = 0;
         if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1 || !selection.range) return S_OK;
-        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, _match);
+        // 查詢發生錯誤時仍可輸入中文，以免一般欄位無法使用。學習紀錄另有檢查。
+        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, _match) == CDIME::ScopeAnswer::Yes;
         selection.range->Release();
         return S_OK;
     }
@@ -628,7 +643,7 @@ bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange*
     HWND focus = GetFocus();
     if (!focus) return false;
     return !IsPasswordWindow(focus) &&
-        !_HasInputScope(ec, context, range, IsPrivateOrPasswordScope);
+        _HasInputScope(ec, context, range, IsPrivateOrPasswordScope) == ScopeAnswer::No;
 }
 
 // 智慧選字有自己的學習方式，也不顯示聯想字。

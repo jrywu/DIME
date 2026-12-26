@@ -260,13 +260,14 @@ bool CDIME::_SyncSmartPhrases(ULONGLONG deadline)
     catch (...) { return false; }
 }
 
-// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。所有步驟共用一個期限，比一般按鍵的期限長。
+// 最後一個按鍵沒有讀到詞庫時，送出文字以前再讀一次。所有步驟共用一個期限。
 // 傳回 true 表示文字已改變。
 bool CDIME::_ReadAgain()
 {
     if (!_smart.unread || _smart.empty() || _IsSecureMode()) return false;
     const auto text = _smart.text();
-    const ULONGLONG deadline = GetTickCount64() + (Smart::lastPatience() ? Smart::longestLastRead : Smart::longestRead);
+    const Smart::KeyBudget budget;
+    const ULONGLONG deadline = Smart::lastReadDeadline();
     const bool synced = _SyncSmartPhrases(deadline);
     // 期限已過時，仍會再讀一次。其他程式正在寫入時，可以讀取，但不能同步自訂詞庫。
     Smart::reconsider(_smart, deadline);

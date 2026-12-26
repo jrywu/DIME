@@ -411,7 +411,7 @@ BOOL CCompositionProcessorEngine::IsEscapeInputChar(WCHAR wch)
 	}
 	if (_keystrokeBuffer.Get() == nullptr || _keystrokeBuffer.GetLength() > 2)  // > 2 to allow HG+digit (len==2)
 		goto exit;
-	debugPrint(L"CCompositionProcessorEngine::IsEscapeInputChar(), len = %d, c = %d", _keystrokeBuffer.GetLength(), *_keystrokeBuffer.Get());
+	debugPrint(L"CCompositionProcessorEngine::IsEscapeInputChar(), len = %d", (int)_keystrokeBuffer.GetLength());
 
 	if (_keystrokeBuffer.GetLength() == 0)
 	{
@@ -537,7 +537,6 @@ BOOL CCompositionProcessorEngine::IsDoubleSingleByte(WCHAR wch)
 BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool inlinePreview, bool gridExpanded)
 {
 	hasCandidateWithWildcard;
-	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyNeed() uCode = %d, pwch = %c, pKeyState = %d, fComposing = %d, candidateMode = %d, hasCandidateWithWildcard = %d, candiCount = %d", uCode, *pwch, pKeyState, fComposing, candidateMode, hasCandidateWithWildcard, candiCount);
 	if (pKeyState)
 	{
 		pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_NONE;
@@ -964,7 +963,6 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 
 BOOL CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition(UINT uCode, PWCH pwch, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, KEYSTROKE_FUNCTION function)
 {
-	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition() pwch=%c, uCode=%d, function=%d", *pwch, uCode, function);
 
 	
 	if (!IsDictionaryAvailable(_imeMode) || pKeyState == nullptr || _KeystrokeComposition.Count() == 0)
@@ -999,7 +997,6 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition(UINT uCode, P
 	}
 	//Check if valid keystroke in keystroke table
 	pKeystroke = _KeystrokeComposition.GetAt(c - 32);
-	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition() mapped keystroke=%c", pKeystroke->Printable);
 
 	if (c >= 'A' && c <= 'Z' && (Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_SHIFT)) != 0
 		&& !(Global::imeMode == IME_MODE::IME_MODE_PHONETIC && IsEscapeInputLeading())) return FALSE; //  input English with shift-a~z 
@@ -1035,7 +1032,6 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyKeystrokeComposition(UINT uCode, P
 
 BOOL CCompositionProcessorEngine::IsKeystrokeRange(UINT uCode, PWCH pwch, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, CANDIDATE_MODE candidateMode)
 {
-	//debugPrint(L"IsKeystrokeRange() ucode=%d, pwch=%c, candidateMode=%d", uCode, *pwch, candidateMode);
 	if (pKeyState == nullptr)
 	{
 		return FALSE;

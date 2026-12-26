@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <winsqlite/winsqlite3.h>
 #include "SmartBuffer.h"
 #include "NextWords.h"
+#include "LimeDbRename.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -91,6 +92,35 @@ inline Text directory(const wchar_t* variable)
     return n && n < MAX_PATH ? Text(path) + L"\\DIME" : Text();
 }
 
+// 個人詞庫被其他程式鎖定時，一個按鍵的所有讀取共用一個期限。應用程式的停頓不超過 250 毫秒：
+// Windows 的計時精度會使 SQLite 每次嘗試約需 50 毫秒。期限到達時，可能還有一次寫入和一次讀取。
+// 讀取等到期限，或第一次讀取失敗後，同一個按鍵不再讀取個人詞庫，改用安裝目錄的詞庫或碼表的順序。
+constexpr ULONGLONG longestRead = 120;
+class KeyBudget
+{
+public:
+    KeyBudget() : _outer(!limit())
+    {
+        if (!_outer) return;
+        limit() = GetTickCount64() + longestRead;
+        spent() = false;
+    }
+    ~KeyBudget()
+    {
+        if (!_outer) return;
+        limit() = 0;
+        spent() = false;
+    }
+    KeyBudget(const KeyBudget&) = delete;
+    KeyBudget& operator=(const KeyBudget&) = delete;
+    // 0 表示目前不是在處理按鍵。
+    static ULONGLONG& limit() { static thread_local ULONGLONG value = 0; return value; }
+    static bool& spent() { static thread_local bool value = false; return value; }
+    static void fail() { if (limit()) spent() = true; }
+private:
+    const bool _outer;
+};
+
 // 其他程式不共用檔案，或沒有讀取權限時，SQLite 會重試約 1.4 秒。先在這裡檢查，按鍵就不必等候。
 inline bool readable(const Text& file)
 {
@@ -111,12 +141,14 @@ inline Text installedDatabase()
 // 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
 // 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
 // 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
+// 改名若在中途停止，這裡先把紀錄檔改回原名，SQLite 才能讀到最後的選字紀錄。
 inline Text profileDatabase(const Text& dir, bool& legacy)
 {
     const Text file = dir + L"\\lime.db";
     const Text old = dir + L"\\Phrase.db";
     legacy = GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES &&
         GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES;
+    if (legacy) LimeDb::UndoStoppedRename(dir.c_str());
     return legacy ? old : file;
 }
 
@@ -227,8 +259,15 @@ public:
         char path[MAX_PATH * 4];
         if (!WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, path, sizeof(path), nullptr, nullptr)) return;
         if (api.open_v2(path, &db, readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE, nullptr) != SQLITE_OK) return;
-        if (!execute("PRAGMA busy_timeout=30")) return;
+        // SQLite 的等候時間遠超過設定的值，因此由 DIME 計時。
+        if (!execute("PRAGMA busy_timeout=0")) return;
+        const ULONGLONG start = GetTickCount64();
         int schema = number("PRAGMA user_version");
+        while (schema < 0 && GetTickCount64() - start < 60)
+        {
+            Sleep(1);
+            schema = number("PRAGMA user_version");
+        }
         if (!readOnly && (schema==1 || schema==2) && !seed.empty() && GetFileAttributesW(seed.c_str()) != INVALID_FILE_ATTRIBUTES)
         {
             sqlite3_stmt* attach = nullptr;
@@ -984,24 +1023,30 @@ inline size_t firstSegment(const Buffer& buffer)
 #endif
 
 // 更新語言模型時，磁碟忙碌會使詞庫短暫無法讀取。沒有詞庫時，候選字只能依碼表順序排列，所以多等一下。
-// SQLite 每次嘗試的上限是 30 毫秒，但 Windows 的計時精度會使實際時間更長。
 // 等滿 longestRead 後，在下次讀取成功前，每次讀取只嘗試一次。
-constexpr ULONGLONG longestRead = 250;
-// 送出文字以前的最後一次讀取可以等更久。更新詞庫時，量到的鎖定最長約 1.5 秒。
-// 視窗停止處理訊息 5 秒後，Windows 才會顯示沒有回應。
-constexpr ULONGLONG longestLastRead = 3000;
+// 送出文字以前，再讀取一次。畫面上的文字不需要詞庫也能送出，所以這次等候不能讓應用程式停頓。
+constexpr ULONGLONG longestLastRead = 90;
 inline std::atomic<bool>& patience() { static std::atomic<bool> value{true}; return value; }
-// 最後一次讀取也等滿時間後，資料庫可能被其他程式長時間鎖定。在下次讀取成功前，最後一次讀取改用 longestRead。
+// 最後一次讀取也等滿時間後，資料庫可能被其他程式長時間鎖定。在下次讀取成功前，最後一次讀取只嘗試一次。
 inline std::atomic<bool>& lastPatience() { static std::atomic<bool> value{true}; return value; }
+inline ULONGLONG lastReadDeadline() { return GetTickCount64() + (lastPatience() ? longestLastRead : 0); }
 // deadline 是最後一次讀取的期限，以 GetTickCount64 表示。先前的讀取失敗不會縮短這個期限。
 template<class Read> bool retryRead(Model& model, Read read, ULONGLONG deadline = 0)
 {
+    if (KeyBudget::spent()) return false;
     auto& patient = patience();
-    const ULONGLONG start = GetTickCount64();
+    const ULONGLONG key = KeyBudget::limit();
+    ULONGLONG end = deadline ? deadline : key ? key : GetTickCount64() + longestRead;
+    if (key && key < end) end = key;
     while (!read())
     {
-        if (!model || (!deadline && !patient)) return false;
-        if (GetTickCount64() >= (deadline ? deadline : start + longestRead)) { patient = false; return false; }
+        if (!model) return false;
+        if ((!deadline && !patient) || GetTickCount64() >= end)
+        {
+            patient = false;
+            KeyBudget::fail();
+            return false;
+        }
         Sleep(1);
     }
     patient = true;
@@ -1105,7 +1150,11 @@ bool syncPhrases(Model& model, const Text& head, const List& items, bool custom,
                 if (seen.insert(suffix).second) words.push_back(suffix);
             }
         }
-    return retryRead(model,[&] { return model.sync(head,words); },deadline);
+    // 其他程式正在寫入時，仍可讀取詞庫。因此寫入失敗不影響同一個按鍵後面的讀取。
+    if (KeyBudget::spent()) return false;
+    const bool done = retryRead(model,[&] { return model.sync(head,words); },deadline);
+    KeyBudget::spent() = false;
+    return done;
 }
 
 #ifndef DIME_RUST_SELECTION
@@ -1249,6 +1298,7 @@ struct LearningQueue
 {
     std::mutex run, guard;
     std::deque<std::unique_ptr<Pending>> jobs;
+    std::atomic<unsigned> open{0}; // 還沒寫完的紀錄，包括正在寫入的一筆。
     static LearningQueue& get() { static LearningQueue queue; return queue; }
     void add(std::unique_ptr<Pending> job) { std::lock_guard<std::mutex> lock(guard); jobs.push_back(std::move(job)); }
     std::unique_ptr<Pending> take(const Pending* wanted = nullptr)
@@ -1262,6 +1312,16 @@ struct LearningQueue
                 return job;
             }
         return nullptr;
+    }
+    // 應用程式結束時，Windows 會立即停止背景執行緒。停用輸入法以前呼叫，讓最後的選字寫入詞庫。
+    // 一般情況下，寫入只需要幾毫秒。詞庫被鎖定時，應用程式只等到期限。
+    bool finish(DWORD longest = 250)
+    {
+        // 送出最後的文字時，可能已經等候詞庫。這段時間也計入。
+        const ULONGLONG key = KeyBudget::limit();
+        for (const ULONGLONG end = key ? key - longestRead + longest : GetTickCount64() + longest; open; Sleep(1))
+            if (GetTickCount64() >= end) return false;
+        return true;
     }
     // 測試使用：等到所有紀錄寫入。
     void wait()
@@ -1308,6 +1368,7 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
     CallbackMayRunLong(instance);
     try { store(*job); }
     catch (...) {}
+    --queue.open;
 }
 
 // 沒有讀取過詞庫時，無法確認選字使用的資料世代，因此不學習。
@@ -1319,8 +1380,10 @@ inline void submit(std::unique_ptr<Pending> job)
     const Pending* const added = job.get();
     auto& queue = LearningQueue::get();
     queue.add(std::move(job));
+    ++queue.open;
     if (TrySubmitThreadpoolCallback(save,module,nullptr)) return;
     queue.take(added);
+    --queue.open;
     FreeLibrary(module);
 }
 

@@ -55,6 +55,7 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 - A text that starts with `@`, `~`, `*`, `+`, `-` or `!#e/` does not count, because `ngram` uses these starts for internal rows.
 - A text that the user typed letter by letter, for example in the English mode, does not count. DIME does not send it, so DIME cannot see if it is a name or a password.
 - After a text without a Chinese character at its end, the first text of the pair is the complete last commit. DIME gives its number of characters (`NextWords::Context::last`). If DIME did not send the text directly before the insertion point, this number is 0 and the pair does not count.
+- DIME learns nothing and reads no text before the insertion point if the application answers the question about the input scope with an error. The user can still type. An application without input scopes is a usual field. Windows gives `E_FAIL` for such an application (`ITfReadOnlyProperty::GetValue`), and it gives the same answer if the text store of the application reports an error. DIME cannot see the difference, so both are usual fields.
 - With 繁簡轉換, DIME learns and searches with the text in 繁體, and the application gets 简体.
 - The write is in the background, as for 智慧選字.
 - DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.

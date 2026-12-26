@@ -49,12 +49,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition *pComposition)
+try
 {
 	debugPrint(L"CDIME::OnCompositionTerminated()");
 	HRESULT hr = S_OK;
     if (!pComposition || pComposition != _pComposition)
         return S_OK;
+    // Release both also after an allocation error.
+    Microsoft::WRL::ComPtr<ITfContext> openContext;
+    Microsoft::WRL::ComPtr<ITfComposition> openComposition;
     auto* context = _pContext;
+    openContext.Attach(_pContext);
+    openComposition.Attach(_pComposition);
     _pContext = nullptr;
     _pComposition = nullptr;
     _FollowOpenText();
@@ -69,11 +75,9 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
     _ClearCompositionDisplayAttributes(ecWrite, context, pComposition);
     if (!_pComposition)
         _DeleteCandidateList(TRUE, context);
-    pComposition->Release();
-    if (context)
-        context->Release();
     return hr;
 }
+CATCH_AT_COM_BORDER
 
 
 //+---------------------------------------------------------------------------
@@ -210,7 +214,7 @@ HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, 
 	{
 		return S_FALSE;
 	}
-	debugPrint(L"CDIME::_AddComposingAndChar() reading string = %s", pstrAddString->Get());
+	debugPrint(L"CDIME::_AddComposingAndChar() reading string length = %d", (int)pstrAddString->GetLength());
     HRESULT hr = S_OK;
 
     // 遊戲降级模式分支：完全不做 text store 操作（空 context 上 GetSelection 會失敗），
@@ -379,8 +383,8 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 				{
 					if (lastReadingString.GetLength() > 0) // The last reading string is null when composing is just started and the range should be empty.
 					{
-						debugPrint(L"CDIME::_FindComposingRange() text in range = %s with %d character, last reading string = %s with %d characters",
-							rangeText, fetched, lastReadingString.Get(), lastReadingString.GetLength());
+						debugPrint(L"CDIME::_FindComposingRange() text in range with %d characters, last reading string with %d characters",
+							fetched, (int)lastReadingString.GetLength());
 						UINT cmpCount = (int)lastReadingString.GetLength();
 						BOOL rangeMatchReadingString = FALSE;
 						if (fetched > 0 && fetched > cmpCount)
@@ -392,7 +396,7 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 							rangeText[0] = NULL;
 							hr = (*ppRange)->GetText(ec, 0, rangeText, 4096, &fetched);
 							if (SUCCEEDED(hr))
-								debugPrint(L"CDIME::_FindComposingRange() text in range with shited anchor = %s with %d character", rangeText, fetched);
+								debugPrint(L"CDIME::_FindComposingRange() text in range with shifted anchor has %d characters", fetched);
 						}
 						// The range we are composing should always matched with the last reading string.
 						rangeMatchReadingString = CompareString(GetLocale(), 0, rangeText, cmpCount, lastReadingString.Get(), cmpCount) == CSTR_EQUAL;
@@ -549,7 +553,7 @@ HRESULT CDIME::_InsertAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, _I
 	ULONG fetched = 0;
 	hr = rangeInsert->GetText(ec, 0, rangeText, 256, &fetched);
 	if (SUCCEEDED(hr) && rangeText)
-		debugPrint(L"CDIME::_InsertAtSelection() text in range = %s", rangeText);
+		debugPrint(L"CDIME::_InsertAtSelection() text in range has %d characters", fetched);
     *ppCompRange = rangeInsert;
     pias->Release();
     hr = S_OK;
@@ -680,6 +684,7 @@ public:
 //----------------------------------------------------------------------------
 
 STDAPI CProbeComposistionEditSession::DoEditSession(TfEditCookie ec)
+try
 {
 	debugPrint(L"CProbeComposistionEditSession::DoEditSession()\n");
 	if(_pTextService) 
@@ -687,6 +692,7 @@ STDAPI CProbeComposistionEditSession::DoEditSession(TfEditCookie ec)
 	
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //////////////////////////////////////////////////////////////////////
 //

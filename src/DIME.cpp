@@ -517,6 +517,7 @@ STDAPI_(ULONG) CDIME::Release()
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::ActivateEx(ITfThreadMgr *pThreadMgr, TfClientId tfClientId, DWORD dwFlags)
+try
 {
 	debugPrint(L"CDIME::ActivateEx(); ITfTextInputProcessorEx::ActivateEx()");
     _pThreadMgr = pThreadMgr;
@@ -598,6 +599,7 @@ ExitError:
     Deactivate();
     return E_FAIL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -606,7 +608,9 @@ ExitError:
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::Deactivate()
+try
 {
+    const Smart::KeyBudget budget;
     _ResetCommitState();
     _LeaveGameMode();
 	debugPrint(L"CDIME::Deactivate()");
@@ -691,9 +695,11 @@ STDAPI CDIME::Deactivate()
         document->Release();
     }
 
-	
+    // The process can end now. First write the last selections.
+    Smart::LearningQueue::get().finish();
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

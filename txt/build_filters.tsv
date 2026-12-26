@@ -53,6 +53,8 @@ scripts/simulate_next_word_learning.py	-		it checks, measures, or draws. It make
 scripts/test_backup_commands.py	-		it checks, measures, or draws. It makes no supplied data.
 scripts/test_cangjie_codes.py	-		it checks, measures, or draws. It makes no supplied data.
 scripts/test_common_database.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/test_no_typed_text_in_log.py	-		A test of the source files. It makes no supplied data.
+scripts/test_release_settings.py	-		A test of the release settings. It makes no supplied data.
 scripts/test_table_scores.py	-		it checks the tables and the lists. It makes no supplied data.
 scripts/verify_rust_baseline.py	-		it checks, measures, or draws. It makes no supplied data.
 txt/cangjie-codes-not-selected.tsv	6cac111c7e0856a7116a7328d0a0b2c88faeac9ff5cc8eecabf7d98c5ba8865e		the codes that C-04 leaves out

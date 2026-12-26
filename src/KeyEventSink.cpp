@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CompositionProcessorEngine.h"
 #include "KeyHandlerEditSession.h"
 #include "Compartment.h"
+#include "SmartSelection.h"
 
 // 0xF003, 0xF004 are the keys that the touch keyboard sends for next/previous
 #define THIRDPARTY_NEXTPAGE  static_cast<WORD>(0xF003)
@@ -89,7 +90,7 @@ __inline UINT VKeyFromVKPacketAndWchar(UINT vk, WCHAR wch)
 
 BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCodeOut, _Out_writes_(1) WCHAR *pwch, _Inout_opt_ _KEYSTROKE_STATE *pKeyState)
 {
-	debugPrint(L"CDIME::_IsKeyEaten(), codein = %d", codeIn);
+	debugPrint(L"CDIME::_IsKeyEaten()");
     *pCodeOut = codeIn;
 
 
@@ -225,7 +226,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		if (!twoKey && _isShiftedEnglish && !_IsComposing() && pwch && (*pwch == L'*' || *pwch == L'?') &&
 			(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) != 0)
 		{
-			debugPrint(L"_IsKeyEaten: wildcard 0x%04X blocked by _isShiftedEnglish=TRUE -> ShiftEnglish output", (UINT)*pwch);
+			debugPrint(L"_IsKeyEaten: wildcard blocked by _isShiftedEnglish=TRUE -> ShiftEnglish output");
 			if (pKeyState)
 			{
 				pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
@@ -416,6 +417,7 @@ void CDIME::_LeaveGameMode()
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnSetFocus(BOOL fForeground)
+try
 {
     if (!fForeground)
     {
@@ -424,6 +426,7 @@ STDAPI CDIME::OnSetFocus(BOOL fForeground)
     }
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 // 滾輪在文件邊界也會中斷輸入。只記錄事件次序，不保留滑鼠位置或輸入法物件。
 thread_local unsigned CDIME::_mouseSequence = 0;
@@ -525,8 +528,10 @@ bool CDIME::_DismissPhraseForPassedKey(ITfContext* context, BOOL eaten, const _K
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
+try
  {
-	debugPrint(L"OnTestKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+    const Smart::KeyBudget budget;
+	debugPrint(L"OnTestKeyDown: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
     if (_previousCommit.length && (!_previousCommit.anchored || pContext != _previousCommit.context ||
@@ -592,6 +597,7 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
     _EndTextBeforeKey(wParam, *pIsEaten);
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -602,8 +608,10 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
+try
 {
-	debugPrint(L"OnKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+    const Smart::KeyBudget budget;
+	debugPrint(L"OnKeyDown: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
     if (_SkipAutoSpace(pContext, wParam, lParam, false))
@@ -679,7 +687,7 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
     else if (code != VK_BACK ||
              !(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)))
         _isShiftedEnglish = FALSE;
-    debugPrint(L"OnKeyDown end: vk=0x%02X eaten=%d func=%d _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, *pIsEaten, (int)KeystrokeState.Function, _isShiftedEnglish, _pendingWildcardInput);
+    debugPrint(L"OnKeyDown end: eaten=%d func=%d _isShiftedEnglish=%d _pendingWildcard=%d", *pIsEaten, (int)KeystrokeState.Function, _isShiftedEnglish, _pendingWildcardInput);
 
     // Track pending wildcard: set when wildcard FUNCTION_INPUT queued with Shift held,
     // persist while Shift is held (non-radical keys are ignored, not Shift English),
@@ -694,6 +702,7 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -703,6 +712,7 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
+try
 {
 	debugPrint(L" CDIME::OnTestKeyUp()");
     if (pIsEaten == nullptr)
@@ -732,6 +742,7 @@ STDAPI CDIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BO
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -742,8 +753,9 @@ STDAPI CDIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BO
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
+try
 {
-	debugPrint(L"OnKeyUp: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+	debugPrint(L"OnKeyUp: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     Global::UpdateModifiers(wParam, lParam);
 
     // Defense in depth: clear flags when Shift key-up is received.
@@ -765,6 +777,7 @@ STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -774,6 +787,7 @@ STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BOOL *pIsEaten)
+try
 {
 	pContext;
     _ResetCommitState();
@@ -787,6 +801,7 @@ STDAPI CDIME::OnPreservedKey(ITfContext *pContext, REFGUID rguid, BOOL *pIsEaten
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

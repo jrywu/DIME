@@ -59,6 +59,8 @@ The reverse lookup shows the codes of a character with the names of the keys. Th
 3. A code is left out if it has another key without a name, and if the character has another code.
 4. If each code of a character has such a key, the lookup shows all its codes.
 
+This rule leaves out codes in the lookup. It leaves out no character, and the user can type each code. It applies to 45 signs in 倉頡, such as 、 and 「, and to one symbol in 注音.
+
 Examples:
 
 | Character | Codes | Before | Now |

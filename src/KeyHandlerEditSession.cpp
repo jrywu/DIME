@@ -52,6 +52,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //----------------------------------------------------------------------------
 
 STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
+try
 {
     // A deferred TSF key must never become input for a newly focused fallback control.
     if (_fallbackTarget != _pTextService->_gameTarget ||
@@ -88,3 +89,4 @@ STDAPI CKeyHandlerEditSession::DoEditSession(TfEditCookie ec)
 
     return hResult;
 }
+CATCH_AT_COM_BORDER

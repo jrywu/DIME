@@ -47,10 +47,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnInitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
+try
 {
     pDocMgr;
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -61,10 +63,12 @@ STDAPI CDIME::OnInitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnUninitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
+try
 {
     pDocMgr;
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -76,6 +80,7 @@ STDAPI CDIME::OnUninitDocumentMgr(_In_ ITfDocumentMgr *pDocMgr)
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocumentMgr *pDocMgrPrevFocus)
+try
 {
 #ifdef DIME_RUST_SESSION
     if (pDocMgrFocus != pDocMgrPrevFocus) _smart.pending = 0;
@@ -201,6 +206,7 @@ STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocument
 	debugPrint(L"leaving CDIME::OnSetFocus()\n");
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -210,10 +216,12 @@ STDAPI CDIME::OnSetFocus(_In_ ITfDocumentMgr *pDocMgrFocus, _In_opt_ ITfDocument
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnPushContext(_In_ ITfContext *pContext)
+try
 {
     if (_isGameMode && pContext) _LeaveGameMode();
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -223,10 +231,12 @@ STDAPI CDIME::OnPushContext(_In_ ITfContext *pContext)
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnPopContext(_In_ ITfContext *pContext)
+try
 {
     if (_isGameMode && pContext) _LeaveGameMode();
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

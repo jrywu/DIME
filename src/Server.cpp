@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -170,11 +170,13 @@ STDAPI_(ULONG) CClassFactory::Release()
 //----------------------------------------------------------------------------
 
 STDAPI CClassFactory::CreateInstance(_In_opt_ IUnknown *pUnkOuter, _In_ REFIID riid, _Inout_ void **ppvObj)
+try
 {
 	debugPrint(L"CClassFactory::CreateInstance() riid = %d", riid);
 	return _pfnCreateInstance(pUnkOuter, riid, ppvObj);
 	
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

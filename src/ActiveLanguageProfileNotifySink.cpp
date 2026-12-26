@@ -56,6 +56,7 @@ BOOL CDIME::VerifyDIMECLSID(_In_ REFCLSID clsid)
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnActivated(_In_ REFCLSID clsid, _In_ REFGUID guidProfile, _In_ BOOL isActivated)
+try
 {
 	guidProfile;
 	debugPrint(L"CDIME::OnActivated() isActivated = %d", isActivated);
@@ -109,6 +110,7 @@ STDAPI CDIME::OnActivated(_In_ REFCLSID clsid, _In_ REFGUID guidProfile, _In_ BO
 
 	return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

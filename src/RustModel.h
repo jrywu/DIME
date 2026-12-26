@@ -58,7 +58,12 @@ public:
                 if (!file.empty()) file = profileDatabase(file, legacy);
             }
         }
-        if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse && !legacy);
+        if (file.empty()) return;
+        // 同一個按鍵已經無法讀取個人詞庫時，不再等候。
+        const bool personal = _wcsicmp(file.c_str(), installedDatabase().c_str()) != 0;
+        if (personal && KeyBudget::spent()) return;
+        store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse && !legacy);
+        if (personal && !*this) KeyBudget::fail();
     }
 
     LimeStore::Model* handle() const { return *this ? store : nullptr; }

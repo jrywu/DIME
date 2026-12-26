@@ -247,6 +247,13 @@ namespace DIMEUnitTests
                 return marks;
             };
             same(L"0-0", scores(L"ab"));
+            {
+                // A count, for example of a phone, does not permit 智慧選字 to use an added row.
+                Connection db(profile.lime());
+                db.run("UPDATE cj SET score=1000 WHERE basescore<0");
+                Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE score=1000") != L"0");
+            }
+            same(L"0-0", scores(L"ab"));
             same(L"", scores(L"a"));
             same(L"", scores(L"aa"));
             const auto shown = [&](const wchar_t* word) {
@@ -309,6 +316,45 @@ namespace DIMEUnitTests
             }
             Assert::IsTrue(counts.size() > 3);
             same(counts.c_str(), db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY _id)"));
+        }
+
+        // A phone, or a restored backup of LIME, can count any row, also an added row. No candidate moves and no candidate goes away.
+        TEST_METHOD(CountsOfAPhoneMoveAndHideNothing)
+        {
+            Profile profile(true);
+            const wchar_t* const codes[] = { L"a", L"ab", L"zxab", L"xi", L"za", L"yyyaa", L"hqi", L"okr", L"i", L"a?", L"?k", L"a*b", L"o*r", L"*mk", L"x??a" };
+            const auto lists = [&] {
+                std::vector<Text> result;
+                for (const int selection : { 0, 1, 2 })
+                {
+                    CConfig::SetPreselectCandidate(selection);
+                    Input input;
+                    for (const auto code : codes)
+                    {
+                        result.push_back(input.words(code));
+                        result.push_back(input.live(code));
+                    }
+                    for (const auto word : { L"日", L"、", L"明" }) result.push_back(input.codes(word));
+                }
+                return result;
+            };
+            const auto before = lists();
+            {
+                Connection db(profile.lime());
+                Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE basescore<0") != L"0", L"The table has added rows");
+                // Each second row and each added row has a count. The last rows of a code have the largest counts.
+                db.run("UPDATE cj SET score=1+_id%1000 WHERE _id%2=0 OR basescore<0");
+                Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE score>0 AND basescore<0") != L"0");
+            }
+            const auto after = lists();
+            Assert::AreEqual(before.size(), after.size());
+            size_t filled = 0;
+            for (size_t i = 0; i < before.size(); ++i)
+            {
+                same(before[i].c_str(), after[i], std::to_wstring(i).c_str());
+                filled += !before[i].empty();
+            }
+            Assert::IsTrue(filled > before.size() / 2);
         }
 
         TEST_METHOD(Big5SettingFiltersTheCandidates)

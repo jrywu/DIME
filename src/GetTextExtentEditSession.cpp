@@ -63,6 +63,7 @@ CGetTextExtentEditSession::~CGetTextExtentEditSession()
 //----------------------------------------------------------------------------
 
 STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
+try
 {
     if (!_pTfTextLayoutSink)
         return S_FALSE;
@@ -78,3 +79,4 @@ STDAPI CGetTextExtentEditSession::DoEditSession(TfEditCookie ec)
         sink->_LayoutChangeNotification(&rc);
     return hr;
 }
+CATCH_AT_COM_BORDER

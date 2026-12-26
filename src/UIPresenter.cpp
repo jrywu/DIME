@@ -205,6 +205,7 @@ STDAPI CUIPresenter::GetGUID(GUID *pguid)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::Show(BOOL showWindow)
+try
 {
 	debugPrint(L"CUIPresenter::Show(), showWindow=%d", showWindow);
     if (showWindow)
@@ -217,6 +218,7 @@ STDAPI CUIPresenter::Show(BOOL showWindow)
     }
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 HRESULT CUIPresenter::ToShowUIWindows()
 {
@@ -341,6 +343,7 @@ STDAPI CUIPresenter::GetSelection(UINT *pSelectedCandidateIndex)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::GetString(UINT uIndex, BSTR *pbstr)
+try
 {
     if (_pCandidateWnd == nullptr || (uIndex > _pCandidateWnd->_GetCount()))
     {
@@ -353,9 +356,9 @@ STDAPI CUIPresenter::GetString(UINT uIndex, BSTR *pbstr)
     candidateLen = _pCandidateWnd->_GetCandidateString(uIndex, &pCandidateString);
 
     *pbstr = (candidateLen == 0) ? nullptr : SysAllocStringLen(pCandidateString, candidateLen);
-	//debugPrint(L"CUIPresenter::GetString(), uIndex = %d, pbstr = %s", uIndex, pbstr);  
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -364,6 +367,7 @@ STDAPI CUIPresenter::GetString(UINT uIndex, BSTR *pbstr)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::GetPageIndex(UINT *pIndex, UINT uSize, UINT *puPageCnt)
+try
 {
 	debugPrint(L"CUIPresenter::GetPageIndex()");
     if (_pCandidateWnd == nullptr)
@@ -378,6 +382,7 @@ STDAPI CUIPresenter::GetPageIndex(UINT *pIndex, UINT uSize, UINT *puPageCnt)
 	
     return _pCandidateWnd->_GetPageIndex(pIndex, uSize, puPageCnt);
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -386,6 +391,7 @@ STDAPI CUIPresenter::GetPageIndex(UINT *pIndex, UINT uSize, UINT *puPageCnt)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::SetPageIndex(UINT *pIndex, UINT uPageCnt)
+try
 {
     // 修正：原本 debugPrint 的引數先解參考 *pIndex，而 _pCandidateWnd 的 null 檢查寫在之後。
     // debugPrint 只在 DiagnosticLogging 版（定義 DEBUG_PRINT）才會編譯進去，
@@ -400,6 +406,7 @@ STDAPI CUIPresenter::SetPageIndex(UINT *pIndex, UINT uPageCnt)
     }
     return _pCandidateWnd->_SetPageIndex(pIndex, uPageCnt);
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -437,6 +444,7 @@ STDAPI CUIPresenter::GetCurrentPage(UINT *puPage)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::SetSelection(UINT nIndex)
+try
 {
 	debugPrint(L"CUIPresenter::SetSelection(), nIndex =%d", nIndex);
     if (_pCandidateWnd)
@@ -446,6 +454,7 @@ STDAPI CUIPresenter::SetSelection(UINT nIndex)
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -454,11 +463,13 @@ STDAPI CUIPresenter::SetSelection(UINT nIndex)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::Finalize(void)
+try
 {
 	debugPrint(L"CUIPresenter::Finalize()");
     _CandidateChangeNotification(CANDWND_ACTION::CAND_ITEM_SELECT);
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -467,10 +478,12 @@ STDAPI CUIPresenter::Finalize(void)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::Abort(void)
+try
 {
 	debugPrint(L"CUIPresenter::Abort()");
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -504,14 +517,16 @@ STDAPI CUIPresenter::GetSelectionStyle(_Out_ TfIntegratableCandidateListSelectio
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::OnKeyDown(_In_ WPARAM wParam, _In_ LPARAM lParam, _Out_ BOOL *pIsEaten)
+try
 {
-	debugPrint(L"CUIPresenter::OnKeyDown() wParam=%x, lpwaram=%x", wParam, lParam);
+	debugPrint(L"CUIPresenter::OnKeyDown()");
     wParam;
     lParam;
 
     *pIsEaten = TRUE;
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -533,10 +548,12 @@ STDAPI CUIPresenter::ShowCandidateNumbers(_Out_ BOOL *pIsShow)
 //----------------------------------------------------------------------------
 
 STDAPI CUIPresenter::FinalizeExactCompositionString()
+try
 {
 	debugPrint(L"CUIPresenter::FinalizeExactCompositionString()");
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 
 
 static bool IsWorksheetWindow(HWND window, const WCHAR* expected)
@@ -706,20 +723,6 @@ void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandi
 {
 	debugPrint(L"CUIPresenter::_SetCandidateText() candWidth = %d", candWidth);
 	CConfig::ApplyIMEColorSet(this, isPhraseMode);
-
-#ifdef DEBUG_PRINT
-	// 守衛：除錯迴圈會解參考 pCandidateList（正式版因 DEBUG_PRINT 未定義而不執行）。
-	if (pCandidateList != nullptr)
-	{
-		for (UINT i = 0; i < pCandidateList->Count(); i++)
-		{
-			WCHAR key[255], value[255];
-			StringCchCopyNW(key, 255, pCandidateList->GetAt(i)->_ItemString.Get(), pCandidateList->GetAt(i)->_ItemString.GetLength());
-			StringCchCopyNW(value, 255, pCandidateList->GetAt(i)->_FindKeyCode.Get(), pCandidateList->GetAt(i)->_FindKeyCode.GetLength());
-			debugPrint(L"Cand item %d:%s:%s", i, key, value);
-		}
-	}
-#endif
 
     AddCandidateToUI(pCandidateList, isAddFindKeyCode);
     AddEmojiToUI(emoji);
@@ -1800,7 +1803,6 @@ void CUIPresenter::ResetCompRange()
 }
 void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT delayShow, _In_opt_ UINT timeToHide, _In_opt_ NOTIFY_TYPE notifyType)
 {
-	//if(pNotifyText) debugPrint(L"CUIPresenter::ShowNotifyText(): text = %s, delayShow = %d, timeTimeHide = %d, notifyType= %d, _inFocus = %d, ", pNotifyText->Get(), delayShow, timeToHide, notifyType, _inFocus);
     CKeepAlive keepAlive(this);
     Microsoft::WRL::ComPtr<ITfContext> pContext(_GetContextDocument());
     ITfThreadMgr* pThreadMgr = nullptr;

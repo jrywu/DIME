@@ -67,17 +67,27 @@ public:
         // 非同步要求可能在下一次組字開始後才執行。
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
         if (_commitSmart && !_pTextService->_smart.empty())
-            return _pTextService->_CommitSmart(ec, _pContext);
+        {
+            try { return _pTextService->_CommitSmart(ec, _pContext); }
+            catch (...) {} // End the text without learning.
+            if (_pTextService->_pComposition != _expected.Get()) return E_FAIL;
+        }
         End(_pTextService, ec, _pContext, _expected.Get());
         return S_OK;
     }
 
-    // Keep the converted text, remove the open code, and end the text.
-    static void End(CDIME* service, TfEditCookie ec, ITfContext* context, ITfComposition* composition)
+    // Keep the converted text, remove the open code, and end the text. An allocation error must not go through COM. It also
+    // must not keep the text open: the application then has the text as DIME showed it.
+    static void End(CDIME* service, TfEditCookie ec, ITfContext* context, ITfComposition* composition) noexcept
     {
-        service->_KeepSmartText(ec, context, composition, service->_smart, service->_smartDisplay);
-        service->_TerminateComposition(ec, context, FALSE, composition);
-        if (!service->_pComposition) service->_DeleteCandidateList(TRUE, context);
+        try { service->_KeepSmartText(ec, context, composition, service->_smart, service->_smartDisplay); }
+        catch (...) {}
+        try
+        {
+            service->_TerminateComposition(ec, context, FALSE, composition);
+            if (!service->_pComposition) service->_DeleteCandidateList(TRUE, context);
+        }
+        catch (...) {}
     }
 
 private:
@@ -97,6 +107,7 @@ public:
     }
 
     STDMETHODIMP DoEditSession(TfEditCookie ec)
+    try
     {
         // The application can delay this session and end the text before it.
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
@@ -105,6 +116,7 @@ public:
         CEndCompositionEditSession::End(_pTextService, ec, _pContext, _expected.Get());
         return S_OK;
     }
+    CATCH_AT_COM_BORDER
 
 private:
     HRESULT RemoveCode(TfEditCookie ec)

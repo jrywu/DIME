@@ -185,6 +185,7 @@ STDMETHODIMP CSearchCandidateProvider::GetDisplayName(_Out_ BSTR *pbstrName)
 }
 
 STDMETHODIMP CSearchCandidateProvider::GetSearchCandidates(BSTR bstrQuery, BSTR bstrApplicationID, _Outptr_result_maybenull_ ITfCandidateList **pplist)
+try
 {
 	bstrApplicationID;bstrQuery;
     HRESULT hr = E_FAIL;
@@ -238,6 +239,7 @@ STDMETHODIMP CSearchCandidateProvider::GetSearchCandidates(BSTR bstrQuery, BSTR 
 
     return hr;
 }
+CATCH_AT_COM_BORDER
 
 /*------------------------------------------------------------------------------
 
@@ -246,9 +248,11 @@ set result
 
 ------------------------------------------------------------------------------*/
 STDMETHODIMP CSearchCandidateProvider::SetResult(BSTR bstrQuery, BSTR bstrApplicationID, BSTR bstrResult)
+try
 {
     bstrQuery;bstrApplicationID;bstrResult;
 
     return E_NOTIMPL;
 }
+CATCH_AT_COM_BORDER
 

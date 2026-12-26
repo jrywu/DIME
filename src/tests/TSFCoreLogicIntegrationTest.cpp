@@ -2285,9 +2285,8 @@ namespace DIMEIntegratedTests
                     Logger::WriteMessage((L"locked commit ms=" + std::to_wstring(time) + L"\n").c_str());
                     return time;
                 };
-                // The replacement of the model can lock the database for longer than a key waits. The commit waits for
-                // the end of this lock, also after earlier failures. On a busy PC the lock can end after the limit of the
-                // commit, so the test tries three times. A commit that does not wait fails each time.
+                // The commit waits for the end of a short lock, also after earlier failures. On a busy PC the lock can end
+                // after the limit of the commit, so the test tries three times. A commit that does not wait fails each time.
                 bool waited = false;
                 for (int round = 0; round < 3 && !waited; ++round)
                 {
@@ -2295,20 +2294,30 @@ namespace DIMEIntegratedTests
                     Smart::patience() = false;
                     Smart::lastPatience() = true;
                     bool unlocked = false;
-                    std::thread other_process([&] { Sleep(1600); unlocked = run("COMMIT"); });
+                    std::thread other_process([&] { Sleep(70); unlocked = run("COMMIT"); });
                     commit();
                     other_process.join();
                     waited = unlocked && host.text == L"天氣" && !buffer.unread;
                 }
                 check(waited, L"the commit waits for the end of the lock");
 
-                // Another program keeps the lock. The commit has a limit, and the next commit has a shorter one.
+                // Another program keeps the lock. The visible text goes out without a stop of the application.
                 start(false);
                 const ULONGLONG first = commit();
                 check(host.text == L"添器" && buffer.unread, L"the visible text stays");
-                check(first >= Smart::longestLastRead && first < 5000, (L"the first limit: " + std::to_wstring(first) + L" ms").c_str());
+                check(first >= Smart::longestLastRead && first <= 250, (L"the first limit: " + std::to_wstring(first) + L" ms").c_str());
                 const ULONGLONG second = commit();
-                check(host.text == L"添器" && buffer.unread && second < 1200, (L"the second limit: " + std::to_wstring(second) + L" ms").c_str());
+                check(host.text == L"添器" && buffer.unread && second < 150, (L"the second limit: " + std::to_wstring(second) + L" ms").c_str());
+                // The key before the commit has waited already.
+                Smart::lastPatience() = true;
+                buffer.unread = true;
+                ULONGLONG third = 0;
+                {
+                    const Smart::KeyBudget key;
+                    Smart::KeyBudget::fail();
+                    third = commit();
+                }
+                check(third < 50, (L"the limit after a wait: " + std::to_wstring(third) + L" ms").c_str());
                 check(run("COMMIT"), L"unlock");
                 ime->_ReadAgain();
                 check(!buffer.unread && Smart::lastPatience(), L"a successful read restores the limit");

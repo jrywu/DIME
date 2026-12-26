@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "Private.h"
 #include "DIME.h"
 #include "UIPresenter.h"
+#include "SmartSelection.h"
 
 //+---------------------------------------------------------------------------
 //
@@ -43,6 +44,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnSetThreadFocus()
+try
 {
 	debugPrint(L"CDIME::OnSetThreadFocus()\n");
 	
@@ -64,6 +66,7 @@ STDAPI CDIME::OnSetThreadFocus()
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //
@@ -72,7 +75,9 @@ STDAPI CDIME::OnSetThreadFocus()
 //----------------------------------------------------------------------------
 
 STDAPI CDIME::OnKillThreadFocus()
+try
 {
+    const Smart::KeyBudget budget;
 #ifdef DIME_RUST_SESSION
     _smart.pending = 0;
 #endif
@@ -93,8 +98,11 @@ STDAPI CDIME::OnKillThreadFocus()
         }
         _pUIPresenter->OnKillThreadFocus();
     }
+    // An application that ends does not always deactivate DIME. Its window loses the focus before the process ends.
+    Smart::LearningQueue::get().finish();
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 BOOL CDIME::_InitThreadFocusSink()
 {

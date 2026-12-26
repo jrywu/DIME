@@ -148,14 +148,11 @@ CCompositionProcessorEngine::~CCompositionProcessorEngine()
 BOOL CCompositionProcessorEngine::ValidateCompositionKeyCharFull(WCHAR ch)
 {
     WCHAR c = towupper(ch);
-    debugPrint(L"CCompositionProcessorEngine::ValidateCompositionKeyCharFull() char = %c", c);
     if (c < 32 || c >= 32 + MAX_RADICAL)
         return FALSE;
     if ((c - 32) < 0 || (UINT)(c - 32) >= _KeystrokeComposition.Count())
         return FALSE;
     const _KEYSTROKE& ks = *_KeystrokeComposition.GetAt(c - 32);
-    debugPrint(L"KeystrokeComposition entry: Index=%d, Printable=%c, CandIndex=%c, VirtualKey=0x%02X, Modifiers=0x%02X, Function=%d",
-        ks.Index, ks.Printable, ks.CandIndex, ks.VirtualKey, ks.Modifiers, ks.Function);
     return ks.Function == KEYSTROKE_FUNCTION::FUNCTION_INPUT ? TRUE : FALSE;
 }
 

@@ -310,9 +310,11 @@ STDAPI_(ULONG) CCompartmentEventSink::Release()
 //----------------------------------------------------------------------------
 
 STDAPI CCompartmentEventSink::OnChange(_In_ REFGUID guidCompartment)
+try
 {
     return _pfnCallback ? _pfnCallback(_pv, guidCompartment) : S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //+---------------------------------------------------------------------------
 //

@@ -116,6 +116,7 @@ STDAPI_(ULONG) CTfTextLayoutSink::Release()
 //----------------------------------------------------------------------------
 
 STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode lcode, _In_ ITfContextView *)
+try
 {
     // we're interested in only document context.
     if (pContext != _pContextDocument)
@@ -137,6 +138,7 @@ STDAPI CTfTextLayoutSink::OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode
     }
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 HRESULT CTfTextLayoutSink::_RequestLayout(DWORD timing)
 {

@@ -505,7 +505,8 @@ private:
     void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
     bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
-    static bool _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
+    enum class ScopeAnswer { No, Yes, Unknown };
+    static ScopeAnswer _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
     // 聯想字。docs/NEXT_WORDS.md 說明規則。
     Smart::NextWords _nextWords;

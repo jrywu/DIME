@@ -62,6 +62,7 @@ public:
 //----------------------------------------------------------------------------
 
 STDAPI CStartCompositionEditSession::DoEditSession(TfEditCookie ec)
+try
 {
 	debugPrint(L"CStartCompositionEditSession::DoEditSession()\n");
     ITfInsertAtSelection* pInsertAtSelection = nullptr;
@@ -122,6 +123,7 @@ Exit:
 
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 //////////////////////////////////////////////////////////////////////
 //

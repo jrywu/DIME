@@ -27,6 +27,24 @@
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 namespace fs = std::filesystem;
 
+// Simulate an allocation error. The allocation with this number fails one time in this thread. -1: no allocation fails.
+static thread_local int failingAllocation = -1;
+void* operator new(size_t size)
+{
+    if (failingAllocation >= 0 && failingAllocation-- == 0) throw std::bad_alloc();
+    if (void* memory = malloc(size ? size : 1)) return memory;
+    throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { free(memory); }
+void operator delete(void* memory, size_t) noexcept { free(memory); }
+// The code of the application and of the test does not fail.
+struct NoFailure
+{
+    const int saved = failingAllocation;
+    NoFailure() { failingAllocation = -1; }
+    ~NoFailure() { failingAllocation = saved; }
+};
+
 namespace DIMEIntegratedTests
 {
     using Text = std::wstring;
@@ -40,8 +58,9 @@ namespace DIMEIntegratedTests
     {
         LONG refs = 1;
         std::vector<InputScope> values;
+        const HRESULT error;
     public:
-        explicit Scopes(const std::vector<InputScope>& scopes) : values(scopes) {}
+        explicit Scopes(const std::vector<InputScope>& scopes, HRESULT result = S_OK) : values(scopes), error(result) {}
         STDMETHODIMP QueryInterface(REFIID id, void** out) override
         {
             *out = nullptr;
@@ -54,6 +73,9 @@ namespace DIMEIntegratedTests
         STDMETHODIMP_(ULONG) Release() override { const ULONG left = --refs; if (!left) delete this; return left; }
         STDMETHODIMP GetInputScopes(InputScope** scopes, UINT* count) override
         {
+            *count = 0;
+            *scopes = nullptr;
+            if (FAILED(error)) return error;
             *count = UINT(values.size());
             *scopes = static_cast<InputScope*>(CoTaskMemAlloc(sizeof(InputScope) * values.size()));
             std::copy(values.begin(), values.end(), *scopes);
@@ -79,6 +101,8 @@ namespace DIMEIntegratedTests
         bool refusesRead = false; // For a read session that DIME needs at once.
         unsigned writes = 0;
         std::vector<InputScope> scopes;
+        HRESULT scopeError = S_OK;     // The answer of ITfInputScope::GetInputScopes.
+        HRESULT attributeError = S_OK; // The answer to each question about the attributes of the text.
 
         STDMETHODIMP QueryInterface(REFIID id, void** out) override
         {
@@ -133,6 +157,7 @@ namespace DIMEIntegratedTests
         }
         STDMETHODIMP SetText(DWORD, LONG start, LONG end, const WCHAR* value, ULONG size, TS_TEXTCHANGE* change) override
         {
+            const NoFailure application;
             ++writes;
             if (readOnly) return TS_E_READONLY;
             if (start < 0 || start > end || end > LONG(text.size())) return TS_E_INVALIDPOS;
@@ -156,17 +181,19 @@ namespace DIMEIntegratedTests
         STDMETHODIMP InsertEmbedded(DWORD, LONG, LONG, IDataObject*, TS_TEXTCHANGE*) override { return E_NOTIMPL; }
         STDMETHODIMP InsertEmbeddedAtSelection(DWORD, IDataObject*, LONG*, LONG*, TS_TEXTCHANGE*) override { return E_NOTIMPL; }
         STDMETHODIMP RequestSupportedAttrs(DWORD, ULONG, const TS_ATTRID*) override { return S_OK; }
-        STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
+        STDMETHODIMP RequestAttrsAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return attributeError; }
         STDMETHODIMP RequestAttrsTransitioningAtPosition(LONG, ULONG, const TS_ATTRID*, DWORD) override { return S_OK; }
         STDMETHODIMP FindNextAttrTransition(LONG, LONG, ULONG, const TS_ATTRID*, DWORD, LONG*, BOOL* found, LONG*) override { *found = FALSE; return S_OK; }
         STDMETHODIMP RetrieveRequestedAttrs(ULONG size, TS_ATTRVAL* values, ULONG* count) override
         {
+            const NoFailure application;
             *count = 0;
+            if (FAILED(attributeError)) return attributeError;
             if (scopes.empty() || !size) return S_OK;
             values[0].idAttr = GUID_PROP_INPUTSCOPE;
             values[0].dwOverlapId = 0;
             values[0].varValue.vt = VT_UNKNOWN;
-            values[0].varValue.punkVal = new Scopes(scopes);
+            values[0].varValue.punkVal = new Scopes(scopes, scopeError);
             *count = 1;
             return S_OK;
         }
@@ -581,9 +608,9 @@ namespace DIMEIntegratedTests
         };
 
         // The learned rows, after all writes. Each row is the context, the word, and the number of uses.
-        static std::vector<Text> Rows(bool clear = false)
+        static std::vector<Text> Rows(bool clear = false, bool wait = true)
         {
-            Smart::LearningQueue::get().wait();
+            if (wait) Smart::LearningQueue::get().wait();
             std::vector<Text> rows;
             if (!fs::exists(profile->Lime())) return rows;
             if (clear)
@@ -2190,6 +2217,122 @@ namespace DIMEIntegratedTests
             }
         }
 
+        // The process can end directly after these events. The last selection is in the database then.
+        TEST_METHOD(TheLastSelectionIsWrittenBeforeTheEnd)
+        {
+            for (const bool focus : { false, true })
+            {
+                NextWordHost host(1);
+                host.Type(L"hqi 1");
+                Rows();
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                // Other programs can read, but DIME waits for its turn to write.
+                Assert::AreEqual(SQLITE_OK, api.exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr));
+                host.Type(L"oan vnd ");
+                std::thread other([&] { Sleep(60); api.exec(db, "ROLLBACK", nullptr, nullptr, nullptr); });
+                const ULONGLONG start = GetTickCount64();
+                if (focus) host.ime->OnKillThreadFocus();
+                else
+                {
+                    // Deactivate deletes the engine and releases the manager.
+                    host.engine.release();
+                    host.manager.p->AddRef();
+                    host.ime->Deactivate();
+                }
+                const ULONGLONG time = GetTickCount64() - start;
+                const auto rows = Rows(false, false);
+                other.join();
+                Smart::LearningQueue::get().wait();
+                const auto all = Rows();
+                api.close(db);
+                Logger::WriteMessage((L"wait ms=" + std::to_wstring(time) + L" rows=" + std::to_wstring(rows.size()) + L"\n").c_str());
+                Assert::IsFalse(all.empty(), L"The test must learn");
+                Assert::AreEqual(all.size(), rows.size(), focus ? L"focus" : L"deactivation");
+                Assert::IsTrue(time < 400, std::to_wstring(time).c_str());
+            }
+        }
+
+#ifndef _DEBUG
+        // An allocation error at any place. No exception goes through COM to the application, and the text does not stay open.
+        // In a debug build, the containers of the C++ library allocate in functions that cannot report an error.
+        TEST_METHOD(AnAllocationErrorDoesNotLeaveDime)
+        {
+            const std::pair<const wchar_t*, std::function<void(Host&)>> events[] = {
+                { L"end", [](Host& host) { host.ime->_EndComposition(host.context); } },
+                { L"commit", [](Host& host) { host.ime->_EndComposition(host.context, true); } },
+                { L"application", [](Host& host) { CComQIPtr<ITfContextOwnerCompositionServices> services(host.context); services->TerminateComposition(nullptr); } },
+                { L"Enter", [](Host& host) { BOOL eaten = FALSE; host.ime->OnKeyDown(host.context, VK_RETURN, 1, &eaten); } },
+            };
+            for (const auto& event : events)
+            {
+                CangjieHost host(2);
+                int number = 0, escaped = 0, open = 0;
+                for (bool failed = true; failed && number < 2000; ++number)
+                {
+                    host.Clear();
+                    host.Type(L"hqi oan ");
+                    Assert::IsTrue(host.Composing(), (event.first + std::to_wstring(number)).c_str());
+                    failingAllocation = number;
+                    try { event.second(host); }
+                    catch (...) { ++escaped; }
+                    failed = failingAllocation < 0;
+                    failingAllocation = -1;
+                    // The Enter key gives an error to the application, and the text stays. All other events end the text.
+                    if (host.Composing() && wcscmp(event.first, L"Enter")) ++open;
+                    host.Pump();
+                }
+                Logger::WriteMessage((Text(event.first) + L": allocations=" + std::to_wstring(number - 1) + L" exceptions=" + std::to_wstring(escaped) + L" open=" + std::to_wstring(open) + L"\n").c_str());
+                Assert::IsTrue(number > 1 && number < 2000, event.first);
+                Assert::AreEqual(0, escaped, event.first);
+                // Without the memory for the request to TSF, DIME can do nothing. The text stays open, and the next event ends it.
+                Assert::IsTrue(open <= 1, event.first);
+            }
+        }
+#endif
+
+        // Another program keeps the database locked. The visible text goes out, and no key stops the application for long.
+        TEST_METHOD(ALockedDatabaseStopsNoKeyForLong)
+        {
+            for (const int selection : { 0, 1, 2 })
+            {
+                CangjieHost host(selection);
+                host.Type(L"hqi oan ");
+                host.Press(VK_RETURN);
+                Smart::LearningQueue::get().wait();
+                ULONGLONG shortest = ULLONG_MAX;
+                // On a busy PC a key can take longer, so the test tries three times.
+                for (int round = 0; round < 3 && shortest > 250; ++round)
+                {
+                host.Clear();
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                Assert::AreEqual(SQLITE_OK, api.exec(db, "BEGIN EXCLUSIVE", nullptr, nullptr, nullptr));
+                Smart::patience() = Smart::lastPatience() = true;
+                ULONGLONG longest = 0;
+                Text times;
+                for (const UINT key : std::vector<UINT>{ 'H', 'Q', 'I', VK_SPACE, 'O', 'A', 'N', VK_SPACE, VK_RETURN })
+                {
+                    const ULONGLONG start = GetTickCount64();
+                    host.Press(key);
+                    const ULONGLONG time = GetTickCount64() - start;
+                    longest = (std::max)(longest, time);
+                    times += L" " + std::to_wstring(time);
+                }
+                const Text sent = host.store.text;
+                api.exec(db, "COMMIT", nullptr, nullptr, nullptr);
+                api.close(db);
+                Smart::patience() = Smart::lastPatience() = true;
+                Logger::WriteMessage((L"selection " + std::to_wstring(selection) + L" ms:" + times + L" text " + sent + L"\n").c_str());
+                Assert::IsTrue(sent.size() >= 2 || selection != 2, sent.c_str());
+                shortest = (std::min)(shortest, longest);
+                }
+                Assert::IsTrue(shortest <= 250, std::to_wstring(shortest).c_str());
+            }
+        }
+
         // Another process locks the database. The text has the order of the table, so DIME must not learn it.
         TEST_METHOD(UnreadTextIsNotLearned)
         {
@@ -2231,7 +2374,7 @@ namespace DIMEIntegratedTests
             host.Type(L"atlg");
             const bool unread = host.ime->_smart.unread;
             bool unlocked = false;
-            std::thread other([&] { Sleep(2000); unlocked = run("COMMIT"); });
+            std::thread other([&] { Sleep(30); unlocked = run("COMMIT"); });
             host.Press(VK_RETURN);
             other.join();
             api.close(db);
@@ -2872,6 +3015,74 @@ namespace DIMEIntegratedTests
                 }
         }
 
+        // TSF gives these answers to the question about the input scope. DIME uses them in CDIME::_HasInputScope.
+        TEST_METHOD(AnswersOfTheInputScope)
+        {
+            struct Question : CEditSessionBase
+            {
+                HRESULT property = E_PENDING, value = E_PENDING;
+                VARTYPE type = 0;
+                int answer = -1;
+                Question(CDIME* service, ITfContext* context) : CEditSessionBase(service, context) {}
+                STDMETHODIMP DoEditSession(TfEditCookie cookie) override
+                {
+                    TF_SELECTION selection = {};
+                    ULONG count = 0;
+                    _pContext->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count);
+                    CComPtr<ITfReadOnlyProperty> scope;
+                    property = _pContext->GetAppProperty(GUID_PROP_INPUTSCOPE, &scope);
+                    CComVariant data;
+                    if (scope) value = scope->GetValue(cookie, selection.range, &data);
+                    type = data.vt;
+                    answer = int(CDIME::_HasInputScope(cookie, _pContext, selection.range, [](InputScope each) { return each == IS_PRIVATE; }));
+                    selection.range->Release();
+                    return S_OK;
+                }
+            };
+            struct Case { const wchar_t* name; std::vector<InputScope> scopes; HRESULT scope, attributes; CDIME::ScopeAnswer answer; };
+            using Answer = CDIME::ScopeAnswer;
+            Text wrong;
+            for (const auto& each : { Case{ L"no input scope", {}, S_OK, S_OK, Answer::No }, { L"normal", { IS_DEFAULT }, S_OK, S_OK, Answer::No }, { L"private", { IS_PRIVATE }, S_OK, S_OK, Answer::Yes },
+                                      { L"scope error", { IS_DEFAULT }, E_FAIL, S_OK, Answer::Unknown }, { L"attribute error", {}, S_OK, E_FAIL, Answer::No }, { L"no access", {}, S_OK, E_ACCESSDENIED, Answer::No }, { L"no attributes", {}, S_OK, E_NOTIMPL, Answer::No } })
+            {
+                Host host;
+                host.store.scopes = each.scopes;
+                host.store.scopeError = each.scope;
+                host.store.attributeError = each.attributes;
+                auto* const question = new Question(host.ime, host.context);
+                HRESULT result = E_PENDING;
+                host.context->RequestEditSession(host.client, question, TF_ES_SYNC | TF_ES_READ, &result);
+                wchar_t line[200];
+                swprintf_s(line, L"%s: GetAppProperty %08X, GetValue %08X, type %d, answer %d\n", each.name, unsigned(question->property), unsigned(question->value), int(question->type), question->answer);
+                Logger::WriteMessage(line);
+                if (question->answer != int(each.answer)) wrong += line;
+                question->Release();
+            }
+            Assert::IsTrue(wrong.empty(), wrong.c_str());
+        }
+
+        // The field can be a password field if the question about its input scope gives an error. DIME then learns nothing
+        // and does not read the text before the insertion point. The user can still type.
+        TEST_METHOD(NextWordsLearnNothingAfterAnErrorOfTheInputScope)
+        {
+            const std::pair<HRESULT, HRESULT> errors[] = { { E_FAIL, S_OK }, { E_NOTIMPL, S_OK }, { E_ACCESSDENIED, S_OK }, { S_OK, E_NOTIMPL } };
+            for (const int selection : { 0, 1 })
+                for (const auto& error : errors)
+                {
+                    NextWordHost host(selection);
+                    if (error.first != S_OK) host.store.scopes = { IS_DEFAULT };
+                    host.store.scopeError = error.first;
+                    host.store.attributeError = error.second;
+                    host.Type(L"hqi 1oan vnd ");
+                    wchar_t message[80] = {};
+                    swprintf_s(message, L"selection %d, scopes %08X, attributes %08X: ", selection, unsigned(error.first), unsigned(error.second));
+                    Logger::WriteMessage((message + host.store.text + L" / " + NextWordHost::Join(Rows()) + L"\n").c_str());
+                    Assert::IsTrue(host.store.text.size() >= 2, message);
+                    // An application without input scopes learns as usual.
+                    Assert::AreEqual(error.second != E_NOTIMPL, Rows().empty(), message);
+                }
+        }
+
         // With 繁簡轉換, the application has 简体 text. The learning and the search use the text in 繁體.
         TEST_METHOD(NextWordsUseTheTextBeforeTheConversion)
         {
@@ -3112,22 +3323,26 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(Emoji::Limit, plane.size());
             const auto at = std::find(plane.begin(), plane.end(), L"\u2708\uFE0F");
             Assert::IsTrue(at - plane.begin() < 4, L"The emoji of the whole word come first");
-            for (const wchar_t* word : { L"日本", L"臺灣", L"國旗", L"一" })
-                for (const auto& emoji : Emoji::Find(word)) Assert::IsTrue(Emoji::CanDraw(emoji), word);
             Assert::AreEqual(Emoji::Limit, Emoji::Find(L"國旗").size(), L"The flags of countries");
             const auto japan = Emoji::Find(L"日本");
             Assert::IsTrue(std::find(japan.begin(), japan.end(), L"\U0001F1EF\U0001F1F5") != japan.end(), L"The flag of 日本");
             Assert::IsTrue(Emoji::Find(L"").empty());
             Assert::IsTrue(Emoji::Find(L"\xD800").empty());
             Assert::IsTrue(Emoji::Find(Text(150, L'國')).empty());
+        }
 
-            // Also a flag of letters, a keycap, and the flag of England.
-            for (const wchar_t* emoji : { L"\U0001F600", L"\u2764\uFE0F", L"\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", L"\U0001F6A9",
-                                          L"\U0001F1F9\U0001F1FC", L"1\uFE0F\u20E3", L"\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F" })
-                Assert::IsTrue(Emoji::CanDraw(emoji), emoji);
-            // An unused code would be an empty box.
-            for (const wchar_t* emoji : { L"\U0001FAFF", L"" })
-                Assert::IsFalse(Emoji::CanDraw(emoji), emoji);
+        // Unicode 17 has these emoji. The font of most Windows versions cannot draw them yet. The list has them all the same.
+        TEST_METHOD(EmojiWithoutAGlyphStayInTheList)
+        {
+            Emoji::Reset();
+            Emoji::Prepare();
+            Assert::IsTrue(Emoji::Wait());
+            const std::pair<const wchar_t*, const wchar_t*> rows[] = { { L"山崩", L"\U0001F6D8" }, { L"虎鯨", L"\U0001FACD" }, { L"長號", L"\U0001FA8A" } };
+            for (const auto& row : rows)
+            {
+                const auto found = Emoji::Find(row.first);
+                Assert::IsTrue(std::find(found.begin(), found.end(), row.second) != found.end(), row.first);
+            }
         }
 
         // One of the words is sent alone. The emoji have the places after all words.

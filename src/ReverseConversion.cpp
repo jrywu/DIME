@@ -66,6 +66,7 @@ private:
 //----------------------------------------------------------------------------
 
 STDAPI CReverseConversionEditSession::DoEditSession(TfEditCookie ec)
+try
 {
 	debugPrint(L"CReverseConversionEditSession::DoEditSession()\n");
 	if(_pTextService && _pContext) 
@@ -73,6 +74,7 @@ STDAPI CReverseConversionEditSession::DoEditSession(TfEditCookie ec)
 	
     return S_OK;
 }
+CATCH_AT_COM_BORDER
 
 void CDIME::_AsyncReverseConversion(_In_ ITfContext* pContext)
 {
