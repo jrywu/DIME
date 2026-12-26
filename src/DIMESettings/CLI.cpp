@@ -1143,7 +1143,8 @@ static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
     if (opened && code == Backup::Code::Ok) Backup::upgrade();
     CloseHandle(window);
     return PrintBackupResult(args, code, opened ? entries : content, out, err,
-        code == Backup::Code::Ok ? Backup::resultText(entries) : Backup::errorText(code, content));
+        code == Backup::Code::Ok ? Backup::resultText(entries) :
+            Backup::errorText(code, content) + Backup::safetyText(entries, false));
 }
 #else
 static int BackupMissing(FILE* err)

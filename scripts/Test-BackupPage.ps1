@@ -259,6 +259,20 @@ try {
         Close-Message $message 0
     } finally { $busy.Dispose() }
 
+    # A program that shares nothing stops the safety backup. The message must name this cause. The data stays.
+    $before = (Get-FileHash "$local\lime.db").Hash
+    $busy = [IO.File]::Open("$local\lime.db", 'Open', 'ReadWrite', 'None')
+    try {
+        Push-Button 401
+        Select-File $package
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Close-Message $message 1
+        $message = Wait-Top 'DIMEThemedMsgBoxClass'
+        Save-Picture $message '10-no-safety-backup.png'
+        Close-Message $message 0
+    } finally { $busy.Dispose() }
+    Assert-That ((Get-FileHash "$local\lime.db").Hash -eq $before -and @(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a restore without a safety backup changes no data'
+
     # DIME updates the word database in another process. The restore waits 20 seconds.
     $locks = 'maintenance.lock', 'database-update.lock'
     $update = $locks | ForEach-Object { [IO.File]::Open("$local\$_", 'OpenOrCreate', 'Write', 'None') }

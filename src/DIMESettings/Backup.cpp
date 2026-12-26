@@ -484,6 +484,9 @@ std::wstring resultText(const Entries& entries)
 std::wstring safetyText(const Entries& entries, bool restored)
 {
     for (const auto& entry : entries)
+        if (entry.part == Part::Safety && entry.status == Status::Failed)
+            return L"\n\nDIME 必須先備份目前的資料才能還原，但無法建立這份備份。備份的位置：\n" + entry.name;
+    for (const auto& entry : entries)
         if (entry.part == Part::Safety && entry.status == Status::Done && !restored)
             return L"\n\n這次還原前建立的備份：\n" + entry.name;
         else if (entry.part == Part::Safety && entry.status == Status::Done)
