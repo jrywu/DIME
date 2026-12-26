@@ -665,8 +665,16 @@ const wchar_t* SettingsModel::GetLoadTableSuffix(SettingsControlId id)
 // 滿碼自動上字 (issue #161)
 // ============================================================================
 
-UINT SettingsModel::TableMaxCodeLength(LPCWSTR path)
+UINT SettingsModel::TableMaxCodeLength(LPCWSTR path, bool big5)
 {
+    if (big5)
+    {
+        CFile file;
+        if (!path || !file.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)) return 0;
+        CMemoryFile rows(&file);
+        const WCHAR* const text = rows.GetReadBufferPointer();
+        return text ? CTableDictionaryEngine::MaxCodeLength(text, rows.GetFileSize() / sizeof(WCHAR)) : 0;
+    }
     size_t length = 0;
     LPWSTR text = LoadTextFileAsUtf16(path, &length);
     if (!text) return 0;
@@ -675,12 +683,12 @@ UINT SettingsModel::TableMaxCodeLength(LPCWSTR path)
     return maxCodeLength;
 }
 
-UINT SettingsModel::GenericTableMaxCodeLength()
+UINT SettingsModel::GenericTableMaxCodeLength(bool big5)
 {
     static FILETIME cachedTime = {};
     static DWORD cachedSize = 0;
     static UINT cachedLength = 0;
-    static bool cached = false;
+    static bool cached = false, cachedBig5 = false;
 
     WCHAR appData[MAX_PATH] = {}, path[MAX_PATH] = {};
     SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
@@ -693,9 +701,10 @@ UINT SettingsModel::GenericTableMaxCodeLength()
         return 0;
     }
     // 設定頁面每次重繪都會查詢。碼表檔沒有變更時不重新讀檔。
-    if (cached && CompareFileTime(&cachedTime, &info.ftLastWriteTime) == 0 && cachedSize == info.nFileSizeLow)
+    if (cached && cachedBig5 == big5 && CompareFileTime(&cachedTime, &info.ftLastWriteTime) == 0 && cachedSize == info.nFileSizeLow)
         return cachedLength;
-    cachedLength = TableMaxCodeLength(path);
+    cachedLength = TableMaxCodeLength(path, big5);
+    cachedBig5 = big5;
     cachedTime = info.ftLastWriteTime;
     cachedSize = info.nFileSizeLow;
     cached = true;

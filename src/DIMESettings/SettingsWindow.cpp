@@ -1952,7 +1952,7 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
             // 組字區最大長度小於碼表的最長字碼時，滿碼自動上字不會觸發。改顯示提示文字。
             WCHAR hint[64] = {};
             const bool showHint = lr.id == CTRL_FULL_CODE_AUTO_COMMIT && SettingsModel::FullCodeHint(
-                wd->snapshot.maxCodes, SettingsModel::GenericTableMaxCodeLength(), hint, _countof(hint));
+                wd->snapshot.maxCodes, SettingsModel::GenericTableMaxCodeLength(wd->snapshot.charsetScope == 1), hint, _countof(hint));
             DrawTextW(hdc, showHint ? hint : lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }

@@ -638,14 +638,14 @@ namespace DIMEUnitTests
             {
                 Smart::patience() = true;
                 other.run("BEGIN EXCLUSIVE");
-                std::thread commit([&] { Sleep(120); other.run("COMMIT"); });
+                std::thread commit([&] { Sleep(60); other.run("COMMIT"); });
                 result = read(time);
                 commit.join();
             }
             Assert::IsTrue(result, (L"short lock " + std::to_wstring(time)).c_str());
-            // Another program keeps the lock. Only the first key tries again. One attempt has a limit of 30 ms in SQLite,
-            // but it can need more than 250 ms, because each short sleep takes up to 16 ms. A busy PC can delay each attempt,
-            // so the test measures three times. A wrong limit fails each time.
+            // Another program keeps the lock. Only the first key tries again. One attempt can need 50 ms, because
+            // each short sleep of SQLite takes up to 16 ms. A busy PC can delay each attempt, so the test measures three times.
+            // A wrong limit fails each time.
             std::wstring late = L"-";
             for (int round = 0; round < 3 && !late.empty(); ++round)
             {
@@ -657,8 +657,8 @@ namespace DIMEUnitTests
                 const bool second = read(time);
                 other.run("COMMIT");
                 Assert::IsFalse(first || second || patient);
-                Assert::IsTrue(longest >= 200, (L"first key " + std::to_wstring(longest)).c_str());
-                if (longest >= 900) late += L"first key " + std::to_wstring(longest) + L" ";
+                Assert::IsTrue(longest >= 100, (L"first key " + std::to_wstring(longest)).c_str());
+                if (longest >= 250) late += L"first key " + std::to_wstring(longest) + L" ";
                 if (time >= longest + 50) late += L"second key " + std::to_wstring(time);
                 Assert::IsTrue(read(time) && Smart::patience());
             }

@@ -248,10 +248,10 @@ public:
     static const wchar_t* GetLoadTableSuffix(SettingsControlId id);
 
     // --- 滿碼自動上字 (issue #161) ---
-    // 回傳碼表檔的最長字碼。找不到檔案或沒有 %chardef 區段時回傳 0。
-    static UINT TableMaxCodeLength(LPCWSTR path);
+    // 回傳碼表檔的最長字碼。big5 為 true 時，只計算 Big5 篩選後留下的列，與輸入法相同。找不到檔案或沒有 %chardef 區段時回傳 0。
+    static UINT TableMaxCodeLength(LPCWSTR path, bool big5 = false);
     // 回傳自建輸入法主碼表的最長字碼。碼表檔沒有變更時沿用上次的結果。
-    static UINT GenericTableMaxCodeLength();
+    static UINT GenericTableMaxCodeLength(bool big5);
     // 組字區最大長度小於碼表的最長字碼時，寫入提示文字並回傳 true。
     static bool FullCodeHint(UINT maxCodes, UINT tableMaxCodeLength, _Out_writes_(count) wchar_t* text, size_t count);
 };

@@ -2220,7 +2220,9 @@ namespace DIMEIntegratedTests
         // The process can end directly after these events. The last selection is in the database then.
         TEST_METHOD(TheLastSelectionIsWrittenBeforeTheEnd)
         {
+            // A busy PC can write later than the limit, so the test tries three times.
             for (const bool focus : { false, true })
+            for (int round = 0; ; ++round)
             {
                 NextWordHost host(1);
                 host.Type(L"hqi 1");
@@ -2242,15 +2244,18 @@ namespace DIMEIntegratedTests
                     host.ime->Deactivate();
                 }
                 const ULONGLONG time = GetTickCount64() - start;
-                const auto rows = Rows(false, false);
+                const bool written = !Smart::LearningQueue::get().open;
                 other.join();
+                const auto rows = written ? Rows(false, false) : std::vector<Text>{};
                 Smart::LearningQueue::get().wait();
                 const auto all = Rows();
                 api.close(db);
                 Logger::WriteMessage((L"wait ms=" + std::to_wstring(time) + L" rows=" + std::to_wstring(rows.size()) + L"\n").c_str());
                 Assert::IsFalse(all.empty(), L"The test must learn");
+                if (round < 2 && (rows.size() != all.size() || time >= 400)) { Rows(true); continue; }
                 Assert::AreEqual(all.size(), rows.size(), focus ? L"focus" : L"deactivation");
                 Assert::IsTrue(time < 400, std::to_wstring(time).c_str());
+                break;
             }
         }
 

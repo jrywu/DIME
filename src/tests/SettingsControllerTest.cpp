@@ -729,15 +729,19 @@ namespace DIMEUnitTests
             GetTempPathW(MAX_PATH, tmp);
             const std::wstring path = std::wstring(tmp) + L"dime_issue161_maxcode.cin";
             // 轉換後的自建碼表是 UTF-16LE，字碼有引號。
-            const wchar_t content[] = L"\xFEFF%gen_inp\r\n%chardef begin\r\n\"ab\"\t\"短\"\r\n\"abc\"\t\"甲\"\r\n%chardef end\r\n";
+            const wchar_t content[] = L"\xFEFF%gen_inp\r\n%chardef begin\r\n\"ab\"\t\"短\"\r\n\"abc\"\t\"甲\"\r\n\"abcd\"\t\"𠀀\"\r\n%chardef end\r\n";
             HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             Assert::IsTrue(h != INVALID_HANDLE_VALUE);
             DWORD written = 0;
             WriteFile(h, content, (DWORD)(wcslen(content) * sizeof(WCHAR)), &written, nullptr);
             CloseHandle(h);
             const UINT length = SettingsModel::TableMaxCodeLength(path.c_str());
+            // 𠀀 不是 Big5 的字，輸入法篩選後不使用它的四碼。
+            const UINT big5 = SettingsModel::TableMaxCodeLength(path.c_str(), true);
             DeleteFileW(path.c_str());
-            Assert::AreEqual(3u, length);
+            Assert::AreEqual(4u, length);
+            Assert::AreEqual(3u, big5);
+            Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(path.c_str(), true));
             // 找不到碼表時回傳 0。
             Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(path.c_str()));
             Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(nullptr));

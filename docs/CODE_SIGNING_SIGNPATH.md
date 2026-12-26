@@ -183,7 +183,7 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 |---|---|
 | OSI license for all components | The terms do not say if data files are components. These data have free terms, but no license of the OSI list: the language model (CC BY 4.0, with sources in CC0, CC BY 2.0 FR, and the 政府資料開放授權條款), the 行列30 tables (free permission of the inventor), the 行列40 table (free permission with the name of the source), the 注音 table and a part of the 倉頡 table (public domain). |
 | Sign only your own binaries | The Burn engine is a file of WiX with the data of DIME. WiX demands a signature for it, so request 3 signs it. |
-| Multi-factor authentication | It is mandatory for GitHub and for SignPath. The repository cannot show if the account of the owner uses it. |
+| Multi-factor authentication | SignPath demands multi-factor authentication for each member. |
 | Warning before a change of the system | Windows asks for administrator rights, and the user must select 「安裝」. The windows of the installer do not say that it adds five input methods for all users, removes an old DIME, and runs a command at the next sign-in. The README tells the user about the input methods and the removal of an old version. |
 | Code signing policy on the home page | The README of DIME 2.0 has it. |
 | Review of changes of other persons | Pull request 156 is from another person. `master` has no branch protection, so GitHub does not force a review. |
