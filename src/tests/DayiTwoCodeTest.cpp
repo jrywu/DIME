@@ -411,6 +411,8 @@ namespace DIMEIntegratedTests
                 CConfig::SetDayiTwoCode(FALSE);
                 CConfig::SetDayiTwoCodeLiveList(TRUE);
                 CConfig::SetPreselectCandidate(0);
+                // A test can switch 聯想字 off. The order of the tests is not the same in Debug and Release.
+                CConfig::SetMakePhrase(TRUE);
                 CConfig::setDayiArticleMode(FALSE);
             }
 
@@ -1234,7 +1236,9 @@ namespace DIMEIntegratedTests
                 return result;
             };
             const Text smart = full(2), plain = full(0);
-            SameRows({});
+            // 手動選字 learns the typed pair for 聯想字. It changes no list.
+            SameRows({L"@>你=好:1"});
+            Rows(true);
             for (size_t slot = 0; slot < 10; ++slot)
             {
                 host.Clear();
