@@ -145,6 +145,14 @@ static void GetDimePath(WCHAR* buf, int bufLen)
     StringCchPrintfW(buf, bufLen, L"%s\\DIME", appData);
 }
 
+// A user who has not used DIME yet has no folder for the tables.
+static void MakeDimeFolder()
+{
+    WCHAR dimePath[MAX_PATH];
+    GetDimePath(dimePath, MAX_PATH);
+    CreateDirectoryW(dimePath, nullptr);
+}
+
 // Build the path for the mode-specific custom table file.
 static void GetCustomTablePath(IME_MODE mode, WCHAR* buf, int bufLen)
 {
@@ -849,6 +857,7 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
     SettingsModel::GetCustomTableCINPath(args.mode, cinPath, MAX_PATH);
 
     // An error leaves the old file as it was.
+    MakeDimeFolder();
     const bool writeOk = ProfileFiles::WriteText(txtPath, text, wlen);
     const DWORD writeError = GetLastError();
     delete[] text;
@@ -929,6 +938,7 @@ static int HandleLoadMain(const CLIArgs& args, FILE* out, FILE* err)
         return 2;
     }
 
+    MakeDimeFolder();
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load main table from %s\n", args.filePath);
@@ -959,6 +969,7 @@ static int HandleLoadPhrase(const CLIArgs& args, FILE* out, FILE* err)
         return 2;
     }
 
+    MakeDimeFolder();
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load phrase table from %s\n", args.filePath);
@@ -1010,6 +1021,7 @@ static int HandleLoadArray(const CLIArgs& args, FILE* out, FILE* err)
         return 2;
     }
 
+    MakeDimeFolder();
     if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load array table from %s\n", args.filePath);

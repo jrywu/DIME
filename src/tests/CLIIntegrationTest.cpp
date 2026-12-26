@@ -1348,6 +1348,35 @@ public:
         Assert::IsFalse(PathFileExistsW(txt) == TRUE, L"DAYI-Custom.txt must NOT be written on abort");
     }
 
+    // A new user has no folder for DIME. The first command that loads a table makes it.
+    TEST_METHOD(IT_CLI_TheFirstTableMakesTheFolder)
+    {
+        WCHAR folder[MAX_PATH] = {};
+        SHGetSpecialFolderPathW(nullptr, folder, CSIDL_APPDATA, FALSE);
+        const std::wstring dime = std::wstring(folder) + L"\\DIME", away = dime + L".away";
+        const std::wstring src = MakeTempCIN(L"folder", "%gen_inp\n%ename t\n%keyname begin\na a\n%keyname end\n%chardef begin\na x\n%chardef end\n");
+        FILE* nul = OpenNullOut();
+        std::wstring wrong;
+        for (const wchar_t* command : { L"--mode generic --load-main ", L"--mode generic --load-phrase ", L"--mode array --load-array sp ", L"--mode generic --no-validate --import-custom " })
+        {
+            const bool moved = MoveFileW(dime.c_str(), away.c_str()) != FALSE;
+            const int rc = RunCLI((command + src).c_str(), nul);
+            if (rc || !PathIsDirectoryW(dime.c_str())) wrong += command + std::to_wstring(rc) + L"; ";
+            WIN32_FIND_DATAW file = {};
+            const HANDLE find = FindFirstFileW((dime + L"\\*").c_str(), &file);
+            if (find != INVALID_HANDLE_VALUE)
+            {
+                do DeleteFileW((dime + L"\\" + file.cFileName).c_str()); while (FindNextFileW(find, &file));
+                FindClose(find);
+            }
+            RemoveDirectoryW(dime.c_str());
+            if (moved) MoveFileW(away.c_str(), dime.c_str());
+        }
+        fclose(nul);
+        DeleteFileW(src.c_str());
+        Assert::IsTrue(wrong.empty(), wrong.c_str());
+    }
+
     // IT_CLI_NoValidate_BypassesError: same corrupt file with --no-validate → exit 0
     TEST_METHOD(IT_CLI_NoValidate_BypassesError)
     {
