@@ -121,7 +121,7 @@ HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
     {
         if (_pUIPresenter) _pUIPresenter->SetInlinePreview(false);
         if (composition != _pComposition) return S_FALSE;
-        return _HandleCancel(ec,context);
+        return _RenderSmart(ec,context);
     }
     if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
     _candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
@@ -284,13 +284,12 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, 
     const LONG trailing = keepInsertionPoint ? static_cast<LONG>(_smart.trailingLength()) : 0;
     auto text = _smart.text();
     if (suffix) text.push_back(suffix);
-    if (text.size() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
     CStringRange original, converted;
     original.Set(text.c_str(),text.size());
     converted = original;
     if (CConfig::GetDoHanConvert()) _pCompositionProcessorEngine->GetSCFromTC(&original,&converted);
-    if (!converted.Get() || converted.GetLength() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
-    StringCchCopyN(_commitString,MAX_COMMIT_LENGTH,converted.Get(),converted.GetLength());
+    if (!converted.Get()) return E_INVALIDARG;
+    _commitString.assign(converted.Get(),converted.GetLength());
     const bool replace = _smartDisplay != Smart::Text(converted.Get(),converted.GetLength());
     if (replace || _smart.cursor + 1 < _smart.units.size())
     {
@@ -310,6 +309,7 @@ HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix, 
         emoji = _PickedEmoji(_smart);
         choices = Smart::corrections(_smart);
         pairs = Smart::contextChoices(_smart);
+        _AddChosenTableUses(_smart, pairs);
 #ifdef DIME_TWO_CODE
         // 沒有讀到詞庫時，文字依碼表順序選字，不能當作使用者認可的結果。
         if (_smart.twoKey && _smart.sent && !_smart.unread)
@@ -426,6 +426,7 @@ HRESULT CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
         try
         {
             auto pairs = Smart::contextChoices(prefix);
+            _AddChosenTableUses(prefix, pairs);
             auto words = Smart::corrections(prefix);
 #ifdef DIME_EMOJI
             Emoji::Count(_PickedEmoji(prefix));
@@ -549,7 +550,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	const bool usesNextWords = _UsesNextWords();
 	const bool fromPhraseList = _candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE;
 	bool learn = false, foundNextWords = false, emoji = false;
-	std::wstring before;
+	std::wstring before, chosen, listContext;
 	std::vector<Smart::NextWord> nextWords;
 	
     if (nullptr == _pUIPresenter)
@@ -606,19 +607,14 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	
 	
-	if (candidateLen >= MAX_COMMIT_LENGTH)
-	{
-		hr = E_INVALIDARG;
-		goto Exit;
-	}
-	StringCchCopy(_commitString, 1, L"\0");
-	StringCchCatN(_commitString, MAX_COMMIT_LENGTH, pCandidateString, candidateLen);
-	commitString.Set(_commitString, candidateLen);
-	//_commitString = commitString;
+	// 清單清除後仍會使用這段文字。整段送出，不限制長度。
+	chosen.assign(pCandidateString, candidateLen);
+	_commitString = chosen;
+	commitString.Set(chosen.c_str(), candidateLen);
 	
 	{
-		const size_t units = candidateLen >= 2 && IS_SURROGATE_PAIR(_commitString[candidateLen-2], _commitString[candidateLen-1]) ? 2 : 1;
-		lastChar.Set(_commitString + candidateLen - units, units);
+		const size_t units = candidateLen >= 2 && IS_SURROGATE_PAIR(chosen[candidateLen-2], chosen[candidateLen-1]) ? 2 : 1;
+		lastChar.Set(chosen.c_str() + candidateLen - units, units);
 	}
 	//-----------------do reverse conversion notify. We should not show notify in UI-less mode, thus cancel reverse conversion notify in UILess Mode
 	if (!_IsUILessMode() && !emoji)
@@ -673,8 +669,9 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	else
 	{
-		// 送出後組字範圍已結束，因此先讀取前文。
-		if (usesNextWords || emoji) learn = _ReadTextBefore(ec, pContext, fromPhraseList, before);
+		// 送出後組字範圍已結束，因此先讀取前文和字碼。
+		if (!emoji && !fromPhraseList) listContext = _ChosenTableContext(commitString);
+		if (usesNextWords || emoji || !listContext.empty()) learn = _ReadTextBefore(ec, pContext, fromPhraseList, before);
 		if (_isGameMode)
 		{
 			// 遊戲降级模式：沒有 text store 可寫，改用 _AddCharAndFinalize 的降级分支，
@@ -696,9 +693,14 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 			if (learn && fromPhraseList) _nextWords.picked(word);
 			_nextWords.sent(before, word, shown);
 			const auto context = _nextWords.context(before + shown);
-			foundNextWords = _FindNextWords(context, Smart::NextWords::ListSize, nextWords);
+			foundNextWords = _FindNextWords(context, nextWords);
 			if (learn && !fromPhraseList) _nextWords.typed(previous, word);
 			before = context.text;
+		}
+		if (learn && !listContext.empty())
+		{
+			try { Smart::remember({}, { { listContext, std::wstring(commitString.Get(), commitString.GetLength()) } }, -1); }
+			catch (...) {}
 		}
 #ifdef DIME_EMOJI
 		if (emoji && learn) Emoji::Count({ std::wstring(commitString.Get(), commitString.GetLength()) });

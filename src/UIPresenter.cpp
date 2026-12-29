@@ -1286,6 +1286,13 @@ HRESULT CUIPresenter::_CandidateChangeNotification(_In_ enum CANDWND_ACTION acti
         goto Exit;
     }
 
+    if (_pTextService->_isGameMode)
+    {
+        CKeepAlive keepAlive(this);
+        Microsoft::WRL::ComPtr<ITfContext> context(pContext);
+        return _pTextService->_InvokeGameKey(context.Get(), 0, 0, KeyState);
+    }
+
     // Keep context alive during the entire operation
     if (pContext)
     {

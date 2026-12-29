@@ -8,6 +8,7 @@
 #include "../resource.h"
 #include <shlwapi.h>
 #include <Prsht.h>
+#include <commctrl.h>
 #include <richedit.h>
 #include <filesystem>
 #include <memory>
@@ -643,6 +644,52 @@ namespace DIMEIntegratedTests
         TEST_CLASS_CLEANUP(ITCV_ClassCleanup) { CoUninitialize(); }
 
         // ------------------------------------------------------------------
+        // The editor refuses the file contents but still accepts a subsequent warning.
+        static LRESULT CALLBACK RejectTable(HWND editor, UINT message, WPARAM w, LPARAM l,
+            UINT_PTR id, DWORD_PTR data)
+        {
+            if (message == WM_SETTEXT && l && !wcscmp(reinterpret_cast<LPCWSTR>(l), L"a 甲"))
+            {
+                *reinterpret_cast<bool*>(data) = true;
+                return FALSE;
+            }
+            return DefSubclassProc(editor, message, w, l);
+        }
+
+        TEST_METHOD(LegacyRejectedControlLoad)
+        {
+            TestEditHost host;
+            Assert::IsTrue(host.ok);
+            host.SetText(L"b 乙");
+            HWND edit = GetDlgItem(host.hParent, IDC_EDIT_CUSTOM_TABLE);
+            WCHAR folder[MAX_PATH] = {};
+            const DWORD length = GetTempPathW(MAX_PATH, folder);
+            Assert::IsTrue(length && length < MAX_PATH);
+            struct Fixture
+            {
+                WCHAR path[MAX_PATH] = {};
+                ~Fixture() { if (*path) DeleteFileW(path); }
+            } fixture;
+            Assert::IsTrue(GetTempFileNameW(folder, L"dic", 0, fixture.path) != 0);
+            HANDLE file = CreateFileW(fixture.path, GENERIC_WRITE, 0, nullptr, TRUNCATE_EXISTING, 0, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            const WCHAR row[] = L"\xFEFF" L"a 甲";
+            const DWORD size = sizeof(row) - sizeof(WCHAR);
+            DWORD written = 0;
+            const BOOL ok = WriteFile(file, row, size, &written, nullptr);
+            CloseHandle(file);
+            Assert::IsTrue(ok && written == size);
+            bool rejected = false;
+            Assert::IsTrue(SetWindowSubclass(edit, RejectTable, 1, reinterpret_cast<DWORD_PTR>(&rejected)) != FALSE);
+            const BOOL loaded = CConfig::importCustomTableFile(host.hParent, fixture.path);
+            RemoveWindowSubclass(edit, RejectTable, 1);
+            WCHAR current[32] = {};
+            GetWindowTextW(edit, current, _countof(current));
+            Assert::IsTrue(rejected, L"The editor must receive the decoded row");
+            Assert::AreEqual(L"b 乙", current);
+            Assert::IsFalse(loaded != FALSE, L"An editor write failure must fail the import");
+        }
+
         // IT-CV-01: Array mode — valid 4-char key passes, 5-char key fails
         // ------------------------------------------------------------------
         TEST_METHOD(IT_CV_01_ArrayMode_MaxCodes4_BoundaryCheck)

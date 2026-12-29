@@ -568,6 +568,48 @@ namespace DIMEUnitTests
             Assert::IsTrue(HasLine(mode, L"FontSize = 21"), L"The last settings");
         }
 
+        // Another DIME program uses the files longer than this program waits. Nothing changed the file, so the message does not say so.
+        TEST_METHOD(ABusyLockHasItsOwnMessage)
+        {
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            WriteShortFile(mode, L"FontSize = 18\n");
+            NewProcess();
+            CConfig::LoadConfig(mode);
+            const auto before = Bytes(GetConfigFilePath(mode));
+            CConfig::SetFontSize(30);
+            std::atomic<bool> held = false, done = false;
+            std::thread other([&] {
+                const ProfileFiles::Lock lock;
+                held = lock.Owned();
+                while (!done) Sleep(10);
+            });
+            std::wstring text;
+            // This thread reads and closes the message.
+            std::thread user([&] {
+                for (int i = 0; i < 1500 && text.empty(); ++i, Sleep(10))
+                {
+                    const HWND box = FindWindowW(L"#32770", L"設定錯誤");
+                    DWORD process = 0;
+                    if (!box || !GetWindowThreadProcessId(box, &process) || process != GetCurrentProcessId()) continue;
+                    WCHAR value[256] = {};
+                    if (!GetDlgItemTextW(box, 0xFFFF, value, ARRAYSIZE(value))) continue;
+                    text = value;
+                    PostMessageW(box, WM_CLOSE, 0, 0);
+                }
+            });
+            while (!held) Sleep(1);
+            const BOOL written = CConfig::WriteConfig(mode, TRUE);
+            done = true;
+            other.join();
+            user.join();
+            Assert::IsFalse(written != FALSE);
+            Assert::AreNotEqual(std::wstring::npos, text.find(L"正在使用設定檔"), text.c_str());
+            Assert::AreEqual(std::wstring::npos, text.find(L"已被其他程式更新"), text.c_str());
+            Assert::IsTrue(before == Bytes(GetConfigFilePath(mode)));
+            CConfig::SetFontSize(30);
+            Assert::IsTrue(CConfig::WriteConfig(mode, FALSE) != FALSE, L"The next try succeeds");
+        }
+
         // The file cannot change, for example because the disk is full or another program does not share it. The old file stays.
         TEST_METHOD(AFailedWriteKeepsTheOldFiles)
         {
@@ -906,6 +948,40 @@ namespace DIMEUnitTests
 
             CConfig::ResetAllDefaults(generic);
             Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            CConfig::ResetAllDefaults(array);
+        }
+
+        // 自建輸入法選用的碼表。沒有這個鍵值時使用 Generic.cin。
+        TEST_METHOD(GenericTableSetting)
+        {
+            const auto generic = IME_MODE::IME_MODE_GENERIC, array = IME_MODE::IME_MODE_ARRAY;
+            const auto text = [](IME_MODE mode) {
+                std::ifstream file(GetConfigFilePath(mode), std::ios::binary);
+                const std::string bytes{ std::istreambuf_iterator<char>(file), {} };
+                return std::wstring(reinterpret_cast<const wchar_t*>(bytes.data()), bytes.size() / sizeof(wchar_t));
+            };
+            CConfig::LoadConfig(generic);
+            CConfig::SetGenericTable(L"cj5");
+            CConfig::SetIMEModeDefaults(generic);
+            Assert::AreEqual(L"", CConfig::GetGenericTable().c_str());
+            CConfig::WriteConfig(generic, FALSE);
+            Assert::IsTrue(text(generic).find(L"GenericTable") == std::wstring::npos, L"The default needs no key");
+
+            CConfig::SetGenericTable(L"cj5");
+            CConfig::WriteConfig(generic, FALSE);
+            CConfig::SetIMEModeDefaults(generic);
+            CConfig::LoadConfig(array);
+            // 其他輸入法反查自建碼表時，從自建輸入法的設定檔讀取。
+            Assert::AreEqual(L"cj5", CConfig::GetGenericTable().c_str());
+            CConfig::WriteConfig(array, FALSE);
+            Assert::IsTrue(text(array).find(L"GenericTable") == std::wstring::npos);
+            CConfig::LoadConfig(generic);
+            Assert::AreEqual(L"cj5", CConfig::GetGenericTable().c_str());
+
+            CConfig::SetGenericTable(L"");
+            CConfig::WriteConfig(generic, FALSE);
+            CConfig::LoadConfig(array);
+            Assert::AreEqual(L"", CConfig::GetGenericTable().c_str());
             CConfig::ResetAllDefaults(array);
         }
 

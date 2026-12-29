@@ -51,6 +51,9 @@ public:
     // ITfTextLayoutSink
     STDMETHODIMP OnLayoutChange(_In_ ITfContext *pContext, TfLayoutCode lcode, _In_ ITfContextView *pContextView);
 
+#ifdef DIME_UNIT_TESTING
+    bool failNextLayoutRegistration = false;
+#endif
     HRESULT _StartLayout(_In_ ITfContext *pContextDocument, _In_opt_ ITfRange *pRangeComposition);
     VOID _EndLayout();
 

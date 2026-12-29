@@ -114,6 +114,7 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 	// ================================================================
 	// Legacy UI: inline PropertySheet (old dialog)
 	// ================================================================
+	const bool profileAvailable = CConfig::ProfileAvailable();
 	CConfig::SetIMEMode(settingsMode);
 
 	CTfInputProcessorProfile* profile = new CTfInputProcessorProfile();
@@ -179,6 +180,7 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 		psp.pfnDlgProc = DlgPage[i].DlgProc;
 		DialogContext* pCtx = new (std::nothrow) DialogContext();
 		if (pCtx) {
+			pCtx->profileAvailable = profileAvailable;
 			pCtx->imeMode = CConfig::GetIMEMode();
 			pCtx->maxCodes = CConfig::GetMaxCodes();
 			pCtx->pEngine = _pCompositionProcessorEngine;

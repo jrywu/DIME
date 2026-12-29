@@ -50,6 +50,7 @@ enum class RowAction {
     ImportCustomTable, // [匯入] button imports custom table
     ResetDefaults,     // [還原預設值] resets appearance to defaults
     BackupProfile,     // [備份] writes a .limedb file
+    MergeProfile,      // [合併] adds a .limedb file to the present data
     RestoreProfile,    // [還原] restores a .limedb file
 };
 

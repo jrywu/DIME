@@ -105,9 +105,9 @@ public:
         return lime_model_learn(store, changes.data(), changes.size(), words.size(), expected) != 0;
     }
 
-    // 聯想字。last 是最後一次上字的字數。own 是使用者的字詞，接在最後一個字後面。
+    // 可以接在 text 後面的全部字詞。last 是最後一次上字的字數。own 是使用者的字詞，接在最後一個字後面。
     // 前文的結尾不是中文字時，lime-core 只比對最後一次上字的完整文字。
-    bool next(const Text& text, int last, const Words& own, int limit, std::vector<NextWord>& words)
+    bool next(const Text& text, int last, const Words& own, std::vector<NextWord>& words)
     {
         const int before = tail(text, 1).empty() ? last : 1;
         std::vector<LimeStore::NextPair> pairs;
@@ -115,7 +115,8 @@ public:
         for (const auto& word : own) pairs.push_back({view(word), before, 0});
         struct State { std::vector<NextWord>& words; bool failed; } state{words, false};
         words.clear();
-        const int done = lime_model_next(store, view(text), last, pairs.data(), pairs.size(), limit,
+        // 0 表示不限個數。
+        const int done = lime_model_next(store, view(text), last, pairs.data(), pairs.size(), 0,
             [](void* context, const LimeStore::NextWord* list, size_t count) {
                 auto& state = *static_cast<State*>(context);
                 // 例外不能穿過 Rust。
@@ -190,25 +191,8 @@ public:
             kind == TableSearch::Exact ? TableOrder::Entered : TableOrder::Table) == 1;
     }
 
-    // 智慧選字不會自行選用的字。清單仍然列出這些字，使用者選過以後，智慧選字就能選用。
-    bool cjListedOnly(const Text& code, std::vector<Text>& words)
-    {
-        words.clear();
-        bool added = false;
-        if (tableRows(L"cj", LimeStore::TableSearch::Exact, code, [&](const LimeStore::TableRow& row) {
-            added |= row.base < 0;
-            words.emplace_back(row.word.data, row.word.size);
-        }, 0, LimeStore::TableOrder::Entered) != 1) return false;
-        if (!added) { words.clear(); return true; }
-        auto usual = [](void* context, int, LimeStore::Text, LimeStore::Text word) {
-            auto& rest = *static_cast<std::vector<Text>*>(context);
-            rest.erase(std::remove(rest.begin(), rest.end(), Text(word.data, word.size)), rest.end());
-        };
-        return lime_model_cj_rows(store, LimeStore::CangjieSearch::Supplied, view(code), usual, &words) != 0;
-    }
-
-    // 隨附的行列和注音碼表。1 可以使用，0 沒有完整的碼表，-1 無法讀取。
-    int tableState(const Text& table) { return tableRows(table, LimeStore::TableSearch::Exact, {}, nullptr, nullptr); }
+    // 隨附的行列和注音碼表。1 可以使用，0 沒有完整的碼表，-1 無法讀取。supplied 是 0 時，也接受使用者的碼表。
+    int tableState(const Text& table, int supplied = 1) { return tableRows(table, LimeStore::TableSearch::Exact, {}, nullptr, nullptr, supplied); }
     // 依碼表原有的順序列出對應。回傳值不是 1 時，不得使用已列出的對應。
     template<class Visit>
     int tableRows(const Text& table, LimeStore::TableSearch search, const Text& text, Visit visit, int supplied = 1,
@@ -231,6 +215,19 @@ public:
         return lime_model_table_info(store, view(table), view(title), [](void* context, LimeStore::Text text) {
             try { static_cast<Text*>(context)->assign(text.data, text.size); } catch (...) {}
         }, &value) == 1;
+    }
+
+    // 詞庫中有資料列的輸入法。無法讀取時回傳 false。
+    template<class Visit>
+    bool inputTables(Visit visit)
+    {
+        struct State { Visit& visit; bool failed; } state{visit, false};
+        return lime_model_tables(store, [](void* context, const LimeStore::InputTable* table) {
+            auto& state = *static_cast<State*>(context);
+            // 例外不能穿過 Rust。
+            try { if (!state.failed) state.visit(*table); }
+            catch (...) { state.failed = true; }
+        }, &state) != 0 && !state.failed;
     }
 
     // 依二碼字碼列出字，每個字一次。lime.db 沒有可用的二碼字碼時回傳 false。

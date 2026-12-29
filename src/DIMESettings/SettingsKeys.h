@@ -52,9 +52,10 @@ namespace SettingsKeys {
 
     // String keys
     constexpr const wchar_t FontFaceName[]                 = L"FontFaceName";
+    constexpr const wchar_t GenericTable[]                 = L"GenericTable";
 
     // Total count of non-color, non-CLSID keys (keys that have a UI control)
-    constexpr int UI_KEY_COUNT = 32;
+    constexpr int UI_KEY_COUNT = 33;
 }
 
 // IME mode string identifiers (used by --mode CLI parameter and CDIME::Show() migration)

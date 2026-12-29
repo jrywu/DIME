@@ -13,6 +13,7 @@
 #include "..\Config.h"
 #include "..\Globals.h"
 #include "..\CompositionProcessorEngine.h"
+#include "..\TableDatabase.h"
 #include "SettingsController.h"
 #include "Backup.h"
 #include <io.h>         // _write
@@ -66,6 +67,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"PhoneticKeyboardLayout",       INT_T,    0,   1,   CLI_MASK_PHONETIC  },
     // String keys
     { L"FontFaceName",                 STRING_T, 0,   0,   CLI_MASK_ALL       },
+    { L"GenericTable",                 STRING_T, 0,   0,   CLI_MASK_GENERIC   },
     { L"ReverseConversionDescription", STRING_T, 0,   0,   CLI_MASK_ALL       },
     { L"ReverseConversionCLSID",       CLSID_T,  0,   0,   CLI_MASK_ALL       },
     { L"ReverseConversionGUIDProfile", CLSID_T,  0,   0,   CLI_MASK_ALL       },
@@ -250,6 +252,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayAutoCommit() ? 1 : 0);
     else if (_wcsicmp(n, L"FullCodeAutoCommit") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetFullCodeAutoCommit() ? 1 : 0);
+    else if (_wcsicmp(n, L"GenericTable") == 0)
+        StringCchCopyW(outBuf, bufLen, CConfig::GetGenericTable().c_str());
     else if (_wcsicmp(n, L"Big5Filter") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::StoredCharsetScope(CConfig::GetIMEMode()));
     // --- Integer / enum ---
@@ -453,6 +457,37 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
             StringCchCopyW(buf, LF_FACESIZE, valueStr);
             CConfig::SetFontFaceName(buf);
         }
+        else if (_wcsicmp(n, L"GenericTable") == 0)
+        {
+            // 空字串表示使用者的 Generic.cin。
+            bool readable = true;
+            const auto choices = SettingsModel::GenericTables(L"", &readable);
+            const SettingsModel::TableChoice* chosen = nullptr;
+            for (const auto& choice : choices)
+                if (_wcsicmp(choice.table.c_str(), valueStr) == 0) chosen = &choice;
+            if (!chosen)
+            {
+                if (!readable)
+                {
+                    fwprintf_s(err, L"Error: cannot read lime.db.\n");
+                    return 2;
+                }
+                fwprintf_s(err, L"Error: '%s' is not a table for this key. Use an empty value for Generic.cin", valueStr);
+                for (const auto& choice : choices)
+                    if (!choice.table.empty()) fwprintf_s(err, L", or %s", choice.table.c_str());
+                fwprintf_s(err, L".\n");
+                return 1;
+            }
+            CConfig::SetGenericTable(chosen->table.c_str());
+            if (!chosen->table.empty())
+            {
+                // 和設定視窗相同，組字區最大長度至少等於最長的字碼。
+                CTableDatabase database;
+                CTableDatabase::Choice table;
+                if (database.Choose(chosen->table, table) == 1)
+                    CConfig::SetMaxCodes(SettingsModel::MaxCodesFor(CConfig::GetMaxCodes(), table.longest));
+            }
+        }
         else if (_wcsicmp(n, L"ReverseConversionDescription") == 0)
         {
             size_t len = wcslen(valueStr) + 1;
@@ -533,6 +568,12 @@ static int HandleHelp(FILE* out)
         L"                                    of LIME, without a question. The\n"
         L"                                    current data goes to a safety backup first.\n"
         L"                                    Close the settings window before.\n"
+        L"  --merge <file>                    Add the phrases, the learning, and the tables\n"
+        L"                                    of a backup of DIME or LIME to the current\n"
+        L"                                    data, without a question. All current data\n"
+        L"                                    and settings stay. The current data goes to\n"
+        L"                                    a safety backup first. Close the settings\n"
+        L"                                    window before.\n"
         L"\n"
         L"Options:\n"
         L"  --json                            Output in JSON format\n"
@@ -543,7 +584,7 @@ static int HandleHelp(FILE* out)
         L"Exit codes: 0=success, 1=invalid argument, 2=I/O error,\n"
         L"            3=semantic error (key not applicable, or\n"
         L"              --import-custom format validation failure, or\n"
-        L"              --restore file not accepted)\n"
+        L"              --restore or --merge file not accepted)\n"
         L"\n"
         L"Examples:\n"
         L"  DIMESettings.exe                                    (open UI, dayi tab)\n"
@@ -572,9 +613,17 @@ static int HandleListModes(const CLIArgs& args, FILE* out)
 // ---------------------------------------------------------------------------
 // Command: --list-keys
 // ---------------------------------------------------------------------------
+static bool ReadSettings(IME_MODE mode, FILE* err)
+{
+    bool loaded = false;
+    CConfig::LoadConfig(mode, &loaded);
+    if (!loaded) fwprintf_s(err, L"Error: cannot read the settings file.\n");
+    return loaded;
+}
+
 static int HandleListKeys(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    if (!ReadSettings(args.mode, err)) return 2;
     int bit = 0;
     switch (args.mode)
     {
@@ -623,7 +672,7 @@ static int HandleListKeys(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 static int HandleGet(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    if (!ReadSettings(args.mode, err)) return 2;
     const KeyInfo* ki = FindKey(args.getKey);
     if (!ki)
     {
@@ -655,7 +704,7 @@ static int HandleGet(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    if (!ReadSettings(args.mode, err)) return 2;
     int bit = 0;
     switch (args.mode)
     {
@@ -709,7 +758,12 @@ static int SaveConfig(IME_MODE mode, FILE* err)
 
 static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    const ProfileFiles::Lock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: settings are busy.\n");
+        return 2;
+    }
+    if (!ReadSettings(args.mode, err)) return 2;
 
     // Validate all pairs first, then apply, so we don't partially update on error.
     for (int i = 0; i < args.setCount; i++)
@@ -744,12 +798,17 @@ static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 static int HandleReset(const CLIArgs& args, FILE* out, FILE* err)
 {
+    const ProfileFiles::Lock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: settings are busy.\n");
+        return 2;
+    }
     // LoadConfig sets up the INI file path via SetIMEMode.
     // We must call it before WriteConfig so the path is known.
     // The file may be read into in-memory state here, but ResetAllDefaults()
     // immediately overwrites every field with its initial default value, so
     // any previously loaded values (e.g. FontSize=30) are discarded.
-    CConfig::LoadConfig(args.mode);
+    if (!ReadSettings(args.mode, err)) return 2;
     CConfig::ResetAllDefaults(args.mode);
     return SaveConfig(args.mode, err);
 }
@@ -762,10 +821,7 @@ static int HandleReset(const CLIArgs& args, FILE* out, FILE* err)
 //   2. Pre-flight every line through SettingsModel::ValidateLine (same format
 //      checker the GUI uses). Abort with exit 3 on any failure unless
 //      --no-validate is passed.
-//   3. Write the decoded UTF-16 to <MODE>-Custom.txt with a UTF-16LE BOM —
-//      the same on-disk format the GUI 儲存 path produces.
-//   4. parseCINFile(customTableMode=TRUE) to write <MODE>-Custom.cin for the
-//      IME runtime.
+//   3. Save both files in one transaction.
 // Exit codes: 0 success, 2 I/O / parser failure, 3 validation failure.
 // ---------------------------------------------------------------------------
 static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
@@ -791,9 +847,10 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
     // ---- Stage 2: validate (skippable via --no-validate) -----------------
     if (!args.noValidate)
     {
+        if (!ReadSettings(args.mode, err)) { delete[] text; return 2; }
         // Same factory the GUI uses → identical Level-3 per-IME char validation.
         CCompositionProcessorEngine* pEngine = SettingsModel::CreateEngine(args.mode);
-        CConfig::LoadConfig(args.mode);  // so GetMaxCodes returns saved value
+
         UINT maxCodes = CConfig::GetMaxCodes();
 
         const int MAX_REPORT = 20;
@@ -850,32 +907,17 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
         }
     }
 
-    // ---- Stage 3: persist .txt (UTF-16+BOM) — mirrors GUI 儲存 ----------
-    WCHAR txtPath[MAX_PATH] = {};
-    WCHAR cinPath[MAX_PATH] = {};
-    SettingsModel::GetCustomTableTxtPath(args.mode, txtPath, MAX_PATH);
-    SettingsModel::GetCustomTableCINPath(args.mode, cinPath, MAX_PATH);
-
-    // An error leaves the old file as it was.
     MakeDimeFolder();
-    const bool writeOk = ProfileFiles::WriteText(txtPath, text, wlen);
-    const DWORD writeError = GetLastError();
+    size_t comments = 0;
+    const bool saved = SettingsModel::SaveCustomTable(args.mode, text, wlen, args.noValidate ? &comments : nullptr);
+    const DWORD error = GetLastError();
     delete[] text;
-    if (!writeOk)
-    {
-        fwprintf_s(err, L"Error: failed to write %s (error %lu)\n", txtPath, writeError);
-        return 2;
+    if (saved) {
+        if (comments) fwprintf_s(err, L"Warning: saved %zu line(s) without a value as CIN comments.\n", comments);
+        return 0;
     }
-
-    // ---- Stage 4: parseCINFile(customTableMode=TRUE) → .cin -------------
-    // customTableMode=TRUE opens the .txt with ccs=UTF-16LE and emits an
-    // escaped %chardef-wrapped .cin for the IME runtime.
-    if (!CConfig::parseCINFile(txtPath, cinPath, TRUE, TRUE))
-    {
-        fwprintf_s(err, L"Error: failed to parse %s into %s\n", txtPath, cinPath);
-        return 2;
-    }
-    return 0;
+    fwprintf_s(err, L"Error: cannot save both dictionary files (error %lu). Check NTFS transaction support, free space and write access. Keep the import file and retry.\n", error);
+    return 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -1031,7 +1073,7 @@ static int HandleLoadArray(const CLIArgs& args, FILE* out, FILE* err)
 }
 
 // ---------------------------------------------------------------------------
-// Commands: --backup <file>, --restore <file>
+// Commands: --backup <file>, --restore <file>, --merge <file>
 // ---------------------------------------------------------------------------
 #ifdef DIME_BACKUP
 static const wchar_t* BackupCodeName(Backup::Code code)
@@ -1040,6 +1082,7 @@ static const wchar_t* BackupCodeName(Backup::Code code)
         L"not-a-backup", L"damaged", L"newer-version", L"unsafe", L"too-large", L"other-schema",
         L"database-busy", L"database-error", L"live-file", L"upgrade-failed", L"live-database", L"read-only" };
     if (code == Backup::Code::Updating) return L"updating";
+    if (code == Backup::Code::Argument) return L"wrong-argument";
     const auto index = static_cast<size_t>(code);
     return index < _countof(names) ? names[index] : L"internal-error";
 }
@@ -1086,7 +1129,7 @@ static void WriteText(FILE* out, const std::wstring& text)
 }
 
 // One line for each item. The text output and the JSON output have the same content.
-// The JSON output of a restore also has the text of the settings window.
+// The JSON output of a restore or a merge also has the text of the settings window.
 static int PrintBackupResult(const CLIArgs& args, Backup::Code code, const Backup::Entries& entries, FILE* out, FILE* err,
     const std::wstring& message = {})
 {
@@ -1124,6 +1167,7 @@ static int HandleBackup(const CLIArgs& args, FILE* out, FILE* err)
 
 static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
 {
+    const bool merging = args.command == CLI_MERGE;
     // An open settings window keeps its values and would write them over the restored settings.
     // The mutex also prevents a new window until this command ends.
     HANDLE window = CreateMutexW(nullptr, FALSE, DIME_SETTINGS_INSTANCE_MUTEX_NAME);
@@ -1131,20 +1175,20 @@ static int HandleRestore(const CLIArgs& args, FILE* out, FILE* err)
     {
         if (window) CloseHandle(window);
         WriteText(out, args.jsonOutput ? L"{\"result\":\"settings-open\",\"items\":[]}\n" : L"result=settings-open\n");
-        fwprintf_s(err, L"Error: settings-open. Close the DIME settings window or the other restore, then try again.\n");
+        fwprintf_s(err, L"Error: settings-open. Close the DIME settings window or the other restore or merge, then try again.\n");
         return 2;
     }
     Backup::Entries content, entries;
     Backup::Package package;
     auto code = package.open(args.filePath, content);
     const bool opened = code == Backup::Code::Ok;
-    if (opened) code = package.apply(entries);
+    if (opened) code = merging ? package.merge(entries) : package.apply(entries);
     // An older backup brings its old model. A failure keeps the restored data usable, and DIME tries again.
     if (opened && code == Backup::Code::Ok) Backup::upgrade();
     CloseHandle(window);
     return PrintBackupResult(args, code, opened ? entries : content, out, err,
-        code == Backup::Code::Ok ? Backup::resultText(entries) :
-            Backup::errorText(code, content) + Backup::safetyText(entries, false));
+        code == Backup::Code::Ok ? (merging ? Backup::mergeText(entries) : Backup::resultText(entries)) :
+            (merging ? Backup::mergeErrorText(code, content) : Backup::errorText(code, content)) + Backup::safetyText(entries, false, merging));
 }
 #else
 static int BackupMissing(FILE* err)
@@ -1248,13 +1292,12 @@ bool ParseCLIArgs(_In_ const wchar_t* cmdLine, _Out_ CLIArgs& args, _In_ FILE* e
             args.command = CLI_LOAD_PHRASE;
             StringCchCopyW(args.filePath, MAX_PATH, argv[i]);
         }
-        else if (_wcsicmp(arg, L"--backup") == 0 || _wcsicmp(arg, L"--restore") == 0)
+        else if (_wcsicmp(arg, L"--backup") == 0 || _wcsicmp(arg, L"--restore") == 0 || _wcsicmp(arg, L"--merge") == 0)
         {
-            const bool backup = _wcsicmp(arg, L"--backup") == 0;
             if (i + 1 >= argc) { fwprintf_s(err, L"Error: %s requires a file path.\n", arg); ok = false; break; }
             if (args.command != CLI_NONE) { fwprintf_s(err, L"Error: %s must be the only command.\n", arg); ok = false; break; }
             i++;
-            args.command = backup ? CLI_BACKUP : CLI_RESTORE;
+            args.command = _wcsicmp(arg, L"--backup") == 0 ? CLI_BACKUP : _wcsicmp(arg, L"--merge") == 0 ? CLI_MERGE : CLI_RESTORE;
             // A shortened path would name a different file.
             if (!argv[i][0] || FAILED(StringCchCopyW(args.filePath, MAX_PATH, argv[i])))
             { fwprintf_s(err, L"Error: the file path is empty or too long.\n"); ok = false; break; }
@@ -1314,7 +1357,7 @@ int RunCLI(_In_ const wchar_t* cmdLine, _In_ FILE* out)
     }
 
     if (args.command != CLI_LIST_MODES && args.command != CLI_HELP &&
-        args.command != CLI_BACKUP && args.command != CLI_RESTORE && !args.hasMode)
+        args.command != CLI_BACKUP && args.command != CLI_RESTORE && args.command != CLI_MERGE && !args.hasMode)
     {
         fwprintf_s(err, L"Error: --mode is required for this command.\n");
         if (nullFile) fclose(nullFile);
@@ -1337,7 +1380,8 @@ int RunCLI(_In_ const wchar_t* cmdLine, _In_ FILE* out)
     case CLI_LOAD_PHRASE:  rc = HandleLoadPhrase(args, out, err);         break;
     case CLI_LOAD_ARRAY:   rc = HandleLoadArray(args, out, err);          break;
     case CLI_BACKUP:       rc = HandleBackup(args, out, err);             break;
-    case CLI_RESTORE:      rc = HandleRestore(args, out, err);            break;
+    case CLI_RESTORE:
+    case CLI_MERGE:        rc = HandleRestore(args, out, err);            break;
     default:               rc = 1;                                         break;
     }
 

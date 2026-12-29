@@ -35,9 +35,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <Shlobj.h>
 #include <Shlwapi.h>
 #include <MLang.h>
+#include <memory>
+#include <cstdlib>
+#include <climits>
 #include <shellscalingapi.h>
 #include "Globals.h"
 #include "ProfileFiles.h"
+#include "CustomTableSave.h"
 #include "resource.h"
 #include "DIME.h"
 #include "DictionarySearch.h"
@@ -66,6 +70,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 #pragma comment(lib, "Shlwapi.lib")
+
+// Formatting and initial text are not user edits. Restore the previous mask after nested changes.
+class QuietTableChanges
+{
+	HWND editor;
+	LRESULT mask;
+public:
+	explicit QuietTableChanges(HWND h) : editor(h), mask(SendMessageW(h, EM_GETEVENTMASK, 0, 0))
+	{
+		SendMessageW(editor, EM_SETEVENTMASK, 0, mask & ~ENM_CHANGE);
+	}
+	~QuietTableChanges() { SendMessageW(editor, EM_SETEVENTMASK, 0, mask); }
+};
 
 // Tracks which palette is currently displayed in the dialog color boxes
 static IME_COLOR_MODE _colorDisplayedMode = IME_COLOR_MODE::IME_COLOR_MODE_LIGHT;
@@ -659,6 +676,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
     HWND hEdit = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
     if (!hEdit) return TRUE;
 
+    const QuietTableChanges quiet(hEdit);
     // Save current selection/caret so we can restore it when re-validating
     CHARRANGE origSel = {0,0};
     SendMessageW(hEdit, EM_EXGETSEL, 0, (LPARAM)&origSel);
@@ -918,6 +936,16 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 }
 
 
+// Check before engine setup can recreate a missing profile directory.
+bool CConfig::ProfileAvailable()
+{
+	WCHAR root[MAX_PATH] = {}, folder[MAX_PATH] = {};
+	if (!SHGetSpecialFolderPathW(nullptr, root, CSIDL_APPDATA, FALSE) ||
+		FAILED(StringCchPrintfW(folder, MAX_PATH, L"%s\\DIME", root))) return false;
+	const DWORD attributes = GetFileAttributesW(folder);
+	return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	BOOL ret = FALSE;
@@ -949,6 +977,14 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 		_ChooseFont = reinterpret_cast<_T_ChooseFont> (GetProcAddress(dllDlgHandle, "ChooseFontW"));
 	}
 	IME_MODE imeMode = _imeMode;
+	auto* page = reinterpret_cast<DialogContext*>(GetWindowLongPtrW(hDlg, GWLP_USERDATA));
+	const auto markChanged = [&] {
+		if (page) {
+			page->commonChanged = true;
+			page->reviewCommon = false;
+		}
+		PropSheet_Changed(GetParent(hDlg), hDlg);
+	};
 	//Retrieve DialogContext* stored in GWLP_USERDATA by caller during WM_INITDIALOG
 	if (message != WM_INITDIALOG)
 	{
@@ -991,6 +1027,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			}
 			LoadConfig(imeMode);
 			ParseConfig(hDlg, imeMode, TRUE);
+			if (pCtx) pCtx->commonChanged = false;
 			// Theme detection and brush creation
 			if (pCtx) {
 				pCtx->isDarkTheme = CConfig::IsSystemDarkTheme();
@@ -1139,7 +1176,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 
 			if (_ChooseFont && ((*_ChooseFont)(&cf) == TRUE))
 			{
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 
 				SetDlgItemText(hDlg, IDC_EDIT_FONTNAME, lf.lfFaceName);
 				lf.lfHeight = -MulDiv(10, _logPixelY, 72);
@@ -1215,7 +1252,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 
 			for (i = 0; i < _countof(colors); i++)
 				InvalidateRect(GetDlgItem(hDlg, colors[i].id), NULL, TRUE);
-			PropSheet_Changed(GetParent(hDlg), hDlg);
+			markChanged();
 			ret = TRUE;
 			break;
 		case IDC_COMBO_COLOR_MODE:
@@ -1243,7 +1280,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 					}
 					for (int ci = 0; ci < _countof(colors); ci++)
 					InvalidateRect(GetDlgItem(hDlg, colors[ci].id), NULL, TRUE);
-					PropSheet_Changed(GetParent(hDlg), hDlg);
+					markChanged();
 					ret = TRUE;
 				}
 				break;
@@ -1254,7 +1291,8 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case EN_CHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				if (GetDlgItemInt(hDlg, IDC_EDIT_MAXWIDTH, nullptr, FALSE) == _maxCodes) break;
+				markChanged();
 				ret = TRUE;
 				break;
 			default:
@@ -1267,7 +1305,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				break;
 			default:
@@ -1279,7 +1317,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				break;
 			default:
@@ -1291,7 +1329,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				_reloadReverseConversion = TRUE;
 				break;
@@ -1304,7 +1342,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				hwnd = GetDlgItem(hDlg, IDC_COMBO_ARRAY_SCOPE);
 				_arrayScope = (ARRAY_SCOPE)SendMessage(hwnd, CB_GETITEMDATA, SendMessage(hwnd, CB_GETCURSEL, 0, 0), 0);
@@ -1337,7 +1375,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 		case IDC_COMBO_CHARSET_SCOPE:
 			if (HIWORD(wParam) == CBN_SELCHANGE)
 			{
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 			}
 			break;
@@ -1345,7 +1383,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				break;
 			default:
@@ -1356,7 +1394,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			switch (HIWORD(wParam))
 			{
 			case CBN_SELCHANGE:
-				PropSheet_Changed(GetParent(hDlg), hDlg);
+				markChanged();
 				ret = TRUE;
 				break;
 			default:
@@ -1391,14 +1429,16 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 		case IDC_CHECKBOX_SPACEASPAGEDOWN:
 		case IDC_CHECKBOX_SPACEASFIRSTCANDSELKEY:
 		case IDC_CHECKBOX_SHOWNOTIFY:
-			PropSheet_Changed(GetParent(hDlg), hDlg);
+			markChanged();
 			ret = TRUE;
 			break;
 		case IDOK:
-			WriteConfig(imeMode, TRUE);
-			LoadConfig(imeMode); // refresh _initTimeStamp after our own write
+		{
+			NMHDR apply = { hDlg, 0, PSN_APPLY };
+			SendMessageW(hDlg, WM_NOTIFY, 0, reinterpret_cast<LPARAM>(&apply));
 			ret = TRUE;
 			break;
+		}
 		default:
 			break;
 		}
@@ -1431,7 +1471,7 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 				{
 					colors[i].color = cc.rgbResult;
 					InvalidateRect(hwnd, NULL, TRUE);
-					PropSheet_Changed(GetParent(hDlg), hDlg);
+					markChanged();
 					ret = TRUE;
 				}
 				break;
@@ -1453,6 +1493,20 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 		switch (((LPNMHDR)lParam)->code)
 		{
 		case PSN_APPLY:
+			if (page && page->reviewCommon)
+			{
+				MessageBoxW(hDlg, L"設定檔已更新。請確認目前的設定，再重新選取要變更的項目。", L"設定錯誤", MB_ICONWARNING);
+				SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID);
+				ret = TRUE;
+				break;
+			}
+			// A sheet sends Apply to every page, including unchanged pages.
+			if (page && !page->commonChanged && PropSheet_GetTabControl(GetParent(hDlg)))
+			{
+				SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
+				ret = TRUE;
+				break;
+			}
 			_autoCompose = IsDlgButtonChecked(hDlg, IDC_CHECKBOX_AUTOCOMPOSE) == BST_CHECKED;
 			_customTablePriority = IsDlgButtonChecked(hDlg, IDC_CHECKBOX_CUSTOM_TABLE_PRIORITY) == BST_CHECKED;
 			_dayiArticleMode = IsDlgButtonChecked(hDlg, IDC_CHECKBOX_DAYIARTICLEMODE) == BST_CHECKED;
@@ -1546,9 +1600,24 @@ INT_PTR CALLBACK CConfig::CommonPropertyPageWndProc(HWND hDlg, UINT message, WPA
 			}
 
 
-			WriteConfig(imeMode, TRUE);
+			{
+				bool changedOnDisk = false;
+				if (!WriteConfig(imeMode, TRUE, nullptr, &changedOnDisk))
+				{
+					if (page && changedOnDisk)
+					{
+						ParseConfig(hDlg, imeMode, FALSE);
+						page->reviewCommon = true;
+					}
+					SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
+					ret = TRUE;
+					break;
+				}
+			}
 			LoadConfig(imeMode); // refresh _initTimeStamp after our own write
 			ParseConfig(hDlg, imeMode, FALSE);
+			if (page) page->commonChanged = false;
+			SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
 			ret = TRUE;
 			break;
 
@@ -1619,6 +1688,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 		{
 			HWND hEdit = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
 			InstallCustomTableSubclass(hEdit);
+			SendMessageW(hEdit, EM_SETEVENTMASK, 0, 0);
 			imeMode = _imeMode; // fallback
 			DialogContext* pCtx = nullptr;
 			if (lParam != 0) {
@@ -1673,7 +1743,27 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				StringCchPrintf(customTableName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-Custom.txt");
 			else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
 				StringCchPrintf(customTableName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-Custom.txt");
-			importCustomTableFile(hDlg, customTableName);
+			bool loaded = false;
+			if (pCtx && pCtx->profileAvailable && *wszAppData && *customTableName &&
+				SUCCEEDED(StringCchCopyW(pathToWrite, MAX_PATH, customTableName)) &&
+				PathRenameExtensionW(pathToWrite, L".cin"))
+			{
+				CustomTableSave::RecoverPair(customTableName, pathToWrite);
+				const ProfileFiles::Lock lock;
+				pCtx->originalTable = std::make_shared<CustomTableSave::Pair>();
+				auto& original = *pCtx->originalTable;
+				loaded = lock.Owned() && original.Read(customTableName, pathToWrite) &&
+					(!original.txt.exists || importCustomTableFile(hDlg, customTableName)) &&
+					original.Matches(customTableName, pathToWrite);
+			}
+			if (!loaded)
+			{
+				if (pCtx) pCtx->customReadFailed = true;
+				SetWindowTextW(hEdit, L"無法讀取原有詞庫。請確認檔案可供讀取，再重新開啟設定。");
+				SendMessageW(hEdit, EM_SETREADONLY, TRUE, 0);
+				EnableWindow(GetDlgItem(hDlg, IDC_BUTTON_IMPORT_CUSTOM), FALSE);
+				EnableWindow(GetDlgItem(hDlg, IDC_BUTTON_EXPORT_CUSTOM), FALSE);
+			}
 			// Initialize smart validation tracking
 			if (pCtx)
 			{
@@ -1694,10 +1784,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				}
 				}
 			}
-			// Enable EN_CHANGE notifications for Rich Edit control (not sent by default unlike standard edit controls)
-			SendMessage(GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE), EM_SETEVENTMASK, 0, ENM_CHANGE);
-			// Enable EN_CHANGE notifications for Rich Edit control (not sent by default unlike standard edit controls)
-			SendMessage(GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE), EM_SETEVENTMASK, 0, ENM_CHANGE);
+			SendMessageW(hEdit, EM_SETEVENTMASK, 0, ENM_CHANGE);
 			_customTableChanged = FALSE;
 
 			if (!(_loadTableMode || imeMode == IME_MODE::IME_MODE_GENERIC))
@@ -1783,6 +1870,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				// Set RichEdit text color for dark theme
 				HWND hEditTheme = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
 				if (pCtx->isDarkTheme && hEditTheme) {
+					const QuietTableChanges quiet(hEditTheme);
 					CHARFORMAT2W cf;
 					ZeroMemory(&cf, sizeof(cf));
 					cf.cbSize = sizeof(cf);
@@ -1869,7 +1957,6 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 			goto LoadFile;
 		case IDC_BUTTON_IMPORT_CUSTOM:
 			openFileType = IMPORT_CUSTOM_TABLE;
-			_customTableChanged = TRUE;
 			if (imeMode == IME_MODE::IME_MODE_DAYI)
 				StringCchCopy(targetName, MAX_PATH, L"\\DIME\\DAYI-CUSTOM.txt");
 			else if (imeMode == IME_MODE::IME_MODE_ARRAY)
@@ -1909,7 +1996,12 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 
 				if (openFileType == IMPORT_CUSTOM_TABLE)
 				{
-					importCustomTableFile(hDlg, pathToLoad);
+					if (importCustomTableFile(hDlg, pathToLoad))
+					{
+						SendMessageW(hDlg, WM_COMMAND, MAKEWPARAM(IDC_EDIT_CUSTOM_TABLE, EN_CHANGE),
+							(LPARAM)GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE));
+					}
+					else MessageBoxW(hDlg, L"無法完整讀取詞庫。請確認檔案內容與編碼後再試。", L"DIME 自訂詞庫", MB_ICONERROR);
 				}
 				else
 				{
@@ -2022,6 +2114,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 			HWND hEditSync = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
 			if (hEditSync)
 			{
+				const QuietTableChanges quiet(hEditSync);
 				LOGFONT lf = {};
 				bool gotLF = false;
 				HFONT hF = (HFONT)SendMessageW(hEditSync, WM_GETFONT, 0, 0);
@@ -2087,48 +2180,55 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				// Before exporting and parsing, validate the custom table lines in the rich edit control.
 				// GWLP_USERDATA now stores a pointer to DialogContext (set by caller).
 				DialogContext* pCtx = (DialogContext*)GetWindowLongPtr(hDlg, GWLP_USERDATA);
-				CCompositionProcessorEngine* pEngine = (pCtx) ? pCtx->pEngine : nullptr;
-				UINT maxCodes = (pCtx) ? pCtx->maxCodes : 4;
+				if (!pCtx || pCtx->customReadFailed || !pCtx->originalTable)
+				{
+					MessageBoxW(hDlg, L"無法讀取原有詞庫。請重新開啟設定後再編輯。", L"DIME 自訂詞庫", MB_ICONERROR);
+					SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
+					ret = TRUE;
+					break;
+				}
+				CCompositionProcessorEngine* pEngine = pCtx->pEngine;
+				UINT maxCodes = pCtx->maxCodes;
 
 				// Validate and mark failing lines in red; if validation fails, show message and abort apply.
 				if (!CConfig::ValidateCustomTableLines(hDlg, imeMode, pEngine, maxCodes))
 				{
-					// keep dialog open
+					SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
 					ret = TRUE;
 					break;
 				}
 
-				if (imeMode == IME_MODE::IME_MODE_DAYI)
+				LPCWSTR prefix = L"GENERIC";
+				switch (imeMode)
 				{
-					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\DAYI-CUSTOM.txt");
-					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\DAYI-CUSTOM.cin");
+				case IME_MODE::IME_MODE_DAYI: prefix = L"DAYI"; break;
+				case IME_MODE::IME_MODE_ARRAY: prefix = L"ARRAY"; break;
+				case IME_MODE::IME_MODE_PHONETIC: prefix = L"PHONETIC"; break;
+				case IME_MODE::IME_MODE_CANGJIE: prefix = L"CANGJIE"; break;
 				}
-				else if (imeMode == IME_MODE::IME_MODE_ARRAY)
+				const bool paths = *wszAppData &&
+					SUCCEEDED(StringCchPrintfW(pathToLoad, MAX_PATH, L"%s\\DIME\\%s-CUSTOM.txt", wszAppData, prefix)) &&
+					SUCCEEDED(StringCchPrintfW(pathToWrite, MAX_PATH, L"%s\\DIME\\%s-CUSTOM.cin", wszAppData, prefix));
+				const HWND editor = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
+				const int length = editor ? GetWindowTextLengthW(editor) : 0;
+				auto text = new (std::nothrow) WCHAR[length + 1];
+				const bool read = editor && text && GetWindowTextW(editor, text, length + 1) == length;
+				const int skip = read && length && text[0] == 0xFEFF ? 1 : 0;
+				const bool saved = read && paths && CustomTableSave::Save(pathToLoad, pathToWrite,
+					text + skip, length - skip, Global::MAX_CIN_FILE_SIZE, nullptr, true, pCtx->originalTable.get());
+				const bool conflict = !saved && read && paths && GetLastError() == ERROR_REVISION_MISMATCH;
+				delete[] text;
+				if (!saved)
 				{
-					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\ARRAY-CUSTOM.txt");
-					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\ARRAY-CUSTOM.cin");
-
+					MessageBoxW(hDlg, conflict ?
+						L"原有詞庫已變更或無法讀取。請先匯出編輯內容，再重新開啟設定。" :
+						CustomTableSave::FailureMessage(), L"DIME 自訂詞庫", MB_ICONERROR);
+					SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_INVALID_NOCHANGEPAGE);
+					ret = TRUE;
+					break;
 				}
-				else if (imeMode == IME_MODE::IME_MODE_PHONETIC)
-				{
-					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\PHONETIC-CUSTOM.txt");
-					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\PHONETIC-CUSTOM.cin");
-				}
-				else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
-				{
-					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-CUSTOM.txt");
-					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\CANGJIE-CUSTOM.cin");
-				}
-				else
-				{
-					StringCchPrintf(pathToLoad, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-CUSTOM.txt");
-					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-CUSTOM.cin");
-				}
-				// export and parse as before
-				const BOOL exported = exportCustomTableFile(hDlg, imeMode, pathToLoad);
-				// parse custom.txt file to UTF-16 and internal format
-				if (exported && !parseCINFile(pathToLoad, pathToWrite, TRUE))
-					MessageBox(GetFocus(), L"自建詞庫載入發生錯誤 !!", L"DIME 自訂詞庫", MB_ICONERROR);
+				_customTableChanged = FALSE;
+				SetWindowLongPtrW(hDlg, DWLP_MSGRESULT, PSNRET_NOERROR);
 			}
 
 			//CConfig::WriteConfig();
@@ -2204,12 +2304,6 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 
 	ZeroMemory(&colCust, sizeof(colCust));
 
-	// Load color boxes for the current color mode.
-	// On Windows older than 1809 the SYSTEM combo item is not added, so _colorMode
-	// may be SYSTEM while the combo falls back to LIGHT.  Snap _colorDisplayedMode
-	// to the actual combo selection after the combo is built (see below).
-	if (initDiag) _colorDisplayedMode = _colorMode;
-
 	// Color mode combo
 	hwnd = GetDlgItem(hDlg, IDC_COMBO_COLOR_MODE);
 	if (initDiag)
@@ -2245,18 +2339,17 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 	// If _colorMode == SYSTEM but SYSTEM wasn't added (old Windows), the combo
 	// fell back to LIGHT, so we must track LIGHT — otherwise SaveColorsForMode
 	// would be a no-op and any edits would be silently discarded.
-	if (initDiag)
-	{
-		IME_COLOR_MODE actualMode = GetComboSelectedMode(hwnd);
-		if (actualMode != _colorDisplayedMode)
-			_colorDisplayedMode = actualMode;
-	}
+	_colorDisplayedMode = GetComboSelectedMode(hwnd);
 	LoadColorsForMode(_colorDisplayedMode);
 	// Enable color boxes and labels for all modes except SYSTEM
 	{
-		BOOL enableColors = (GetComboSelectedMode(hwnd) != IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM) ? TRUE : FALSE;
+		BOOL enableColors = (_colorDisplayedMode != IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM) ? TRUE : FALSE;
 		for (int ci = 0; ci < _countof(colors); ci++)
-			EnableWindow(GetDlgItem(hDlg, colors[ci].id), enableColors);
+		{
+			HWND box = GetDlgItem(hDlg, colors[ci].id);
+			EnableWindow(box, enableColors);
+			if (box) InvalidateRect(box, nullptr, TRUE);
+		}
 		static const int labelIds[] = {
 			IDC_LABEL_COL_FR, IDC_LABEL_COL_SEFR, IDC_LABEL_COL_BG,
 			IDC_LABEL_COL_PHRASE, IDC_LABEL_COL_NU, IDC_LABEL_COL_SEBG
@@ -2441,45 +2534,91 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 }
 
 
+// Do not pass partial rows to RichEdit. A zero inside the file would end WM_SETTEXT early.
+static bool DecodeCustomText(WCHAR* raw, DWORD bytes, std::unique_ptr<WCHAR[]>& converted, LPCWSTR& text)
+{
+	text = raw;
+	if (!bytes) return true;
+	const auto data = reinterpret_cast<char*>(raw);
+	const bool utf8 = bytes >= 3 && !memcmp(data, "\xEF\xBB\xBF", 3);
+	if (!utf8 && (*raw == 0xFEFF || *raw == 0xFFFE || IsTextUnicode(raw, bytes, nullptr)))
+	{
+		if (bytes % sizeof(WCHAR)) return false;
+		const int count = bytes / sizeof(WCHAR);
+		if (*raw == 0xFFFE)
+			for (int i = 0; i < count; ++i) raw[i] = _byteswap_ushort(raw[i]);
+		if (wmemchr(raw, 0, count) ||
+			!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, raw, count, nullptr, 0, nullptr, nullptr)) return false;
+		if (*raw == 0xFEFF) ++text;
+		return true;
+	}
+
+	UINT page = CP_UTF8;
+	if (!utf8)
+	{
+		// Keep the legacy code page detection. Decode the entire file with strict error checks.
+		if (FAILED(CoInitialize(nullptr))) return false;
+		IMultiLanguage2* lang = nullptr;
+		HRESULT hr = CoCreateInstance(CLSID_CMultiLanguage, nullptr, CLSCTX_ALL, IID_IMultiLanguage2, (void**)&lang);
+		DetectEncodingInfo info = {};
+		int length = bytes, count = 1;
+		if (SUCCEEDED(hr))
+		{
+			hr = lang->DetectInputCodepage(MLDETECTCP_HTML, 0, data, &length, &info, &count);
+			lang->Release();
+		}
+		CoUninitialize();
+		if (FAILED(hr) || count != 1 || !info.nCodePage) return false;
+		page = info.nCodePage;
+	}
+	const int count = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, data, bytes, nullptr, 0);
+	if (count <= 0) return false;
+	converted.reset(new (std::nothrow) WCHAR[size_t(count) + 1]);
+	if (!converted || MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, data, bytes, converted.get(), count) != count ||
+		wmemchr(converted.get(), 0, count)) return false;
+	converted[count] = 0;
+	text = converted.get();
+	if (*text == 0xFEFF) ++text;
+	return true;
+}
+
+// RichEdit can return CRLF for one line break in the source.
+static bool SameCustomText(LPCWSTR source, LPCWSTR actual)
+{
+	auto next = [](LPCWSTR& p) {
+		WCHAR c = *p++;
+		if (c != L'\r') return c;
+		if (*p == L'\n') ++p;
+		return L'\n';
+	};
+	while (*source && *actual)
+		if (next(source) != next(actual)) return false;
+	return !*source && !*actual;
+}
+
 BOOL CConfig::importCustomTableFile(_In_ HWND hDlg, _In_ LPCWSTR pathToLoad)
 {
-	debugPrint(L"CConfig::importCustomTableFile() pathToLoad = %s\n", pathToLoad);
-	BOOL success = FALSE;
-
-	if (PathFileExists(pathToLoad)) //failed back to try preload Dayi.cin in program files.
+	const HWND editor = GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE);
+	if (!editor) return FALSE;
+	HANDLE file = CreateFileW(pathToLoad, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+	if (file == INVALID_HANDLE_VALUE) return FALSE;
+	LARGE_INTEGER size = {};
+	if (!GetFileSizeEx(file, &size) || size.QuadPart > INT_MAX)
 	{
-		success = TRUE;
-		HANDLE hCustomTable = NULL;
-		DWORD dwDataLen = 0;
-		LPCWSTR customText = nullptr;
-
-		if ((hCustomTable = CreateFile(pathToLoad, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL)) == INVALID_HANDLE_VALUE)
-		{	// Error
-			success = FALSE;
-			goto Cleanup;
-		}
-		// Get file size
-		if (hCustomTable && (dwDataLen = GetFileSize(hCustomTable, NULL)) == INVALID_FILE_SIZE)
-		{	// Error
-			success = FALSE;
-			goto Cleanup;
-		}
-		// Create a buffer for the custom table text
-
-		customText = new (std::nothrow) WCHAR[dwDataLen + 1];
-		if (customText == nullptr)
-		{// Error
-			success = FALSE;
-			goto Cleanup;
-		}
-		ZeroMemory((LPVOID)customText, (dwDataLen + 1) * sizeof (WCHAR));
-		// Read the file
-		if (hCustomTable && !ReadFile(hCustomTable, (LPVOID)customText, dwDataLen, &dwDataLen, NULL))
-		{	// Error
-			success = FALSE;
-			goto Cleanup;
-		}
-
+		CloseHandle(file);
+		return FALSE;
+	}
+	const DWORD requested = size.LowPart;
+	DWORD received = 0;
+	std::unique_ptr<WCHAR[]> raw(new (std::nothrow) WCHAR[(requested + 1) / sizeof(WCHAR) + 1]());
+	const BOOL read = raw && ReadFile(file, raw.get(), requested, &received, nullptr);
+	CloseHandle(file);
+	if (!read || received != requested) return FALSE;
+	std::unique_ptr<WCHAR[]> converted;
+	LPCWSTR text = nullptr;
+	if (!DecodeCustomText(raw.get(), received, converted, text)) return FALSE;
+	const QuietTableChanges quiet(editor);
+	{
 		// Set SCF_DEFAULT before SetDlgItemTextW so loaded text uses the dialog font.
 		// GetObject return value is checked; SPI_GETNONCLIENTMETRICS used as fallback
 		// so the block always runs even if WM_GETFONT returns a stale handle.
@@ -2517,80 +2656,34 @@ BOOL CConfig::importCustomTableFile(_In_ HWND hDlg, _In_ LPCWSTR pathToLoad)
 				}
 			}
 		}
-		if (!IsTextUnicode(customText, dwDataLen, NULL))
-		{
-			WCHAR* outWStr = nullptr;
-			UINT codepage = 0;
-
-			//IMultiLanguage initialization
-			if(FAILED(CoInitialize(NULL)))
-			{	// Error
-				success = FALSE;
-				goto Cleanup;
-			}
-			IMultiLanguage2 *lang = NULL;
-			HRESULT hr = CoCreateInstance(CLSID_CMultiLanguage, NULL,
-				CLSCTX_ALL, IID_IMultiLanguage2, (LPVOID*)&lang);
-
-
-			int detectEncCount = 1;
-			DetectEncodingInfo detectEnc;
-			INT inlen = dwDataLen;
-			lang->DetectInputCodepage(MLDETECTCP_HTML, 0, (char *)customText, &inlen, &detectEnc, &detectEncCount);
-			codepage = detectEnc.nCodePage;
-
-			DWORD pdwMode = 0;
-			UINT outlen = 0;
-			UINT uinlen = dwDataLen;
-			if (SUCCEEDED(hr)) {
-				hr = lang->ConvertStringToUnicode(&pdwMode, codepage, (char *)customText, &uinlen, NULL, &outlen);
-				outWStr = new (std::nothrow) WCHAR[outlen + 1];
-				if (outWStr == nullptr)
-				{// Error
-					success = FALSE;
-					goto Cleanup;
-				}
-				ZeroMemory(outWStr, (outlen + 1)*sizeof(WCHAR));
-			}
-
-			//convert to unicode
-			if (SUCCEEDED(hr)) {
-				hr = lang->ConvertStringToUnicode(&pdwMode, codepage, (char *)customText, &uinlen, outWStr, &outlen);
-			}
-
-			if (lang)
-				lang->Release();
-			CoUninitialize();
-
-            if (outWStr)
-            {
-                // Strip leading BOM (U+FEFF) if present before setting control text
-                if (outWStr[0] == 0xFEFF)
-                    SetDlgItemTextW(hDlg, IDC_EDIT_CUSTOM_TABLE, outWStr + 1);
-                else
-                    SetDlgItemTextW(hDlg, IDC_EDIT_CUSTOM_TABLE, outWStr);
-                delete[]outWStr;
-            }
-
-		}
-        else if(customText)
-        {
-            // Strip leading BOM (U+FEFF) if present in file buffer
-            if (customText[0] == 0xFEFF)
-                SetDlgItemTextW(hDlg, IDC_EDIT_CUSTOM_TABLE, customText + 1);
-            else
-                SetDlgItemTextW(hDlg, IDC_EDIT_CUSTOM_TABLE, customText);
-        }
-
-		// Post a deferred font sync (WM_APP+1) that fires after WM_SETFONT has been
-		// delivered to all controls, giving the most reliable font handle.
-		PostMessageW(hDlg, WM_APP + 1, 0, 0);
-
-	Cleanup:
-		if (hCustomTable) CloseHandle(hCustomTable);
-		if (customText) delete[]customText;
 	}
-	return success;
+
+	const int oldLength = GetWindowTextLengthW(editor);
+	std::unique_ptr<WCHAR[]> previous(new (std::nothrow) WCHAR[size_t(oldLength) + 1]());
+	if (!previous || GetWindowTextW(editor, previous.get(), oldLength + 1) != oldLength) return FALSE;
+	const BOOL assigned = SetDlgItemTextW(hDlg, IDC_EDIT_CUSTOM_TABLE, text);
+	const int length = GetWindowTextLengthW(editor);
+	std::unique_ptr<WCHAR[]> actual(new (std::nothrow) WCHAR[size_t(length > oldLength ? length : oldLength) + 1]());
+	const bool complete = actual && GetWindowTextW(editor, actual.get(), length + 1) == length;
+	if (!assigned || !complete || !SameCustomText(text, actual.get()))
+	{
+		// A refused assignment can leave the old text intact. Avoid changing it again.
+		if (!complete || length != oldLength || wcscmp(previous.get(), actual.get()) != 0)
+		{
+			if (!SetWindowTextW(editor, previous.get()) || !actual || GetWindowTextLengthW(editor) != oldLength ||
+				GetWindowTextW(editor, actual.get(), oldLength + 1) != oldLength || wcscmp(previous.get(), actual.get()) != 0)
+			{
+				auto* context = reinterpret_cast<DialogContext*>(GetWindowLongPtrW(hDlg, GWLP_USERDATA));
+				if (context) context->customReadFailed = true;
+				SendMessageW(editor, EM_SETREADONLY, TRUE, 0);
+				EnableWindow(GetDlgItem(hDlg, IDC_BUTTON_IMPORT_CUSTOM), FALSE);
+				EnableWindow(GetDlgItem(hDlg, IDC_BUTTON_EXPORT_CUSTOM), FALSE);
+			}
+		}
+		return FALSE;
+	}
+	PostMessageW(hDlg, WM_APP + 1, 0, 0);
+	return TRUE;
 }
 
 
@@ -2620,16 +2713,20 @@ BOOL CConfig::exportCustomTableFile(_In_ HWND hDlg, IME_MODE imeMode, _In_ LPCWS
 		goto Cleanup;
 	}
 	ZeroMemory(customText, (dwDataLen + 1)*sizeof(WCHAR));
-	GetDlgItemText(hDlg, IDC_EDIT_CUSTOM_TABLE, customText, dwDataLen + 1);
+	if (GetDlgItemText(hDlg, IDC_EDIT_CUSTOM_TABLE, customText, dwDataLen + 1) != dwDataLen)
+	{
+		success = FALSE;
+		goto Cleanup;
+	}
 
 	// Without an own byte order mark. An error leaves the old file as it was.
 	if (customText[0] == byteOrder)
 		success = ProfileFiles::WriteText(pathToWrite, customText + 1, dwDataLen - 1);
 	else
 		success = ProfileFiles::WriteText(pathToWrite, customText, dwDataLen);
-	if (!success)
-		MessageBox(GetFocus(), L"無法儲存自建詞庫，原來的詞庫沒有改變。", L"DIME 自訂詞庫", MB_ICONERROR);
 Cleanup:
+	if (!success)
+		MessageBox(GetFocus(), L"匯出失敗。請檢查磁碟空間與寫入權限，或選擇其他檔名再試一次。", L"DIME 自訂詞庫", MB_ICONERROR);
 	if (customText) delete[]customText;
 
 	return success;

@@ -45,7 +45,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <bcrypt.h>
 #include "DIMESettings/SuppliedTables.h"
 #include "TableDatabase.h"
+#include "CustomTableSave.h"
 #include <map>
+#include <set>
 
 static std::wstring InstalledTable(LPCWSTR name);
 
@@ -159,6 +161,52 @@ void CCompositionProcessorEngine::SetupBig5Engine(IME_MODE imeMode, LCID locale)
 //
 //----------------------------------------------------------------------------
 
+// 使用者的檔案存在，但無法讀取。同一個程序中，每個檔案在恢復讀取以前只通知一次。
+struct UnreadTables
+{
+	SRWLOCK guard = SRWLOCK_INIT;
+	std::set<std::wstring> paths;
+	std::wstring text;
+	static UnreadTables& Get() { static UnreadTables tables; return tables; }
+};
+
+// text 是空字串時，表示已經恢復讀取。
+static void NoteText(const std::wstring& path, const std::wstring& text)
+{
+	auto& tables = UnreadTables::Get();
+	AcquireSRWLockExclusive(&tables.guard);
+	try
+	{
+		if (text.empty()) tables.paths.erase(path);
+		else if (tables.paths.insert(path).second) tables.text = text;
+	}
+	catch (...) {}
+	ReleaseSRWLockExclusive(&tables.guard);
+}
+
+// supplied 表示 DIME 暫時改用內建的資料。
+static void NoteTable(const std::wstring& path, bool readable, bool supplied = true)
+{
+	try
+	{
+		NoteText(path, readable ? std::wstring() : L"無法讀取您的 " + path.substr(path.rfind(L'\\') + 1) +
+			(supplied ? L"，暫時使用內建的資料" : L"，暫時無法使用"));
+	}
+	catch (...) {}
+}
+
+#ifndef DIMESettings
+std::wstring CCompositionProcessorEngine::TakeTableNotice()
+{
+	auto& tables = UnreadTables::Get();
+	std::wstring text;
+	AcquireSRWLockExclusive(&tables.guard);
+	text.swap(tables.text);
+	ReleaseSRWLockExclusive(&tables.guard);
+	return text;
+}
+#endif
+
 BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID locale)
 {
 	debugPrint(L"CCompositionProcessorEngine::SetupDictionaryFile() \n");
@@ -214,6 +262,10 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		if (PathFileExists(pwszCINFileName) && _pTableDictionaryFile[(UINT)imeMode]  &&
 			CompareString(locale, NORM_IGNORECASE, pwszCINFileName, -1, _pTableDictionaryFile[(UINT)imeMode]->GetFileName(), -1) != CSTR_EQUAL)
 		{ // cin filename is different. force reload the cin file
+			auto& main = _pTableDictionaryEngine[(UINT)imeMode];
+			if (_pPhraseTableDictionaryEngine == main) _pPhraseTableDictionaryEngine = nullptr;
+			delete main;
+			main = nullptr;
 			delete _pTableDictionaryFile[(UINT)imeMode];
 			_pTableDictionaryFile[(UINT)imeMode] = nullptr;
 		}
@@ -285,6 +337,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	{
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Generic.cin");
 		// we don't provide preload Generic.cin in program files
+		if (SetupGenericTable(PathFileExists(pwszCINFileName) != FALSE, locale)) *pwszCINFileName = L'\0'; // The table is ready.
 	}
 	else if (imeMode == IME_MODE::IME_MODE_CANGJIE)
 	{
@@ -332,12 +385,14 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 				_pTableDictionaryEngine[(UINT)imeMode] = //cin files use tab as delimiter
 					new (std::nothrow) CTableDictionaryEngine(locale, _pTableDictionaryFile[(UINT)imeMode], DICTIONARY_TYPE::CIN_DICTIONARY);
 				_pTableDictionaryEngine[(UINT)imeMode]->ParseConfig(imeMode); //parse config first.
+			NoteTable(pwszCINFileName, true);
 			SetupBig5Engine(imeMode, locale);
 			big5EngineRebuilt = true;
 
 			}
 			else
 			{ // error on create file. do cleanup
+				NoteTable(pwszCINFileName, false, false);
 				delete _pTableDictionaryFile[(UINT)imeMode];
 				_pTableDictionaryFile[(UINT)imeMode] = nullptr;
 				goto ErrorExit;
@@ -427,18 +482,21 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		if (_pPhraseDictionaryFile == nullptr ||
 			(_pPhraseTableDictionaryEngine && _pPhraseTableDictionaryEngine->GetDictionaryType() == DICTIONARY_TYPE::TTS_DICTIONARY))
 		{
-			if (_pPhraseDictionaryFile)
-				delete _pPhraseDictionaryFile;
-			_pPhraseDictionaryFile = new (std::nothrow) CFile();
-			if (_pPhraseDictionaryFile && _pPhraseDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+			std::unique_ptr<CFile> file(new (std::nothrow) CFile());
+			if (file && file->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 			{
-				if (_pPhraseTableDictionaryEngine)
-					delete _pPhraseTableDictionaryEngine;
-				_pPhraseTableDictionaryEngine =
-					new (std::nothrow) CTableDictionaryEngine(locale, _pPhraseDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-				_pPhraseTableDictionaryEngine->ParseConfig(imeMode); //parse config first.				
-
+				std::unique_ptr<CTableDictionaryEngine> phrase(new (std::nothrow)
+					CTableDictionaryEngine(locale, file.get(), DICTIONARY_TYPE::CIN_DICTIONARY));
+				if (!phrase) goto ErrorExit;
+				phrase->ParseConfig(imeMode);
+				// 沒有獨立檔案時，聯想字借用主碼表引擎。
+				if (_pPhraseDictionaryFile) delete _pPhraseTableDictionaryEngine;
+				delete _pPhraseDictionaryFile;
+				_pPhraseDictionaryFile = file.release();
+				_pPhraseTableDictionaryEngine = phrase.release();
+				NoteTable(pwszCINFileName, true);
 			}
+			else NoteTable(pwszCINFileName, false);
 		}
 		else if (_pPhraseDictionaryFile->IsFileUpdated())
 		{
@@ -453,8 +511,8 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	}
 	else if (_pPhraseTableDictionaryEngine == nullptr)
 	{
-		_pPhraseDictionaryFile = new (std::nothrow) CFile();
-		if (_pPhraseDictionaryFile == nullptr)  goto ErrorExit;
+		std::unique_ptr<CFile> file(new (std::nothrow) CFile());
+		if (!file)  goto ErrorExit;
 
 		if (!PathFileExists(pwszTTSFileName))
 		{
@@ -466,20 +524,17 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 
 		}
 
-		if (!_pPhraseDictionaryFile->CreateFile(pwszTTSFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+		if (!file->CreateFile(pwszTTSFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 		{
 			goto ErrorExit;
 		}
 		else  // no user provided phrase table present and we are not in ARRAY or DAYI, thus we load TTS DAYI table to provide phrase table
 		{
-			if (_pPhraseTableDictionaryEngine)
-				delete _pPhraseTableDictionaryEngine;
 			_pPhraseTableDictionaryEngine =
-				new (std::nothrow) CTableDictionaryEngine(locale, _pPhraseDictionaryFile, DICTIONARY_TYPE::TTS_DICTIONARY); //TTS file use '=' as delimiter
-			if (!_pPhraseTableDictionaryEngine)  goto ErrorExit;
-
-			_pPhraseTableDictionaryEngine->ParseConfig(imeMode); //parse config first.
-
+				new (std::nothrow) CTableDictionaryEngine(locale, file.get(), DICTIONARY_TYPE::TTS_DICTIONARY);
+			if (!_pPhraseTableDictionaryEngine) goto ErrorExit;
+			_pPhraseDictionaryFile = file.release();
+			_pPhraseTableDictionaryEngine->ParseConfig(imeMode);
 		}
 	}
 
@@ -506,6 +561,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\PHONETIC-CUSTOM.cin");
 	else
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\GENERIC-CUSTOM.cin");
+	CustomTableSave::RecoverPair(pwszCINFileName); // 完成上次中斷的儲存。
 	if (PathFileExists(pwszCINFileName))
 	{
 		if (_pCustomTableDictionaryEngine[(UINT)imeMode] == nullptr)
@@ -520,7 +576,9 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 					new (std::nothrow) CTableDictionaryEngine(locale, _pCustomTableDictionaryFile[(UINT)imeMode], DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
 				if (_pCustomTableDictionaryEngine[(UINT)imeMode])
 					_pCustomTableDictionaryEngine[(UINT)imeMode]->ParseConfig(imeMode);// to release the file handle
+				NoteTable(pwszCINFileName, true);
 			}
+			else NoteTable(pwszCINFileName, false, false);
 		}
 		else if (_pCustomTableDictionaryEngine && _pCustomTableDictionaryFile[(UINT)imeMode]->IsFileUpdated())
 		{
@@ -544,6 +602,10 @@ void CCompositionProcessorEngine::ReleaseDictionaryFiles()
 #ifdef DIME_RUST_SESSION
     _twoCode.Release();
 #endif
+    if (_pPhraseDictionaryFile) delete _pPhraseTableDictionaryEngine;
+    _pPhraseTableDictionaryEngine = nullptr;
+    delete _pPhraseDictionaryFile;
+    _pPhraseDictionaryFile = nullptr;
     for (UINT i = 0; i < IM_SLOTS; i++)  
     {  
         if (_pTableDictionaryFile[i])  
@@ -1082,6 +1144,7 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 	}
 	else if (IsEqualGUID(rguid, _PreservedKey_DoubleSingleByte.Guid))
 	{
+		const bool game = _pTextService && _pTextService->_isGameMode;
 		// The blank can be a part of a password. The application gets the key.
 		if (_pTextService && _pTextService->_IsFocusInPasswordField(pThreadMgr))
 		{
@@ -1091,6 +1154,7 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 		if (CConfig::GetDoubleSingleByteMode() != DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE)
 		{
 			// When not in Shift-Space switching mode, inject a space character instead
+			BOOL handled = !game;
 			ITfDocumentMgr* pDocMgrFocus = nullptr;
 			ITfContext* pContext = nullptr;
 			
@@ -1103,7 +1167,9 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 					keyState.Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
 					keyState.Function = KEYSTROKE_FUNCTION::FUNCTION_SHIFT_ENGLISH_INPUT;
 					
-					if (_pTextService)
+					if (game)
+						handled = _pTextService->_InvokeGameKey(pContext, VK_SPACE, L' ', keyState) == S_OK;
+					else if (_pTextService)
 					{
 						// Create an edit session to inject the space character
 						CKeyHandlerEditSession* pEditSession = new (std::nothrow) CKeyHandlerEditSession(_pTextService, pContext, VK_SPACE, L' ', keyState);
@@ -1120,7 +1186,7 @@ void CCompositionProcessorEngine::OnPreservedKey(REFGUID rguid, _Out_ BOOL* pIsE
 				pDocMgrFocus->Release();
 			}
 			
-			*pIsEaten = TRUE;
+			*pIsEaten = handled;
 			return;
 		}
 		BOOL isDouble = FALSE;
@@ -1241,9 +1307,12 @@ static bool IsOwnTable(const std::wstring& path, bool (*usable)(const std::wstri
 			std::string content;
 			if (ReadSmallFile(path.c_str(), content)) // 無法讀取時使用隨附的碼表，下次再檢查。
 			{
-				own = !IsSuppliedTable(content) && (!usable || usable(path));
+				const bool changed = !IsSuppliedTable(content);
+				own = changed && (!usable || usable(path));
+				NoteTable(path, own || !changed || content.empty());
 				files[path] = { data.ftLastWriteTime, data.nFileSizeLow, own };
 			}
+			else NoteTable(path, false);
 		}
 	}
 	catch (...) {}
@@ -1267,13 +1336,97 @@ CTableDictionaryEngine* CCompositionProcessorEngine::CreateSuppliedEngine(CFile*
 	return engine;
 }
 
+std::wstring CCompositionProcessorEngine::FindChosenTableCode(const std::wstring& pattern, const CStringRange& word)
+{
+	auto* engine = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_GENERIC];
+	if (!engine || !engine->Supplied()) return {};
+	CStringRange search;
+	CDIMEArray<CCandidateListItem> items;
+	engine->CollectWordForWildcard(&search.Set(pattern.c_str(), pattern.size()), &items);
+	for (UINT i = 0; i < items.Count(); ++i)
+	{
+		const auto& item = *items.GetAt(i);
+		if (item._ItemString.GetLength() == word.GetLength() && wmemcmp(item._ItemString.Get(), word.Get(), word.GetLength()) == 0)
+			return std::wstring(item._FindKeyCode.Get(), item._FindKeyCode.GetLength());
+	}
+	return {};
+}
+
+bool CCompositionProcessorEngine::SetupGenericTable(bool ownFile, LCID locale)
+{
+	const UINT slot = (UINT)IME_MODE::IME_MODE_GENERIC;
+	auto& engine = _pTableDictionaryEngine[slot];
+	const bool active = Global::imeMode == IME_MODE::IME_MODE_GENERIC;
+	std::wstring table;
+	try
+	{
+		table = CConfig::GetGenericTable();
+		const std::wstring note = L"lime.db|" + table;
+		const SuppliedTable* current = engine ? engine->Supplied() : nullptr;
+		const bool same = current && current->table == table;
+		CTableDatabase::Choice choice;
+		if (same) choice.mark = current->mark;
+		const int state = table.empty() ? 0 : _tables->Choose(table, choice);
+		// 詞庫忙碌時保留目前的碼表。下次組字時再讀取。
+		if (same && (state < 0 || (state == 1 && choice.mark == current->mark)))
+		{
+			if (active) NoteText(note, state == 1 ? L"" : L"無法讀取自建輸入法選用的碼表");
+			return true;
+		}
+		if (current || state == 1)
+		{
+			delete _pBig5TableDictionaryEngine[slot];
+			_pBig5TableDictionaryEngine[slot] = nullptr;
+			delete _pBig5TableDictionaryFile[slot];
+			_pBig5TableDictionaryFile[slot] = nullptr;
+			delete engine;
+			engine = nullptr;
+			delete _pTableDictionaryFile[slot];
+			_pTableDictionaryFile[slot] = nullptr;
+			// 呼叫端會重新設定按鍵。沒有其他碼表時，不沿用舊的字根和結束鍵。
+			if (active)
+			{
+				_pEndkey = nullptr;
+				_KeystrokeComposition.Clear();
+			}
+		}
+		if (state == 1)
+		{
+			SuppliedTable source;
+			source.database = _tables;
+			source.table = table;
+			source.mode = IME_MODE::IME_MODE_GENERIC;
+			source.own = true;
+			source.header = std::move(choice.header);
+			source.mark = std::move(choice.mark);
+			source.code = std::move(choice.code);
+			source.longest = choice.longest;
+			source.longestBig5 = choice.longestBig5;
+			engine = CreateSuppliedEngine(_pTableDictionaryFile[slot], std::move(source), locale);
+			if (engine)
+			{
+				if (active) NoteText(note, L"");
+				return true;
+			}
+		}
+		if (active && !table.empty())
+		{
+			std::wstring text = state ? L"無法讀取自建輸入法選用的碼表" : L"找不到自建輸入法選用的碼表";
+			if (CTableDatabase::PersonalForbidden()) text = L"這個應用程式無法讀取自建輸入法選用的碼表";
+			NoteText(note, text + (ownFile ? L"，暫時使用您的 Generic.cin" : L"，也沒有您的 Generic.cin"));
+		}
+	}
+	catch (...) {}
+	return false;
+}
+
 bool CCompositionProcessorEngine::SetupTable(CFile*& file, CTableDictionaryEngine*& engine, LPCWSTR table, LPCWSTR name,
 	IME_MODE imeMode, LCID locale, bool* updated)
 {
 	WCHAR folder[MAX_PATH] = {};
 	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
 	const std::wstring path = std::wstring(folder) + L"\\DIME\\" + name;
-	const bool own = IsOwnTable(path);
+	bool own = IsOwnTable(path);
 	if (file && engine && (own ? file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0 :
 		engine->Supplied() && engine->Supplied()->table == table))
 	{
@@ -1289,19 +1442,23 @@ bool CCompositionProcessorEngine::SetupTable(CFile*& file, CTableDictionaryEngin
 	engine = nullptr;
 	delete file;
 	file = nullptr;
+	if (own)
+	{
+		file = new (std::nothrow) CFile();
+		if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
+			engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
+		NoteTable(path, engine != nullptr);
+		if (!engine)
+		{
+			delete file;
+			file = nullptr;
+			own = false; // 下次載入時再試使用者的檔案。
+		}
+	}
 	if (!own)
 	{
 		engine = CreateSuppliedEngine(file, { _tables, table, InstalledTable(name), imeMode }, locale);
 		return engine != nullptr;
-	}
-	file = new (std::nothrow) CFile();
-	if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-		engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-	if (!engine)
-	{
-		delete file;
-		file = nullptr;
-		return false;
 	}
 	engine->ParseConfig(imeMode);
 	return true;
@@ -1453,14 +1610,25 @@ static BOOL OpenFallbackTable(LPCWSTR name, LCID locale, CFile*& file, CTableDic
 	WCHAR folder[MAX_PATH] = {};
 	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
 	std::wstring path = std::wstring(folder) + L"\\DIME\\" + name;
-	if (!IsOwnTable(path, HasRows)) path = InstalledTable(name);
-	if (engine && file && file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0) return TRUE;
+	const bool own = IsOwnTable(path, HasRows);
+	if (!own) path = InstalledTable(name);
+	if (engine && file && file->GetFileName() && _wcsicmp(file->GetFileName(), path.c_str()) == 0 && !file->IsFileUpdated()) return TRUE;
 	delete engine;
 	engine = nullptr;
 	delete file;
 	file = new (std::nothrow) CFallbackFile();
-	if (file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-		engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
+	bool opened = file && file->CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+	if (own)
+	{
+		NoteTable(path, opened);
+		if (!opened)
+		{
+			delete file;
+			file = new (std::nothrow) CFallbackFile();
+			opened = file && file->CreateFile(InstalledTable(name).c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+		}
+	}
+	if (opened) engine = new (std::nothrow) CTableDictionaryEngine(locale, file, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
 	return engine != nullptr;
 }
 
@@ -1480,6 +1648,14 @@ bool CCompositionProcessorEngine::HasOwnFrequencyTable()
 	WCHAR folder[MAX_PATH] = {};
 	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
 	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCFreq.cin", HasRows);
+}
+
+// 使用者資料夾有使用者修改過、而且 DIME 可以讀取的繁簡轉換表。以前的 DIME 複製到這裡的轉換表不算。
+bool CCompositionProcessorEngine::HasOwnConversionTable()
+{
+	WCHAR folder[MAX_PATH] = {};
+	SHGetSpecialFolderPath(NULL, folder, CSIDL_APPDATA, TRUE);
+	return IsOwnTable(std::wstring(folder) + L"\\DIME\\TCSC.cin", HasRows);
 }
 #endif
 
@@ -1569,8 +1745,12 @@ BOOL CCompositionProcessorEngine::GetSCFromTC(CStringRange* stringToConvert, CSt
 	size_t size = 0;
 	std::unique_ptr<WCHAR[]> result;
 #ifdef DIME_RUST_STORE
-	result = ConvertWithCore(text, length, size);
-	if (!result) SetupHanCovertTable(); // 改用 TCSC.cin。
+	// 使用者修改過的 TCSC.cin 優先，並單獨決定結果，和 1.3 相同。沒有這個檔案時，使用 lime-core 的轉換表。
+	if (!HasOwnConversionTable() || !SetupHanCovertTable())
+	{
+		result = ConvertWithCore(text, length, size);
+		if (!result) SetupHanCovertTable(); // 改用隨附的 TCSC.cin。
+	}
 #else
 	if (_pTCSCTableDictionaryEngine == nullptr) SetupHanCovertTable();
 #endif

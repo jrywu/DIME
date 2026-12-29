@@ -244,9 +244,46 @@ static bool learnedCases(const Text& seed)
     return true;
 }
 
+// 自建 with the table cj5, 行列40 and 倉頡: many picks from the list, and then a correction of one character for the same key.
+static bool correctedCases(const Text& seed)
+{
+    for (const wchar_t* prefix : {L"#cj5/", L"#array40/", L"#c/"})
+    {
+        const Text file = seed+L".corrected";
+        struct Cleanup { const Text& file; ~Cleanup() { for (auto end : {L"",L"-wal",L"-shm",L"-journal"}) DeleteFileW((file+end).c_str()); } } cleanup{file};
+        if (!CopyFileW(seed.c_str(),file.c_str(),FALSE)) return false;
+        Model model(file);
+        if (!model) return false;
+        auto type = [&](int choice) {
+            Buffer b;
+            for (const wchar_t* words : {L"日曰昌", L"月朋"})
+            {
+                Unit unit;
+                for (const wchar_t* c=words; *c; ++c) unit.words.push_back(Text(1,*c));
+                unit.key = Text(prefix)+(b.units.empty() ? L"ab" : L"cd");
+                unit.selected = revise(model,b,unit.words,unit.readingScores,unit.key);
+                b.append(std::move(unit));
+            }
+            if (choice >= 0) { b.units[0].selected = choice; b.units[0].locked = true; b.units[0].span = 1; }
+            trace(b,model);
+            return b;
+        };
+        for (const int choice : {-1,2,-1,1,-1})
+        {
+            if (!model.beginRead()) return false;
+            Buffer b;
+            { Model::Read scope{model}; std::printf("table=%ls choice=%d\n",prefix,choice); b = type(choice); }
+            // Before the correction, the user picked 曰 two times from the list.
+            if (choice < 0) { if (!model.learnChoices({},{{Text(L"@")+prefix+L"ab",L"曰"},{Text(L"@")+prefix+L"ab",L"曰"}})) return false; }
+            else if (!model.learnChoices(corrections(b),contextChoices(b))) return false;
+        }
+    }
+    return true;
+}
+
 int wmain(int argc, wchar_t** argv)
 {
-    if (argc!=2 || !sessionCases(argv[1]) || !learnedCases(argv[1])) return 1;
+    if (argc!=2 || !sessionCases(argv[1]) || !learnedCases(argv[1]) || !correctedCases(argv[1])) return 1;
     Model model(argv[1],{},true);
     if (!model.beginRead()) return 2;
     Model::Read scope{model};

@@ -29,9 +29,6 @@ struct NextUse
 class NextWords
 {
 public:
-    static constexpr int ListSize = 50;     // 聯想字清單，每頁 10 個時是 5 頁。
-    static constexpr int SearchSize = 1000; // 聯想預選比對的個數。
-
     // 前文的繁體原文。last 是最後一次上字的字數，不知道時是 0。
     struct Context
     {
@@ -46,9 +43,9 @@ public:
     // 最近連續送出，而且寫入應用程式的文字。
     const std::wstring& recent() const { return _shown; }
 
-    // own 是自訂聯想詞表中，可以接在最後一個字後面的字詞。無法讀取詞庫時回傳 false。
-    bool find(const Context& context, const std::vector<std::wstring>& own, int limit, std::vector<NextWord>& words);
-    // 在背景寫入。呼叫端先確認欄位允許學習。lime-core 不計入規則以外的文字。
+    // 列出可以接在前文後面的全部字詞。own 是自訂聯想詞表中，可以接在最後一個字後面的字詞。無法讀取詞庫時回傳 false。
+    bool find(const Context& context, const std::vector<std::wstring>& own, std::vector<NextWord>& words);
+    // 在背景寫入。呼叫端先確認欄位允許學習。每一段文字都整段計入，也包括符號、換行和很長的文字。
     void typed(const Context& before, const std::wstring& word) const;
     void picked(const std::wstring& word) const;
 
@@ -62,7 +59,7 @@ public:
 private:
     std::shared_ptr<Model> _model;
     unsigned long long _retry = 0;
-    int _generation = -1; // 最近一次讀取時的資料世代。
+    int _generation = -1; // 最近一次讀取時的資料世代。讀取失敗時是 -1。
     std::wstring _original, _shown;
     int _last = 0;
 };

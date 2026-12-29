@@ -34,6 +34,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define DIMEBASESTRUCTURE_H
 
 #pragma once
+#include <string>
 #include <vector>
 #include <map>
 #include <iostream>
@@ -450,6 +451,22 @@ struct CCandidateListItem
 		return *this;
 	}
 };
+
+// 清單中顯示的文字。換行顯示為 ⏎，送出的仍是原文。
+// GDI 一次最多測量 8192 個單位，而且清單放不下這麼長的文字，因此只取開頭。
+inline std::wstring CandidateDisplayText(const CStringRange& item, size_t most = 1024)
+{
+	std::wstring text;
+	const WCHAR* const source = item.Get();
+	const size_t length = source ? item.GetLength() : 0;
+	for (size_t i = 0; i < length && text.size() < most; ++i)
+	{
+		const WCHAR unit = source[i];
+		if (unit == L'\n' && i && source[i - 1] == L'\r') continue;
+		text.push_back((unit >= L'\n' && unit <= L'\r') || unit == 0x85 || unit == 0x2028 || unit == 0x2029 ? L'\x23CE' : unit);
+	}
+	return text;
+}
 
 struct LanguageProfileInfo
 {

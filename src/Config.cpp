@@ -91,6 +91,7 @@ int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
 BOOL CConfig::_arrayAutoCommit = FALSE;
 BOOL CConfig::_fullCodeAutoCommit = FALSE;
+WCHAR CConfig::_genericTable[64] = L"";
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
@@ -382,23 +383,34 @@ void CConfig::ApplyIMEColorSet(CUIPresenter* pPresenter, bool isPhraseMode)
 
 // Return TRUE if the file has the settings in memory. With confirmUpdated, a change by another program stays in the file. The
 // function then tells the user and reads the file again. An error leaves the old file as it was.
-BOOL CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
+BOOL CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated, bool* recovered, bool* changedOnDisk)
 {
+	const auto expected = s_written.exists ? s_written : s_loaded;
+	if (changedOnDisk) *changedOnDisk = false;
+	if (recovered) *recovered = false;
 	debugPrint(L"CConfig::WriteConfig() \n");
 	LPCWSTR text = L"新設定未生效!\n設定檔已被其他程式更新，請避免在兩個程式同時開啟設定頁面。";
 	{
 		const ProfileFiles::Lock lock;
 		const auto now = ProfileFiles::Look(_pwszINIFileName);
-		if (!confirmUpdated || !now.exists || now == s_loaded || now == s_written)
+		// The file did not change. Another DIME program uses it longer than this program waits.
+		if (!lock.Owned()) text = L"新設定未生效!\n另一個 DIME 程式正在使用設定檔，等候後仍無法寫入。原來的設定沒有改變，請稍後再試一次。";
+		else if (!confirmUpdated || (imeMode == _imeMode && now.exists && now == expected))
 		{
 			if (WriteConfigFile(imeMode, FALSE)) return TRUE;
 			if (!confirmUpdated) return FALSE;
 			text = L"新設定未生效!\n無法寫入設定檔，原來的設定沒有改變。請檢查磁碟空間和資料夾的權限。";
 		}
 	}
+	if (!confirmUpdated) return FALSE;
 	MessageBox(GetFocus(), text, L"設定錯誤", MB_ICONERROR);
-	_configIMEMode = IME_MODE::IME_MODE_NONE; // read the file again
-	LoadConfig(imeMode);
+	// The rejected edit in memory no longer represents a saved file.
+	s_written = {};
+	s_loaded = {};
+	bool reloaded = false;
+	LoadConfig(imeMode, &reloaded, false);
+	if (recovered) *recovered = reloaded;
+	if (changedOnDisk) *changedOnDisk = reloaded && s_loaded != expected;
 	return FALSE;
 }
 
@@ -497,6 +509,7 @@ BOOL CConfig::WriteConfigFile(IME_MODE imeMode, BOOL onlyNew)
 			if (imeMode == IME_MODE::IME_MODE_GENERIC)
 			{
 				fwprintf_s(fp, L"FullCodeAutoCommit = %d\n", _fullCodeAutoCommit ? 1 : 0);
+				if (*_genericTable) fwprintf_s(fp, L"GenericTable = %s\n", _genericTable);
 			}
 
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
@@ -511,6 +524,7 @@ BOOL CConfig::WriteConfigFile(IME_MODE imeMode, BOOL onlyNew)
 			if (_loadTableMode) fwprintf_s(fp, L"LoadTableMode = 1\n");
 			if (file.Commit(onlyNew != FALSE))
 			{
+				s_loaded = {};
 				s_written = ProfileFiles::Look(_pwszINIFileName);
 				return TRUE;
 			}
@@ -519,20 +533,28 @@ BOOL CConfig::WriteConfigFile(IME_MODE imeMode, BOOL onlyNew)
 	return FALSE;
 }
 
+std::wstring CConfig::GetGenericTable()
+{
+	if (_configIMEMode == IME_MODE::IME_MODE_GENERIC) return _genericTable;
+	WCHAR path[MAX_PATH] = L"", table[_countof(_genericTable)] = L"";
+	if (!SHGetSpecialFolderPath(NULL, path, CSIDL_APPDATA, FALSE) ||
+		FAILED(StringCchCat(path, _countof(path), L"\\DIME\\GenericConfig.ini"))) return std::wstring();
+	GetPrivateProfileStringW(L"Config", L"GenericTable", L"", table, _countof(table), path);
+	return table;
+}
+
 void CConfig::SetIMEMode(IME_MODE imeMode)
 {
-	if (_imeMode != imeMode)
+	if (_imeMode != imeMode || !*_pwszINIFileName)
 	{
 		_imeMode = imeMode;
+		*_pwszINIFileName = 0;
+		s_loaded = {};
+		s_written = {};
 		GUID guidProfile = CLSID_NULL;
 		WCHAR wszAppData[MAX_PATH] = L"\0";
-		SHGetSpecialFolderPath(NULL, wszAppData, CSIDL_APPDATA, TRUE);
-
-		StringCchPrintf(_pwzsDIMEProfile, MAX_PATH, L"%s\\DIME", wszAppData);
-		if (!PathFileExists(_pwzsDIMEProfile))
-		{
-			if (CreateDirectory(_pwzsDIMEProfile, NULL) == 0) return;
-		}
+		if (!SHGetSpecialFolderPath(NULL, wszAppData, CSIDL_APPDATA, TRUE) ||
+			FAILED(StringCchPrintf(_pwzsDIMEProfile, MAX_PATH, L"%s\\DIME", wszAppData))) return;
 
 		if (!PathFileExists(_pwzsDIMEProfile))
 		{   //DIME roaming profile is not exist. Create one.
@@ -600,6 +622,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
+	*_genericTable = 0;
 	_emojiCandidate = FALSE;
 	_dayiTwoCode = FALSE;
 	_dayiTwoCodeLiveList = TRUE;
@@ -727,43 +750,67 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 //
 //----------------------------------------------------------------------------
 
-BOOL CConfig::LoadConfig(IME_MODE imeMode)
+BOOL CConfig::LoadConfig(IME_MODE imeMode, bool* loaded, bool createMissing)
 {
+	if (loaded) *loaded = false;
 	debugPrint(L"CConfig::loadConfig() \n");
 	SetIMEMode (imeMode);
 
 	BOOL bRET = FALSE;
 	BOOL read = FALSE;	// the settings in memory are from the file
 
-	if (PathFileExists(_pwszINIFileName))
+	// A different mode cannot use values or file marks from the previous mode.
+	if (_configIMEMode != imeMode)
+	{
+		s_loaded = {};
+		s_written = {};
+		ResetAllDefaults(imeMode);
+		_configIMEMode = IME_MODE::IME_MODE_NONE;
+	}
+	if (!*_pwszINIFileName) return FALSE;
+	const DWORD attributes = GetFileAttributesW(_pwszINIFileName);
+	const DWORD error = GetLastError();
+	if (attributes != INVALID_FILE_ATTRIBUTES)
 	{
 		debugPrint(L"CConfig::loadConfig() config file = %s exists\n", _pwszINIFileName);
-		struct _stat initTimeStamp;
+		struct _stat initTimeStamp = {};
 		const auto mark = ProfileFiles::Look(_pwszINIFileName);
+		if (!mark.exists) return FALSE;
 		BOOL failed = _wstat(_pwszINIFileName, &initTimeStamp) != 0;  //error for retrieving timestamp
 		BOOL updated = FALSE;
 		if (!failed)
 			updated = difftime(initTimeStamp.st_mtime, _initTimeStamp.st_mtime) > 0 || mark != s_loaded;
 
 		debugPrint(L"CConfig::loadConfig() wstat failed = %d, config file updated = %d\n", failed, updated);
-		if (failed || updated || _configIMEMode!=imeMode)
+		if (loaded || failed || updated || _configIMEMode!=imeMode)
 		{
 			bRET = TRUE;
 
-			// Set all defaults of this input method before parsing
-			// Valid config values will override defaults; missing or corrupted values keep the defaults
-			ResetAllDefaults(imeMode);
-			// The settings in memory are no longer from a file. If this file cannot be opened, the next call reads its file again.
-			_configIMEMode = IME_MODE::IME_MODE_NONE;
-
-			CFile* iniDictionaryFile;
-			iniDictionaryFile = new (std::nothrow) CFile();
+			// Parse the same buffer that we checked before resetting the settings.
+			class IniFile final : public CFile
+			{
+			public:
+				const WCHAR* GetReadBufferPointer(BOOL* reloaded = nullptr) override
+				{
+					if (reloaded) *reloaded = FALSE;
+					return LoadedText() ? LoadedText() : CFile::GetReadBufferPointer(reloaded);
+				}
+			};
+			auto* iniDictionaryFile = new (std::nothrow) IniFile();
 			if (iniDictionaryFile && (iniDictionaryFile)->CreateFile(_pwszINIFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE))
 			{
 				CTableDictionaryEngine* iniTableDictionaryEngine;
 				iniTableDictionaryEngine = new (std::nothrow) CTableDictionaryEngine(MAKELCID(1028, SORT_DEFAULT), iniDictionaryFile, DICTIONARY_TYPE::INI_DICTIONARY);//CHT:1028
-				if (iniTableDictionaryEngine)
+				if (iniTableDictionaryEngine && iniDictionaryFile->GetFileSize() % sizeof(WCHAR) == 0 &&
+					iniDictionaryFile->GetReadBufferPointer() &&
+					ProfileFiles::Look(_pwszINIFileName) == mark)
 				{
+					read = TRUE;
+					// Keep the current settings until the replacement is readable.
+					if (_configIMEMode == imeMode) ResetAllDefaults(imeMode);
+					s_loaded = {};
+					s_written = {};
+					_configIMEMode = IME_MODE::IME_MODE_NONE;
 					_loadTableMode = TRUE; // reset _loadTableMode first. If no _loadTableMode is exist we should not should load tables buttons
 					_colorModeKeyFound = false; // reset before parse so absence of key is detectable
 					_colorMode = IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM;
@@ -794,14 +841,18 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 					if (_darkSelectedColor == CANDWND_DARK_OLD_SELECTED_COLOR && _darkSelectedBGColor == CANDWND_DARK_SELECTED_BG_COLOR)
 						_darkSelectedColor = CANDWND_DARK_SELECTED_COLOR;
 				}
-				read = iniDictionaryFile->LoadedText() != nullptr;
+				if (loaded) *loaded = read != FALSE;
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed
 				delete iniDictionaryFile;
-				SetDefaultTextFont();
-				_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
-				s_loaded = mark;
-				_configIMEMode = imeMode;
+				if (read)
+				{
+					SetDefaultTextFont();
+					_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
+					s_loaded = mark;
+					_configIMEMode = imeMode;
+				}
 			}
+			else delete iniDictionaryFile;
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
 			// A desktop program gives this right. It checks the folder one time, and it does not write the settings file for this.
@@ -819,8 +870,11 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	}
 	else
 	{
-		// Config file doesn't exist - set all defaults of this input method, because WriteConfig saves them below
-		ResetAllDefaults(imeMode);
+		// Only a missing file in an accessible folder permits creation.
+		if (!createMissing || error != ERROR_FILE_NOT_FOUND) return FALSE;
+		s_loaded = {};
+		s_written = {};
+		if (_configIMEMode == imeMode) ResetAllDefaults(imeMode);
 		// The settings in memory are no longer from the file of the previous input method. Read that file again at the next change.
 		_configIMEMode = IME_MODE::IME_MODE_NONE;
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
@@ -832,7 +886,9 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 		if (imeMode != IME_MODE::IME_MODE_NONE)
 		{
 			const ProfileFiles::Lock lock;
-			WriteConfigFile(imeMode, TRUE); // config.ini is not there. create one.
+			const BOOL created = lock.Owned() && WriteConfigFile(imeMode, TRUE);
+			if (created) _configIMEMode = imeMode;
+			if (loaded) *loaded = created != FALSE;
 		}
 	}
 	return bRET;  // return TRUE if the config file updated

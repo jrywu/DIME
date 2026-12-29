@@ -8,7 +8,7 @@
 //             3 = command-specific semantic error
 //                 (--get/--set: key not applicable to mode;
 //                  --import-custom: format validation failure;
-//                  --restore: the file is not a backup that this version accepts).
+//                  --restore, --merge: the file is not a backup that this version accepts).
 
 #pragma once
 
@@ -17,7 +17,7 @@
 #include "..\define.h"
 #include "..\BaseStructure.h"
 
-// The settings window holds this mutex. --restore checks it.
+// The settings window holds this mutex. --restore and --merge check it.
 #define DIME_SETTINGS_INSTANCE_MUTEX_NAME L"{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}"
 
 // ---------------------------------------------------------------------------
@@ -37,6 +37,7 @@ enum CLI_COMMAND
     CLI_LOAD_ARRAY,
     CLI_BACKUP,
     CLI_RESTORE,
+    CLI_MERGE,
     CLI_LIST_MODES,
     CLI_LIST_KEYS,
     CLI_HELP,

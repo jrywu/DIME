@@ -691,6 +691,50 @@ namespace DIMEUnitTests
             Assert::AreEqual(1, found);
         }
 
+        TEST_METHOD(GenericTableRowAndSnapshot)
+        {
+            int count = 0, found = 0;
+            const LayoutCard* cards = GetIMEPageLayout(&count);
+            for (int c = 0; c < count; ++c)
+                for (int r = 0; r < cards[c].rowCount; ++r)
+                {
+                    const LayoutRow& row = cards[c].rows[r];
+                    if (row.id != CTRL_GENERIC_TABLE) continue;
+                    ++found;
+                    Assert::IsTrue(row.type == RowType::ComboBox);
+                    Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC));
+                    for (int mode : { SM_MODE_DAYI, SM_MODE_ARRAY, SM_MODE_PHONETIC, SM_MODE_CANGJIE }) Assert::IsFalse(IsRowVisible(row, mode));
+                    // A build with the C++ core cannot read a table of the database.
+                    Assert::AreEqual(CConfig::HasTwoCodeMode(), IsRowShown(row, SM_MODE_GENERIC, SettingsModel::LoadFromConfig()));
+                }
+            Assert::AreEqual(1, found);
+
+            CConfig::LoadConfig(IME_MODE::IME_MODE_GENERIC);
+            CConfig::SetGenericTable(L"cj5");
+            const auto chosen = SettingsModel::LoadFromConfig();
+            Assert::AreEqual(L"cj5", chosen.genericTable);
+            CConfig::SetGenericTable(L"");
+            const auto own = SettingsModel::LoadFromConfig();
+            Assert::AreEqual(L"", own.genericTable);
+            SettingsModel::ApplyToConfig(chosen);
+            Assert::AreEqual(L"cj5", CConfig::GetGenericTable().c_str());
+            SettingsModel::ApplyToConfig(own);
+            Assert::AreEqual(L"", CConfig::GetGenericTable().c_str());
+        }
+
+        TEST_METHOD(GenericTableRules)
+        {
+            for (const auto code : { L"dayi", L"array", L"array40", L"array_shortcode", L"array_special", L"phonetic", L"cj" })
+                Assert::IsTrue(SettingsModel::HasOwnInputMethod(code), code);
+            for (const auto code : { L"cj4", L"cj5", L"custom", L"ecj", L"ez", L"hs", L"pinyin", L"scj", L"tricode", L"wb", L"array10", L"imtable2" })
+                Assert::IsFalse(SettingsModel::HasOwnInputMethod(code), code);
+            // The value goes up to the longest code and never down.
+            Assert::AreEqual(8u, SettingsModel::MaxCodesFor(5, 8));
+            Assert::AreEqual(9u, SettingsModel::MaxCodesFor(9, 8));
+            Assert::AreEqual(5u, SettingsModel::MaxCodesFor(5, 0));
+            Assert::AreEqual(20u, SettingsModel::MaxCodesFor(5, 100));
+        }
+
         TEST_METHOD(Issue161_FullCodeSnapshotAndToggle)
         {
             const BOOL saved = CConfig::GetFullCodeAutoCommit();

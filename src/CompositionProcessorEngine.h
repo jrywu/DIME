@@ -76,6 +76,22 @@ public:
 
     void ReleaseDictionaryFiles();
 
+    // 這個字在選用的碼表中第一個符合 pattern 的字碼。
+    std::wstring FindChosenTableCode(const std::wstring& pattern, const CStringRange& word);
+    // 自建輸入法正在使用的詞庫碼表的代號，例如 cj5。使用 Generic.cin 時是空字串。
+    std::wstring ChosenTableCode() const
+    {
+        const auto* engine = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_GENERIC];
+        return engine && engine->Supplied() ? engine->Supplied()->code : std::wstring();
+    }
+    // 選用的詞庫碼表的最長字碼。使用 Generic.cin 時是 0。
+    UINT ChosenTableCodeLength(bool big5) const
+    {
+        const auto* engine = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_GENERIC];
+        const auto* table = engine ? engine->Supplied() : nullptr;
+        return !table ? 0 : big5 ? table->longestBig5 : table->longest;
+    }
+
 
     // Dictionary engine
     BOOL IsDictionaryAvailable(IME_MODE imeMode) {
@@ -130,12 +146,6 @@ public:
         auto table = _pTableDictionaryEngine[(UINT)Global::imeMode];
         return table ? table->ReadingShare(item._ItemString.Get(),item._ItemString.GetLength(),
             item._FindKeyCode.Get(),item._FindKeyCode.GetLength()) : 1;
-    }
-
-    std::vector<double> CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates) const
-    {
-        auto table = _pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_CANGJIE];
-        return table ? table->CangjieScores(code, candidates) : std::vector<double>();
     }
 
 	void GetReadingString(_Inout_ CStringRange *pReadingString, _Inout_opt_ BOOL *pIsWildcardIncluded, _In_opt_ CStringRange *pKeyCode = nullptr);
@@ -208,7 +218,10 @@ public:
 	BOOL SetupHanCovertTable();
 	BOOL SetupTCFreqTable();
 #ifdef DIME_RUST_STORE
+	// 有使用者的檔案無法讀取時，傳回要顯示的訊息，否則傳回空字串。每個檔案在恢復讀取以前只傳回一次。
+	static std::wstring TakeTableNotice();
 	bool HasOwnFrequencyTable();
+	bool HasOwnConversionTable();
 #endif
 
 
@@ -255,8 +268,12 @@ private:
 
     // 開啟一個隨附的碼表。使用者在個人資料夾中有自己的檔案時，只使用該檔案。回傳 false 表示沒有可用的碼表。
     // 重新載入使用者改過的檔案時，updated 設為 true。
+    // 無法讀取使用者的檔案時，改用隨附的碼表，並記下要顯示的訊息。
     bool SetupTable(CFile*& file, CTableDictionaryEngine*& engine, LPCWSTR table, LPCWSTR name, IME_MODE imeMode, LCID locale, bool* updated = nullptr);
     CTableDictionaryEngine* CreateSuppliedEngine(CFile*& file, SuppliedTable source, LCID locale);
+    // 準備自建輸入法選用的詞庫碼表。回傳 false 表示使用者沒有選用，或目前無法使用，此時載入使用者的 Generic.cin。
+    // 無法使用選用的碼表時，記下要顯示的訊息。
+    bool SetupGenericTable(bool ownFile, LCID locale);
     std::shared_ptr<CTableDatabase> _tables;
     void SetupBig5Engine(IME_MODE imeMode, LCID locale);
 

@@ -99,6 +99,8 @@ struct Assert
     static void AreEqual(const wchar_t* a, const wchar_t* b, const wchar_t* text = L"AreEqual") { if (wcscmp(a, b)) Fail(text); }
     static void AreEqual(const wchar_t* a, wchar_t* b, const wchar_t* text = L"AreEqual") { if (wcscmp(a, b)) Fail(text); }
     template<class A, class B> static void AreEqual(const A& a, const B& b, const wchar_t* text = L"AreEqual") { if (!(a == b)) Fail(text); }
+    static void AreNotEqual(const wchar_t* a, const wchar_t* b, const wchar_t* text = L"AreNotEqual") { if (!wcscmp(a, b)) Fail(text); }
+    template<class A, class B> static void AreNotEqual(const A& a, const B& b, const wchar_t* text = L"AreNotEqual") { if (a == b) Fail(text); }
 };
 }}}
 '''
@@ -144,7 +146,7 @@ def build(with_client):
                         "x86_64-pc-windows-msvc", "-C", "opt-level=3", "-C", "target-feature=+crt-static", "--cfg", 'feature="model-tests"',
                         str(ROOT / "src/rust/src/lib.rs"), "-o", str(library)], check=True)
     options = "/nologo /O2 /MT /std:c++17 /EHsc /utf-8 /W1 /DUNICODE /D_UNICODE /DNDEBUG /DDIME_RUST_STORE /DDIME_RUST_SELECTION " \
-              "/DDIME_RUST_SESSION /DDIME_TWO_CODE"
+              "/DDIME_RUST_SESSION /DDIME_TWO_CODE /DDIME_EMOJI"
     libraries = " ".join(f"{n}.lib" for n in ("user32 gdi32 advapi32 shell32 ole32 oleaut32 uuid comdlg32 comctl32 shlwapi ntdll userenv "
                                               "ws2_32 dbghelp synchronization").split())
     compile_with([options, f'/I"{source}"', f'"{ROOT / "scripts/smart_buffer_simulation.cpp"}"', f'/Fo"{folder}\\\\"',

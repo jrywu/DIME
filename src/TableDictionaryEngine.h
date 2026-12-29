@@ -57,6 +57,10 @@ struct SuppliedTable
     IME_MODE mode = IME_MODE::IME_MODE_NONE;
     Filter filter = Filter::None;
     int charset = 2;
+    // 自建輸入法選用的詞庫碼表，沒有 .cin 檔案。其餘欄位來自 CTableDatabase::Choose。
+    bool own = false;
+    std::wstring header, mark, code;
+    UINT longest = 0, longestBig5 = 0;
 };
 
 class CTableDictionaryEngine
@@ -122,13 +126,13 @@ public:
     const SuppliedTable* Supplied() const { return _supplied.get(); }
     // 每個注音讀音佔該字字頻的估計比例
     double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength);
-    // 智慧選字使用的倉頡候選字分數。負無限大表示字只在清單中，智慧選字不會自行選用。沒有這種字時回傳空的清單。
-    std::vector<double> CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates);
     // 開啟倉頡碼表。個人詞庫沒有碼表，或程序不能讀取個人詞庫時，讀取安裝資料夾的詞庫。
     // active 為 false 時只讀取現有的檔案，供反查使用。
     bool PrepareCangjieTable(bool active);
     // 碼表已有常用順序，不需要再依字頻排序。
     bool IsCangjieTable() const { return (_dayiMain ? _dayiMain : this)->_cangjie; }
+    // 萬用字元的查詢結果也維持碼表的順序。
+    bool KeepsTableOrder() const { return IsCangjieTable() || (_supplied && _supplied->own); }
 	VOID ParseConfig(IME_MODE imeMode);
 	VOID SetSearchSection(SEARCH_SECTION searchSection) { _searchSection =searchSection;}
 
@@ -156,7 +160,7 @@ public:
 
 	PWCH GetSelkey() { return _pSelkey; };
 	PWCH GetEndkey() { return _pEndkey; };
-    // 碼表 %chardef 區段內最長的字碼長度。只有自建輸入法的 CIN 碼表會計算，其他碼表回傳 0。
+    // 碼表 %chardef 區段內最長的字碼長度。只有自建輸入法的碼表會計算，其他碼表回傳 0。
     UINT GetMaxCodeLength() const { return _maxCodeLength; }
     // 掃描 CIN 文字的 %chardef 區段，回傳最長的字碼長度。沒有 %chardef 區段時回傳 0。
     static UINT MaxCodeLength(_In_reads_opt_(count) const WCHAR* text, size_t count);
@@ -207,6 +211,7 @@ private:
 	DICTIONARY_TYPE _dictionaryType;
 
 	BOOL _sortedCIN;
+	ProfileFiles::Mark _indexedVersion;
 
 	_T_RadicalMap* _pRadicalMap;
 	_T_RadicalIndexMap* _pRadicalIndexMap;

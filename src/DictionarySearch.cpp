@@ -47,7 +47,8 @@ CDictionarySearch::CDictionarySearch(LCID locale, _In_ CFile *pFile, _In_opt_ CS
 {
 	_pTextService = nullptr;
 	_imeMode = IME_MODE::IME_MODE_NONE;
-	_pFile = pFile;
+	_buffer = pFile->GetReadBufferPointer();
+	_length = _buffer ? pFile->GetFileSize() / sizeof(WCHAR) : 0;
 	_pSearchKeyCode = pSearchKeyCode;
 	_charIndex = 0;
 	_searchSection = SEARCH_SECTION::SEARCH_SECTION_TEXT;
@@ -131,22 +132,12 @@ BOOL CDictionarySearch::FindWorker(BOOL isTextSearch, _Out_opt_ CDictionaryResul
 	_Inout_opt_ PWCH pSelkey, _Inout_opt_ PWCH pEndkey)
 {
 	
-	BOOL fileReloaded;
-	const WCHAR *pwch = GetBufferInWChar(&fileReloaded);
-	if(fileReloaded)
-	{
-		_charIndex = 0;
-	}
+	if (!parseConfig) *ppdret = nullptr;
+	if (_charIndex >= _length) return FALSE;
+	const WCHAR* pwch = _buffer + _charIndex;
+	DWORD_PTR dwTotalBufLen = _length - _charIndex;
+	DWORD_PTR indexTrace = 0;
 
-	DWORD_PTR dwTotalBufLen = GetBufferInWCharLength();        // in char
-	if (dwTotalBufLen == 0)
-	{
-		return FALSE;
-	}
-
-	DWORD_PTR indexTrace = 0;     // in char
-	if(!parseConfig) *ppdret = nullptr;
-	
 	CONTROLKEY_TYPE controlKeyType = CONTROLKEY_TYPE::NOT_CONTROLKEY;
 
 	BOOL isFound = FALSE;
@@ -394,6 +385,8 @@ ReadValue:
 					CConfig::SetArrayAutoCommit((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"FullCodeAutoCommit", 18)) == CSTR_EQUAL)
 					CConfig::SetFullCodeAutoCommit((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
+				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"GenericTable", 12)) == CSTR_EQUAL)
+					CConfig::SetGenericTable(std::wstring(valueStrings.GetAt(0)->Get(), valueStrings.GetAt(0)->GetLength()).c_str());
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"DayiArticleMode", 15)) == CSTR_EQUAL)
 					CConfig::setDayiArticleMode((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"EmojiCandidate", 14)) == CSTR_EQUAL)

@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //#define DEBUG_PRINT
 
 #include "Private.h"
+#include <algorithm>
 #include "Globals.h"
 #include "EditSession.h"
 #include "DIME.h"
@@ -597,7 +598,8 @@ public:
         ULONG count = 0;
         if (_pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || count != 1 || !selection.range) return S_OK;
         // 查詢發生錯誤時仍可輸入中文，以免一般欄位無法使用。學習紀錄另有檢查。
-        _password = CDIME::_HasInputScope(ec, _pContext, selection.range, _match) == CDIME::ScopeAnswer::Yes;
+        const auto scope = CDIME::_HasInputScope(ec, _pContext, selection.range, _match);
+        if (scope != CDIME::ScopeAnswer::Unknown) _password = scope == CDIME::ScopeAnswer::Yes;
         selection.range->Release();
         return S_OK;
     }
@@ -609,22 +611,23 @@ private:
 
 // Edge 的密碼欄位和遊戲相同，都將文字存放區標示為空白，並停用鍵盤。密碼欄位另外提供輸入範圍 IS_PRIVATE，遊戲沒有。
 // 私密視窗的一般欄位也是 IS_PRIVATE，但沒有這兩個標示，因此仍可輸入中文。
-bool CDIME::_IsPasswordField(ITfContext* context)
+bool CDIME::_IsPasswordField(ITfContext* context, bool requireScope)
 {
     if (IsPasswordWindow(GetFocus())) return true;
-    bool password = false;
+    // 遊戲視窗的滑鼠和保留鍵必須先確認欄位可接受輸入。
+    bool password = requireScope;
     BOOL disabled = FALSE, empty = FALSE;
     const bool blocked = _ReadContextFlags(context, disabled, empty) && (disabled || empty);
     auto* session = context ? new (std::nothrow) CPasswordEditSession(this, context,
-        blocked ? IsPrivateOrPasswordScope : IsPasswordScope, password) : nullptr;
-    if (!session) return false;
+        (requireScope || blocked) ? IsPrivateOrPasswordScope : IsPasswordScope, password) : nullptr;
+    if (!session) return requireScope;
     HRESULT result = S_OK;
     const HRESULT request = context->RequestEditSession(_tfClientId, session, TF_ES_SYNC | TF_ES_READ, &result);
     // 應用程式拒絕讀取時仍可輸入中文，以免一般欄位無法使用。學習紀錄另有檢查。
     if (FAILED(request) || FAILED(result))
         debugPrint(L"CDIME::_IsPasswordField() the read session is refused, request=%08X result=%08X", request, result);
     session->Release();
-    return password;
+    return password || (requireScope && (request != S_OK || result != S_OK));
 }
 
 bool CDIME::_IsFocusInPasswordField(ITfThreadMgr* manager)
@@ -644,6 +647,50 @@ bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange*
     if (!focus) return false;
     return !IsPasswordWindow(focus) &&
         _HasInputScope(ec, context, range, IsPrivateOrPasswordScope) == ScopeAnswer::No;
+}
+
+// 詞庫依字碼計算選字次數。計數不會改變碼表的順序。
+std::wstring CDIME::_ChosenTableContext(const CStringRange& word)
+{
+    if (Global::imeMode != IME_MODE::IME_MODE_GENERIC || !_pUIPresenter || !word.GetLength()) return {};
+    const std::wstring table = _pCompositionProcessorEngine->ChosenTableCode();
+    if (table.empty()) return {};
+    std::wstring code;
+    bool pattern = false;
+    for (DWORD_PTR i = 0; i < _pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
+    {
+        code.push_back(_pCompositionProcessorEngine->GetVirtualKey(i));
+        pattern = pattern || _pCompositionProcessorEngine->IsWildcardChar(code.back());
+    }
+    if (code.empty()) return {};
+    const WCHAR* rest = nullptr;
+    const DWORD_PTR length = _pUIPresenter->_GetSelectedCandidateKeyCode(&rest);
+    const bool incremental = _candidateMode == CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
+    // 同步組字的清單只有尚未輸入的字碼。輸入萬用字元時，清單不能提供完整的字碼，所以重新查詢。
+    if (pattern && incremental) code = _pCompositionProcessorEngine->FindChosenTableCode(code, word);
+    else if (pattern) code.assign(rest ? rest : L"", rest ? length : 0);
+    else if (incremental && rest) code.append(rest, length);
+    if (code.empty()) return {};
+    for (auto& key : code) key = static_cast<WCHAR>(towlower(key));
+    return L"^#" + table + L'/' + code;
+}
+
+// 將智慧選字中逐字選過的字計入清單的選字次數。pairs 已有智慧選字的更正，兩者使用不同的列。
+void CDIME::_AddChosenTableUses(const Smart::Buffer& buffer, std::vector<std::pair<std::wstring, std::wstring>>& pairs) const
+{
+    if (Global::imeMode != IME_MODE::IME_MODE_GENERIC || buffer.learningBlocked) return;
+    const std::wstring table = _pCompositionProcessorEngine->ChosenTableCode();
+    if (table.empty()) return;
+    Smart::Pairs uses;
+    for (const auto& unit : buffer.units)
+    {
+        const size_t start = unit.key.find(L'/');
+        // 只計算使用者逐字選出的字。詞語中的字沒有個別選過。
+        if (!unit.locked || unit.span != 1 || unit.emoji || start == std::wstring::npos || unit.value().empty()) continue;
+        // 智慧選字的選字紀錄在另一列，所以清單的次數不會重複計算。
+        uses.emplace_back(L"^#" + table + unit.key.substr(start), unit.value());
+    }
+    pairs.insert(pairs.end(), uses.begin(), uses.end());
 }
 
 // 智慧選字有自己的學習方式，也不顯示聯想字。
@@ -671,20 +718,29 @@ bool CDIME::_ReadTextBefore(TfEditCookie ec, ITfContext* context, bool picked, s
         range.Attach(selection.range);
     }
     if (!range || !_PreselectionAllowed(ec, context, range.Get())) return false;
-    WCHAR previous[16];
+    // 讀取完整的最後一次上字，才能找到接在這段文字後面的字詞。
+    std::wstring previous(_NextWordsContextLength(), L'\0');
     LONG moved = 0;
     ULONG read = 0;
-    if (FAILED(range->Collapse(ec, TF_ANCHOR_START)) || FAILED(range->ShiftStart(ec, -LONG(ARRAYSIZE(previous)), &moved, nullptr))) return true;
+    if (FAILED(range->Collapse(ec, TF_ANCHOR_START)) || FAILED(range->ShiftStart(ec, -LONG(previous.size()), &moved, nullptr))) return true;
     if (moved < 0)
     {
-        if (SUCCEEDED(range->GetText(ec, 0, previous, ARRAYSIZE(previous), &read)) && read == ULONG(-moved)) text.assign(previous, read);
+        if (SUCCEEDED(range->GetText(ec, 0, &previous[0], ULONG(previous.size()), &read)) && read == ULONG(-moved)) text.assign(previous, 0, read);
     }
     // 聯想字清單緊接上一次送出的文字。
     else if (picked || _continuesCommit) text = _nextWords.recent();
     return true;
 }
 
-bool CDIME::_FindNextWords(const Smart::NextWords::Context& context, int limit, std::vector<Smart::NextWord>& words)
+// 前文至少讀取 16 個單位，可以放入 8 個字。最後一次上字較長時，讀取完整的文字。
+// 應用程式可能把一個換行字元存成兩個，因此多讀取每個換行的一個單位。
+size_t CDIME::_NextWordsContextLength() const
+{
+    const auto& recent = _nextWords.recent();
+    return max(size_t(16), recent.size() + std::count(recent.begin(), recent.end(), L'\n') + std::count(recent.begin(), recent.end(), L'\r'));
+}
+
+bool CDIME::_FindNextWords(const Smart::NextWords::Context& context, std::vector<Smart::NextWord>& words)
 {
     std::vector<std::wstring> own;
     const auto& text = context.text;
@@ -700,7 +756,7 @@ bool CDIME::_FindNextWords(const Smart::NextWords::Context& context, int limit, 
             if (item.Get() && item.GetLength()) own.emplace_back(item.Get(), item.GetLength());
         }
     }
-    return _nextWords.find(context, own, limit, words);
+    return _nextWords.find(context, own, words);
 }
 
 void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value)
@@ -736,14 +792,14 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     if (FAILED(_pComposition->GetRange(&range)) || !range) return 0;
     if (!_PreselectionAllowed(ec, context, range)) { range->Release(); return 0; }
     const bool smart = CConfig::GetPreselectCandidate() == 2;
-    WCHAR previous[17] = {};
-    const LONG capacity = 16;
+    const LONG capacity = smart ? 16 : static_cast<LONG>(_NextWordsContextLength());
+    std::wstring previous(capacity, L'\0');
     LONG moved = 0;
     ULONG read = 0;
     const bool shifted = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
         SUCCEEDED(range->ShiftStart(ec, -capacity, &moved, nullptr));
     const bool ok = shifted && moved < 0 &&
-        SUCCEEDED(range->GetText(ec, 0, previous, capacity, &read)) && read == ULONG(-moved);
+        SUCCEEDED(range->GetText(ec, 0, &previous[0], capacity, &read)) && read == ULONG(-moved);
     range->Release();
     if (smart)
     {
@@ -768,15 +824,17 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
                 Global::imeMode == IME_MODE::IME_MODE_ARRAY ?
                     (CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5 ? L"#array40/" : L"#a/") :
                 Global::imeMode == IME_MODE::IME_MODE_CANGJIE ? L"#c/" : L"#g/";
+            // 詞庫的其他碼表使用自己的代號。custom 沿用 #g/，和 LIME 相同。
+            const std::wstring table = Global::imeMode == IME_MODE::IME_MODE_GENERIC ?
+                _pCompositionProcessorEngine->ChosenTableCode() : std::wstring();
+            if (!table.empty() && table != L"custom") unit.key = L"#" + table + L"/";
             for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
                 unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
-            if (Global::imeMode == IME_MODE::IME_MODE_CANGJIE)
-                unit.readingScores = _pCompositionProcessorEngine->CangjieScores(unit.key.substr(3), candidates);
         }
         if (_smart.cursor+1 < _smart.units.size()) return 0;
         if (_smart.empty())
         {
-            _smart.before = ok && read <= ULONG(capacity) ? Smart::tail(Smart::Text(previous,read)) : L"";
+            _smart.before = ok && read <= ULONG(capacity) ? Smart::tail(previous.substr(0,read)) : L"";
         }
         const auto prefix = Smart::tail(_smart.before + _smart.text());
         if (prefix.empty())
@@ -822,13 +880,13 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
             return selected;
         }
         read = ULONG(prefix.size());
-        wmemcpy(previous,prefix.data(),read);
+        previous = prefix;
     }
     else if (shifted && moved == 0 && prefixCommit.length && prefixCommit.context == context &&
         prefixCommit.focus == GetFocus() && prefixCommit.mode == Global::imeMode)
     {
         read = prefixCommit.length;
-        wmemcpy(previous, prefixCommit.text, read);
+        previous.assign(prefixCommit.text, read);
     }
     else if (!ok || read == 0 || read > ULONG(capacity)) return 0;
     ULONG len = 1;
@@ -843,20 +901,20 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     {
         const bool unreadable = shifted && moved == 0 && !_nextWords.recent().empty();
         std::vector<Smart::NextWord> words;
-        if (_FindNextWords(_nextWords.context(unreadable ? _nextWords.recent() : std::wstring(previous, read)), Smart::NextWords::SearchSize, words))
+        if (_FindNextWords(_nextWords.context(unreadable ? _nextWords.recent() : previous.substr(0, read)), words))
             return CCompositionProcessorEngine::BestNextWord(candidates, words, _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
     }
 
     // 智慧選字，或沒有詞庫時的聯想預選。
     CStringRange key;
-    key.Set(previous + read - len, len);
+    key.Set(previous.data() + read - len, len);
     CDIMEArray<CCandidateListItem> phrases;
     _pCompositionProcessorEngine->GetCandidateStringInConverted(key, &phrases, true);
     if (smart)
     {
         try
         {
-            Smart::Text prefix = Smart::tail(Smart::Text(previous,read));
+            Smart::Text prefix = Smart::tail(previous.substr(0,read));
             if (prefix.empty()) return 0;
             if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
             auto& model = *_smart.model;
@@ -903,6 +961,10 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
     //
     CCompositionProcessorEngine* pCompositionProcessorEngine = nullptr;
     pCompositionProcessorEngine = _pCompositionProcessorEngine;
+    // 候選清單無法重新開啟時，若已無待查字碼，按 Enter 或空白鍵仍可上字。
+    if (!automatic && !refresh && _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE &&
+        !_smart.empty() && !pCompositionProcessorEngine->GetVirtualKeyLength())
+        return _CommitSmart(ec, pContext);
     pCompositionProcessorEngine->GetCandidateList(&candidateList, FALSE, isWildcardSearch, isArrayPhraseEnding);
 
     const UINT nCount = candidateList.Count();
@@ -964,8 +1026,11 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
             }
             const int selected = _pUIPresenter->_GetCandidateSelection();
             unit.initial = unit.selected = selected >= 0 && UINT(selected) < nCount ? UINT(selected) : 0;
-            // 符號不記錄字碼。字碼另有智慧選字不會自行選用的字時，仍須記錄使用者的選擇，例如倉頡的 xi。
-            if (!_smart.phonetic && unit.readingScores.empty() && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
+            // 符號不記錄字碼。倉頡的字碼同時有符號和字時，仍須記錄使用者的選擇，例如 xi 的、和丶。
+            const bool selectable = (Global::imeMode == IME_MODE::IME_MODE_CANGJIE ||
+                (Global::imeMode == IME_MODE::IME_MODE_GENERIC && !pCompositionProcessorEngine->ChosenTableCode().empty())) &&
+                std::any_of(unit.words.begin(), unit.words.end(), [](const std::wstring& word) { return Smart::tail(word,1) == word; });
+            if (!_smart.phonetic && !selectable && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
             bool insert = _smart.cursor+1 < _smart.units.size();
             const bool showSymbols = pCompositionProcessorEngine->OpensSymbolList();
             _smart.append(std::move(unit));
@@ -1200,6 +1265,10 @@ HRESULT CDIME::_HandleCompositionShiftEnglishInput(TfEditCookie ec, _In_ ITfCont
     }
 #endif
     HRESULT hr = S_OK;
+
+    // 保留鍵略過一般的組字處理。捨棄未完成的字碼，將已選文字和空白一起上字。
+    if (code == VK_SPACE && _candidateMode == CANDIDATE_MODE::CANDIDATE_NONE && !_smart.empty())
+        return _CommitSmart(ec, pContext, _isFullShape ? Global::FullWidthCharTable[0] : L' ');
 
     const BOOL isCapsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0;
     // Finalize any remaining conversion candidate before inserting English text.

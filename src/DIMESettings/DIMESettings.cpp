@@ -169,6 +169,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
     if (lpCmdLine && wcsstr(lpCmdLine, L"--rename-phrase-db"))
         return RenamePersonalDatabase();
 
+    // A command, a backup, and the settings window read the custom tables.
+    SettingsModel::RecoverCustomTables();
+
     // Initialize Windows version flags (same as DllMain.cpp)
     if (IsWindowsVersionOrGreater(10, 0, 17763))
         Global::isWindows1809OrLater = TRUE;
@@ -202,7 +205,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
             hasResetCmd || wcsstr(lpCmdLine, L"--import") ||
             wcsstr(lpCmdLine, L"--export") || wcsstr(lpCmdLine, L"--load") ||
             wcsstr(lpCmdLine, L"--list") || wcsstr(lpCmdLine, L"--help") ||
-            wcsstr(lpCmdLine, L"--backup") || wcsstr(lpCmdLine, L"--restore");
+            wcsstr(lpCmdLine, L"--backup") || wcsstr(lpCmdLine, L"--restore") || wcsstr(lpCmdLine, L"--merge");
         if (modeArg && !hasCLICommand && !useLegacyUI) {
             modeArg += 7; // skip "--mode "
             wchar_t modeName[32] = {};
@@ -464,6 +467,7 @@ static void ReassertTitleBarTheme(HWND hDlg)
 
 static void showIMESettings(HWND hDlg, IME_MODE imeMode)
 {
+    const bool profileAvailable = CConfig::ProfileAvailable();
     PROPSHEETPAGE psp;
     PROPSHEETHEADER psh;
     struct {
@@ -489,6 +493,7 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
 		// Create an owned DialogContext with its own temporary engine for settings UI.
 		DialogContext* pCtx = new (std::nothrow) DialogContext();
 		if (pCtx) {
+			pCtx->profileAvailable = profileAvailable;
 			// Construct a temporary composition engine for the settings dialog
 			// so the UI uses the same validation logic as the runtime IME.
 			pCtx->imeMode = imeMode;

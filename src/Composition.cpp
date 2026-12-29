@@ -178,23 +178,23 @@ static BOOL PostFocusedGameChar(HWND target, WCHAR ch)
 
 HRESULT CDIME::_SendGameTextToApp(HWND target, const WCHAR* text, UINT length, PostGameChar post)
 {
-    if (!text || !length || length > ARRAYSIZE(_gamePrefix))
+    if (!text || !length)
     {
         return E_INVALIDARG;
     }
     if (!target || target != _gameTarget || (_gameQueued && (length <= _gameQueued ||
-        wmemcmp(text, _gamePrefix, _gameQueued) != 0)))
+        _gamePrefix.compare(0, _gameQueued, text, _gameQueued) != 0)))
     {
         return E_FAIL;
     }
 
+    _gamePrefix.assign(text, length);
     while (_gameQueued < length)
     {
         if (!post(target, text[_gameQueued]))
         {
             return E_FAIL;
         }
-        _gamePrefix[_gameQueued] = text[_gameQueued];
         ++_gameQueued;
     }
     _gameQueued = 0;
@@ -226,9 +226,10 @@ HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, 
     }
 
     ULONG fetched = 0;
-    TF_SELECTION tfSelection;
+    TF_SELECTION tfSelection = {};
+    bool accepted = false;
 
-    if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &tfSelection, &fetched) != S_OK || fetched == 0)
+    if (pContext->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &tfSelection, &fetched) != S_OK || fetched == 0 || !tfSelection.range)
         return S_FALSE;
 
     //
@@ -246,14 +247,10 @@ HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, 
             ITfRange* pRange = nullptr;
 			BOOL exist_composing = _FindComposingRange(ec, pContext, pAheadSelection, &pRange);
 
-			if (FAILED(_SetInputString(ec, pContext, pRange, pstrAddString, exist_composing)))
-				debugPrint(L"CDIME::_AddComposingAndChar() _SetInputString() failed.");
-			
-			if (pRange)
-				pRange->Release();
-
-			lastReadingString = *pstrAddString;
-            
+            hr = _SetInputString(ec, pContext, pRange, pstrAddString, exist_composing, 0, &accepted);
+            if (pRange) pRange->Release();
+            // 文件接受文字後，設定格式失敗也不應再寫一次。
+            if (accepted) lastReadingString = *pstrAddString;
         }
     }
 
@@ -264,7 +261,7 @@ HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, 
         pAheadSelection->Release();
     }
 
-    return S_OK;
+    return accepted ? S_OK : (FAILED(hr) ? hr : E_FAIL);
 }
 
 //+---------------------------------------------------------------------------
@@ -434,10 +431,45 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing)
+// stored 是文件中的文字，sent 是送出的文字。回傳 sent 在 stored 中的長度。內容不同時回傳 0。
+// 應用程式可能改用另一種換行字元，因此 \r\n、\r 和 \n 視為相同。
+static LONG StoredLength(const std::wstring& stored, const CStringRange& sent)
+{
+    const auto step = [](const WCHAR* value, size_t length, size_t& place) {
+        const WCHAR unit = value[place++];
+        if (unit != L'\n' && unit != L'\r') return unit;
+        if (unit == L'\r' && place < length && value[place] == L'\n') ++place;
+        return L'\n';
+    };
+    size_t i = 0, j = 0;
+    while (j < sent.GetLength())
+        if (i == stored.size() || step(stored.data(), stored.size(), i) != step(sent.Get(), sent.GetLength(), j)) return 0;
+    return LONG(i);
+}
+
+// 記事本把 \r\n 存成一個字元。文字範圍的結尾仍可能依照送出的長度計算，因此超過文字的結尾，記事本就不移動游標。
+// 從範圍的開頭讀回文字，再把結尾移到這段文字的實際結尾。
+static void EndAtStoredText(TfEditCookie ec, ITfRange* range, const CStringRange& sent)
+{
+    const LONG length = LONG(sent.GetLength());
+    if (!sent.Get() || !wmemchr(sent.Get(), L'\r', length)) return;
+    Microsoft::WRL::ComPtr<ITfRange> stored;
+    LONG moved = 0;
+    ULONG read = 0;
+    std::wstring text(length, L'\0');
+    if (range->Clone(&stored) != S_OK || !stored || FAILED(stored->Collapse(ec, TF_ANCHOR_START)) ||
+        FAILED(stored->ShiftEnd(ec, length, &moved, nullptr)) || FAILED(stored->GetText(ec, 0, &text[0], ULONG(length), &read))) return;
+    text.resize(min(size_t(read), text.size()));
+    const LONG end = StoredLength(text, sent);
+    if (end && SUCCEEDED(stored->Collapse(ec, TF_ANCHOR_START)) && SUCCEEDED(stored->ShiftEnd(ec, end, &moved, nullptr)) && moved == end)
+        range->ShiftEndToRange(ec, stored.Get(), TF_ANCHOR_END);
+}
+
+HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing, const CStringRange* sent)
 {
     Microsoft::WRL::ComPtr<ITfRange> caret;
     if (range->Clone(&caret) != S_OK || !caret) return S_OK;
+    if (sent) EndAtStoredText(ec, caret.Get(), *sent);
     if (trailing > 0)
     {
         LONG moved = 0;
@@ -461,14 +493,12 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 #endif
 	debugPrint(L"CDIME::_SetInputString() exist_composing = %x", exist_composing);
     ITfRange* pRangeInsert = nullptr;
+    bool written = false;
 	HRESULT hr = S_OK;
     if (!exist_composing)
     {
-        _InsertAtSelection(ec, pContext, pstrAddString, &pRangeInsert);
-        if (pRangeInsert == nullptr)
-        {
-            return hr;
-        }
+        hr = _InsertAtSelection(ec, pContext, pstrAddString, &pRangeInsert);
+        if (FAILED(hr) || !pRangeInsert) return FAILED(hr) ? hr : E_FAIL;
         pRange = pRangeInsert;
     }
     if (pRange != nullptr)
@@ -479,6 +509,7 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 			debugPrint(L"CDIME::_SetInputString() pRange->SetText() failed with hr = %x", hr);			
 			goto exit;
 		}
+        written = true;
         if (accepted) *accepted = true;
 #ifdef DIME_RUST_SESSION
         // The document has the new text. A later formatting error must not restore the old buffer.
@@ -501,9 +532,13 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 		goto exit;
 	}
 
-    if (pRange) hr = _PlaceCompositionCaret(ec, pContext, pRange, trailing);
-
 exit:
+    // 文件已經有新的文字。設定語言或格式失敗時，游標也要移到文字後面。
+    if (pRange && written)
+    {
+        const HRESULT placed = _PlaceCompositionCaret(ec, pContext, pRange, trailing, pstrAddString);
+        if (SUCCEEDED(hr)) hr = placed;
+    }
     if (pRangeInsert)
         pRangeInsert->Release();
 

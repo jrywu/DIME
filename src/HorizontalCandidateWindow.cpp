@@ -155,8 +155,9 @@ void CHorizontalCandidateWindow::_ResizeWindow()
     const auto measure = [&](const CCandidateListItem& item) {
         SIZE size = {};
         emojiFont.Use(item._IsEmoji);
-        if (item._ItemString.Get())
-            GetTextExtentPoint32W(dc, item._ItemString.Get(), static_cast<int>(item._ItemString.GetLength()), &size);
+        const std::wstring text = CandidateDisplayText(item._ItemString);
+        if (!text.empty())
+            GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
         emojiFont.Use(false);
         return size;
     };
@@ -279,11 +280,11 @@ void CHorizontalCandidateWindow::_OnPaint(HDC dc, PAINTSTRUCT* paint)
             DrawTextW(dc, &key, 1, &label, flags);
         }
         cell.left = label.right;
-        const auto& text = _candidateList.GetAt(_first + i)->_ItemString;
+        const std::wstring text = CandidateDisplayText(_candidateList.GetAt(_first + i)->_ItemString);
         SetTextColor(dc, selected ? _crSelectedTextColor : _crTextColor);
         emojiFont.Use(_candidateList.GetAt(_first + i)->_IsEmoji);
-        if (text.Get())
-            DrawTextW(dc, text.Get(), static_cast<int>(text.GetLength()), &cell, flags | DT_CENTER | DT_END_ELLIPSIS);
+        if (!text.empty())
+            DrawTextW(dc, text.c_str(), static_cast<int>(text.size()), &cell, flags | DT_CENTER | DT_END_ELLIPSIS);
         emojiFont.Use(false);
     }
     if (_PageIndex.Count() > 1)

@@ -13,7 +13,7 @@
     <RustBackupFlags Condition="'$(Configuration)'=='Release'">--config &quot;build.rustflags=['-Ctarget-feature=+crt-static','--remap-path-prefix=$(CargoHome)=cargo','--remap-path-prefix=$(RustBackupSource.TrimEnd('\'))=lime-core']&quot;</RustBackupFlags>
   </PropertyGroup>
   <ItemGroup>
-    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)src\**\*.sql;$(RustBackupSource)src\**\*.bin;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
+    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)src\**\*.sql;$(RustBackupSource)src\**\*.bin;$(RustBackupSource)include\lime_version.h;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>

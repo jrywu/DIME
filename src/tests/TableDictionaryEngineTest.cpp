@@ -55,6 +55,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "../DIME.h"
 #include "../CompositionProcessorEngine.h"
 #include "../Config.h"
+#include "../CustomTableSave.h"
 #include "../File.h"
 #include "../Globals.h"
 #include "../BaseStructure.h"
@@ -273,6 +274,156 @@ namespace DIMEUnitTests
             // Cleanup
             delete engine;
             delete dictFile;
+        }
+
+        void CheckCustomLookup(LPCWSTR fixture, LPCWSTR row, LPCWSTR expected, bool unchecked)
+        {
+            WCHAR module[MAX_PATH] = {};
+            HMODULE loaded = GetModuleHandleW(L"DIMETests.dll");
+            Assert::IsNotNull(loaded);
+            Assert::IsTrue(GetModuleFileNameW(loaded, module, _countof(module)) > 0);
+            Logger::WriteMessage((L"Lookup module " + std::to_wstring(GetCurrentProcessId()) + L" " + module + L"\n").c_str());
+            // The guest can supply the actual file from the settings window or the CLI.
+            WCHAR path[MAX_PATH] = {};
+            const DWORD count = GetEnvironmentVariableW(fixture, path, _countof(path));
+            Assert::IsTrue(count < _countof(path));
+            if (!count)
+            {
+                const auto txt = testDir + L"custom.txt";
+                const auto cin = testDir + L"custom.cin";
+                createdFiles.push_back(txt);
+                createdFiles.push_back(cin);
+                size_t comments = 0;
+                Assert::IsTrue(CustomTableSave::Save(txt.c_str(), cin.c_str(), row, wcslen(row),
+                    Global::MAX_CIN_FILE_SIZE, unchecked ? &comments : nullptr, !unchecked));
+                Assert::IsTrue(SUCCEEDED(StringCchCopyW(path, _countof(path), cin.c_str())));
+            }
+            CFile file;
+            Assert::IsTrue(file.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine engine(MAKELCID(1028, SORT_DEFAULT), &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine.ParseConfig(IME_MODE::IME_MODE_DAYI);
+            CStringRange key;
+            key.Set(L"a", 1);
+            CDIMEArray<CStringRange> results;
+            engine.CollectWord(&key, &results);
+            Assert::AreEqual(1, static_cast<int>(results.Count()));
+            const auto result = results.GetAt(0);
+            Assert::AreEqual(std::wstring(expected), std::wstring(result->Get(), result->GetLength()));
+        }
+
+        // The save on a volume without NTFS transactions. A test makes each state of an interruption with the same functions.
+        TEST_METHOD(CustomTableSaveWithoutTransactions)
+        {
+            const auto txt = testDir + L"steps.txt", cin = testDir + L"steps.cin";
+            const CustomTableSave::Steps steps(txt.c_str(), cin.c_str());
+            createdFiles.push_back(txt);
+            createdFiles.push_back(cin);
+            using CustomTableSave::Content;
+            const auto write = [](const std::wstring& path, const std::wstring& text) {
+                Assert::IsTrue(CustomTableSave::WriteDictionaryFile(nullptr, path.c_str(), text.data(), text.size()), path.c_str());
+            };
+            const auto content = [](const std::wstring& path) {
+                Content value;
+                Assert::IsTrue(value.Read(path), path.c_str());
+                return value;
+            };
+            const auto text = [](const std::wstring& value) {
+                Content wanted;
+                wanted.Add(L"\xFEFF", sizeof(WCHAR));
+                wanted.Add(value.data(), value.size() * sizeof(WCHAR));
+                return wanted;
+            };
+            const auto same = [&](const wchar_t* first, const wchar_t* second, const wchar_t* name) {
+                Assert::IsTrue(content(txt) == text(first), name);
+                Assert::IsTrue(content(cin) == text(second), name);
+            };
+            // The state after the record is complete and before an original changes.
+            const auto prepare = [&] {
+                Assert::IsTrue(steps.Clean());
+                write(txt, L"old text");
+                write(cin, L"old table");
+                CustomTableSave::Steps::Record record{};
+                const wchar_t* values[2] = { L"new text", L"new table" };
+                for (int i = 0; i < 2; ++i)
+                {
+                    record.before[i] = content(steps.target[i]);
+                    Assert::IsTrue(CopyFileW(steps.target[i].c_str(), steps.old[i].c_str(), FALSE) != FALSE);
+                    write(steps.fresh[i], values[i]);
+                    record.after[i] = content(steps.fresh[i]);
+                }
+                Assert::IsTrue(steps.WriteRecord(record));
+            };
+
+            Assert::IsTrue(steps.Save(L"first text", 10, L"first table"), L"A new pair");
+            same(L"first text", L"first table", L"A new pair");
+            Assert::IsTrue(steps.Save(L"next text", 9, L"next table"), L"A second version");
+            same(L"next text", L"next table", L"A second version");
+            Assert::IsFalse(steps.Pending());
+
+            // The CIN cannot change. The TXT is back, and the caller gets the error.
+            {
+                const HANDLE held = CreateFileW(cin.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+                Assert::IsTrue(held != INVALID_HANDLE_VALUE);
+                const bool saved = steps.Save(L"lost text", 9, L"lost table");
+                CloseHandle(held);
+                Assert::IsFalse(saved);
+                same(L"next text", L"next table", L"A CIN in use");
+                Assert::IsFalse(steps.Pending());
+            }
+
+            prepare();
+            Assert::IsTrue(CustomTableSave::RecoverPair(cin.c_str()));
+            same(L"new text", L"new table", L"The end before the first rename");
+            Assert::IsFalse(steps.Pending());
+
+            prepare();
+            Assert::IsTrue(ProfileFiles::Replace(steps.fresh[0], txt));
+            Assert::IsTrue(CustomTableSave::RecoverPair(cin.c_str()));
+            same(L"new text", L"new table", L"The end between the renames");
+            Assert::IsFalse(steps.Pending());
+
+            // The new CIN is damaged, so the old pair comes back.
+            prepare();
+            Assert::IsTrue(ProfileFiles::Replace(steps.fresh[0], txt));
+            write(steps.fresh[1], L"new ta");
+            Assert::IsTrue(CustomTableSave::RecoverPair(cin.c_str()));
+            same(L"old text", L"old table", L"A damaged new CIN");
+            Assert::IsFalse(steps.Pending());
+
+            // The record is not complete, so no original changed.
+            prepare();
+            write(steps.commit, L"DIMEPAIR");
+            Assert::IsTrue(CustomTableSave::RecoverPair(cin.c_str()));
+            same(L"old text", L"old table", L"A record that is not complete");
+            Assert::IsFalse(steps.Pending());
+
+            // Another program changed the TXT after the interruption. Its text stays.
+            prepare();
+            write(txt, L"own text");
+            Assert::IsFalse(CustomTableSave::RecoverPair(cin.c_str()));
+            same(L"own text", L"old table", L"A TXT of another program");
+            Assert::IsTrue(steps.Pending());
+            Assert::IsTrue(steps.Clean());
+        }
+
+        TEST_METHOD(CustomQuotedTabLookup)
+        {
+            CheckCustomLookup(L"DIME_TEST_QUOTED_CIN", L"\"a\"\t\"甲\"", L"甲", true);
+        }
+
+        TEST_METHOD(CustomQuotedSpaceLookup)
+        {
+            CheckCustomLookup(L"DIME_TEST_QUOTED_SPACE_CIN", L"\"a\" \"甲\"", L"甲", true);
+        }
+
+        TEST_METHOD(CustomQuotedTwoTabsLookup)
+        {
+            CheckCustomLookup(L"DIME_TEST_QUOTED_TABS_CIN", L"\"a\"\t\t\"甲\"", L"甲", true);
+        }
+
+        TEST_METHOD(CustomLegacySpaceLookup)
+        {
+            CheckCustomLookup(L"DIME_TEST_SPACES_CIN", L"a New York", L"New York", false);
         }
 
         TEST_METHOD(TableEngine_CollectWord_CandidateList_WithFindKeyCode)

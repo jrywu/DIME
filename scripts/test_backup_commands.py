@@ -1,4 +1,4 @@
-"""Test DIMESettings.exe --backup and --restore with temporary profiles.
+"""Test DIMESettings.exe --backup, --restore and --merge with temporary profiles.
 
 Purpose: check the complete path from the command line to the files. Two temporary profiles
 stand for two computers. The script does not read or write the profile of the signed-in user.
@@ -56,6 +56,11 @@ def difference(first, second):
     return result
 
 
+# The tables that the form 3 of the common schema brings. The supplied file does not have them. The first start of DIME and the upgrade
+# after each restore make them, so an empty one is no difference. A row in one of them is a difference.
+FORM_TABLES = {"lime_core", "pair_decision", "phrase_time", "table_decision"}
+
+
 class Computer:
     def __init__(self, root, name, exe):
         self.home = root / name
@@ -91,8 +96,9 @@ class Computer:
             tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
             rows = {t: sorted(map(repr, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
         db.close()
-        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r]
-        return rows
+        # The first start of DIME writes the form of the common schema. The supplied file does not have it, and each backup has it.
+        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r and r != "('common_schema', '3')"]
+        return {table: found for table, found in rows.items() if found or table not in FORM_TABLES}
 
     def content(self):
         """The data that a restore keeps: the rows in their order, without the row numbers.
@@ -113,8 +119,9 @@ class Computer:
             found = map(repr, db.execute(f'SELECT {names} FROM "{table}"' + (" ORDER BY _id" if ordered else "")))
             rows[table] = list(found) if ordered else sorted(found)
         db.close()
-        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r]
-        return rows
+        # The first start of DIME writes the form of the common schema. The supplied file does not have it, and each backup has it.
+        rows["metadata"] = [r for r in rows["metadata"] if "'generation'" not in r and r != "('common_schema', '3')"]
+        return {table: found for table, found in rows.items() if found or table not in FORM_TABLES}
 
     def generation(self):
         db = sqlite3.connect(self.local / "lime.db")
@@ -211,7 +218,7 @@ def test(root, exe, seed, old_table=None):
     (a.roaming / "Cangjie.cin").write_bytes(SMALL_TABLE.format("金").encode("utf-16"))
     (a.roaming / "CANGJIE-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "CANGJIE-CUSTOM.cin").write_bytes(SMALL_TABLE.format("自訂").encode("utf-16"))
-    a.execute("UPDATE cj SET score=3 WHERE code='a' AND word='曰'")
+    a.execute("INSERT INTO ngram(context,word,userscore) VALUES('@#cj/a','曰',3)")
     (a.roaming / "DAYI-CUSTOM.txt").write_bytes("a 自訂\r\n".encode("utf-16"))
     (a.roaming / "Array-special.cin").write_bytes(SMALL_TABLE.format("木").encode("utf-16"))
     shutil.copy(ROOT / "installer/Array.cin", a.roaming)
@@ -242,9 +249,9 @@ def test(root, exe, seed, old_table=None):
     check("the manifest has no path and no name", not any(p in manifest for p in private), manifest)
     db = sqlite3.connect(copy)
     rows = db.execute("SELECT count(*) FROM ngram").fetchone()[0], db.execute("SELECT count(*) FROM dayi").fetchone()[0]
-    picked = db.execute("SELECT code,word,score FROM cj WHERE score>0").fetchall()
+    picked = db.execute("SELECT context,word,userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore>0").fetchall()
     db.close()
-    check("the package has the selections of 倉頡", picked == [("a", "曰", 3)], picked)
+    check("the package has the selections of 倉頡", picked == [("@#cj/a", "曰", 3)], picked)
     check("the package has all rows", rows == tuple(len(a.database()[t]) for t in ("ngram", "dayi")), rows)
     # Android accepts a ZIP file with a name that ends in lime.db. The table import accepts one file.
     check("a released LIME version refuses the package",
@@ -295,6 +302,12 @@ def test(root, exe, seed, old_table=None):
     code, report = b.json("--restore", package)
     check("restore", code == 0 and report["result"] == "ok", report)
     check("the database is the same", b.content() == a.content(), difference(b.content(), a.content()))
+    with sqlite3.connect(b.local / "lime.db") as db:
+        form = db.execute("SELECT value FROM metadata WHERE key='common_schema'").fetchall()
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    db.close()
+    check("the restored database has the tables of the form 3", FORM_TABLES <= tables, FORM_TABLES - tables)
+    check("the restored database has the form 3 of the common schema", form == [("3",)], form)
     learned = b.database()["ngram"]
     check("the learned rows of the two-key mode are the same", all(
         [r for r in learned if repr(c) in r and repr(w) in r and str(1 + n) in r]
@@ -388,7 +401,7 @@ def test(root, exe, seed, old_table=None):
     code, report = e.json("--restore", refused)
     message = report.get("message", "")
     check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
-    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：later_data"):
+    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "備份檔有 1 個資料表是這個版本不認得的，因此沒有還原"):
         check(f"the message has: {part}", part in message, message)
     with sqlite3.connect(e.local / "lime.db") as db:
         rows = db.execute("SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY context,word").fetchall()
@@ -403,7 +416,7 @@ def test(root, exe, seed, old_table=None):
         new.write(later, "databases/lime.db")
     code, report = e.json("--restore", refused)
     check("a restore without one table is partial", code == 0 and report["result"] == "partial"
-          and "沒有還原：later_data" in report["message"] and "認得的欄位" not in report["message"], report)
+          and "備份檔有 1 個資料表是這個版本不認得的，因此沒有還原" in report["message"] and "認得的欄位" not in report["message"], report)
 
     # A live database without a header.
     damaged = bytes(len((b.local / "lime.db").read_bytes()))
@@ -413,7 +426,7 @@ def test(root, exe, seed, old_table=None):
     code, report = b.json("--restore", package)
     entry = report["items"][0]
     check("a restore repairs the damaged database", code == 0 and b.content() == a.content()
-          and entry["detail"] == "damaged", report)
+          and entry["detail"] == "damaged", (difference(b.content(), a.content()), report))
     with zipfile.ZipFile(entry["name"]) as file:
         check("the safety backup has the damaged bytes", file.read("databases/dime.sqlite") == damaged)
 
@@ -431,6 +444,97 @@ def test(root, exe, seed, old_table=None):
     c = Computer(root, "電腦 C", exe)
     code, report = c.json("--restore", package)
     check("restore on a computer without DIME data", code == 0 and c.content() == a.content(), difference(c.content(), a.content()))
+
+    merge(root, exe, seed, a, package)
+    generic_table(root, exe, seed)
+
+
+def merge(root, exe, seed, a, package):
+    """--merge keeps the data of this computer and adds the data of the package."""
+    f = Computer(root, "電腦 F", exe)
+    shutil.copy(seed, f.local / "lime.db")
+    f.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue000\ue001',3)")
+    f.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue004',5)")
+    f.run("--mode", "dayi", "--set", "FontSize", 33)
+    own = SMALL_TABLE.format("火").encode("utf-16")
+    (f.roaming / "Generic.cin").write_bytes(own)
+    (f.roaming / "DAYI-CUSTOM.txt").write_bytes("b 這裡\r\n".encode("utf-16"))
+    table = "SELECT code,word FROM cj ORDER BY _id"
+
+    def rows(sql):
+        db = sqlite3.connect(f.local / "lime.db")
+        found = db.execute(sql).fetchall()
+        db.close()
+        return found
+
+    # Each failure leaves the data as it is.
+    refused = root / "refused-merge.limedb"
+    refused.write_bytes(package.read_bytes()[:-1000])
+    state = f.files()
+    done = f.json("--merge", refused)
+    check("a truncated package is not merged", done[0] == 3 and f.files() == state, done)
+    done = f.json("--merge", root / "missing.limedb")
+    check("a merge names a missing file", done[0] == 2 and done[1]["result"] == "io-error" and f.files() == state, done)
+    check("--merge needs a file", f.run("--merge").returncode == 1)
+    check("--merge and --restore are two commands", f.run("--merge", package, "--restore", package).returncode == 1)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = kernel.CreateFileW.restype = ctypes.c_void_p
+    window = kernel.CreateMutexW(None, False, TEST_INSTANCE)
+    done = f.json("--merge", package)
+    kernel.CloseHandle(ctypes.c_void_p(window))
+    check("an open settings window stops the merge", done == (2, {"result": "settings-open", "items": []}) and f.files() == state, done)
+    held = kernel.CreateFileW(str(f.local / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
+    done = f.json("--merge", package)
+    kernel.CloseHandle(ctypes.c_void_p(held))
+    check("a merge without a safety backup stops and changes nothing", done[0] == 2 and items(done[1], "safety-backup", "failed")
+          and "才能合併，但無法建立這份備份" in done[1]["message"] and f.files() == state, done)
+
+    order, generation, old = rows(table), f.generation(), f.content()
+    code, report = f.json("--merge", package)
+    check("merge", code == 0 and report["result"] in ("ok", "partial"), report)
+    counts = dict(rows("SELECT word,userscore FROM ngram WHERE context='' AND userscore>0"))
+    check("the larger count of both computers stays", counts == {"\ue000\ue001": 7, "\ue004": 5}, counts)
+    learned = rows("SELECT context,word,userscore FROM ngram WHERE userscore>0")
+    check("the learning of the package is there", all((c, w, 1 + n) in learned for n, (c, w) in enumerate(TWO_KEY_ROWS))
+          and ("@#cj/a", "曰", 3) in learned, learned)
+    check("no row of a table moves", rows(table) == order)
+    check("the generation stays", f.generation() == generation, f.generation())
+    check("the settings stay", b"FontSize=33" in f.settings("dayi"))
+    check("an own table with other content stays, and the report names it",
+          (f.roaming / "Generic.cin").read_bytes() == own and "tables/Generic.cin" in items(report, "table", "ignored"), report)
+    text = (f.roaming / "DAYI-CUSTOM.txt").read_text(encoding="utf-16").split()
+    check("自建詞庫 has the lines of both computers", text == ["b", "這裡", "a", "自訂"], text)
+    backups = [pathlib.Path(i["name"]) for i in report["items"] if i["part"] == "safety-backup"]
+    check("a merge writes a safety backup first", backups == list(f.local.glob("BeforeRestore-*.limedb")) and len(backups) == 1, backups)
+    check("the message names the safety backup of the merge", "合併前的資料已備份到" in report["message"], report)
+    after = f.content()
+    done = f.json("--merge", package)
+    check("a second merge changes no data", done[0] == 0 and f.content() == after, difference(f.content(), after))
+    done = f.json("--restore", backups[0])
+    check("the safety backup brings back the data before the merge", done[0] == 0 and f.content() == old, difference(f.content(), old))
+
+
+def generic_table(root, exe, seed):
+    """自建 takes a table with rows in the word database. The command refuses each other name."""
+    g = Computer(root, "電腦 G", exe)
+    shutil.copy(seed, g.local / "lime.db")
+
+    def value(key):
+        return g.run("--mode", "generic", "--get", key).stdout.decode("ascii", "replace").strip()
+
+    g.run("--mode", "generic", "--set", "MaxCodes", 5)
+    for name, reason in ("cj5", "no rows"), ("cj", "倉頡 is an input method of DIME"), ("nothing", "no table"):
+        done = g.run("--mode", "generic", "--set", "GenericTable", name)
+        check(f"GenericTable refuses {name}: {reason}", done.returncode == 1 and not value("GenericTable").endswith(name), done)
+    g.execute("INSERT INTO cj5(code,word) VALUES('abcdefg','日')")
+    done = g.run("--mode", "generic", "--set", "GenericTable", "cj5")
+    check("GenericTable takes a table with rows", done.returncode == 0 and value("GenericTable").endswith("cj5"), done)
+    check("MaxCodes goes up to the longest code", value("MaxCodes").endswith("7"), value("MaxCodes"))
+    done = g.run("--mode", "dayi", "--set", "GenericTable", "cj5")
+    check("only 自建 has GenericTable", done.returncode == 3, done)
+    done = g.run("--mode", "generic", "--set", "GenericTable", "")
+    check("an empty value selects Generic.cin", done.returncode == 0 and not value("GenericTable").endswith("cj5"), done)
+    check("the change back keeps MaxCodes", value("MaxCodes").endswith("7"), value("MaxCodes"))
 
 
 if __name__ == "__main__":

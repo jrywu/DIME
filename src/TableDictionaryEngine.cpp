@@ -37,7 +37,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "DictionarySearch.h"
 #include <algorithm>
 #include <deque>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -131,7 +130,9 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 	if(_dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY)
 		dshSearch.SetSearchSection(_searchSection);
 
-	if (_sortedCIN)
+	// 查詢可能比設定重載更早讀到新版碼表。舊索引和排序宣告都不適用。
+	const bool sorted = _sortedCIN && _indexedVersion == _pDictionaryFile->LoadedVersion();
+	if (sorted)
 	{
 		WCHAR initial = towupper(*pKeyCode->Get());
 		_T_RadicalIndexMap::iterator it = _pRadicalIndexMap->find(initial);
@@ -143,7 +144,7 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 
     while (dshSearch.FindPhrase(&pdret))
     {
-		if (_sortedCIN && pdret->_FindPhraseList.Count()) dshSearch.setSortedSearchResultFound(TRUE);
+		if (sorted && pdret->_FindPhraseList.Count()) dshSearch.setSortedSearchResultFound(TRUE);
 
         for (UINT iIndex = 0; iIndex < pdret->_FindPhraseList.Count(); iIndex++)
         {
@@ -170,7 +171,7 @@ VOID CTableDictionaryEngine::CollectWord(_In_ CStringRange *pKeyCode, _Inout_ CD
 
 namespace
 {
-// CDictionarySearch 每找到一列就檢查一次檔案時間。讀取整個檔案時，只在開始時檢查。source 保留內容。
+// source 保留內容。讀取字頻時沿用這份內容。
 class LoadedTable final : public CFile
 {
 public:
@@ -249,7 +250,6 @@ bool CTableDictionaryEngine::FindCharacter(const CStringRange& key, CStringRange
 
 VOID CTableDictionaryEngine::CollectWordForWildcard(_In_ CStringRange *pKeyCode, _Inout_ CDIMEArray<CCandidateListItem> *pItemList, _In_opt_ CTableDictionaryEngine* wordFreqTableDictionaryEngine, bool commonFirst)
 {
-    if (IsCangjieTable()) wordFreqTableDictionaryEngine = nullptr;
     std::vector<DayiRow> rows;
     if (SearchesText() && FindDayiRows(DayiSearch::Pattern, *pKeyCode, rows, commonFirst))
     {
@@ -825,7 +825,8 @@ CFile* CTableDictionaryEngine::CreateSuppliedFile(const SuppliedTable& source)
     try
     {
         std::wstring text;
-        if (!source.database || !source.database->Header(source.table.c_str(), text))
+        if (source.own) text = source.header;
+        else if (!source.database || !source.database->Header(source.table.c_str(), text))
         {
             // 對應在 %chardef 之後。前面是字根名稱和選字鍵。
             CFile file;
@@ -849,11 +850,12 @@ CFile* CTableDictionaryEngine::CreateSuppliedFile(const SuppliedTable& source)
 void CTableDictionaryEngine::UseSuppliedTable(SuppliedTable source)
 {
     _supplied = std::make_unique<SuppliedTable>(std::move(source));
+    if (_supplied->own) _maxCodeLength = _supplied->filter == SuppliedTable::Filter::Big5 ? _supplied->longestBig5 : _supplied->longest;
 }
 
 CTableDictionaryEngine* CTableDictionaryEngine::Fallback()
 {
-    if (!_supplied || _fallback) return _fallback.get();
+    if (!_supplied || _supplied->own || _fallback) return _fallback.get();
     try
     {
         const bool phonetic = _supplied->filter == SuppliedTable::Filter::Phonetic;
@@ -896,7 +898,7 @@ bool CTableDictionaryEngine::FindSuppliedRows(DayiSearch search, const CStringRa
             return _supplied->database && _supplied->database->Rows(_supplied->table.c_str(), kind, value, [&] { rows.clear(); },
                 [&](const CTableDatabase::Row& row) {
                     if (keeps(row)) rows.push_back(KeepDayiRow(row.id, row.code, row.codeLength, row.word, row.wordLength));
-                });
+                }, _supplied->own);
         };
         const auto kind = search == DayiSearch::Word ? CTableDatabase::Search::Word :
             search == DayiSearch::Pattern ? CTableDatabase::Search::Pattern : CTableDatabase::Search::Exact;
@@ -946,34 +948,6 @@ double CTableDictionaryEngine::ReadingShare(PCWSTR value, size_t length, PCWSTR 
     }
     catch (...) {}
     return Fallback() ? _fallbackFile->ReadingShare(value, length, key, keyLength) : 1;
-}
-
-std::vector<double> CTableDictionaryEngine::CangjieScores(const std::wstring& code, const CDIMEArray<CCandidateListItem>& candidates)
-{
-    std::vector<double> scores;
-#ifdef DIME_RUST_STORE
-    if (!_cangjie || !_dayiModel || code.find_first_of(L"*?") != std::wstring::npos) return scores;
-    try
-    {
-        std::vector<std::wstring> listed;
-        if (!Smart::retryRead(*_dayiModel, [&] { return _dayiModel->cjListedOnly(code, listed); }))
-        {
-            const auto installed = InstalledCangjie();
-            if (!installed || !installed->cjListedOnly(code, listed)) return scores;
-        }
-        if (listed.empty()) return scores;
-        for (UINT i = 0; i < candidates.Count(); ++i)
-        {
-            const auto& word = candidates.GetAt(i)->_ItemString;
-            const bool only = std::find(listed.begin(), listed.end(), std::wstring(word.Get(), word.GetLength())) != listed.end();
-            scores.push_back(only ? -std::numeric_limits<double>::infinity() : 0);
-        }
-    }
-    catch (...) { scores.clear(); }
-#else
-    UNREFERENCED_PARAMETER(code); UNREFERENCED_PARAMETER(candidates);
-#endif
-    return scores;
 }
 
 void CTableDictionaryEngine::FindCangjieRows(DayiSearch search, const CStringRange& text, std::vector<DayiRow>& rows, bool commonFirst)
@@ -1115,10 +1089,14 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
 		}
 		_pRadicalMap->clear();
 	}
+	// 重新載入時，排序宣告和索引只適用於這次讀取的碼表。
+	_sortedCIN = FALSE;
+	if (_pRadicalIndexMap) _pRadicalIndexMap->clear();
 	CDictionarySearch dshSearch(_locale, _pDictionaryFile, NULL, _keywordDelimiter);
 	if (dshSearch.ParseConfig(imeMode, _pRadicalMap, _pRadicalIndexMap, _pSelkey, _pEndkey) 
 		&& _dictionaryType == DICTIONARY_TYPE::CIN_DICTIONARY && _pRadicalIndexMap && _pRadicalIndexMap->size())
 	{
+		_indexedVersion = _pDictionaryFile->LoadedVersion();
 		_sortedCIN = TRUE;
 	}
     _dayiText.clear();
@@ -1133,8 +1111,8 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
     _maxCodeLength = 0;
     if (imeMode == IME_MODE::IME_MODE_GENERIC && _dictionaryType == DICTIONARY_TYPE::CIN_DICTIONARY)
     {
-        // 先取得緩衝區，檔案大小才是這個緩衝區的大小。
-        const WCHAR* text = _pDictionaryFile->GetReadBufferPointer();
+        // 沿用剛才解析的碼表，避免字碼長度和索引來自不同版本。
+        const WCHAR* text = _pDictionaryFile->LoadedText();
         _maxCodeLength = MaxCodeLength(text, _pDictionaryFile->GetFileSize() / sizeof(WCHAR));
     }
 	

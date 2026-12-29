@@ -226,7 +226,15 @@ HRESULT CTfTextLayoutSink::_AdviseTextLayoutSink()
     }
 
     DWORD cookie = TF_INVALID_COOKIE;
-    hr = pSource->AdviseSink(IID_ITfTextLayoutSink, (ITfTextLayoutSink*)this, &cookie);
+#ifdef DIME_UNIT_TESTING
+    if (failNextLayoutRegistration)
+    {
+        failNextLayoutRegistration = false;
+        hr = E_FAIL;
+    }
+    else
+#endif
+        hr = pSource->AdviseSink(IID_ITfTextLayoutSink, (ITfTextLayoutSink*)this, &cookie);
     if (SUCCEEDED(hr))
     {
         if (_pContextDocument == context && _dwCookieTextLayoutSink == TF_INVALID_COOKIE)

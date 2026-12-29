@@ -112,7 +112,7 @@ HRESULT CDIME::_AsyncReverseConversionNotification(TfEditCookie ec, ITfContext* 
 	WCHAR* pwch = nullptr;
 	ITfReverseConversionList* reverseConversionList = nullptr;
 
-	bstr = SysAllocStringLen(_commitString , (UINT) wcslen(_commitString));
+	bstr = SysAllocStringLen(_commitString.c_str(), (UINT)_commitString.size());
 	if (bstr == nullptr)
 	{
 		hr = E_OUTOFMEMORY;

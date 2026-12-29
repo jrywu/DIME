@@ -225,7 +225,7 @@ CDIME::CDIME()
     _refCount = 1;
 	
     _commitKeyCode[0] = L'\0';
-    _commitString[0] = L'\0';
+    _commitString.clear();
 
     _gaDisplayAttributeConverted = 0;
     _gaDisplayAttributeInput = 0;
@@ -1005,15 +1005,16 @@ BOOL CDIME::SetupLanguageProfile(LANGID langid, REFGUID guidLanguageProfile, _In
 
 
 			_pCompositionProcessorEngine->SetupPreserved(pThreadMgr, tfClientId);
-			// 注音必須先讀取字集設定，才能選擇主碼表。
-			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
+			// 注音必須先讀取字集設定，自建必須先讀取選用的碼表，才能選擇主碼表。
+			const bool chooses = imeMode == IME_MODE::IME_MODE_PHONETIC || imeMode == IME_MODE::IME_MODE_GENERIC;
+			if (chooses)
 				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupDictionaryFile(imeMode, GetLocale());
 #ifdef DIME_RUST_STORE
 			// 大易碼表的匯入也使用維護鎖定，所以先匯入再升級。
 			if (!isSecureMode) Smart::upgradeDatabase();
 #endif
-			if (imeMode != IME_MODE::IME_MODE_PHONETIC)
+			if (!chooses)
 				CConfig::LoadConfig(imeMode);
 			_pCompositionProcessorEngine->SetupConfiguration(imeMode);
             _pCompositionProcessorEngine->SetupKeystroke(imeMode);
@@ -1125,4 +1126,23 @@ void CDIME::DoBeep(BEEP_TYPE type)
             _pUIPresenter->ShowNotifyText(&notify.Set(text, wcslen(text)), 0, hidden ? 2000 : 1000, NOTIFY_TYPE::NOTIFY_BEEP);
 	}
 		
+}
+
+void CDIME::_ShowTableNotice()
+{
+	const std::wstring text = CCompositionProcessorEngine::TakeTableNotice();
+	if (!text.empty())
+	{
+		_tableNotice = text;
+		_tableNoticeEnd = GetTickCount64() + 5000;
+	}
+	if (_tableNotice.empty() || !_pUIPresenter) return;
+	const ULONGLONG now = GetTickCount64();
+	if (now >= _tableNoticeEnd)
+	{
+		_tableNotice.clear();
+		return;
+	}
+	CStringRange notify;
+	_pUIPresenter->ShowNotifyText(&notify.Set(_tableNotice.c_str(), _tableNotice.size()), 0, static_cast<UINT>(_tableNoticeEnd - now), NOTIFY_TYPE::NOTIFY_BEEP);
 }

@@ -1,7 +1,8 @@
 ﻿<#
 Purpose: Check the page 備份與還原 of DIMESettings.exe in the real window and capture pictures.
 Use:     pwsh -File scripts/Test-BackupPage.ps1 -Exe src/Release/DIMESettings.exe -Seed installer/lime.db -OutDir txt/backup-pictures
-Notes:   Build DIMESettings.
+Notes:   The script also checks 合併 and the choice of the table of 自建.
+         Build DIMESettings.
          The program runs with a temporary USERPROFILE, so it does not read or write the real DIME profile.
          The script stops the process instead of closing it, so the saved window position does not change.
          The script tests a temporary copy with a different single-instance name. Thus an open settings window stays as it is.
@@ -103,7 +104,7 @@ function Open-Page([int]$index) {
     $height = [int][regex]::Match($geometry, 'sidebarItemH\s*=\s*(\d+)').Groups[1].Value
     Send-Click $main ([int](60 * $scale)) ([int](($start + $height * ($index + 0.5)) * $scale))
 }
-# Control ids are 3000 + SettingsControlId: 400 is CTRL_BACKUP and 401 is CTRL_RESTORE.
+# Control ids are 3000 + SettingsControlId: 400 is CTRL_BACKUP, 401 is CTRL_RESTORE and 402 is CTRL_MERGE.
 function Push-Button([int]$id) {
     $button = [BackupWin]::GetDlgItem($content, 3000 + $id)
     if ($button -eq $zero) { throw "Button $id is missing." }
@@ -200,6 +201,32 @@ try {
     $safety = @(Get-ChildItem $local -Filter 'BeforeRestore*')
     Assert-That ($safety.Count -eq 1 -and $safety[0].Name -match '^BeforeRestore-\d{8}-\d{6}\.limedb$') 'the safety backup has the date and time in its name'
 
+    # 合併 keeps the settings and the table of this computer.
+    [IO.File]::WriteAllText("$roaming\DAYI-CUSTOM.txt", "b 這裡`r`n", [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText("$roaming\Generic.cin", "%chardef begin`r`na 火`r`n%chardef end`r`n", [Text.Encoding]::Unicode)
+    Push-Button 402
+    Select-File $package
+    $message = Wait-Top 'DIMEThemedMsgBoxClass'
+    Save-Picture $message '11-merge-question.png'
+    [void][BackupWin]::PostMessageW($message, 0x0100, [IntPtr]13, $zero)   # Enter selects the default button.
+    Wait-NoTop 'DIMEThemedMsgBoxClass'
+    Start-Sleep -Milliseconds 300
+    Assert-That ((Get-Content "$roaming\DAYI-CUSTOM.txt" -Encoding unicode -Raw) -notmatch '自訂') 'Enter in the question does not merge'
+    Push-Button 402
+    Select-File $package
+    $message = Wait-Top 'DIMEThemedMsgBoxClass'
+    Close-Message $message 1
+    $message = Wait-Top 'DIMEThemedMsgBoxClass'
+    Save-Picture $message '12-merge-done.png'
+    Close-Message $message 0
+    $lines = Get-Content "$roaming\DAYI-CUSTOM.txt" -Encoding unicode -Raw
+    Assert-That ($lines -match '(?s)這裡.*自訂') 'the merge adds the missing line at the end'
+    Assert-That ((Get-Content "$roaming\Generic.cin" -Encoding unicode -Raw) -match '火') 'the merge keeps the present table'
+    Assert-That ((Get-Value dayi FontSize) -eq '22') 'the merge keeps the settings'
+    Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'the merge writes a safety backup first'
+    # The later checks count from one safety backup.
+    Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+
     # The command must not restore while this window keeps the current settings.
     $command = Start-Settings "--restore ""$package"""
     $command.WaitForExit()
@@ -218,6 +245,14 @@ try {
     Start-Sleep -Milliseconds 300
     Assert-That ((Get-Item "$roaming\DayiConfig.ini").LastWriteTimeUtc -gt $written) 'a later change writes the settings'
     Assert-That ((Get-Value dayi FontSize) -eq '22') 'a later change keeps the restored settings'
+
+    # The page of 自建 has the choice of the table. The supplied database has no other table with rows, so the list has one item.
+    # Control 48 is CTRL_GENERIC_TABLE.
+    Open-Page 4
+    $choice = [BackupWin]::GetDlgItem($content, 3048)
+    Assert-That ($choice -ne $zero) 'the page of 自建 has the choice of the table'
+    Assert-That ([int64][BackupWin]::SendMessageW($choice, 0x0146, $zero, $zero) -eq 1) 'the choice has only Generic.cin'
+    Save-Picture $main '13-generic-table.png'
 
     Open-Page 7
     $number = 0

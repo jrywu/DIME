@@ -47,10 +47,13 @@ public:
         const DWORD state = _mutex ? WaitForSingleObject(_mutex, 2000) : WAIT_FAILED;
         _owned = state == WAIT_OBJECT_0 || state == WAIT_ABANDONED;
     }
+    bool Owned() const { return _owned; }
     ~Lock()
     {
+        const DWORD error = GetLastError();
         if (_owned) ReleaseMutex(_mutex);
         if (_mutex) CloseHandle(_mutex);
+        SetLastError(error);
     }
     Lock(const Lock&) = delete;
     Lock& operator=(const Lock&) = delete;
@@ -163,7 +166,7 @@ private:
 // Write a text file in UTF-16LE with a byte order mark.
 inline bool WriteText(LPCWSTR path, const WCHAR* text, size_t length)
 {
-    NewFile file(path, L"wb");
+    NewFile file(path, L"wbx");
     const WCHAR mark = 0xFEFF;
     return file.get() && fwrite(&mark, sizeof(mark), 1, file.get()) == 1 &&
         (!length || fwrite(text, sizeof(WCHAR), length, file.get()) == length) && file.Commit();

@@ -33,7 +33,7 @@ constexpr size_t Limit = 8; // The same number as in LIME.
 void Prepare();
 // The emoji for a word in 繁體. The result is empty until the data is ready, and after an error.
 std::vector<std::wstring> Find(const std::wstring& word);
-// Count one use. A thread of the thread pool writes it.
+// Count one use, with the time of the call. The learning queue writes it in a thread of the thread pool.
 void Count(std::vector<std::wstring> emoji);
 #ifdef DIME_UNIT_TESTING
 // Wait until the thread has finished its work.

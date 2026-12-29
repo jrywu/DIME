@@ -59,6 +59,7 @@ public:
 
 	LPCWSTR GetFileName() { return _pFileName;}
 	BOOL IsFileUpdated();
+    ProfileFiles::Mark LoadedVersion() const { return _mark; }
     __time64_t Modified() const { return _timeStamp.st_mtime; }
 
     // 讀取完整內容。TTS 碼表可能只保留 [Text] 以外的區段。

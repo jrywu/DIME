@@ -12,6 +12,7 @@
 #pragma once
 
 #include <windows.h>
+#include <string>
 #include <vector>
 #include "SettingsKeys.h"
 #include "..\BaseStructure.h"
@@ -75,6 +76,7 @@ enum SettingsControlId {
     CTRL_ARRAY_SINGLE_QUOTE,
     CTRL_ARRAY_AUTO_COMMIT,
     CTRL_FULL_CODE_AUTO_COMMIT,
+    CTRL_GENERIC_TABLE,
     CTRL_BIG5_FILTER,
 
     // Composite / special controls
@@ -108,6 +110,7 @@ enum SettingsControlId {
     // ── 備份與還原 page controls ────────────────────────────────────────────
     CTRL_BACKUP               = 400,
     CTRL_RESTORE              = 401,
+    CTRL_MERGE                = 402,
 };
 
 // ============================================================================
@@ -150,6 +153,7 @@ struct SettingsSnapshot {
     BOOL arraySingleQuoteCustomPhrase;
     BOOL arrayAutoCommit;
     BOOL fullCodeAutoCommit;
+    wchar_t genericTable[64];   // 自建輸入法選用的詞庫碼表。空字串表示 Generic.cin。
     BOOL dayiArticleMode;
     BOOL emojiCandidate;
     BOOL dayiTwoCode;
@@ -222,6 +226,9 @@ public:
     static void DestroyEngine(CCompositionProcessorEngine*& pEngine);
 
     // --- Custom table file paths ---
+    static bool SaveCustomTable(IME_MODE mode, LPCWSTR text, size_t length, size_t* uncheckedComments = nullptr);
+    // Complete or undo a save of a custom table that was interrupted.
+    static void RecoverCustomTables();
     static void GetCustomTableTxtPath(IME_MODE mode, WCHAR* out, DWORD cch);
     static void GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch);
 
@@ -246,6 +253,16 @@ public:
 
     // --- Load table control ID → CIN file suffix ---
     static const wchar_t* GetLoadTableSuffix(SettingsControlId id);
+
+    // --- 自建輸入法的碼表 ---
+    struct TableChoice { std::wstring table, label; };
+    // 已有專屬輸入法的碼表不列入自建輸入法的選項。code 是輸入法的代號。
+    static bool HasOwnInputMethod(const std::wstring& code);
+    // 第一項是使用者的 Generic.cin，table 是空字串。其他項目是詞庫中有資料列的碼表。
+    // 選用的碼表不在詞庫中時，也列在最後，並註明原因。readable 是 false 表示無法讀取詞庫。
+    static std::vector<TableChoice> GenericTables(const std::wstring& chosen, bool* readable = nullptr);
+    // 選用碼表後，組字區最大長度至少等於最長的字碼。不縮短使用者設定的長度。
+    static UINT MaxCodesFor(UINT maxCodes, UINT tableMaxCodeLength);
 
     // --- 滿碼自動上字 (issue #161) ---
     // 回傳碼表檔的最長字碼。big5 為 true 時，只計算 Big5 篩選後留下的列，與輸入法相同。找不到檔案或沒有 %chardef 區段時回傳 0。

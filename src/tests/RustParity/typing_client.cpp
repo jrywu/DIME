@@ -35,10 +35,29 @@ static double now()
     return double(value.QuadPart) * 1000 / double(frequency.QuadPart);
 }
 
-// One key of a user: a read of the database, the new graph, and the candidates.
+// The keys that needed more than one attempt, the longest time without a successful read, and its place after the start.
+static int waited = 0;
+static double lockedSince = 0, longestLock = 0;
+
+// One key of a user: a read of the database, the new graph, and the candidates. DIME repeats a read that a lock stops, and all
+// reads of one key have one limit. This function does the same, so a failed key is a key without the language model in DIME.
 static bool key(const std::shared_ptr<Model>& model, Buffer& text, const Syllable& next)
 {
-    if (!model->beginRead()) return false;
+    const KeyBudget budget;
+    bool stopped = false;
+    const bool ready = retryRead(*model,[&] {
+        if (model->beginRead()) return true;
+        if (!lockedSince) lockedSince = now();
+        stopped = true;
+        return false;
+    });
+    waited += stopped;
+    if (lockedSince)
+    {
+        longestLock = std::max(longestLock,now() - lockedSince);
+        if (ready) lockedSince = 0;
+    }
+    if (!ready) return false;
     Model::Read scope{*model};
     if (text.dataGeneration < 0) text.dataGeneration = model->generation();
     Unit unit{next.words};
@@ -119,7 +138,7 @@ int wmain(int count, wchar_t** arguments)
         }
     LearningQueue::get().wait();
     std::sort(times.begin(),times.end());
-    std::printf("{\"keys\":%zu,\"failed\":%d,\"median\":%.3f,\"p99\":%.3f,\"longest\":%.3f,\"save\":%.3f,\"learned\":%d}\n",
-        times.size(),failed,times[times.size()/2],times[times.size()*99/100],times.back(),slowSave,learned);
+    std::printf("{\"keys\":%zu,\"failed\":%d,\"median\":%.3f,\"p95\":%.3f,\"p99\":%.3f,\"longest\":%.3f,\"save\":%.3f,\"learned\":%d,\"waited\":%d,\"lock\":%.3f}\n",
+        times.size(),failed,times[times.size()/2],times[times.size()*95/100],times[times.size()*99/100],times.back(),slowSave,learned,waited,longestLock);
     return 0;
 }

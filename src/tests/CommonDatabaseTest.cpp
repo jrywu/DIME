@@ -221,9 +221,14 @@ namespace DIMEUnitTests
             Connection db(profile.lime());
             Assert::AreEqual(Text(L"1\n"), db.rows("SELECT count(*)>100000 FROM cj"));
 #ifdef DIME_RUST_STORE
-            Upgrades upgrades;
-            Smart::upgradeDatabase();
-            Assert::AreEqual(1, upgrades.wait());
+            // The supplied file has the earlier form of the common schema. The first start writes the form 3, and the next one has nothing to do.
+            for (const int wanted : { 2, 1 })
+            {
+                Upgrades upgrades;
+                Smart::upgradeDatabase();
+                Assert::AreEqual(wanted, upgrades.wait());
+                Assert::AreEqual(Text(L"3\n"), db.rows("SELECT value FROM metadata WHERE key='common_schema'"));
+            }
 #endif
         }
 
@@ -381,7 +386,7 @@ namespace DIMEUnitTests
                     Smart::Buffer text = make(prefix);
                     Assert::IsTrue(text.mark(false) && text.model->addPhrase(text));
                     Assert::IsTrue(uses(prefix) == pair(0, 0), prefix.c_str());
-                    check(-1.5, prefix, L"added");
+                    check(-2.5, prefix, L"added");  // ONE_LEARNING_RULE.md of lime-core, section 2, has the measurement.
                     check(-999, other, L"added, another input method");
                     if (n) send(text);
                 }
@@ -450,7 +455,93 @@ namespace DIMEUnitTests
             Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='延後學習'"));
         }
 
-        TEST_METHOD(LateLearningStopsAfterARestoreOrALongWait)
+        // Another program keeps the database for more than 5 seconds. Each pick stays in memory. DIME writes it one time, in the order of
+        // the picks and with its own time.
+        TEST_METHOD(ALongLockLosesNoPick)
+        {
+            Profile profile;
+            profile.version3();
+            auto& queue = Smart::LearningQueue::get();
+            Connection db(profile.lime());
+#ifdef DIME_EMOJI
+            db.run("CREATE TABLE IF NOT EXISTS emoji_user(value TEXT PRIMARY KEY,last_used INTEGER,use_count INTEGER NOT NULL DEFAULT 0)");
+#endif
+            db.run("BEGIN EXCLUSIVE");
+            // The second correction of the same keys replaces the first one, so the order is visible.
+            Smart::remember({ L"長鎖學習" }, { { L"@#d/zz", L"先" } }, 4);
+            Smart::remember({ L"長鎖學習" }, { { L"@#d/zz", L"後" } }, 4);
+            // No read was possible before this pick, so its generation is not known.
+            Smart::remember({ L"未讀學習" }, {}, -1);
+#ifdef DIME_EMOJI
+            Smart::rememberEmoji(L"✈️", 1000);
+            Smart::rememberEmoji(L"✈️", 2000);
+#endif
+            LARGE_INTEGER start;
+            QueryPerformanceCounter(&start);
+            Assert::IsFalse(queue.finish(false), L"The first loss of the focus waits for the limit");
+            Assert::IsTrue(milliseconds(start) < 400);
+            QueryPerformanceCounter(&start);
+            Assert::IsFalse(queue.finish(false));
+            Assert::IsTrue(milliseconds(start) < 50, L"The next loss of the focus does not wait");
+            Sleep(7000);
+            Assert::IsTrue(queue.open > 0, L"The picks stay in memory");
+            db.run("COMMIT");
+            Assert::IsTrue(queue.wait());
+            Assert::AreEqual(Text(L"2\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='長鎖學習'"));
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='未讀學習'"));
+            Assert::AreEqual(Text(L"後\n"), db.rows("SELECT word FROM ngram WHERE context='@#d/zz' AND userscore>0"));
+#ifdef DIME_EMOJI
+            Assert::AreEqual(Text(L"2\n"), db.rows("SELECT use_count FROM emoji_user"));
+            Assert::AreEqual(Text(L"2000\n"), db.rows("SELECT last_used FROM emoji_user"));
+#endif
+            Assert::IsTrue(queue.finish(false));
+        }
+
+#ifdef DIME_RUST_STORE
+        // A pick belongs to the data that the user saw. A restore during the wait makes it out of date.
+        TEST_METHOD(ARestoreEndsTheWaitOfOldPicks)
+        {
+            Profile profile;
+            profile.version3();
+            auto& queue = Smart::LearningQueue::get();
+            Connection db(profile.lime());
+            db.run("BEGIN EXCLUSIVE");
+            Smart::remember({ L"還原前學習" }, {}, 4);
+            Smart::remember({ L"還原後學習" }, {}, 5);
+            Sleep(300);
+            db.run("INSERT OR REPLACE INTO metadata(key,value) VALUES('generation','5')");
+            db.run("COMMIT");
+            Assert::IsTrue(queue.wait());
+            Assert::AreEqual(Text(), db.rows(u8"SELECT * FROM ngram WHERE word='還原前學習'"));
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='還原後學習'"));
+        }
+#endif
+
+        // The pick goes to the profile folder of its time, and it ends with this folder.
+        TEST_METHOD(APickKeepsItsProfile)
+        {
+            Smart::Pending job;
+            job.words = { L"資料夾學習" };
+            {
+                Profile first;
+                first.version3();
+                job.folder = Smart::directory(L"LOCALAPPDATA");
+                {
+                    Profile second;
+                    second.version3();
+                    Assert::IsTrue(Smart::store(job) == Smart::Stored::Done);
+                    Connection other(second.lime());
+                    Assert::AreEqual(Text(), other.rows(u8"SELECT * FROM ngram WHERE word='資料夾學習'"));
+                }
+                Connection db(first.lime());
+                Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='資料夾學習'"));
+            }
+            Profile third;
+            third.version3();
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Old);
+        }
+
+        TEST_METHOD(LateLearningStopsAfterARestoreAndNotAfterALock)
         {
             Profile profile;
             profile.version3();
@@ -461,7 +552,7 @@ namespace DIMEUnitTests
             job.generation = 3;
             LARGE_INTEGER start;
             QueryPerformanceCounter(&start);
-            Assert::IsFalse(Smart::store(job));
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Old);
             // A different generation needs no second try.
             const double time = milliseconds(start);
             Assert::IsTrue(time < 500, std::to_wstring(time).c_str());
@@ -469,10 +560,10 @@ namespace DIMEUnitTests
             job.generation = 4;
             Connection db(profile.lime());
             db.run("BEGIN EXCLUSIVE");
-            Assert::IsFalse(Smart::store(job, 100));
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Later);
             db.run("COMMIT");
             Assert::AreEqual(Text(), db.rows(u8"SELECT * FROM ngram WHERE word='延後學習'"));
-            Assert::IsTrue(Smart::store(job, 100));
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Done);
         }
 
 #ifdef DIME_RUST_STORE

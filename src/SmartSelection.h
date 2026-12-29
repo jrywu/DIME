@@ -46,6 +46,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <deque>
 #include <mutex>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 
 namespace Smart
 {
@@ -174,10 +176,24 @@ struct Sql
 
 // 模型使用常用對數。個人選字次數會調整對應的權重。
 constexpr double usageWeight = 30.0;
+// 智慧選字中一個字的選字紀錄。keys 是「@」和這個字的字碼。字首是碼表的全名時，「@#cj5/ab」是清單的選字次數，
+// 所以選字紀錄再加上一次字首：「@#cj5/ab #cj5/」。字首是簡稱時不變，例如「@#c/ab」。規則和 lime-core 的 uses::correction 相同。
+inline Text correctionKeys(const Text& keys)
+{
+    const size_t end = keys.compare(0,2,L"@#") ? Text::npos : keys.find(L'/');
+    if (end == Text::npos || end < 4) return keys;
+    for (size_t i=2; i<end; ++i)
+        if (!(keys[i]>=L'a' && keys[i]<=L'z') && !(keys[i]>=L'0' && keys[i]<=L'9') && keys[i]!=L'_') return keys;
+    const Text second = L" "+keys.substr(1,end);
+    return keys.find(second) == Text::npos ? keys+second : keys;
+}
+
 constexpr double learnedPairScore = -0.1;
 constexpr double learnedCharacterScore = -2.5;
 constexpr double learnedPhraseScore = -0.6;
-constexpr double addedPhraseScore = -1.5;
+constexpr double addedPhraseScore = -2.5;
+// 注音選過的單字，在選字當時的前一個詞後面的分數。
+constexpr double characterAfterWordScore = -1.0;
 constexpr double readingBonus = 0.75;
 // 比重（對數）比 1/3 小的讀音是罕用讀音。
 constexpr double rareReading = -0.478;
@@ -644,6 +660,9 @@ struct Graph
     // 罕用讀音的扣分加倍。
     static double deduction(double share) { return share < rareReading ? 2*share : share; }
 
+    static double knownScore(const Entry& e) { return e.base < -10 ? -6 : e.base; }
+    static double characterBonus(int uses) { return (std::min)(0.3*uses,log10(1+30.0*uses)); }
+
     // 沒有讀音的學習紀錄可能來自這個詞的其他讀音。詞庫有原始分數時，罕用讀音不採用這筆紀錄。
     static void ignoreOtherReadings(Entry& e) { if (e.base > -100 && !e.order) e.uses = 0; }
 
@@ -665,7 +684,15 @@ struct Graph
                     double mass = 0;
                     auto transition = [&](const wchar_t* next, const Entry& pair) {
                         if (*next == L'@' && !pair.uses) return;
-                        double score = node.score + (pair.uses ? learnedPairScore / pair.uses : pair.score());
+                        double value = pair.score();
+                        if (pair.uses)
+                        {
+                            // 「@讀音:」後面只有一個字。
+                            const wchar_t* keys = phonetic && *next == L'@' ? wcsrchr(next,L':') : nullptr;
+                            const bool character = keys && keys[1] && tail(Text(keys+1),1) == keys+1;
+                            value = (character ? characterAfterWordScore : learnedPairScore) / pair.uses;
+                        }
+                        double score = node.score + value;
                         auto keep = [&](std::map<Text,Layer::Transition>& pairs) {
                             auto item = pairs.emplace(next,Layer::Transition{score,i,pair.uses != 0});
                             if (!item.second && score > item.first->second.score)
@@ -740,6 +767,11 @@ struct Graph
             const double share = i < out.readings.size() ? out.readings[i] : 0;
             if (share < rareReading) ignoreOtherReadings(single);
             const bool known = single.base > -100 && !single.uses && !single.order;
+            if (phonetic && single.uses)
+            {
+                single.base = knownScore(single) + characterBonus(single.uses);
+                single.uses = 0;
+            }
             add(model,out,end,c,single,known ? share : 0,known ? deduction(share) : 0);
         }
         if (out.paths.empty()) return false;
@@ -798,7 +830,16 @@ struct Graph
                 const auto& syllable = start == end ? key : layers[start].key;
                 if (syllable.empty()) break;
                 query = syllable + (query.empty() ? Text() : L" "+query);
-                model.scan(L"@"+query,L"",[&](const wchar_t* raw, Entry e) {
+                Text context = L"@"+query;
+                if (n==1)
+                {
+                    // 選過這個字碼時，只看選字的紀錄。舊版把選字記在清單的紀錄中，所以沒有選過時仍讀取清單的紀錄。
+                    const Text own = correctionKeys(context);
+                    bool corrected = false;
+                    if (own != context) model.scan(own,L"",[&](const wchar_t*, const Entry& e) { corrected |= e.uses > 0; });
+                    if (corrected) context = own;
+                }
+                model.scan(context,L"",[&](const wchar_t* raw, Entry e) {
                     if (n==1 && !e.uses) return;
                     Text word(raw);
                     size_t offset = 0;
@@ -815,8 +856,15 @@ struct Graph
                     if (known != ignored.end()) add(model,out,start,word,known->second);
                     const double supplied = e.base > notSupplied ? e.base + readingBonus : notSupplied;
                     const bool added = e.order != 0;
-                    if (e.uses) { e.base = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses; e.uses = 0; out.evidence = true; }
-                    else if (e.order) e.base = addedPhraseScore;
+                    if (e.uses)
+                    {
+                        const double full = (n==1 ? learnedCharacterScore : learnedPhraseScore) / e.uses;
+                        // 許多字有相同的注音，所以選過一個字只有小的影響，由前後文決定。
+                        e.base = phonetic && n==1 ? (std::min)(full,knownScore(model.lookup(L"",word)) + characterBonus(e.uses)) : full;
+                        e.uses = 0;
+                        out.evidence = true;
+                    }
+                    else if (e.order) e.base = (std::max)(model.lookup(L"",word).score(),addedPhraseScore);
                     else e.base += readingBonus;
                     e.order = 0; // 這個分數已經包含使用者的選擇。
                     add(model,out,start,word,e);
@@ -1164,6 +1212,7 @@ inline bool learnableCharacter(const Unit& unit)
 }
 
 // 只記錄這次組字中實際選過的字。相鄰兩字都選過時，該詞只計一次。
+// 在注音中只選一個字時，記錄這個字和前後兩字組成的詞。單獨一個字無法表示讀音。
 inline Words corrections(const Buffer& buffer)
 {
     Words result;
@@ -1173,11 +1222,21 @@ inline Words corrections(const Buffer& buffer)
         for (size_t i=0; i<buffer.units.size();)
         {
             if (!buffer.units[i].locked || buffer.units[i].key.empty()) { ++i; continue; }
+            const size_t first = i;
             Text word = buffer.units[i++].value();
             while (i<buffer.units.size() && buffer.units[i].locked && !buffer.units[i].key.empty() &&
                    buffer.units[i].span<=1 && word.size()<8)
                 word += buffer.units[i++].value();
-            if (!word.empty() && tail(word)==word) result.push_back(word);
+            const auto beside = [&](size_t at) {
+                return at<buffer.units.size() && !buffer.units[at].key.empty() && !buffer.units[at].locked && learnableCharacter(buffer.units[at]);
+            };
+            const bool before = first && beside(first-1), after = beside(i);
+            if (i-first==1 && learnableCharacter(buffer.units[first]) && (before || after))
+            {
+                if (before) result.push_back(buffer.units[first-1].value()+word);
+                if (after) result.push_back(word+buffer.units[i].value());
+            }
+            else if (!word.empty() && tail(word)==word) result.push_back(word);
         }
         return result;
     }
@@ -1273,7 +1332,7 @@ inline Pairs contextChoices(const Buffer& buffer)
         }
         if (unit.locked && tail(word)==word && !word.empty())
         {
-            result.emplace_back(query,word);
+            result.emplace_back(end-i==1 ? correctionKeys(query) : query,word);
             if (!previous.empty()) result.emplace_back(previous,query+L":"+word);
         }
         previous = word;
@@ -1284,111 +1343,178 @@ inline Pairs contextChoices(const Buffer& buffer)
 
 #endif
 
+// 使用者的一次選字。詞庫忙碌時留在記憶體，寫入後才移除。內容、時間和資料夾都是選字當時的值。
+// 呼叫端先確認欄位允許學習，所以等候中的紀錄不再檢查。
 struct Pending
 {
-    HMODULE module = nullptr;
     Words words;
     Pairs pairs;
     std::unique_ptr<NextUse> next; // 有值時，不使用 words 和 pairs。
-    int generation = -1;
+    Text emoji;                    // 有值時，只計入這個表情符號。
+    long long seconds = 0;         // 選用表情符號的時間，從 1970 年起算。
+    Text folder;                   // 選字當時的個人資料夾。
+    int generation = -1;           // -1 表示選字以前沒有讀到詞庫。第一次讀到時，使用當時的資料世代。
 };
 
-// 後來的選字可以取代先前的紀錄，所以依照送出的順序寫入。
+enum class Stored
+{
+    Later, // 詞庫忙碌，或暫時無法開啟或寫入。紀錄留在記憶體。
+    Done,
+    Old    // 選字以後還原了資料，或刪除了個人資料夾。紀錄屬於以前的詞庫，不再寫入。
+};
+
+// 寫入一筆紀錄。每次寫入都是一個交易，失敗時詞庫不變，所以重試不會重複計算。
+inline Stored store(Pending& job)
+{
+    std::unique_ptr<Model> opened;
+    const Text folder = directory(L"LOCALAPPDATA");
+    if (job.folder.empty() || !_wcsicmp(job.folder.c_str(),folder.c_str())) opened.reset(new Model);
+    else
+    {
+        bool legacy = false;
+        const Text file = profileDatabase(job.folder,legacy);
+        if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return Stored::Old;
+        opened.reset(new Model(file));
+    }
+    auto& model = *opened;
+    const auto current = [&] {
+        if (!model || !model.beginRead()) return false;
+        Model::Read scope{model};
+        if (job.generation < 0) job.generation = model.generation();
+        return true;
+    };
+    // 表情符號的寫入函式不檢查資料世代，所以先檢查。
+    if (job.generation < 0 || !job.emoji.empty())
+    {
+        if (!current()) return Stored::Later;
+        if (model.generation() != job.generation) return Stored::Old;
+    }
+#ifdef DIME_RUST_STORE
+    const bool done = !job.emoji.empty() ? model.countEmoji(job.emoji,job.seconds) :
+        job.next ? model.learnNext(*job.next,job.generation) : model.learnChoices(job.words,job.pairs,job.generation);
+#else
+    const bool done = job.emoji.empty() && !job.next && model.learnChoices(job.words,job.pairs,job.generation);
+#endif
+    if (done) return Stored::Done;
+    return current() && model.generation() != job.generation ? Stored::Old : Stored::Later;
+}
+
+inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data);
+
+// 後來的選字可以取代先前的紀錄，所以依照送出的順序寫入。一個背景執行緒寫入所有紀錄。
+// 詞庫忙碌時，紀錄留在記憶體，背景執行緒稍後再試，沒有期限。按鍵不等候它。
 struct LearningQueue
 {
-    std::mutex run, guard;
+    static constexpr DWORD ShortestPause = 50, LongestPause = 5000; // 兩次嘗試之間的時間，單位是毫秒。
+    std::mutex guard; // 保護 jobs、running 和 hurry。
+    std::condition_variable wake;
     std::deque<std::unique_ptr<Pending>> jobs;
+    bool running = false;          // 背景執行緒正在寫入或等候。
+    bool hurry = false;            // 有新的紀錄，或 DIME 即將停用。不再等候，立即再試一次。
     std::atomic<unsigned> open{0}; // 還沒寫完的紀錄，包括正在寫入的一筆。
+    std::atomic<bool> stuck{false};// 上次等滿時間後仍未寫完。
     static LearningQueue& get() { static LearningQueue queue; return queue; }
-    void add(std::unique_ptr<Pending> job) { std::lock_guard<std::mutex> lock(guard); jobs.push_back(std::move(job)); }
-    std::unique_ptr<Pending> take(const Pending* wanted = nullptr)
+
+    void add(std::unique_ptr<Pending> job)
     {
         std::lock_guard<std::mutex> lock(guard);
-        for (auto it = jobs.begin(); it != jobs.end(); ++it)
-            if (!wanted || it->get() == wanted)
+        jobs.push_back(std::move(job));
+        ++open;
+        start();
+    }
+    // 呼叫端持有 guard。無法建立背景工作時，紀錄仍在記憶體，下一次選字或停用輸入法時再試。
+    void start()
+    {
+        if (jobs.empty()) return;
+        hurry = true;
+        wake.notify_all();
+        if (running) return;
+        HMODULE module = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&module)) return;
+        running = TrySubmitThreadpoolCallback(save,module,nullptr) != FALSE;
+        if (!running) FreeLibrary(module);
+    }
+    // 背景執行緒。先寫入同一類中最早的紀錄。表情符號使用另一個資料表，所以兩類不必互相等候。
+    void run()
+    {
+        DWORD pause = ShortestPause;
+        std::unique_lock<std::mutex> lock(guard);
+        while (!jobs.empty())
+        {
+            hurry = false;
+            bool changed = false;
+            for (const bool emoji : { false, true })
             {
-                auto job = std::move(*it);
-                jobs.erase(it);
-                return job;
+                const auto first = [&] {
+                    return std::find_if(jobs.begin(),jobs.end(),[&](const auto& job) { return job->emoji.empty() != emoji; });
+                };
+                for (auto item = first(); item != jobs.end(); item = first())
+                {
+                    Pending* const job = item->get();
+                    lock.unlock();
+                    Stored result = Stored::Later;
+                    try { result = store(*job); }
+                    catch (...) {} // 記憶體不足時稍後再試。
+                    lock.lock();
+                    if (result == Stored::Later) break;
+                    // 其他執行緒只在最後加入紀錄，所以 job 仍是同一類的第一筆。
+                    jobs.erase(first());
+                    --open;
+                    changed = true;
+                }
             }
-        return nullptr;
+            if (jobs.empty()) break;
+            pause = changed ? ShortestPause : (std::min)(pause*2,LongestPause);
+            wake.wait_for(lock,std::chrono::milliseconds(pause),[&] { return hurry; });
+        }
+        stuck = false;
+        running = false;
     }
     // 應用程式結束時，Windows 會立即停止背景執行緒。停用輸入法以前呼叫，讓最後的選字寫入詞庫。
     // 一般情況下，寫入只需要幾毫秒。詞庫被鎖定時，應用程式只等到期限。
-    bool finish(DWORD longest = 250)
+    // 已等滿一次時，失去焦點不再等候。last 表示 DIME 即將停用，每次都等候。
+    bool finish(bool last = true, DWORD longest = 250)
     {
+        if (!open) return true;
+        { std::lock_guard<std::mutex> lock(guard); start(); }
+        if (stuck && !last) return false;
         // 送出最後的文字時，可能已經等候詞庫。這段時間也計入。
         const ULONGLONG key = KeyBudget::limit();
         for (const ULONGLONG end = key ? key - longestRead + longest : GetTickCount64() + longest; open; Sleep(1))
-            if (GetTickCount64() >= end) return false;
+            if (GetTickCount64() >= end) { stuck = true; return false; }
         return true;
     }
     // 測試使用：等到所有紀錄寫入。
-    void wait()
+    bool wait(DWORD longest = 60000)
     {
-        for (;;)
+        for (const ULONGLONG end = GetTickCount64() + longest; open; Sleep(5))
         {
-            { std::lock_guard<std::mutex> order(run); std::lock_guard<std::mutex> lock(guard); if (jobs.empty()) return; }
-            Sleep(5);
+            if (GetTickCount64() >= end) return false;
+            std::lock_guard<std::mutex> lock(guard);
+            if (!hurry) start();
         }
+        return true;
     }
 };
-
-// 還原資料時，詞庫可能暫時無法開啟或寫入。這個函式在背景執行，稍後再試，不影響按鍵。
-// 資料世代改變時，紀錄屬於還原前的詞庫，因此不再寫入。
-inline bool store(const Pending& job, DWORD longest = 1600)
-{
-    for (DWORD wait = 50;; wait *= 2)
-    {
-        {
-            Model model;
-#ifdef DIME_RUST_STORE
-            if (job.next ? model.learnNext(*job.next,job.generation) : model.learnChoices(job.words,job.pairs,job.generation)) return true;
-#else
-            if (model.learnChoices(job.words,job.pairs,job.generation)) return true;
-#endif
-            if (job.generation >= 0 && model.beginRead())
-            {
-                Model::Read scope{model};
-                if (model.generation() != job.generation) return false;
-            }
-        }
-        if (wait > longest) return false;
-        Sleep(wait);
-    }
-}
 
 inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 {
     FreeLibraryWhenCallbackReturns(instance,static_cast<HMODULE>(data));
-    auto& queue = LearningQueue::get();
-    std::lock_guard<std::mutex> order(queue.run);
-    const auto job = queue.take();
-    if (!job) return;
     CallbackMayRunLong(instance);
-    try { store(*job); }
-    catch (...) {}
-    --queue.open;
+    LearningQueue::get().run();
 }
 
-// 沒有讀取過詞庫時，無法確認選字使用的資料世代，因此不學習。
 inline void submit(std::unique_ptr<Pending> job)
 {
-    if (inAppContainer() || job->generation < 0) return;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&save),&job->module)) return;
-    const HMODULE module = job->module;
-    const Pending* const added = job.get();
-    auto& queue = LearningQueue::get();
-    queue.add(std::move(job));
-    ++queue.open;
-    if (TrySubmitThreadpoolCallback(save,module,nullptr)) return;
-    queue.take(added);
-    --queue.open;
-    FreeLibrary(module);
+    if (inAppContainer()) return;
+    job->folder = directory(L"LOCALAPPDATA");
+    if (job->folder.empty()) return; // 沒有個人詞庫。
+    LearningQueue::get().add(std::move(job));
 }
 
 inline void remember(Words words, Pairs pairs, int generation)
 {
+    if (words.empty() && pairs.empty()) return;
     std::unique_ptr<Pending> job(new Pending);
     job->pairs = std::move(pairs);
     job->words = std::move(words);
@@ -1402,6 +1528,15 @@ inline void rememberNext(NextUse use, int generation)
     std::unique_ptr<Pending> job(new Pending);
     job->next.reset(new NextUse(std::move(use)));
     job->generation = generation;
+    submit(std::move(job));
+}
+
+inline void rememberEmoji(Text emoji, long long seconds)
+{
+    if (emoji.empty()) return;
+    std::unique_ptr<Pending> job(new Pending);
+    job->emoji = std::move(emoji);
+    job->seconds = seconds;
     submit(std::move(job));
 }
 #endif

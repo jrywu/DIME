@@ -14,14 +14,17 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <set>
 #include <thread>
 #include "../Globals.h"
 #include "../Config.h"
 #include "../DIME.h"
 #include "../UIPresenter.h"
 #include "../CompositionProcessorEngine.h"
+#include "../DictionarySearch.h"
 #include "../SmartSelection.h"
 #include "../Emoji.h"
+#include "../DIMESettings/SuppliedTables.h"
 #include <gdiplus.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -98,8 +101,11 @@ namespace DIMEIntegratedTests
         HWND window = nullptr;
         CComPtr<ITextStoreACPSink> sink;
         bool readOnly = false;
+        bool rejectCandidate = false;
+        unsigned rejected = 0;
         bool refusesRead = false; // For a read session that DIME needs at once.
         unsigned writes = 0;
+        enum class Lines { Kept, OneUnit, OneUnitWithSentLength } lines = Lines::Kept; // Notepad stores CR+LF as one unit.
         std::vector<InputScope> scopes;
         HRESULT scopeError = S_OK;     // The answer of ITfInputScope::GetInputScopes.
         HRESULT attributeError = S_OK; // The answer to each question about the attributes of the text.
@@ -142,7 +148,13 @@ namespace DIMEIntegratedTests
             *count = 1;
             return S_OK;
         }
-        STDMETHODIMP SetSelection(ULONG, const TS_SELECTION_ACP* value) override { first = value->acpStart; last = value->acpEnd; return S_OK; }
+        STDMETHODIMP SetSelection(ULONG, const TS_SELECTION_ACP* value) override
+        {
+            if (value->acpStart < 0 || value->acpStart > value->acpEnd || value->acpEnd > LONG(text.size())) return TS_E_INVALIDPOS;
+            first = value->acpStart;
+            last = value->acpEnd;
+            return S_OK;
+        }
         STDMETHODIMP GetText(LONG start, LONG end, WCHAR* plain, ULONG size, ULONG* read, TS_RUNINFO* runs, ULONG runSize, ULONG* runCount, LONG* next) override
         {
             if (end < 0) end = LONG(text.size());
@@ -159,11 +171,20 @@ namespace DIMEIntegratedTests
         {
             const NoFailure application;
             ++writes;
+            if (rejectCandidate && size == 1 && *value == L'乙')
+            {
+                ++rejected;
+                return TS_E_READONLY;
+            }
             if (readOnly) return TS_E_READONLY;
             if (start < 0 || start > end || end > LONG(text.size())) return TS_E_INVALIDPOS;
-            text.replace(start, end - start, value, size);
-            *change = {start, end, start + LONG(size)};
-            first = last = change->acpNewEnd;
+            Text stored(value, size);
+            if (lines != Lines::Kept)
+                for (size_t i = 0; (i = stored.find(L"\r\n", i)) != Text::npos;) stored.erase(i + 1, 1);
+            text.replace(start, end - start, stored);
+            *change = {start, end, start + LONG(lines == Lines::OneUnitWithSentLength ? size : stored.size())};
+            // An application that reports a wrong length leaves the insertion point where it is.
+            if (lines != Lines::OneUnitWithSentLength) first = last = change->acpNewEnd;
             return S_OK;
         }
         STDMETHODIMP InsertTextAtSelection(DWORD flags, const WCHAR* value, ULONG size, LONG* start, LONG* end, TS_TEXTCHANGE* change) override
@@ -310,7 +331,19 @@ namespace DIMEIntegratedTests
             if (!left) delete this;
             return left;
         }
-        STDMETHODIMP GetRange(ITfRange** range) override { return real->GetRange(range); }
+        const Store* failFormatting = nullptr;
+        bool formattingFailed = false;
+        STDMETHODIMP GetRange(ITfRange** range) override
+        {
+            // 文字已寫入。第一次讀取組字範圍以設定語言時才失敗。
+            if (failFormatting && !formattingFailed && failFormatting->text == L"甲乙")
+            {
+                formattingFailed = true;
+                *range = nullptr;
+                return E_FAIL;
+            }
+            return real->GetRange(range);
+        }
         STDMETHODIMP ShiftStart(TfEditCookie, ITfRange*) override { ++refused; return E_FAIL; }
         STDMETHODIMP ShiftEnd(TfEditCookie cookie, ITfRange* range) override { return real->ShiftEnd(cookie, range); }
         STDMETHODIMP EndComposition(TfEditCookie cookie) override { return real->EndComposition(cookie); }
@@ -2367,6 +2400,41 @@ namespace DIMEIntegratedTests
             Assert::IsFalse(Rows().empty());
         }
 
+#ifdef DIME_RUST_STORE
+        // The database is locked for longer than one key waits. The selection of the user counts after the lock, exactly one time.
+        TEST_METHOD(APickDuringALockIsLearned)
+        {
+            CangjieHost host(2);
+            Rows(true);
+            Smart::Sql api;
+            sqlite3* db = nullptr;
+            Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+            const auto run = [&](const char* sql) { return api.exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK; };
+            const bool locked = run("BEGIN EXCLUSIVE");
+            host.Type(L"a ");
+            host.Press(VK_DOWN);
+            UINT place = 0;
+            while (place < host.Count() && host.At(place) != L"曰") ++place;
+            const bool listed = place < host.Count();
+            if (listed) host.Type(Text(1, wchar_t(L'0' + (place + 1) % 10)).c_str());
+            const Text text = host.Value();
+            host.Press(VK_RETURN);
+            const Text sent = host.store.text;
+            // Earlier the queue gave up after about 5 seconds.
+            Sleep(6000);
+            const bool unlocked = run("COMMIT");
+            api.close(db);
+            const auto rows = Rows();
+            Smart::patience() = Smart::lastPatience() = true;
+            Assert::IsTrue(locked && unlocked && listed);
+            Same(L"曰", text);
+            Same(L"曰", sent);
+            Text all;
+            for (const auto& row : rows) all += row + L"\n";
+            Assert::AreEqual(ptrdiff_t(1), std::count(rows.begin(), rows.end(), L"@#c/a=曰:1"), all.c_str());
+        }
+#endif
+
         // The user opens a composition while the database is locked. DIME opens the database again before it sends the text.
         TEST_METHOD(LockedStartReadsBeforeTheTextIsSent)
         {
@@ -2681,8 +2749,9 @@ namespace DIMEIntegratedTests
                 Text result;
                 if (api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK)
                 {
-                    if (clear) api.exec(db, "UPDATE cj SET score=0 WHERE score<>0", nullptr, nullptr, nullptr);
-                    if (api.prepare_v2(db, "SELECT code||word||score FROM cj WHERE score<>0 ORDER BY code,word", -1, &stmt, nullptr) == SQLITE_OK)
+                    // The selections of a list are in ngram. The context is the method and the code.
+                    if (clear) api.exec(db, "DELETE FROM ngram WHERE context GLOB '@#cj/*'", nullptr, nullptr, nullptr);
+                    if (api.prepare_v2(db, "SELECT substr(context,6)||word||userscore FROM ngram WHERE context GLOB '@#cj/*' AND userscore<>0 ORDER BY context,word", -1, &stmt, nullptr) == SQLITE_OK)
                         while (api.step(stmt) == SQLITE_ROW) result += Text(static_cast<const wchar_t*>(api.column_text16(stmt, 0))) + L" ";
                     api.finalize(stmt);
                 }
@@ -2837,8 +2906,10 @@ namespace DIMEIntegratedTests
             }
             Text all;
             for (const auto& row : rows) all += row + L"\n";
-            for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz=抰:1"})
+            // The prefix of 行列 40 is the full name of the table. There, a correction has its own row, apart from the row of the list.
+            for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz #array40/=抰:1"})
                 Assert::IsTrue(std::find(rows.begin(), rows.end(), wanted) != rows.end(), all.c_str());
+            Assert::IsTrue(all.find(L"@#array40/fjz=") == Text::npos, all.c_str());
         }
 
         TEST_METHOD(CangjieFullBuffer)
@@ -2909,7 +2980,7 @@ namespace DIMEIntegratedTests
                     if (list)
                     {
                         const auto words = host.Suggestions();
-                        Assert::AreEqual(size_t(Smart::NextWords::ListSize), words.size(), NextWordHost::Join(words).c_str());
+                        Assert::IsTrue(words.size() > 1000, L"The list has all texts that can follow 我");
                         Assert::IsTrue(NextWordHost::Place(words, L"們") < 10, NextWordHost::Join(words).c_str());
                     }
                     // The next code closes the list and selects nothing from it.
@@ -2938,7 +3009,7 @@ namespace DIMEIntegratedTests
             NextWordHost host(0);
             const auto words = [&] {
                 std::vector<Smart::NextWord> found;
-                Assert::IsTrue(host.ime->_FindNextWords({L"我", 1}, Smart::NextWords::SearchSize, found));
+                Assert::IsTrue(host.ime->_FindNextWords({L"我", 1}, found));
                 Words result;
                 for (const auto& one : found) result.push_back(one.text);
                 return result;
@@ -3004,6 +3075,42 @@ namespace DIMEIntegratedTests
                     // The first text is already the best, so this pick teaches nothing.
                     if (!place) SameRows({});
                     else SameRows({kind & LimeStore::NextFollowing ? L"我=" + word + L":1" : L"=我" + word + L":1"});
+                }
+        }
+
+        // A related phrase of LIME can hold a line break. The insertion point must be after the text, also if the application
+        // stores CR+LF as one unit.
+        TEST_METHOD(ANextWordWithALineBreakKeepsTheInsertionPointAfterIt)
+        {
+            for (const auto lines : {Store::Lines::Kept, Store::Lines::OneUnit, Store::Lines::OneUnitWithSentLength})
+                for (const wchar_t* after : {L"", L"後面的字"})
+                {
+                    NextWordHost host(0);
+                    NextWordHost::Teach(L"我", L"第一行\r\n第二行", 20);
+                    host.store.lines = lines;
+                    host.store.text = after;
+                    host.Type(L"hqi 1");
+                    const size_t place = NextWordHost::Place(host.Suggestions(), L"第一行\r\n第二行");
+                    Assert::IsTrue(place < 9, NextWordHost::Join(host.Suggestions()).c_str());
+                    host.Press(UINT('1' + place), true);
+                    const Text sent = lines == Store::Lines::Kept ? L"我第一行\r\n第二行" : L"我第一行\r第二行";
+                    Same((sent + after).c_str(), host.store.text);
+                    Assert::AreEqual(LONG(sent.size()), host.store.first);
+                    Assert::AreEqual(LONG(sent.size()), host.store.last);
+                    // The next character goes after the text, and DIME learns it as the word after this text. A typed pair counts after
+                    // the last character and after the last two characters, see `uses::typed` in lime-core.
+                    const auto learned = [] {
+                        Text found;
+                        for (const auto& row : Rows()) if (row.rfind(L"@>", 0) == 0 && row.find(L"=我:") != Text::npos) found += row + L"\n";
+                        return found;
+                    };
+                    Same(L"", learned());
+                    host.Type(L"hqi 1");
+                    Same((sent + L"我" + after).c_str(), host.store.text);
+                    const Text pairs = learned();
+                    Assert::AreEqual(size_t(2), size_t(std::count(pairs.begin(), pairs.end(), L'\n')), pairs.c_str());
+                    Assert::IsTrue(pairs.find(L"@>行=我:1\n") != Text::npos && pairs.find(L"@>二行=我:1\n") != Text::npos, pairs.c_str());
+                    Rows(true);
                 }
         }
 
@@ -3130,7 +3237,7 @@ namespace DIMEIntegratedTests
                 host.Type(L"hqi 1");
                 const auto words = host.Suggestions();
                 const auto all = NextWordHost::Join(words);
-                Assert::AreEqual(size_t(Smart::NextWords::ListSize), words.size(), all.c_str());
+                Assert::IsTrue(words.size() > 1000, L"The list has all texts that can follow 我");
                 Assert::IsTrue(NextWordHost::Place(words, L"鑫鑫") < NextWordHost::Place(words, L"淼") && NextWordHost::Place(words, L"淼") < 10, all.c_str());
                 Assert::AreEqual(ptrdiff_t(1), std::count(words.begin(), words.end(), L"們"), all.c_str());
 
@@ -3150,9 +3257,573 @@ namespace DIMEIntegratedTests
             fs::remove(file);
         }
 
+#ifdef DIME_RUST_STORE
+        // 1.3 listed each row of the own list, and the list of 2.0 has each text of the model too. No number stops the list.
+        TEST_METHOD(NextWordsHaveNoLastPlace)
+        {
+            // Read the rows directly. These texts can follow 的 and 我.
+            const auto stored = [](const Text& end) {
+                std::set<Text> words;
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                sqlite3_stmt* stmt = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                Assert::AreEqual(SQLITE_OK, api.prepare_v2(db, "SELECT CASE context WHEN '' THEN substr(word,2) ELSE word END FROM ngram WHERE basescore>-100 AND "
+                    "(context=?1 OR context='' AND substr(word,1,1)=?1 AND length(word)>1) AND coalesce(customorder,0)<>-2 AND word NOT IN('^^','$$')", -1, &stmt, nullptr));
+                Assert::AreEqual(SQLITE_OK, api.bind_text16(stmt, 1, end.c_str(), -1, SQLITE_TRANSIENT));
+                while (api.step(stmt) == SQLITE_ROW) words.emplace(static_cast<const wchar_t*>(api.column_text16(stmt, 0)));
+                api.finalize(stmt);
+                api.close(db);
+                return words;
+            };
+            for (const Text end : {L"的", L"我"})
+            {
+                Rows(true);
+                Smart::NextWords next;
+                std::vector<Smart::NextWord> all;
+                Assert::IsTrue(next.find({end, 1}, {}, all));
+                const auto wanted = stored(end);
+                std::set<Text> found;
+                for (const auto& word : all) Assert::IsTrue(found.insert(word.text).second, (L"Two times: " + word.text).c_str());
+                Text errors;
+                for (const auto& word : wanted) if (!found.count(word)) errors += L"-" + word + L" ";
+                for (const auto& word : found) if (!wanted.count(word)) errors += L"+" + word + L" ";
+                Assert::IsTrue(errors.empty(), errors.c_str());
+                // 聯想預選 compared 1,000 texts before.
+                Assert::IsTrue(all.size() > 1000, std::to_wstring(all.size()).c_str());
+
+                Words own;
+                for (int i = 0; i < 2300; ++i) own.push_back(L"列" + std::to_wstring(i));
+                Assert::IsTrue(next.find({end, 1}, own, all));
+                Assert::AreEqual(wanted.size() + own.size(), all.size());
+                size_t place = 0;
+                for (const auto& word : all)
+                    if (place < own.size() && word.text == own[place]) ++place;
+                Assert::AreEqual(own.size(), place, L"The own rows have the order of the file");
+            }
+        }
+#endif
+
         // An own table of the user with texts without a Chinese character. Each code with one text sends it with Space.
         static constexpr wchar_t mixedTable[] = L"a\t天氣\r\nb\tOK\r\nc\t店\r\nd\t，\r\nh\t3C\r\no\t大\r\no\t太\r\np\t😀\r\nu\t房\r\nu\t店\r\n";
         static fs::path MixedTable() { return ConversionTable::Folder() / L"Generic.cin"; }
+
+        struct GenericFile
+        {
+            const fs::path path = MixedTable();
+            GenericFile(const Text& rows, bool sorted = false)
+            {
+                Assert::IsFalse(fs::exists(path));
+                Write(rows, sorted);
+            }
+            void Write(const Text& rows, bool sorted)
+            {
+                Text text = L"\xFEFF%selkey 1234567890\r\n";
+                if (sorted) text += L"%sorted\t1\r\n";
+                text += L"%keyname begin\r\na\ta\r\nb\tb\r\n%keyname end\r\n%chardef begin\r\n" + rows + L"%chardef end\r\n";
+                std::ofstream out(path, std::ios::binary);
+                out.write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+                out.close();
+                Assert::IsTrue(out.good());
+            }
+            ~GenericFile() { std::error_code error; fs::remove(path, error); }
+        };
+
+        struct ManualGeneric : NextWordHost
+        {
+            const BOOL live = CConfig::GetAutoCompose(), automatic = CConfig::GetFullCodeAutoCommit();
+            ManualGeneric() : NextWordHost(0, true, IME_MODE::IME_MODE_GENERIC)
+            {
+                CConfig::SetAutoCompose(FALSE);
+                CConfig::SetFullCodeAutoCommit(FALSE);
+                CConfig::WriteConfig(IME_MODE::IME_MODE_GENERIC, FALSE);
+            }
+            ~ManualGeneric()
+            {
+                CConfig::SetAutoCompose(live);
+                CConfig::SetFullCodeAutoCommit(automatic);
+            }
+        };
+
+        static void CheckOrder(CangjieHost& host, const Text& keys, const Words& expected, bool smart, Text& errors)
+        {
+            Assert::IsTrue(host.Type(keys.c_str()), keys.c_str());
+            if (smart) Assert::IsTrue(host.Press(VK_DOWN), L"Down");
+            Words actual;
+            for (UINT i = 0; i < host.Count(); ++i) actual.push_back(host.At(i));
+            const Text result = keys + L" count=" + std::to_wstring(actual.size()) + L" first=" +
+                (actual.empty() ? L"" : actual.front()) + L" smart=" + std::to_wstring(smart);
+            const Text detail = result + L" expected=" + expected.front() + L" match=" + std::to_wstring(actual == expected);
+            Logger::WriteMessage(detail.c_str());
+            if (actual != expected) errors += detail + L"\n";
+            Assert::IsTrue(host.Press(VK_ESCAPE));
+        }
+
+        TEST_METHOD(GenericWildcardOrder)
+        {
+            GenericFile file(L"aa\t甲\r\nab\t乙\r\n");
+            const TestFile freq(ConversionTable::Folder() / L"TCFreq.cin", L"甲\t1\r\n乙\t9999\r\n");
+            Text errors;
+            for (bool smart : {false, true})
+                for (auto keys : {L"a* ", L"a? "})
+                {
+                    ManualGeneric host;
+                    CConfig::SetPreselectCandidate(smart ? 2 : 0);
+                    CConfig::SetMakePhrase(FALSE);
+                    Assert::IsTrue(host.engine->HasOwnFrequencyTable());
+                    CheckOrder(host, keys, {L"乙", L"甲"}, smart, errors);
+                }
+            Assert::IsTrue(errors.empty(), errors.c_str());
+        }
+
+        TEST_METHOD(CangjiePatternOrder)
+        {
+            Text errors;
+            for (bool smart : {false, true})
+                for (const Text pattern : {L"a?", L"yrmm*", L"a"})
+                {
+                    CangjieHost host(smart ? 2 : 0);
+                    CConfig::SetAutoCompose(FALSE);
+                    CConfig::SetMakePhrase(FALSE);
+                    Smart::Model model;
+                    Words expected;
+                    // An exact code has the order of the rows. A pattern starts with the common characters.
+                    const bool exact = pattern == L"a";
+                    const auto search = exact ? LimeStore::TableSearch::Exact : LimeStore::TableSearch::Pattern;
+                    Assert::AreEqual(1, model.tableRows(L"cj", search, pattern, [&](const LimeStore::TableRow& row) {
+                        Text word(row.word.data, row.word.size);
+                        if (std::find(expected.begin(), expected.end(), word) == expected.end()) expected.push_back(word);
+                    }, 0, exact ? LimeStore::TableOrder::Entered : LimeStore::TableOrder::Table));
+                    Assert::IsTrue(expected.size() > 1);
+                    CheckOrder(host, pattern + L" ", expected, smart, errors);
+                }
+            Assert::IsTrue(errors.empty(), errors.c_str());
+        }
+
+        struct GameHost : ManualGeneric
+        {
+            const BOOL horizontal = CConfig::GetHorizontalCandidate();
+            static constexpr auto fixedWidth = DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_SINGLE;
+            const DOUBLE_SINGLE_BYTE_MODE width = CConfig::GetDoubleSingleByteMode();
+            HWND other = nullptr;
+            Text received, elsewhere;
+            static LRESULT CALLBACK Collect(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data)
+            {
+                if (msg == WM_CHAR) reinterpret_cast<Text*>(data)->push_back(WCHAR(w));
+                return DefSubclassProc(hwnd, msg, w, l);
+            }
+            explicit GameHost(bool wide)
+            {
+                CConfig::SetMakePhrase(FALSE);
+                CConfig::SetHorizontalCandidate(wide);
+                CConfig::SetDoubleSingleByteMode(fixedWidth);
+                ime->_isFullShape = FALSE;
+                CConfig::SetDefaultTextFont();
+                SetWindowPos(window, HWND_TOP, 100, 100, 500, 240, SWP_SHOWWINDOW);
+                const DWORD front = GetWindowThreadProcessId(GetForegroundWindow(), nullptr), self = GetCurrentThreadId();
+                const bool attached = front && front != self && AttachThreadInput(self, front, TRUE);
+                SetForegroundWindow(window);
+                if (attached) AttachThreadInput(self, front, FALSE);
+                SetFocus(window);
+                Assert::IsTrue(GetForegroundWindow() == window && GetFocus() == window, L"foreground");
+                other = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 30, window, nullptr, nullptr, nullptr);
+                Assert::IsTrue(!!SetWindowSubclass(window, Collect, 1, DWORD_PTR(&received)));
+                Assert::IsTrue(!!SetWindowSubclass(other, Collect, 1, DWORD_PTR(&elsewhere)));
+                CCompartment(context, client, GUID_COMPARTMENT_EMPTYCONTEXT)._SetCompartmentBOOL(TRUE);
+                Assert::IsTrue(Type(L"a "), L"game keys");
+                Assert::IsTrue(ime->_isGameMode && ime->_gameTarget == window && GetFocus() == window, L"game target");
+                Assert::IsTrue(List() && List()->_IsHorizontal() == wide && Count() == 2, L"game list");
+                Same(L"乙", At(1));
+            }
+            ~GameHost()
+            {
+                RemoveWindowSubclass(window, Collect, 1);
+                RemoveWindowSubclass(other, Collect, 1);
+                ime->_LeaveGameMode();
+                CConfig::SetHorizontalCandidate(horizontal);
+                CConfig::SetDoubleSingleByteMode(width);
+            }
+            void ClickSecond()
+            {
+                auto list = List();
+                list->_ResizeWindow();
+                RECT r = {};
+                const HWND hwnd = list->_GetWnd();
+                Assert::IsTrue(!!GetClientRect(hwnd, &r) && r.right > 0 && r.bottom > 0, L"list bounds");
+                const bool wide = list->_IsHorizontal();
+                const LPARAM point = wide ? MAKELPARAM(3*r.right/4, r.bottom/2) :
+                    MAKELPARAM(list->_padding + 4, list->_cyRow * 11/6);
+                SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, point);
+                if (wide && IsWindow(hwnd)) SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+            }
+            bool Space()
+            {
+                engine->SetupPreserved(manager, client);
+                BOOL eaten = FALSE;
+                engine->OnPreservedKey(Global::DIMEGuidDoubleSingleBytePreserveKey, &eaten, manager, client);
+                return !!eaten;
+            }
+            void Check(const wchar_t* word)
+            {
+                Pump();
+                const int selection = List() ? ime->_pUIPresenter->_GetCandidateSelection() : -1;
+                const auto result = L"selection=" + std::to_wstring(selection) + L" received=" + received + L" other=" + elsewhere;
+                Logger::WriteMessage(result.c_str());
+                Same(word, received, result.c_str());
+                Same(L"", elsewhere);
+                Assert::AreEqual(0u, store.writes);
+            }
+        };
+
+        static void GameSelect(bool wide, bool keyboard)
+        {
+            ListWindows windows;
+            GenericFile file(L"a\t甲\r\na\t乙\r\n");
+            GameHost host(wide);
+            if (keyboard) Assert::IsTrue(host.Press('2'));
+            else host.ClickSecond();
+            host.Check(L"乙");
+        }
+        TEST_METHOD(GameTargetKeyboard) { GameSelect(false,true); GameSelect(true,true); }
+        TEST_METHOD(GameTargetVertical) { GameSelect(false,false); }
+        TEST_METHOD(GameTargetHorizontal) { GameSelect(true,false); }
+
+        TEST_METHOD(GameTargetSpace)
+        {
+            ListWindows windows;
+            GenericFile file(L"a\t甲\r\na\t乙\r\n");
+            GameHost host(false);
+            Assert::IsTrue(host.Press(VK_ESCAPE));
+            Assert::IsTrue(host.Space());
+            host.Check(L" ");
+        }
+
+        TEST_METHOD(GameTargetGuards)
+        {
+            ListWindows windows;
+            GenericFile file(L"a\t甲\r\na\t乙\r\n");
+            for (bool wide : {false,true})
+                for (bool space : {false,true})
+                for (int guard : {0,1,2,3,4})
+                {
+                    GameHost host(wide);
+                    if (space) Assert::IsTrue(host.Press(VK_ESCAPE));
+                    if (guard == 0) SetFocus(host.other);
+                    else if (guard == 1) host.store.scopes = {IS_PASSWORD};
+                    else if (guard == 2) host.store.scopes = {IS_PRIVATE};
+                    else if (guard == 3) host.store.refusesRead = true;
+                    else
+                    {
+                        host.store.readOnly = true;
+                        host.store.sink->OnStatusChange(TS_SD_READONLY);
+                    }
+                    if (space) Assert::IsFalse(host.Space());
+                    else host.ClickSecond();
+                    host.Check(L"");
+                }
+        }
+
+        static void CandidateWrite(bool reject, bool formatting)
+        {
+            GenericFile file(L"b\t乙\r\n");
+            ManualGeneric host;
+            Assert::IsTrue(bool(Smart::Model()), L"詞庫未開啟");
+            NextWordHost::Teach(L"乙", L"丁", 10);
+            const auto prior = Rows();
+            host.AddByHand(L"甲");
+            Assert::IsTrue(host.TypeWithFixedStart(L"b"));
+            Same(L"甲b", host.store.text);
+            host.store.rejectCandidate = reject;
+            if (formatting) host.fixed->failFormatting = &host.store;
+            _KEYSTROKE_STATE key = {};
+            key.Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
+            key.Function = KEYSTROKE_FUNCTION::FUNCTION_CONVERT;
+            CComPtr<CKeyHandlerEditSession> space;
+            space.Attach(new CKeyHandlerEditSession(host.ime, host.context, VK_SPACE, L' ', key));
+            HRESULT result = E_FAIL;
+            Assert::AreEqual(S_OK, host.context->RequestEditSession(host.client, space, TF_ES_SYNC | TF_ES_READWRITE, &result));
+            const auto words = host.Suggestions();
+            const auto rows = Rows();
+            const auto report = L"hr=" + std::to_wstring(result) + L" text=" + host.store.text +
+                L" composing=" + std::to_wstring(host.Composing()) + L" predictions=" + std::to_wstring(words.size()) + L" first=" + (words.empty() ? L"" : words.front()) +
+                L" learned=" + NextWordHost::Join(rows);
+            Logger::WriteMessage(report.c_str());
+            Assert::AreEqual(formatting, host.fixed->formattingFailed, report.c_str());
+            if (reject)
+            {
+                Assert::IsTrue(host.store.rejected > 0, report.c_str());
+                Same(L"甲b", host.store.text, report.c_str());
+                Assert::IsTrue(FAILED(result) && host.Composing() && !host.Suggests() && rows == prior, report.c_str());
+                host.store.rejectCandidate = false;
+                Assert::IsTrue(host.Press(VK_ESCAPE));
+                Same(L"甲", host.store.text);
+                Assert::IsTrue(Rows() == prior);
+            }
+            else
+            {
+                Same(L"甲乙", host.store.text, report.c_str());
+                Assert::IsTrue(result == S_OK && !host.Composing() && NextWordHost::Place(words,L"丁") < words.size(), report.c_str());
+                auto expected = prior;
+                expected.push_back(L"@>甲=乙:1");
+                SameRows(expected);
+            }
+        }
+
+        TEST_METHOD(GenericRejectedWrite) { CandidateWrite(true, false); }
+        TEST_METHOD(GenericAcceptedWrite) { CandidateWrite(false, false); }
+        TEST_METHOD(GenericFormattingFailure) { CandidateWrite(false, true); }
+
+        TEST_METHOD(GenericRejectedWriteRetry)
+        {
+            GenericFile file(L"b\t乙\r\n");
+            ManualGeneric host;
+            host.AddByHand(L"甲");
+            Assert::IsTrue(host.Press('B'));
+            Same(L"甲b", host.store.text);
+            host.store.rejectCandidate = true;
+            Assert::IsTrue(host.Press(VK_SPACE));
+            Same(L"甲b", host.store.text);
+            Assert::IsTrue(host.store.rejected > 0 && host.Composing() && !host.Suggests());
+            SameRows({});
+            host.store.rejectCandidate = false;
+            Assert::IsTrue(host.Press(VK_RETURN));
+            Same(L"甲乙", host.store.text);
+            Assert::IsFalse(host.Composing());
+            SameRows({L"@>甲=乙:1"});
+        }
+
+        static Words Lookup(CTableDictionaryEngine* table, const Text& code)
+        {
+            Assert::IsNotNull(table);
+            CStringRange key;
+            key.Set(code.c_str(), DWORD(code.size()));
+            CDIMEArray<CCandidateListItem> list;
+            table->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
+            table->CollectWord(&key, &list);
+            Words words;
+            for (UINT i = 0; i < list.Count(); ++i)
+            {
+                const auto& word = list.GetAt(i)->_ItemString;
+                words.emplace_back(word.Get(), word.GetLength());
+            }
+            return words;
+        }
+
+        TEST_METHOD(DayiPhraseOwnership)
+        {
+            constexpr auto mode = IME_MODE::IME_MODE_DAYI;
+            const auto folder = ConversionTable::Folder();
+            TestFile custom(folder / L"DAYI-CUSTOM.cin", L"a\t甲乙\r\n");
+            Host host;
+            auto& engine = *host.engine;
+            auto* main = engine._pTableDictionaryEngine[UINT(mode)];
+            auto* source = engine._pTableDictionaryFile[UINT(mode)];
+            auto* own = engine._pCustomTableDictionaryEngine[UINT(mode)];
+            Assert::IsNotNull(main);
+            Assert::IsTrue(main == engine._pPhraseTableDictionaryEngine && !engine._pPhraseDictionaryFile);
+            const Words original = Lookup(main, L"qc");
+            Assert::IsTrue(original.size() >= 2);
+            TestFile phrase(folder / L"Phrase.cin", L"甲\t乙\r\n甲\t丙\r\n");
+            for (bool reload : {false, true})
+            {
+                if (reload)
+                {
+                    TestFile update(folder / L"next.cin", L"甲\t丁\r\n");
+                    Assert::IsTrue(!!MoveFileExW(update.path.c_str(), phrase.path.c_str(), MOVEFILE_REPLACE_EXISTING));
+                }
+                Assert::IsTrue(!!engine.SetupDictionaryFile(mode, 0x0404));
+                engine.SetupKeystroke(mode);
+                Assert::IsTrue(main == engine._pTableDictionaryEngine[UINT(mode)] && source == engine._pTableDictionaryFile[UINT(mode)]);
+                Assert::IsTrue(main->GetDictionaryType() == DICTIONARY_TYPE::TTS_DICTIONARY && original == Lookup(main, L"qc"));
+                Assert::IsTrue(engine._pPhraseDictionaryFile && main != engine._pPhraseTableDictionaryEngine && engine.HasCustomPhrases());
+                const Words expected = reload ? Words{L"丁"} : Words{L"乙", L"丙"};
+                Assert::IsTrue(Lookup(engine._pPhraseTableDictionaryEngine, L"甲") == expected);
+                Assert::IsTrue(own == engine._pCustomTableDictionaryEngine[UINT(mode)] && Lookup(own, L"a") == Words{L"甲乙"});
+                Logger::WriteMessage(reload ? L"Reload preserved main and custom" : L"Added phrases preserved main and custom");
+            }
+        }
+
+        TEST_METHOD(GenericLookupVersion)
+        {
+            constexpr auto mode = IME_MODE::IME_MODE_GENERIC;
+            GenericFile file(L"a\t甲\r\nb\t丁\r\na\t乙\r\n");
+            TestFile custom(ConversionTable::Folder() / L"GENERIC-CUSTOM.cin", L"a\t甲乙\r\n");
+            ManualGeneric host;
+            auto& engine = *host.engine;
+            auto* table = engine._pTableDictionaryFile[UINT(mode)];
+            CStringRange key;
+            key.Set(L"a", 1);
+            {
+                CDictionarySearch search(0x0404, table, &key, L'\t');
+                Words words;
+                CDictionaryResult* result = nullptr;
+                while (search.FindPhrase(&result))
+                {
+                    std::unique_ptr<CDictionaryResult> row(result);
+                    Assert::AreEqual(1u, row->_FindPhraseList.Count());
+                    const auto& word = *row->_FindPhraseList.GetAt(0);
+                    words.emplace_back(word.Get(), word.GetLength());
+                    if (words.size() == 1) file.Write(L"a\t丙\r\na\t丁\r\n", false);
+                    Assert::IsTrue(words.size() <= 2);
+                }
+                Assert::IsTrue(words == Words{L"甲", L"乙"});
+            }
+            Assert::IsTrue(!!engine.SetupDictionaryFile(mode, 0x0404));
+            Assert::IsTrue(Lookup(engine._pTableDictionaryEngine[UINT(mode)], L"a") == Words{L"丙", L"丁"});
+            Assert::IsTrue(Lookup(engine._pCustomTableDictionaryEngine[UINT(mode)], L"a") == Words{L"甲乙"});
+            Logger::WriteMessage(L"Original rows U+7532 U+4E59. Fresh rows U+4E19 U+4E01. Custom unchanged.");
+        }
+
+        TEST_METHOD(GenericFreshIndex)
+        {
+            GenericFile file(L"a\t甲\r\na\t乙\r\nb\t丙\r\n", true);
+            ManualGeneric host;
+            auto* table = host.engine->_pTableDictionaryEngine[UINT(IME_MODE::IME_MODE_GENERIC)];
+            Assert::IsTrue(table->IsSortedForTest());
+            Assert::IsTrue(Lookup(table, L"a") == Words{L"甲", L"乙"});
+            file.Write(L"a\t丁\r\nb\t甲\r\na\t丙\r\n", false);
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                const auto words = Lookup(table, L"a");
+                Logger::WriteMessage((L"Fresh lookup count=" + std::to_wstring(words.size())).c_str());
+                Assert::IsTrue(words == Words{L"丁", L"丙"});
+            }
+        }
+
+        TEST_METHOD(GenericSortedReload)
+        {
+            constexpr auto mode = IME_MODE::IME_MODE_GENERIC;
+            const Text sorted = L"a\t甲\r\na\t乙\r\nb\t丙\r\n";
+            GenericFile file(sorted, true);
+            ManualGeneric host;
+            CConfig::SetMakePhrase(FALSE);
+            CConfig::WriteConfig(mode, FALSE);
+            auto table = host.engine->_pTableDictionaryEngine[UINT(mode)];
+            Assert::IsNotNull(table);
+            for (int step = 0; step < 3; ++step)
+            {
+                if (step)
+                {
+                    file.Write(step == 1 ? L"a\t甲\r\nb\t丙\r\na\t乙\r\n" : sorted, step == 2);
+                    Assert::IsTrue(!!host.engine->SetupDictionaryFile(mode, 0x0404));
+                    Assert::IsTrue(table == host.engine->_pTableDictionaryEngine[UINT(mode)]);
+                }
+                Assert::IsFalse(!!CConfig::GetAutoCompose());
+                Assert::IsFalse(!!CConfig::GetMakePhrase());
+                Assert::IsTrue(host.Type(L"a "));
+                const auto report = L"step=" + std::to_wstring(step) + L" sorted=" + std::to_wstring(table->IsSortedForTest()) +
+                    L" text=" + host.store.text + L" count=" + std::to_wstring(host.Count()) + L" words=" + (host.Count() ? host.At(0) : L"") + (host.Count() > 1 ? host.At(1) : L"");
+                Logger::WriteMessage(report.c_str());
+                Assert::IsTrue(host.Count() == 2 && host.At(0) == L"甲" && host.At(1) == L"乙", report.c_str());
+                Assert::AreEqual(step != 1, table->IsSortedForTest(), report.c_str());
+                Assert::IsTrue(host.Press(VK_ESCAPE));
+            }
+        }
+
+        struct PendingGeneric : Host
+        {
+            const DOUBLE_SINGLE_BYTE_MODE width = CConfig::GetDoubleSingleByteMode();
+            const BOOL automatic = CConfig::GetFullCodeAutoCommit();
+            PendingGeneric() : Host(true, L"", false, IME_MODE::IME_MODE_GENERIC, 2)
+            {
+                CConfig::SetFullCodeAutoCommit(FALSE);
+                CConfig::SetDoubleSingleByteMode(DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_ALWAYS_SINGLE);
+                ime->_isFullShape = FALSE;
+                Assert::IsTrue(Type(L"a b"));
+                Same(L"甲", Value());
+                Same(L"甲乙", store.text);
+                Assert::AreEqual(L'b', Open());
+                Assert::IsFalse(!!CConfig::GetFullCodeAutoCommit());
+                Assert::AreEqual(size_t(1), size_t(engine->GetVirtualKeyLength()));
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE);
+            }
+            ~PendingGeneric()
+            {
+                CConfig::SetDoubleSingleByteMode(width);
+                CConfig::SetFullCodeAutoCommit(automatic);
+            }
+            void ShiftSpace()
+            {
+                engine->SetupPreserved(manager, client);
+                BYTE state[256] = {};
+                state[VK_SHIFT] = state[VK_LSHIFT] = 0x80;
+                SetKeyboardState(state);
+                BOOL eaten = FALSE;
+                engine->OnPreservedKey(Global::DIMEGuidDoubleSingleBytePreserveKey, &eaten, manager, client);
+                Pump();
+                Assert::IsTrue(!!eaten);
+            }
+        };
+        static constexpr wchar_t pendingTable[] = L"a\t甲\r\nb\t乙\r\nbc\t丙\r\n";
+
+        TEST_METHOD(SmartPendingShiftSpace)
+        {
+            const TestFile table(MixedTable(), pendingTable);
+            PendingGeneric host;
+            host.ShiftSpace();
+            Same(L"甲 ", host.store.text);
+            Assert::IsFalse(host.Composing());
+            Assert::IsTrue(host.Value().empty() && !host.engine->GetVirtualKeyLength());
+            SameRows({});
+        }
+
+        TEST_METHOD(SmartPendingFailedLayout)
+        {
+            const TestFile table(MixedTable(), pendingTable);
+            for (UINT commit : {VK_RETURN, VK_SPACE})
+            {
+                PendingGeneric host;
+                host.ime->_pUIPresenter->failNextLayoutRegistration = true;
+                Assert::IsTrue(host.Press(VK_BACK));
+                Assert::IsFalse(host.ime->_pUIPresenter->failNextLayoutRegistration);
+                Same(L"甲", host.store.text);
+                Same(L"甲", host.Value());
+                Assert::IsTrue(host.Composing() && !host.engine->GetVirtualKeyLength());
+                SameRows({});
+                Assert::IsTrue(host.Press(commit));
+                Same(L"甲", host.store.text);
+                Assert::IsFalse(host.Composing());
+                SameRows({});
+            }
+        }
+
+        TEST_METHOD(SmartPendingControls)
+        {
+            const TestFile table(MixedTable(), pendingTable);
+            {
+                PendingGeneric host;
+                Assert::IsTrue(host.Type(L"c "));
+                Same(L"甲丙", host.Value());
+                Assert::IsTrue(host.Press(VK_RETURN));
+                Same(L"甲丙", host.store.text);
+                Assert::IsFalse(host.Composing());
+            }
+            {
+                PendingGeneric host;
+                Assert::IsTrue(host.Press(VK_BACK));
+                Same(L"甲", host.store.text);
+                Assert::IsTrue(host.ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL);
+                Assert::IsTrue(host.Press(VK_ESCAPE));
+                Same(L"", host.store.text);
+                SameRows({});
+            }
+            {
+                PendingGeneric host;
+                CConfig::SetDoubleSingleByteMode(DOUBLE_SINGLE_BYTE_MODE::DOUBLE_SINGLE_BYTE_SHIFT_SPACE);
+                CCompartment width(host.manager, host.client, Global::DIMEGuidCompartmentDoubleSingleByte);
+                BOOL before = FALSE, after = FALSE;
+                width._GetCompartmentBOOL(before);
+                const auto text = host.store.text;
+                host.ShiftSpace();
+                width._GetCompartmentBOOL(after);
+                width._SetCompartmentBOOL(before);
+                Assert::AreNotEqual(before, after);
+                Same(text.c_str(), host.store.text);
+                Same(L"甲", host.Value());
+                Assert::AreEqual(L'b', host.Open());
+                SameRows({});
+            }
+        }
 
         // Each text from a list counts, whatever its characters are.
         TEST_METHOD(NextWordsLearnEachPickedText)
@@ -3178,6 +3849,179 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(NextWordHost::Place(often, L"OK") < 3, NextWordHost::Join(often).c_str());
             }
         }
+
+        // 聯想字 takes each text: a reserved sign at the start, more than 64 characters, and a line break.
+        TEST_METHOD(NextWordsTakeAnyText)
+        {
+            const Text address = L"https://example.org/" + Text(100, L'x');
+            const TestFile table(MixedTable(), L"a\t天氣\r\nb\t@home\r\nc\t" + address + L"\r\n");
+            const auto has = [](const Text& wanted) {
+                const auto rows = Rows();
+                Assert::IsTrue(std::find(rows.begin(), rows.end(), wanted) != rows.end(), (wanted + L"\n" + NextWordHost::Join(rows)).c_str());
+            };
+            for (const int selection : {0, 1})
+            {
+                NextWordHost host(selection, true, IME_MODE::IME_MODE_GENERIC);
+                host.Type(L"a b c a ");
+                Same((L"天氣@home" + address + L"天氣").c_str(), host.store.text);
+                // The core writes @> before a text with a reserved sign. The context has the complete last commit.
+                has(L"@>天氣=@>@home:1");
+                has(L"@>@home=" + address + L":1");
+                has(L"@>" + address + L"=天氣:1");
+                host.Clear();
+                host.Type(L"a ");
+                auto words = host.Suggestions();
+                Assert::IsTrue(NextWordHost::Place(words, L"@home") < words.size(), NextWordHost::Join(words).c_str());
+                host.Type(L"b ");
+                Same((address + L" ").c_str(), NextWordHost::Join(host.Suggestions()));
+                host.Press('1', true);
+                Same((L"天氣@home" + address).c_str(), host.store.text);
+                Same(L"天氣 ", NextWordHost::Join(host.Suggestions()));
+
+                // The list shows ⏎. The application gets the line break.
+                const Text lines = L"第一行\r\n第二行";
+                NextWordHost::Teach(L"天氣", lines.c_str(), 20, 2);
+                host.Clear();
+                host.Type(L"a ");
+                words = host.Suggestions();
+                const size_t place = NextWordHost::Place(words, lines.c_str());
+                Assert::IsTrue(place < 9, NextWordHost::Join(words).c_str());
+                host.Press('1' + UINT(place), true);
+                Same((L"天氣" + lines).c_str(), host.store.text);
+            }
+        }
+
+        // The file cannot keep these texts. The next pair still counts.
+        TEST_METHOD(NextWordsSkipATextThatTheFileCannotKeep)
+        {
+            for (const Text bad : {Text(1, L'\0'), Text(L"a\xD800"), Text(L"\xDC00z"), Text(L"a\xFFFE"), Text(L"\xFEFF" L"a")})
+            {
+                Rows(true);
+                Smart::NextWords next;
+                next.typed({L"我", 1}, bad);
+                next.typed({L"我", 1}, L"@們");
+                SameRows({L"@>我=@>@們:1"});
+            }
+        }
+
+#ifdef DIME_RUST_STORE
+        // 自建 with the table cj5 of the database. The test removes the table at the end.
+        struct ChosenTable
+        {
+            static void Run(const char* sql)
+            {
+                Smart::LearningQueue::get().wait();
+                Smart::Sql api;
+                sqlite3* db = nullptr;
+                Assert::AreEqual(SQLITE_OK, api.open_v2(profile->Lime().u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr));
+                const int result = api.exec(db, sql, nullptr, nullptr, nullptr);
+                api.close(db);
+                Assert::AreEqual(SQLITE_OK, result);
+            }
+            ChosenTable()
+            {
+                { Smart::Model first; } // The first use makes the database.
+                Run(u8"DELETE FROM cj5;INSERT INTO cj5(code,word,basescore) VALUES('ab','明',1),('a','日',2),('a','曰',900),('ac','丙',800),('b','月',1);"
+                    u8"INSERT INTO im(code,title,desc) VALUES('cj5','selkey','1234567890')");
+            }
+            ~ChosenTable()
+            {
+                try { Run("DELETE FROM cj5;DELETE FROM im WHERE code='cj5';DELETE FROM ngram WHERE context GLOB '@#cj5/*'"); }
+                catch (...) {}
+            }
+        };
+        struct ChosenHost : NextWordHost
+        {
+            const BOOL live = CConfig::GetAutoCompose(), automatic = CConfig::GetFullCodeAutoCommit();
+            explicit ChosenHost(int selection, bool compose = false) : NextWordHost(selection, false, IME_MODE::IME_MODE_GENERIC)
+            {
+                const auto generic = IME_MODE::IME_MODE_GENERIC;
+                CConfig::SetAutoCompose(compose);
+                CConfig::SetFullCodeAutoCommit(FALSE);
+                CConfig::SetGenericTable(L"cj5");
+                CConfig::WriteConfig(generic, FALSE);
+                CConfig::LoadConfig(generic);
+                engine->SetupDictionaryFile(generic, 0x0404);
+                engine->SetupConfiguration(generic);
+                engine->SetupKeystroke(generic);
+                engine->SetupCandidateListRange(generic);
+                Same(L"cj5", engine->ChosenTableCode());
+            }
+            ~ChosenHost()
+            {
+                CConfig::SetGenericTable(L"");
+                CConfig::SetAutoCompose(live);
+                CConfig::SetFullCodeAutoCommit(automatic);
+            }
+            Words Listed()
+            {
+                Words words;
+                for (UINT i = 0; i < Count(); ++i) words.push_back(At(i));
+                return words;
+            }
+        };
+
+        // A selection counts for its code. The list keeps the order of the table.
+        TEST_METHOD(ChosenTableLearnsTheSelections)
+        {
+            ChosenTable table;
+            ChosenHost host(0);
+            for (int time = 1; time <= 3; ++time)
+            {
+                host.Type(L"a ");
+                Same(L"日 曰 ", NextWordHost::Join(host.Listed()));
+                host.Type(L"2");
+                Same(L"曰", host.store.text);
+                SameRows({L"@#cj5/a=曰:" + std::to_wstring(time)});
+                host.Clear();
+            }
+            // With a wildcard, the count goes to the code of the row.
+            Rows(true);
+            host.Type(L"a* ");
+            Same(L"明 日 曰 丙 ", NextWordHost::Join(host.Listed()));
+            host.Type(L"4");
+            Same(L"丙", host.store.text);
+            SameRows({L"@#cj5/ac=丙:1"});
+            host.Clear();
+            Rows(true);
+            host.store.scopes = {IS_PRIVATE};
+            host.Type(L"a 2");
+            Same(L"曰", host.store.text);
+            SameRows({});
+        }
+
+        TEST_METHOD(ChosenTableLearnsFromTheLiveList)
+        {
+            ChosenTable table;
+            ChosenHost host(0, true);
+            host.Type(L"a");
+            Same(L"明 日 曰 丙 ", NextWordHost::Join(host.Listed()));
+            PickPlace(host, 3);
+            Same(L"丙", host.store.text);
+            SameRows({L"@#cj5/ac=丙:1"});
+        }
+
+        // 智慧選字 keeps the keys of this table apart from Generic.cin.
+        TEST_METHOD(ChosenTableInSmartSelection)
+        {
+            ChosenTable table;
+            ChosenHost host(2);
+            host.Type(L"a ");
+            Same(L"日", host.Value());
+            host.Press(VK_DOWN);
+            Same(L"日 曰 ", NextWordHost::Join(host.Listed()));
+            host.Type(L"2");
+            Same(L"曰", host.Value());
+            host.Press(VK_RETURN);
+            Same(L"曰", host.store.text);
+            const auto rows = Rows();
+            const Text all = NextWordHost::Join(rows);
+            // The use in the list and the correction of 智慧選字 have their own rows.
+            for (const wchar_t* row : { L"@#cj5/a=曰:1", L"@#cj5/a #cj5/=曰:1" })
+                Assert::IsTrue(std::find(rows.begin(), rows.end(), row) != rows.end(), all.c_str());
+            Assert::IsTrue(all.find(L"#g/") == Text::npos && all.find(L"#c/") == Text::npos, all.c_str());
+        }
+#endif
 
         // Punctuation from a list starts and ends no pair.
         TEST_METHOD(NextWordsDoNotLearnPunctuation)
@@ -4049,6 +4893,16 @@ namespace DIMEIntegratedTests
                         Assert::IsFalse(Rows().empty(), (name + L": DIME learned nothing").c_str());
                         check(first, open(), name + L" " + code + L" " + std::to_wstring(pick));
                     }
+                    if (input.twoKeys && code == input.one)
+                    {
+                        // Many characters have the same two keys, so one learned character has a small effect and the model still decides.
+                        // docs/DESIGN_SMART_IM.md of lime-core, section 4.2, has the rule. DIME keeps the uses, and the text is an entry of the list.
+                        const auto rows = Rows();
+                        const Text learned = L"@#e/" + Text(code) + L"=" + first[1] + L":20";
+                        Assert::IsTrue(std::find(rows.begin(), rows.end(), learned) != rows.end(), (name + L" " + NextWordHost::Join(rows)).c_str());
+                        Assert::IsTrue(std::find(first.begin(), first.end(), host.Value()) != first.end(), (name + L" " + host.Value()).c_str());
+                        continue;
+                    }
                     // The highlight and the text show the learned word.
                     Assert::AreNotEqual(Text::npos, host.Value().find(first[1]), (name + L" " + host.Value()).c_str());
                     Same(first[1].c_str(), first[host.ime->_smart.menuSelection()], name.c_str());
@@ -4132,9 +4986,26 @@ namespace DIMEIntegratedTests
                     Same(L"、丶广", host.At(0) + host.At(1) + host.At(2), L"The order stays");
                 }
         }
+
+        // The table has a sign for 痲 (kdd), because it got this row later. The sign gives only the place in the list. 智慧選字 can use each
+        // character of the table: the text around the code decides, and without such a text the first row stays.
+        TEST_METHOD(CangjieUsesEachCharacterOfTheTable)
+        {
+            CangjieHost host(2);
+            host.Type(L"kdd ");
+            Same(L"痳", host.Value(), L"The first row of the table");
+            host.Press(VK_DOWN);
+            Assert::AreEqual(3u, host.Count());
+            Same(L"痳㚞痲", host.At(0) + host.At(1) + host.At(2));
+            host.Clear();
+            host.Type(L"kdd khni ");
+            Same(L"痲瘋", host.Value(), L"The user made no selection");
+            host.Press(VK_RETURN);
+            Same(L"痲瘋", host.store.text);
+        }
 #endif
 
-        // 繁簡. The Rust build converts with lime-core, and it reads TCSC.cin only after an error of lime-core. The other build always
+        // 繁簡. The Rust build converts with lime-core, except with an own TCSC.cin of the user or after an error of lime-core. The other build always
         // reads TCSC.cin: the user folder has a copy of it, and each application process reads it one time.
         struct ConversionTable
         {
@@ -4272,8 +5143,8 @@ namespace DIMEIntegratedTests
         }
 
 #ifdef DIME_RUST_STORE
-        // lime-core has the table. DIME reads an own TCSC.cin only after an error of lime-core, and it does not change the file.
-        TEST_METHOD(ConversionReadsAnOwnFileOnlyAfterAnError)
+        // lime-core has the table. An own TCSC.cin of the user has priority, as in 1.3, and DIME does not change the file.
+        TEST_METHOD(ConversionReadsAnOwnFileFirst)
         {
             ConversionTable table;
             Same(L"叠", ConversionTable::Convert(L"疊"));
@@ -4283,16 +5154,51 @@ namespace DIMEIntegratedTests
             for (const int hours : { 24, -24 })
             {
                 table.Age(std::chrono::hours(hours));
-                Same(L"叠", ConversionTable::Convert(L"疊"));
+                // The own file alone gives the result. A character without a row stays.
+                Same(L"甲國", ConversionTable::Convert(L"疊國"));
                 Same(L"甲\xD840", ConversionTable::Convert(L"疊\xD840"));
                 Assert::IsTrue(own == ConversionTable::Read(table.copy), L"The own file changed");
                 Assert::AreEqual(size_t(0), ConversionTable::Saved().size());
             }
+            Host host;
+            CConfig::SetDoHanConvert(TRUE);
+            Same(L"甲", ConversionTable::Convert(host, L"疊"));
+            // The user changes the file while the application runs. The new file has another length.
+            ConversionTable::Write(table.copy, L"疊\t乙\r\n國\t丙\r\n");
+            Same(L"乙丙", ConversionTable::Convert(host, L"疊國"));
+            // A file in UTF-8 is good too.
+            std::ofstream(table.copy, std::ios::binary) << u8"%chardef begin\n疊\t丁\n%chardef end\n";
+            Same(L"丁國", ConversionTable::Convert(host, L"疊國"));
+            // An empty file and a file without a row are no own table.
+            for (const char* const empty : {"", "%chardef begin\n%chardef end\n"})
+            {
+                std::ofstream(table.copy, std::ios::binary) << empty;
+                Same(L"叠国", ConversionTable::Convert(host, L"疊國"));
+            }
             // An earlier DIME copied its supplied file into this folder. It is not an own file.
             fs::copy_file(table.installed, table.copy, fs::copy_options::overwrite_existing);
-            Host host;
+            Same(L"叠国", ConversionTable::Convert(host, L"疊國"));
             Same(L"叠\xD840", ConversionTable::Convert(host, L"疊\xD840"));
             Same(table.installed.c_str(), host.engine->_pTCSCTableDictionaryFile->GetFileName());
+            // The user removes the file.
+            ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+            Same(L"甲", ConversionTable::Convert(host, L"疊"));
+            fs::remove(table.copy);
+            Same(L"叠", ConversionTable::Convert(host, L"疊"));
+        }
+
+        // Each TCSC.cin of an earlier DIME can be in the folder of the user. DIME must know all of them, or the old table replaces the new one.
+        TEST_METHOD(AnOldSuppliedConversionTableIsNotAnOwnTable)
+        {
+            // The files in the git history of installer/TCSC.cin, from 2013 to DIME 2.0. 86b01d66 is the file of all 1.3 releases.
+            for (const wchar_t* const hash : {
+                L"348514536143562b9e16ee2a4f15fbf2e75df8b63481742be35b1fa76e172147",
+                L"86b01d66155f8250db8077debbb34974a00d019090f7f4855ff923d62bdd1c6c",
+                L"73dc9668ff08d857e17b41e17df30f5e04be8f9de5827c8183aece02f2666d4d",
+                L"f744ac0d892694b4baee968f8cdbede3f2f59de21c07d2bea1060f61d1efcf3a",
+                L"ac16a0f4d201469fc92f006adf2d006dd10c24821767ab98d9c2115152473a8d" })
+                Assert::IsTrue(std::any_of(std::begin(SUPPLIED_TABLES), std::end(SUPPLIED_TABLES),
+                    [&](const wchar_t* supplied) { return wcscmp(supplied, hash) == 0; }), hash);
         }
 
         // DIME sends the original text if lime-core cannot convert it and no file is there.
@@ -4514,6 +5420,71 @@ namespace DIMEIntegratedTests
                 Assert::AreEqual(names.size(), tables.Count(), L"DIME made a file in the folder of the user");
             }
         }
+
+#ifdef DIME_RUST_STORE
+        // Another program keeps an own table open. DIME uses the supplied table for that time, and it tells the user one time.
+        TEST_METHOD(AnUnreadableOwnTableHasAMessage)
+        {
+            struct Held
+            {
+                HANDLE file;
+                explicit Held(const fs::path& path) : file(CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr))
+                {
+                    Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+                }
+                void Close() { if (file != INVALID_HANDLE_VALUE) CloseHandle(file); file = INVALID_HANDLE_VALUE; }
+                ~Held() { Close(); }
+            };
+            const auto notice = [] { return CCompositionProcessorEngine::TakeTableNotice(); };
+            const auto message = [](const wchar_t* name) { return L"無法讀取您的 " + Text(name) + L"，暫時使用內建的資料"; };
+            {
+                ArrayTables tables;
+                tables.Install(L"新");
+                ConversionTable::Write(tables.folder / L"Array.cin", L"a\t甲\r\n");
+                ListWindows windows;
+                Held held(tables.folder / L"Array.cin");
+                notice();
+                Host host(true, L"", false, IME_MODE::IME_MODE_ARRAY);
+                CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY30_UNICODE_EXT_A);
+                const auto load = [&] {
+                    Assert::IsTrue(!!host.engine->SetupDictionaryFile(IME_MODE::IME_MODE_ARRAY, 0x0404));
+                    return host.engine->_pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_ARRAY]->Supplied() != nullptr;
+                };
+                Assert::IsTrue(load(), L"The supplied table is in use");
+                host.Type(L"a");
+                Same(message(L"Array.cin").c_str(), host.ime->_tableNotice);
+                Assert::IsTrue(host.ime->_pUIPresenter->_pNotifyWnds[size_t(NOTIFY_TYPE::NOTIFY_BEEP)] != nullptr, L"The user sees the message");
+                Assert::IsTrue(load());
+                Same(L"", notice(), L"One message is sufficient");
+                held.Close();
+                Assert::IsFalse(load(), L"The own table is in use again");
+                Same(L"", notice());
+            }
+            {
+                ConversionTable table;
+                ConversionTable::Write(table.copy, L"疊\t甲\r\n");
+                Held held(table.copy);
+                Host host;
+                CConfig::SetDoHanConvert(TRUE);
+                Same(L"叠", ConversionTable::Convert(host, L"疊"));
+                Same(message(L"TCSC.cin").c_str(), notice());
+                Same(L"叠", ConversionTable::Convert(host, L"疊"));
+                Same(L"", notice());
+                held.Close();
+                Same(L"甲", ConversionTable::Convert(host, L"疊"));
+                // DIME can open this file, but it finds no row in it.
+                std::ofstream(table.copy, std::ios::binary) << "no table";
+                Same(L"叠", ConversionTable::Convert(host, L"疊"));
+                Same(message(L"TCSC.cin").c_str(), notice());
+                // A supplied copy and a missing file need no message.
+                fs::copy_file(table.installed, table.copy, fs::copy_options::overwrite_existing);
+                Same(L"叠", ConversionTable::Convert(host, L"疊"));
+                fs::remove(table.copy);
+                Same(L"叠", ConversionTable::Convert(host, L"疊"));
+                Same(L"", notice());
+            }
+        }
+#endif
 
         // Each thread stands for a process. The function has no common data, so only the files connect the threads.
         TEST_METHOD(ManyProcessesKeepAnOwnArrayTable)

@@ -99,7 +99,7 @@ try
         _pUIPresenter->OnKillThreadFocus();
     }
     // An application that ends does not always deactivate DIME. Its window loses the focus before the process ends.
-    Smart::LearningQueue::get().finish();
+    Smart::LearningQueue::get().finish(false);
     return S_OK;
 }
 CATCH_AT_COM_BORDER

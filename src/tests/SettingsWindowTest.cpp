@@ -9,9 +9,12 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include <commctrl.h>
+#include <atomic>
+#include <thread>
 #include <gdiplus.h>
 #include <userenv.h>
 #include "..\DIMESettings\SettingsWindow.h"
+#include "..\ProfileFiles.h"
 
 #pragma comment(lib, "userenv.lib")
 // The same common controls that DIMESettings.exe uses. Without them the window shows classic controls.
@@ -61,6 +64,12 @@ namespace
     WNDPROC g_windowProc = nullptr;
     LRESULT CALLBACK LargeWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (message == WM_APP + 873) {
+            RECT bounds = {};
+            GetWindowRect(window, &bounds);
+            return CallWindowProcW(g_windowProc, window, WM_DPICHANGED, MAKELONG(120, 120),
+                reinterpret_cast<LPARAM>(&bounds));
+        }
         const LRESULT result = CallWindowProcW(g_windowProc, window, message, wParam, lParam);
         if (message == WM_GETMINMAXINFO)
             reinterpret_cast<MINMAXINFO*>(lParam)->ptMaxTrackSize = { 8000, 8000 };
@@ -606,6 +615,219 @@ namespace DIMEIntegratedTests
             window.Resize(900, 900);
             Assert::IsFalse(window.data->sidebarNarrowMode, L"wide after resize");
             window.CheckRows(L"wide again");
+        }
+
+        TEST_METHOD(MaxCodesRetryAfterOutage) { CheckMaxCodesRetry(nullptr); }
+        TEST_METHOD(MaxCodesRetryPreservesOtherChoice) { CheckMaxCodesRetry(L"ShowNotifyDesktop"); }
+        TEST_METHOD(MaxCodesRetryRefusesConflict) { CheckMaxCodesRetry(L"MaxCodes"); }
+
+        TEST_METHOD(MaxCodesPendingDpi) { CheckMaxCodesRetry(nullptr, true); }
+
+        static void CheckMaxCodesRetry(LPCWSTR otherEdit, bool rebuild = false)
+        {
+            Assert::IsTrue(ProfileIsIsolated(), L"Use a disposable profile");
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            Window window(96, false, 1050, 800, mode);
+            const std::wstring ini = CConfig::_pwszINIFileName;
+            const auto appearance = [&] {
+                window.Click(160, g_geo.topMargin + g_geo.cardPad + g_geo.categoryRowH / 2);
+                Assert::AreEqual(1, window.data->navLevel);
+                Assert::AreEqual(0, window.data->currentCardIndex);
+            };
+            const auto dayi = [&] {
+                SendMessageW(window.main, WM_LBUTTONDOWN, MK_LBUTTON,
+                    MAKELPARAM(100, g_geo.sidebarStartY + g_geo.sidebarItemH / 2));
+            };
+
+            CConfig::SetFontSize(19);
+            CConfig::SetMaxCodes(5);
+            CConfig::SetDoBeep(FALSE);
+            CConfig::SetClearOnBeep(FALSE);
+            CConfig::SetShowNotifyDesktop(TRUE);
+            Assert::IsTrue(CConfig::WriteConfig(mode, FALSE));
+            const auto populated = ProfileFiles::Look(ini.c_str());
+            appearance();
+            dayi();
+            Assert::IsTrue(populated.exists && populated == ProfileFiles::Look(ini.c_str()));
+            Assert::AreEqual(0, window.data->navLevel);
+            const auto initial = window.data->snapshot;
+            Assert::IsTrue(initial.fontSize == 19 && !initial.doBeep && !initial.clearOnBeep && initial.showNotifyDesktop);
+            appearance();
+            // Four tests use this function and one folder. Each test has its own names, and it replaces the files of an earlier run.
+            const std::wstring test = std::wstring(L"maxcodes-") + (rebuild ? L"PendingDpi" : otherEdit ? otherEdit : L"AfterOutage") + L"-";
+            const auto picture = [&](LPCWSTR name) { window.Picture((test + name).c_str()); };
+            picture(L"dayi-before-outage");
+            const auto snapshotIni = [&](LPCWSTR name) {
+                WCHAR out[MAX_PATH] = {};
+                if (GetEnvironmentVariableW(L"DIME_TEST_PICTURE_DIR",out,MAX_PATH))
+                    Assert::IsTrue(CopyFileW(ini.c_str(),(std::wstring(out)+L"\\"+test+name).c_str(),FALSE) != FALSE, name);
+            };
+            snapshotIni(L"before.ini");
+            const auto mark = ProfileFiles::Look(ini.c_str());
+            Assert::IsTrue(mark.exists);
+
+            // Only the test path becomes unusable. The original file stays in place.
+            const auto offline = ini + L".offline?";
+            Assert::IsTrue(offline.size() < MAX_PATH);
+            const DWORD attributes = GetFileAttributesW(offline.c_str());
+            const DWORD error = GetLastError();
+            Assert::IsTrue(attributes == INVALID_FILE_ATTRIBUTES && error == ERROR_INVALID_NAME);
+
+            wcscpy_s(CConfig::_pwszINIFileName, offline.c_str());
+            Logger::WriteMessage(L"Returning offline");
+            dayi();
+            Logger::WriteMessage(L"Returned offline");
+            Assert::IsTrue(mark == ProfileFiles::Look(ini.c_str()));
+            int shown = 0;
+            const auto edit = [&](WCHAR digit, LPCWSTR name) {
+                auto box = window.Control(CTRL_MAX_CODES);
+                Assert::IsTrue(box && IsWindowEnabled(box));
+                int warnings=0;
+                std::atomic<bool> stop{false};
+                Logger::WriteMessage(name);
+                std::thread closer([&, tid=GetWindowThreadProcessId(window.main,nullptr)] {
+                    for (int i=0; i<100 && !stop; ++i, Sleep(50)) {
+                        EnumThreadWindows(tid, [](HWND h, LPARAM count) -> BOOL {
+                            WCHAR cls[32]={};
+                            GetClassNameW(h,cls,32);
+                            if (wcscmp(cls,L"#32770") || !IsWindowVisible(h)) return TRUE;
+                            WCHAR title[64]={};
+                            GetWindowTextW(h,title,64);
+                            if(wcscmp(title,L"設定錯誤")) return TRUE;
+                            auto& n=*reinterpret_cast<int*>(count);
+                            if(n<2) { ++n; PostMessageW(h,WM_CLOSE,0,0); }
+                            return FALSE;
+                        }, reinterpret_cast<LPARAM>(&warnings));
+                    }
+                });
+                SendMessageW(box, EM_SETSEL, 0, -1);
+                SendMessageW(box, WM_CHAR, digit, 1);
+                stop=true;
+                closer.join();
+                WCHAR text[16] = {}, msg[240] = {};
+                GetWindowTextW(window.Control(CTRL_MAX_CODES),text,16);
+                shown = _wtoi(text);
+                StringCchPrintfW(msg,240,L"%s typed=%c ui=%s snapshot=%u inMemory=%u warnings=%d\n",name,digit,text,window.data->snapshot.maxCodes,CConfig::GetMaxCodes(),warnings);
+                Logger::WriteMessage(msg);
+                snapshotIni(name);
+                picture(name);
+                Assert::IsTrue(warnings < 2);
+                return warnings;
+            };
+            Assert::IsTrue(edit(L'7', L"offline.ini") == 1);
+            Assert::IsTrue(mark == ProfileFiles::Look(ini.c_str()));
+            Assert::IsTrue(window.data->snapshot.maxCodes == 5 && CConfig::GetMaxCodes() == 5);
+            if (rebuild) {
+                Assert::AreEqual(7, shown);
+                const HWND previous = window.Control(CTRL_MAX_CODES);
+                SendMessageW(window.main, WM_APP + 873, 0, 0);
+                Assert::IsTrue(previous && !IsWindow(previous) && window.Control(CTRL_MAX_CODES),
+                    L"The DPI handler must replace the edit control");
+                WCHAR pending[16] = {};
+                GetWindowTextW(window.Control(CTRL_MAX_CODES), pending, 16);
+                Logger::WriteMessage((std::wstring(L"After DPI: ") + pending + L"\n").c_str());
+                picture(L"pending-dpi");
+                snapshotIni(L"dpi.ini");
+                Assert::IsTrue(mark == ProfileFiles::Look(ini.c_str()));
+                Assert::IsTrue(window.data->snapshot.maxCodes == 5 && CConfig::GetMaxCodes() == 5);
+                Assert::AreEqual(L"7", pending);
+            }
+            wcscpy_s(CConfig::_pwszINIFileName, ini.c_str());
+            const bool conflict = otherEdit && !wcscmp(otherEdit, L"MaxCodes");
+            if (otherEdit) {
+                Assert::IsTrue(WritePrivateProfileStringW(L"Config", otherEdit, conflict ? L"9" : L"0", ini.c_str()) != FALSE);
+                snapshotIni(L"external.ini");
+            }
+            const auto current = ProfileFiles::Look(ini.c_str());
+            const auto same = edit(L'7', L"same.ini");
+            if (conflict) {
+                Assert::IsTrue(same == 1 && shown == 9 && window.data->snapshot.maxCodes == 9);
+                Assert::IsTrue(current == ProfileFiles::Look(ini.c_str()));
+                Assert::IsTrue(GetPrivateProfileIntW(L"Config", L"MaxCodes", 0, ini.c_str()) == 9);
+                return;
+            }
+            Assert::IsTrue(same == 0 && current != ProfileFiles::Look(ini.c_str()),
+                L"The first deliberate retry must save");
+            Assert::IsTrue(shown == 7 && window.data->snapshot.maxCodes == 7);
+            Assert::IsTrue(GetPrivateProfileIntW(L"Config", L"MaxCodes", 0, ini.c_str()) == 7);
+            Assert::IsTrue(edit(L'8', L"changed.ini") == 0 && shown == 8);
+            const auto saved = ProfileFiles::Look(ini.c_str());
+            appearance();
+            dayi();
+            Assert::IsTrue(saved == ProfileFiles::Look(ini.c_str()));
+            WCHAR value[16] = {};
+            GetWindowTextW(window.Control(CTRL_MAX_CODES), value, 16);
+            Assert::IsTrue(!wcscmp(value, L"8") && window.data->snapshot.maxCodes == 8);
+            bool loaded = false;
+            CConfig::LoadConfig(mode, &loaded);
+            Assert::IsTrue(loaded && CConfig::GetMaxCodes() == 8 && CConfig::GetFontSize() == 19);
+            Assert::IsTrue(!CConfig::GetDoBeep() && !CConfig::GetClearOnBeep());
+            Assert::IsTrue(!!CConfig::GetShowNotifyDesktop() == !otherEdit);
+        }
+
+        TEST_METHOD(DayiCategoryReturnDuringIniOutage)
+        {
+            Assert::IsTrue(ProfileIsIsolated(), L"Use a disposable profile");
+            const auto mode = IME_MODE::IME_MODE_DAYI;
+            Window window(96, false, 1050, 800, mode);
+            const std::wstring ini = CConfig::_pwszINIFileName;
+            const auto appearance = [&] {
+                window.Click(160, g_geo.topMargin + g_geo.cardPad + g_geo.categoryRowH / 2);
+                Assert::AreEqual(1, window.data->navLevel);
+                Assert::AreEqual(0, window.data->currentCardIndex);
+            };
+            const auto dayi = [&] {
+                SendMessageW(window.main, WM_LBUTTONDOWN, MK_LBUTTON,
+                    MAKELPARAM(100, g_geo.sidebarStartY + g_geo.sidebarItemH / 2));
+            };
+
+            CConfig::SetFontSize(19);
+            CConfig::SetDoBeep(FALSE);
+            CConfig::SetClearOnBeep(FALSE);
+            CConfig::SetShowNotifyDesktop(TRUE);
+            Assert::IsTrue(CConfig::WriteConfig(mode, FALSE));
+            appearance();
+            dayi();
+            Assert::AreEqual(0, window.data->navLevel);
+            const auto initial = window.data->snapshot;
+            Assert::IsTrue(initial.fontSize == 19 && !initial.doBeep && !initial.clearOnBeep && initial.showNotifyDesktop);
+            appearance();
+            window.Picture(L"dayi-before-outage");
+            const auto mark = ProfileFiles::Look(ini.c_str());
+            Assert::IsTrue(mark.exists);
+
+            // Only the test path becomes unusable. The original file stays in place.
+            const auto offline = ini + L".offline?";
+            Assert::IsTrue(offline.size() < MAX_PATH);
+            const DWORD attributes = GetFileAttributesW(offline.c_str());
+            const DWORD error = GetLastError();
+            Assert::IsTrue(attributes == INVALID_FILE_ATTRIBUTES && error == ERROR_INVALID_NAME);
+            wcscpy_s(CConfig::_pwszINIFileName, offline.c_str());
+            dayi();
+            wcscpy_s(CConfig::_pwszINIFileName, ini.c_str());
+            Assert::IsTrue(mark == ProfileFiles::Look(ini.c_str()));
+            const auto returned = window.data->snapshot;
+            if (window.data->navLevel == 1) dayi(); // Retry if the page stayed open.
+            Assert::AreEqual(0, window.data->navLevel);
+            window.ClickRow(CTRL_SHOW_NOTIFY);
+            const auto toggled = window.data->snapshot;
+            appearance();
+            window.Picture(L"dayi-after-outage");
+            const auto displayed = window.data->snapshot;
+            bool loaded = false;
+            CConfig::LoadConfig(mode, &loaded);
+            Assert::IsTrue(loaded);
+            wchar_t report[256] = {};
+            StringCchPrintfW(report, _countof(report),
+                L"Font on return %u, after toggle %u, preview %u, INI %u. Beep %d, clear %d, notify %d.\n",
+                returned.fontSize, toggled.fontSize, displayed.fontSize, CConfig::GetFontSize(),
+                CConfig::GetDoBeep(), CConfig::GetClearOnBeep(), CConfig::GetShowNotifyDesktop());
+            Logger::WriteMessage(report);
+            Assert::AreEqual<UINT>(19, CConfig::GetFontSize(), report);
+            Assert::IsTrue(!CConfig::GetDoBeep() && !CConfig::GetClearOnBeep() && !CConfig::GetShowNotifyDesktop(), report);
+            Assert::IsTrue(returned.showNotifyDesktop && !toggled.showNotifyDesktop && !displayed.showNotifyDesktop, report);
+            for (const auto state : { &returned, &toggled, &displayed })
+                Assert::IsTrue(state->fontSize == 19 && !state->doBeep && !state->clearOnBeep, report);
         }
 
         // 二碼模式 hides the options that have no effect in the mode. The C++ core has no such mode.

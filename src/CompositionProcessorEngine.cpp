@@ -452,13 +452,16 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 	{
 
 		//Prepare for sorting candidate list with TC frequency table
-		// 內建的倉頡碼表已有常用順序。
-		const bool sortByFrequency = _isWildCardWordFreqSort && !(pMainEngine && pMainEngine->IsCangjieTable());
+		// 內建的倉頡碼表和自建輸入法選用的詞庫碼表維持原有的順序，只有使用者自己的 TCFreq.cin 會改變這個順序。
+		const bool ordered = pMainEngine && pMainEngine->KeepsTableOrder();
 #ifdef DIME_RUST_STORE
 		// 優先使用使用者修改過的 TCFreq.cin。沒有這個檔案時，依詞庫的字頻排列。無法讀取詞庫時，使用隨附的 TCFreq.cin。
-		const bool useFrequencyFile = sortByFrequency && (HasOwnFrequencyTable() || !CTableDictionaryEngine::HasModelOrder());
+		const bool own = _isWildCardWordFreqSort && HasOwnFrequencyTable();
+		const bool sortByFrequency = _isWildCardWordFreqSort && (own || !ordered);
+		const bool useFrequencyFile = sortByFrequency && (own || !CTableDictionaryEngine::HasModelOrder());
 		if (useFrequencyFile) SetupTCFreqTable();
 #else
+		const bool sortByFrequency = _isWildCardWordFreqSort && !ordered;
 		const bool useFrequencyFile = sortByFrequency;
 		if (useFrequencyFile && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
 #endif
@@ -687,7 +690,8 @@ void CCompositionProcessorEngine::PreparePhraseList(const CDIMEArray<CCandidateL
     _pActiveCandidateListIndexRange = &_phraseCandidateListIndexRange;
     _candidateWndWidth = DEFAULT_CAND_ITEM_LENGTH + TRAILING_SPACE;
     for (UINT i = 0; i < list.Count(); ++i)
-        _candidateWndWidth = max(_candidateWndWidth, static_cast<UINT>(list.GetAt(i)->_ItemString.GetLength()) + TRAILING_SPACE);
+        // 視窗只顯示較長文字的頭尾，見 CCandidateWindow::_DrawList。
+        _candidateWndWidth = max(_candidateWndWidth, min(static_cast<UINT>(list.GetAt(i)->_ItemString.GetLength()), static_cast<UINT>(MAX_CAND_ITEM_LENGTH)) + TRAILING_SPACE);
 }
 
 UINT CCompositionProcessorEngine::FirstPhraseMatch(const CDIMEArray<CCandidateListItem>& candidates, const CDIMEArray<CCandidateListItem>& phrases, UINT pageSize, bool incremental)

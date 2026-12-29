@@ -636,13 +636,13 @@ namespace DIMEIntegratedTests
             ime->_smart.append({{L"天"}});
             ime->_smart.append({{L"氣"}});
             ime->_smartDisplay = ime->_smart.text();
-            ime->_commitString[0] = 0;
+            ime->_commitString.clear();
             ime->OnKeyboardClosed();
             Assert::IsNotNull(context.pending.p);
             // 延遲的編輯要求不可送出另一段組字。
             ime->_pComposition = &next;
             Assert::AreEqual(S_OK, context.pending->DoEditSession(1));
-            Assert::IsTrue(!next.ended && !first.ended && !ime->_commitString[0]);
+            Assert::IsTrue(!next.ended && !first.ended && ime->_commitString.empty());
             ime->_pComposition = &first;
             context.pending.Release();
             ime->OnKeyboardOpen();
@@ -653,7 +653,7 @@ namespace DIMEIntegratedTests
             const auto result = context.pending->DoEditSession(1);
             CConfig::SetDoHanConvert(convert);
             Assert::AreEqual(S_OK, result);
-            Assert::AreEqual(L"天氣", static_cast<const wchar_t*>(ime->_commitString));
+            Assert::AreEqual(L"天氣", ime->_commitString.c_str());
             Assert::IsTrue(first.ended && ime->_smart.empty() && !ime->_IsComposing());
         }
 
@@ -1385,7 +1385,9 @@ namespace DIMEIntegratedTests
                 Smart::Buffer usual = type(L"w8",L"2k7");
                 choose(usual,choice);
                 Assert::IsTrue(model.learnChoices(Smart::corrections(usual),Smart::contextChoices(usual)));
-                Assert::AreEqual(1,model.lookup(L"",choice).uses);
+                // 只選一個字時，lime-core 記錄這個字和前後的字組成的詞。單獨一個字無法表示讀音。
+                Assert::AreEqual(1,model.lookup(L"",L"他的").uses);
+                Assert::AreEqual(choice.size() == 1 ? 0 : 1,model.lookup(L"",choice).uses);
                 Assert::AreEqual(L"他的",type(L"w8",L"2k7").text().c_str());
                 Assert::IsTrue(isDefault());
                 Assert::IsTrue(model.clearLearning());

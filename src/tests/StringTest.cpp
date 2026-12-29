@@ -36,6 +36,26 @@ namespace DIMEUnitTests
             Assert::IsNull(str.Get());
         }
 
+        // A list shows each line break as ⏎ and keeps the text itself.
+        TEST_METHOD(CandidateDisplayText_ShowsLineBreaks)
+        {
+            const auto shown = [](const std::wstring& text) {
+                CStringRange range;
+                const auto result = CandidateDisplayText(range.Set(text.c_str(), text.size()));
+                Assert::AreEqual(text.size(), size_t(range.GetLength()));
+                Assert::AreEqual(0, wmemcmp(text.c_str(), range.Get(), text.size()));
+                return result;
+            };
+            Assert::AreEqual(L"第一行⏎第二行", shown(L"第一行\r\n第二行").c_str());
+            Assert::AreEqual(L"a⏎⏎b⏎c", shown(L"a\n\nb\rc").c_str());
+            Assert::AreEqual(L"⏎⏎⏎", shown(L"\x2028\x2029\x85").c_str());
+            Assert::AreEqual(L"a\tb", shown(L"a\tb").c_str());
+            Assert::AreEqual(L"@home 😀", shown(L"@home 😀").c_str());
+            // The list has no place for a longer text. The commit still has the complete text.
+            Assert::AreEqual(size_t(1024), shown(std::wstring(5000, L'長')).size());
+            Assert::AreEqual(L"", CandidateDisplayText(CStringRange()).c_str());
+        }
+
         // UT-03-01: Set operation with various lengths
         // Target: 100% coverage of Set with different parameter combinations
         TEST_METHOD(StringRange_SetVariousLengths)

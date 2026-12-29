@@ -431,6 +431,16 @@ public:
         Assert::IsTrue (CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
     }
 
+    TEST_METHOD(GenericTable_Applicable_OnlyToGeneric)
+    {
+        const KeyInfo* ki = CLI_FindKey(L"GenericTable");
+        Assert::IsNotNull(ki);
+        Assert::AreEqual((int)STRING_T, (int)ki->type);
+        for (auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE })
+            Assert::IsFalse(CLI_KeyApplicableToMode(ki, mode));
+        Assert::IsTrue(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
+    }
+
     TEST_METHOD(Big5Filter_NotApplicable_ToArray)
     {
         const KeyInfo* ki = CLI_FindKey(L"Big5Filter");
@@ -714,6 +724,10 @@ public:
         Assert::IsTrue(ParseCLIArgs(L"--restore C:\\a.limedb", args, nul));
         Assert::AreEqual((int)CLI_RESTORE, (int)args.command);
         Assert::IsFalse(args.hasMode);
+        Assert::IsTrue(ParseCLIArgs(L"--merge \"C:\\另一部 電腦.limedb\" --json", args, nul));
+        Assert::AreEqual((int)CLI_MERGE, (int)args.command);
+        Assert::AreEqual(L"C:\\另一部 電腦.limedb", args.filePath);
+        Assert::IsTrue(args.jsonOutput && !args.hasMode);
         fclose(nul);
     }
 
@@ -724,6 +738,8 @@ public:
         Assert::IsFalse(ParseCLIArgs(L"--backup", args, nul));
         Assert::IsFalse(ParseCLIArgs(L"--restore \"\"", args, nul));
         Assert::IsFalse(ParseCLIArgs(L"--backup C:\\a.limedb --restore C:\\a.limedb", args, nul));
+        Assert::IsFalse(ParseCLIArgs(L"--merge", args, nul));
+        Assert::IsFalse(ParseCLIArgs(L"--restore C:\\a.limedb --merge C:\\a.limedb", args, nul));
         // A shortened path would name a different file.
         const std::wstring path = L"--backup C:\\" + std::wstring(MAX_PATH, L'a');
         Assert::IsFalse(ParseCLIArgs(path.c_str(), args, nul));

@@ -1225,11 +1225,12 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
 		if(pItemList == nullptr) continue;
 		SIZE size;
 		WCHAR itemText[MAX_CAND_ITEM_LENGTH + 3] = { '\0' };
-		int itemLength = (int)pItemList->_ItemString.GetLength();
+		const std::wstring shown = CandidateDisplayText(pItemList->_ItemString, SIZE_MAX);
+		int itemLength = (int)shown.size();
 		if (itemLength > MAX_CAND_ITEM_LENGTH) // if the length of item text > MAX_CAND_ITEM_LENGTH (13) , truncate the item text as "First 6 chars of itemtext"+"..."+"last 6 chars of itemtext"
 		{
 			// Do not cut a surrogate pair.
-			const WCHAR* text = pItemList->_ItemString.Get();
+			const WCHAR* text = shown.c_str();
 			const int head = IS_HIGH_SURROGATE(text[5]) ? 5 : 6;
 			const int rest = IS_LOW_SURROGATE(text[itemLength - 6]) ? 5 : 6;
 			StringCchCatN(itemText, MAX_CAND_ITEM_LENGTH + 3, text, head);
@@ -1238,7 +1239,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
 			itemLength = head + 1 + rest;
 		}
 		else
-			StringCchCopyN(itemText, MAX_CAND_ITEM_LENGTH + 3, pItemList->_ItemString.Get(), itemLength);
+			StringCchCopyN(itemText, MAX_CAND_ITEM_LENGTH + 3, shown.c_str(), itemLength);
 
 		int emojiOffset = 0;
 		if (pItemList->_IsEmoji)
@@ -1256,7 +1257,7 @@ void CCandidateWindow::_DrawList(_In_ HDC dcHandle, _In_ UINT currentPageIndex, 
 		}
 		else if (itemLength > (int)_wndWidth)
 		{
-			GetTextExtentPoint32(dcHandle, pItemList->_ItemString.Get(), (int)pItemList->_ItemString.GetLength(), &size);
+			GetTextExtentPoint32(dcHandle, itemText, itemLength, &size);
 			if (_cxTitle < (int)size.cx + (leftPadding + cxLine))
 			{
 				_cxTitle = size.cx + (leftPadding + cxLine);

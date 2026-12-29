@@ -331,7 +331,20 @@ BOOL CDIME::_ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty)
            SUCCEEDED(store._GetCompartmentBOOL(empty));
 }
 
-BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts)
+// 滑鼠和保留鍵未經一般按鍵檢查。只向原本取得焦點的可寫入視窗送字。
+HRESULT CDIME::_InvokeGameKey(ITfContext* context, UINT code, WCHAR ch, _KEYSTROKE_STATE state)
+{
+    const HWND target = _gameTarget;
+    if (!_isGameMode || !target || GetFocus() != target || !context || !_pThreadMgr) return S_FALSE;
+    BOOL open = FALSE;
+    CCompartment mode(_pThreadMgr, _tfClientId, Global::DIMEGuidCompartmentIMEMode);
+    if (mode._GetCompartmentBOOL(open) != S_OK || !open ||
+        !_ReadKeyboardState(context, open, TRUE, true) || !_isGameMode || _gameTarget != target ||
+        GetFocus() != target) return S_FALSE;
+    return _InvokeKeyHandler(context, code, ch, 0, state);
+}
+
+BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts, bool requireScope)
 {
     ITfDocumentMgr* focus = nullptr;
     ITfContext* context = nullptr;
@@ -342,7 +355,7 @@ BOOL CDIME::_ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL convert
         focus->GetTop(&context) == S_OK && _ReadContextFlags(context, disabled, empty);
 
     // The keys of a password field go to the application. A composition can only start in another field.
-    if (valid && converts && !_pComposition && _IsPasswordField(context))
+    if (valid && converts && !_pComposition && _IsPasswordField(context, requireScope))
     {
         valid = FALSE;
         // The mode notification of this key also stays hidden.
@@ -661,6 +674,7 @@ try
         {
             _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState, pIsEaten);
             if (!*pIsEaten) return S_OK;
+            _ShowTableNotice();
         }
     }
     else if (_DismissPhraseForPassedKey(pContext, *pIsEaten, KeystrokeState))

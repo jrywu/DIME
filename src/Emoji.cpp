@@ -59,7 +59,6 @@ struct Store
     bool running = false;
     bool failed = false;
     ULONGLONG tried = 0; // The time of the last attempt to open the data.
-    std::vector<std::wstring> uses;
     ~Store() { lime_emoji_close(session); }
     static Store& get() { static Store store; return store; }
 };
@@ -90,45 +89,23 @@ LimeEmoji* Open()
     return path.empty() ? nullptr : static_cast<LimeEmoji*>(Smart::Model(path, std::wstring(), true).openEmoji());
 }
 
-// The table emoji_user is for LIME, which sorts by it after the restore of a backup. The list of DIME always has the supplied
-// order, so DIME does not call lime_emoji_set_used.
-void Write(const std::vector<std::wstring>& uses)
-{
-    if (uses.empty() || Smart::inAppContainer()) return;
-    Smart::Model model;
-    const long long now = _time64(nullptr);
-    for (const auto& emoji : uses)
-        for (DWORD wait = 50; !model.countEmoji(emoji, now) && wait <= 200; wait *= 2) Sleep(wait);
-}
-
 void CALLBACK Work(PTP_CALLBACK_INSTANCE instance, void* module)
 {
     FreeLibraryWhenCallbackReturns(instance, static_cast<HMODULE>(module));
     CallbackMayRunLong(instance);
     auto& store = Store::get();
-    for (;;)
+    LimeEmoji* session = nullptr;
     {
-        LimeEmoji* session = nullptr;
-        std::vector<std::wstring> uses;
-        {
-            std::lock_guard<std::mutex> lock(store.guard);
-            session = store.session;
-            uses.swap(store.uses);
-        }
-        try
-        {
-            if (!session) session = Open();
-            if (session) Write(uses);
-        }
-        catch (...) {}
         std::lock_guard<std::mutex> lock(store.guard);
-        store.session = session;
-        store.failed = !session;
-        store.tried = GetTickCount64();
-        if (session && !store.uses.empty()) continue;
-        store.running = false;
-        return;
+        session = store.session;
     }
+    try { if (!session) session = Open(); }
+    catch (...) {}
+    std::lock_guard<std::mutex> lock(store.guard);
+    store.session = session;
+    store.failed = !session;
+    store.tried = GetTickCount64();
+    store.running = false;
 }
 
 // The caller holds the lock of the store.
@@ -175,14 +152,16 @@ std::vector<std::wstring> Find(const std::wstring& word)
     return result;
 }
 
+// The table emoji_user is for LIME, which sorts by it after the restore of a backup. The list of DIME always has the supplied
+// order, so DIME does not call lime_emoji_set_used.
 void Count(std::vector<std::wstring> emoji)
 {
-    if (emoji.empty() || Smart::inAppContainer()) return;
-    auto& store = Store::get();
-    std::lock_guard<std::mutex> lock(store.guard);
-    if (!store.session) return;
-    for (auto& item : emoji) store.uses.push_back(std::move(item));
-    Start(store);
+    const long long now = _time64(nullptr);
+    for (auto& item : emoji)
+    {
+        try { Smart::rememberEmoji(std::move(item), now); }
+        catch (...) {}
+    }
 }
 
 #ifdef DIME_UNIT_TESTING
@@ -206,7 +185,6 @@ void Reset()
     store.session = nullptr;
     store.failed = false;
     store.tried = 0;
-    store.uses.clear();
 }
 #endif
 }

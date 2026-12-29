@@ -192,6 +192,8 @@ def test_upgrade(core, before, seed, folder):
         check(f'upgrade: {name}: {table} has the rows and the values of the seed', rows(live, sql) == rows(seed, sql))
         sql = f"SELECT title,desc FROM im WHERE code='{table}' ORDER BY 1"
         check(f'upgrade: {name}: {table} has the version of the seed', rows(live, sql) == rows(seed, sql))
+    # The upgrade copies the count of 倉頡 into `ngram`. The column `score` keeps it.
+    kept[LEARNING] = sorted(kept[LEARNING] + [('@#cj/a', '曰', 7, None)], key=lambda row: (row[0].encode(), row[1].encode()))
     for sql, wanted in kept.items():
         check(f'upgrade: {name}: the data of the user stays ({len(wanted)} rows)', wanted and rows(live, sql) == wanted, (wanted[:3], rows(live, sql)[:3]))
     check(f'upgrade: {name}: no damage', rows(live, 'PRAGMA integrity_check') == [('ok',)])

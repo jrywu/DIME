@@ -35,6 +35,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #pragma once
 
 #include <Commdlg.h>
+#include <memory>
+#include <string>
+namespace CustomTableSave { struct Pair; }
 
 // Forward declare to avoid including CompositionProcessorEngine.h in this header
 class CCompositionProcessorEngine;
@@ -51,6 +54,11 @@ struct DialogContext {
 	// Smart validation tracking
 	int lastEditedLine;            // Track which line user is editing
 	int lastLineCount;             // Track total line count to detect paste/delete
+	bool customReadFailed = false;
+	bool profileAvailable = true;
+	bool commonChanged = false;
+	bool reviewCommon = false;
+	std::shared_ptr<CustomTableSave::Pair> originalTable;
 	int keystrokesSinceValidation; // Validate every N keystrokes
 
 	// Dark mode theme support
@@ -188,6 +196,10 @@ public:
 	}
 	static BOOL GetFullCodeAutoCommit() { return _fullCodeAutoCommit; }
 	static void SetFullCodeAutoCommit(BOOL enabled) { _fullCodeAutoCommit = enabled; }
+	// 自建輸入法選用的詞庫碼表。空字串表示使用者的 Generic.cin。
+	// 目前的設定屬於其他輸入法時，直接讀取自建輸入法的設定檔，供反查使用。
+	static std::wstring GetGenericTable();
+	static void SetGenericTable(LPCWSTR table) { StringCchCopy(_genericTable, _countof(_genericTable), table ? table : L""); }
 	// 自建輸入法的滿碼自動上字。滿碼長度取自載入的碼表，行列的四碼模式另由 FourCodeMode 判斷。
 	static bool FullCodeMode(IME_MODE mode)
 	{
@@ -360,8 +372,9 @@ public:
 	static void setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT layout) { _phoneticKeyboardLayout = layout; }
 	static PHONETIC_KEYBOARD_LAYOUT getPhoneticKeyboardLayout() { return _phoneticKeyboardLayout; }
 
-	static BOOL WriteConfig(IME_MODE imeMode, BOOL confirmUpdated = FALSE);
-	static BOOL LoadConfig(IME_MODE imeMode);
+	static bool ProfileAvailable();
+	static BOOL WriteConfig(IME_MODE imeMode, BOOL confirmUpdated = FALSE, bool* reloaded = nullptr, bool* changedOnDisk = nullptr);
+	static BOOL LoadConfig(IME_MODE imeMode, bool* loaded = nullptr, bool createMissing = true);
 	static struct _stat GetInitTimeStamp() { return _initTimeStamp; }
 	// The file has at least one code in its %chardef section. A table without codes would replace a good table.
 	static BOOL TableHasCodes(_In_ LPCWSTR path);
@@ -412,6 +425,7 @@ private:
 	static BOOL _horizontalCandidate;
 	static BOOL _arrayAutoCommit;
 	static BOOL _fullCodeAutoCommit;
+	static WCHAR _genericTable[64];
     static UINT _fontSize;
 	static UINT _fontWeight;
 	static BOOL _fontItalic;

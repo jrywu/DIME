@@ -19,6 +19,7 @@
 #include "../CompositionProcessorEngine.h"
 #include "../ReverseCodeNames.h"
 #include "../ReverseConversionProvider.h"
+#include "../DIMESettings/SettingsController.h"
 #include <ShlObj.h>
 #include "../SmartSelection.h"
 
@@ -163,12 +164,13 @@ namespace DIMEUnitTests
         struct Input
         {
             CCompositionProcessorEngine engine{nullptr};
-            Input() { setup(); }
+            const IME_MODE mode;
+            explicit Input(IME_MODE input = cangjie) : mode(input) { setup(); }
             void setup()
             {
-                engine.SetImeMode(cangjie);
-                engine.SetupDictionaryFile(cangjie);
-                engine.SetupConfiguration(cangjie);
+                engine.SetImeMode(mode);
+                engine.SetupDictionaryFile(mode);
+                engine.SetupConfiguration(mode);
             }
             void keys(const wchar_t* text)
             {
@@ -194,9 +196,62 @@ namespace DIMEUnitTests
             Text codes(const wchar_t* word)
             {
                 CDIMEArray<CCandidateListItem> items;
-                engine.GetReverseConversionResults(cangjie, word, &items);
+                engine.GetReverseConversionResults(mode, word, &items);
                 return list(items);
             }
+        };
+
+        // 自建 with a table of the word database. The rows are not in code order, and basescore and score do not give the order of a list.
+        // pinyin has rows and no description. ecj has a description and no row.
+        static constexpr IME_MODE generic = IME_MODE::IME_MODE_GENERIC;
+        static constexpr const char* chosenRows =
+            "CREATE TABLE cj5(_id INTEGER PRIMARY KEY AUTOINCREMENT,code text,code3r text,word text,related text,score integer,basescore integer);"
+            "CREATE TABLE pinyin(_id INTEGER PRIMARY KEY AUTOINCREMENT,code text,code3r text,word text,related text,score integer,basescore integer);"
+            "CREATE TABLE ecj(_id INTEGER PRIMARY KEY AUTOINCREMENT,code text,code3r text,word text,related text,score integer,basescore integer);"
+            "CREATE TABLE im(_id INTEGER PRIMARY KEY AUTOINCREMENT,code text,title text,desc text,keyboard TEXT,disable boolean,selkey TEXT,endkey TEXT,spacestyle TEXT);"
+            u8"INSERT INTO cj5(code,word,score,basescore) VALUES('ab','明',0,1),('a','日',0,2),('a','曰',0,900),('abcdef','甲',0,3),"
+            u8"('abcdefg','𩩪',0,4),(';','乙',0,5),('ac','丙',9,800);"
+            u8"INSERT INTO pinyin(code,word,score,basescore) VALUES('ni','你',0,1);"
+            u8"INSERT INTO im(code,title,desc) VALUES('cj5','name','我的倉頡'),('cj5','selkey','1234567890'),('cj5','imkeys','ab;'),"
+            u8"('cj5','imkeynames','日光|月|'),('ecj','name','沒有資料列');";
+
+        struct Choosing
+        {
+            Profile profile;
+            const fs::path own = profile.cin.parent_path() / L"Generic.cin", kept = own.wstring() + L".cangjie-test";
+            explicit Choosing(const wchar_t* table)
+            {
+                {
+                    Connection db(profile.seed());
+                    db.run(chosenRows);
+                }
+                if (fs::exists(own)) fs::rename(own, kept);
+                Global::imeMode = generic;
+                CConfig::LoadConfig(generic);
+                CConfig::SetPreselectCandidate(0);
+                CConfig::SetBig5Filter(FALSE);
+                CConfig::SetMaxCodes(10);
+                choose(table);
+            }
+            ~Choosing()
+            {
+                std::error_code error;
+                fs::remove(own, error);
+                if (fs::exists(kept, error)) fs::rename(kept, own, error);
+                CConfig::SetGenericTable(L"");
+            }
+            static void choose(const wchar_t* table)
+            {
+                CConfig::SetGenericTable(table);
+                same(table, CConfig::GetGenericTable(), L"The settings of 自建 are in use");
+            }
+            void ownTable(const Text& mappings) const
+            {
+                std::ofstream file(own, std::ios::binary);
+                const Text content = L"\xfeff%keyname begin\r\na\t日\r\n%keyname end\r\n%chardef begin\r\n" + mappings + L"%chardef end\r\n";
+                file.write(reinterpret_cast<const char*>(content.data()), content.size() * sizeof(wchar_t));
+            }
+            static Text notice() { return CCompositionProcessorEngine::TakeTableNotice(); }
         };
 
         static void same(const wchar_t* wanted, const Text& value, const wchar_t* message = nullptr) { Assert::AreEqual(wanted, value.c_str(), message); }
@@ -237,25 +292,14 @@ namespace DIMEUnitTests
             same(L"日明旦晶曰𪂇𩩪車丶门", input.words(L"a*"));
             CConfig::SetPreselectCandidate(2);
             same(L"明丶门", input.words(L"ab"), L"智慧選字 has all characters of the table");
-            // The model has 丶, so 智慧選字 needs a selection for it. 门 is not in the model.
-            const auto scores = [&](const wchar_t* code) {
-                input.keys(code);
-                CDIMEArray<CCandidateListItem> items;
-                input.engine.GetCandidateList(&items, FALSE, FALSE);
-                Text marks;
-                for (const double score : input.engine.CangjieScores(code, items)) marks += std::isinf(score) ? L'-' : L'0';
-                return marks;
-            };
-            same(L"0-0", scores(L"ab"));
             {
-                // A count, for example of a phone, does not permit 智慧選字 to use an added row.
+                // A count, for example of a phone, moves no candidate.
                 Connection db(profile.lime());
-                db.run("UPDATE cj SET score=1000 WHERE basescore<0");
-                Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE score=1000") != L"0");
+                db.run("INSERT INTO ngram(context,word,userscore) SELECT '@#cj/'||code,word,1000 FROM cj WHERE basescore<0");
+                Assert::IsTrue(db.text("SELECT count(*) FROM ngram WHERE context GLOB '@#cj/*' AND userscore=1000") != L"0");
             }
-            same(L"0-0", scores(L"ab"));
-            same(L"", scores(L"a"));
-            same(L"", scores(L"aa"));
+            same(L"明丶门", input.words(L"ab"), L"A count moves no candidate");
+            same(L"日明旦晶曰𪂇𩩪車丶门", input.words(L"a*"), L"A count moves no candidate");
             const auto shown = [&](const wchar_t* word) {
                 CDIMEArray<CCandidateListItem> found;
                 input.engine.GetReverseConversionResults(cangjie, word, &found);
@@ -303,8 +347,9 @@ namespace DIMEUnitTests
                 same(L"日曰", first.words(L"a"));
             }
             Connection db(profile.lime());
-            db.run(u8"UPDATE cj SET score=20 WHERE word IN('曰','𩩪','旦')");
-            const Text counts = db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY _id)");
+            db.run(u8"INSERT INTO ngram(context,word,userscore) SELECT '@#cj/'||code,word,20 FROM cj WHERE word IN('曰','𩩪','旦')");
+            const char* const stored = "SELECT group_concat(context||word||userscore) FROM (SELECT * FROM ngram WHERE context GLOB '@#cj/*' ORDER BY context,word)";
+            const Text counts = db.text(stored);
             for (const int selection : { 0, 1, 2 })
             {
                 CConfig::SetPreselectCandidate(selection);
@@ -315,7 +360,7 @@ namespace DIMEUnitTests
                 same(L"明: 旦: 日: ", input.live(L"a?"));
             }
             Assert::IsTrue(counts.size() > 3);
-            same(counts.c_str(), db.text("SELECT group_concat(code||word||score) FROM (SELECT * FROM cj WHERE score<>0 ORDER BY _id)"));
+            same(counts.c_str(), db.text(stored));
         }
 
         // A phone, or a restored backup of LIME, can count any row, also an added row. No candidate moves and no candidate goes away.
@@ -343,8 +388,8 @@ namespace DIMEUnitTests
                 Connection db(profile.lime());
                 Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE basescore<0") != L"0", L"The table has added rows");
                 // Each second row and each added row has a count. The last rows of a code have the largest counts.
-                db.run("UPDATE cj SET score=1+_id%1000 WHERE _id%2=0 OR basescore<0");
-                Assert::IsTrue(db.text("SELECT count(*) FROM cj WHERE score>0 AND basescore<0") != L"0");
+                db.run("INSERT OR REPLACE INTO ngram(context,word,userscore) SELECT '@#cj/'||code,word,1+_id%1000 FROM cj WHERE _id%2=0 OR basescore<0");
+                Assert::IsTrue(db.text("SELECT count(*) FROM ngram JOIN cj ON context='@#cj/'||code AND ngram.word=cj.word WHERE userscore>0 AND cj.basescore<0") != L"0");
             }
             const auto after = lists();
             Assert::AreEqual(before.size(), after.size());
@@ -545,6 +590,22 @@ namespace DIMEUnitTests
             same(wanted, input.words(L"a*"));
         }
 
+        // The own TCFreq.cin of the user also sorts the patterns of the built-in 倉頡 table. An exact code keeps the order of the table.
+        TEST_METHOD(OwnFrequencyFileSortsTheBuiltInTable)
+        {
+            Profile profile;
+            const File frequencies(profile.cin.parent_path() / L"TCFreq.cin");
+            Input input;
+            same(L"日明旦晶曰𪂇𩩪", input.words(L"a*"));
+            const std::string own = u8"%chardef begin\r\n𩩪\t9\r\n曰\t8\r\n%chardef end\r\n";
+            std::ofstream(frequencies.path, std::ios::binary).write(own.data(), own.size());
+            same(L"𩩪曰日明旦晶𪂇", input.words(L"a*"));
+            same(L"日曰", input.words(L"a"));
+            fs::remove(frequencies.path);
+            fs::copy_file(installer() / L"TCFreq.cin", frequencies.path);
+            same(L"日明旦晶曰𪂇𩩪", input.words(L"a*"), L"A copy of an earlier DIME is not a file of the user");
+        }
+
         // DIME uses the file of the user only when it can read rows from it.
         TEST_METHOD(OwnFrequencyFileNeedsRows)
         {
@@ -631,6 +692,140 @@ namespace DIMEUnitTests
             same(L"甲乙", none.words(L"a*").substr(0, 2));
         }
 
+        // 自建 can use a table of the word database. Each list has the order of the rows, also with a wildcard.
+        TEST_METHOD(ChosenTableKeepsTheOrderOfTheRows)
+        {
+            Choosing choosing(L"cj5");
+            choosing.ownTable(L"a\t己\r\n");
+            Choosing::notice();
+            for (const int selection : { 0, 1, 2 })
+            {
+                CConfig::SetPreselectCandidate(selection);
+                Input input(generic);
+                same(L"cj5", input.engine.ChosenTableCode());
+                same(L"日曰", input.words(L"a"));
+                same(L"明", input.words(L"ab"));
+                same(L"乙", input.words(L";"));
+                same(L"", input.words(L"b"));
+                same(L"明日曰甲𩩪丙", input.words(L"a*"));
+                same(L"明丙", input.words(L"a?"));
+                same(L"明:b 日: 曰: 甲:bcdef 𩩪:bcdefg 丙:c ", input.live(L"a"));
+                same(L"日:a ", input.codes(L"日"));
+            }
+            same(L"", Choosing::notice());
+            // The counts of a selection move no row.
+            {
+                Connection db(choosing.profile.seed());
+                db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('@#cj5/a','曰',99),('@#cj5/ac','丙',99)");
+            }
+            CConfig::SetPreselectCandidate(0);
+            Input input(generic);
+            same(L"日曰", input.words(L"a"));
+            same(L"明日曰甲𩩪丙", input.words(L"a*"));
+        }
+
+        TEST_METHOD(ChosenTableGivesTheKeysAndTheLongestCode)
+        {
+            Choosing choosing(L"cj5");
+            {
+                Input input(generic);
+                // 1. The name in the database. 2. The name of the key in 倉頡. 3. The key.
+                const auto& names = *input.engine.GetRadicalMap(generic);
+                const auto name = [&](wchar_t key) {
+                    const auto found = names.find(key);
+                    return found == names.end() || !found->second ? Text(L"-") : Text(found->second);
+                };
+                same(L"日光", name(L'A'));
+                same(L"月", name(L'B'));
+                same(L"金", name(L'C'));
+                same(L";", name(L';'));
+                same(L"-", name(L'Z'), L"No code has this key");
+                Assert::AreEqual(7u, input.engine.ChosenTableCodeLength(false));
+                Assert::AreEqual(6u, input.engine.ChosenTableCodeLength(true), L"𩩪 is outside of Big5");
+                const Text word = L"丙";
+                CStringRange text;
+                same(L"ac", input.engine.FindChosenTableCode(L"a?", text.Set(word.c_str(), word.size())));
+            }
+            CConfig::SetBig5Filter(TRUE);
+            Input input(generic);
+            same(L"甲", input.words(L"abcdef"));
+            same(L"", input.words(L"abcdefg"));
+            // The table without a description shows its keys.
+            CConfig::SetBig5Filter(FALSE);
+            Choosing::choose(L"pinyin");
+            input.setup();
+            same(L"pinyin", input.engine.ChosenTableCode());
+            same(L"你", input.words(L"ni"));
+            same(L"n", (*input.engine.GetRadicalMap(generic))[L'N']);
+        }
+
+        // DIME uses the own table while the chosen table is missing, and it says so one time.
+        TEST_METHOD(MissingChosenTableUsesTheOwnTable)
+        {
+            Choosing choosing(L"cj4");
+            Choosing::notice();
+            choosing.ownTable(L"a\t己\r\n");
+            {
+                Input input(generic);
+                same(L"", input.engine.ChosenTableCode());
+                same(L"己", input.words(L"a"));
+                same(L"找不到自建輸入法選用的碼表，暫時使用您的 Generic.cin", Choosing::notice());
+                input.setup();
+                same(L"己", input.words(L"a"));
+                same(L"", Choosing::notice(), L"One message is sufficient");
+            }
+            {
+                Connection db(choosing.profile.seed());
+                db.run(u8"CREATE TABLE cj4(_id INTEGER PRIMARY KEY AUTOINCREMENT,code text,word text,basescore integer);INSERT INTO cj4(code,word) VALUES('a','庚')");
+            }
+            {
+                Input input(generic);
+                same(L"庚", input.words(L"a"));
+                same(L"", Choosing::notice());
+                // The user selects the own table again.
+                Choosing::choose(L"");
+                input.setup();
+                same(L"", input.engine.ChosenTableCode());
+                same(L"己", input.words(L"a"));
+            }
+            // A table with a description and without rows is missing too.
+            fs::remove(choosing.own);
+            Choosing::choose(L"ecj");
+            Input input(generic);
+            same(L"", input.engine.ChosenTableCode());
+            same(L"找不到自建輸入法選用的碼表，也沒有您的 Generic.cin", Choosing::notice());
+        }
+
+        // The list in the settings: Generic.cin first, then each table with rows that has no input method of its own.
+        TEST_METHOD(ChoicesOfTheOwnInputMethod)
+        {
+            Choosing choosing(L"");
+            const auto shown = [](const wchar_t* chosen, bool readable = true) {
+                bool read = !readable;
+                Text text;
+                auto choices = SettingsModel::GenericTables(chosen, &read);
+                Assert::AreEqual(readable, read);
+                same(L"", choices[0].table);
+                same(L"自建碼表（Generic.cin）", choices[0].label);
+                for (size_t i = 1; i < choices.size(); ++i) text += choices[i].table + L"=" + choices[i].label + L" ";
+                return text;
+            };
+            // cj has rows, but 倉頡 is an input method of DIME.
+            const Text all = shown(L"");
+            Assert::IsTrue(all == L"cj5=我的倉頡 pinyin=拼音 " || all == L"pinyin=拼音 cj5=我的倉頡 ", all.c_str());
+            same(all.c_str(), shown(L"cj5"));
+            same((all + L"cj4=倉頡四代（找不到） ").c_str(), shown(L"cj4"));
+            {
+                Connection db(choosing.profile.seed());
+                db.run(u8"INSERT INTO im(code,title,desc) VALUES('pinyin','name','我的倉頡')");
+            }
+            const Text twice = shown(L"");
+            Assert::IsTrue(twice.find(L"cj5=我的倉頡（cj5） ") != Text::npos && twice.find(L"pinyin=我的倉頡（pinyin） ") != Text::npos, twice.c_str());
+            // A damaged database of the user: the choice stays, and the text gives the reason.
+            std::ofstream(choosing.profile.lime(), std::ios::binary) << "no database";
+            same(L"cj5=倉頡五代（無法讀取） ", shown(L"cj5", false));
+        }
+
         // Facts of the supplied table. See data/README.md of lime-core for its sources.
         TEST_METHOD(InstalledTableHasTheCommonAndExtendedCharacters)
         {
@@ -651,7 +846,7 @@ namespace DIMEUnitTests
             same(L"有", input.words(L"*b").substr(0, 1));
             Assert::IsTrue(input.words(L"*b").substr(0, 20).find(L"明") != Text::npos);
             Connection db(profile.seed());
-            same(L"0", db.text("SELECT count(*) FROM cj WHERE coalesce(score,0)<>0"));
+            same(L"0", db.text("SELECT count(*) FROM ngram WHERE context GLOB '@#*' AND userscore<>0"), L"The seed has no selections");
             same(L"0", db.text("SELECT count(*) FROM cj WHERE code='' OR length(code)>5 OR code GLOB '*[^a-z]*' AND basescore>=0"));
         }
 #else

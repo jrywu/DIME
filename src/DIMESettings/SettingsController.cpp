@@ -3,6 +3,7 @@
 // All functions here are pure (no HWND, no GDI) and fully unit-testable.
 
 #include <windows.h>
+#include "..\CustomTableSave.h"
 #include <ole2.h>
 #include <olectl.h>
 #include <strsafe.h>
@@ -15,6 +16,8 @@
 #include "..\resource.h"
 #include "..\CompositionProcessorEngine.h"
 #include "..\TableDictionaryEngine.h"
+#include "..\TableDatabase.h"
+#include "InputTableNames.h"
 #include "SettingsController.h"
 #include "SettingsPageLayout.h"
 
@@ -137,6 +140,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.arraySingleQuoteCustomPhrase = CConfig::GetArraySingleQuoteCustomPhrase();
     snap.arrayAutoCommit = CConfig::GetArrayAutoCommit();
     snap.fullCodeAutoCommit = CConfig::GetFullCodeAutoCommit();
+    StringCchCopyW(snap.genericTable, _countof(snap.genericTable), CConfig::GetGenericTable().c_str());
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
     snap.emojiCandidate          = CConfig::GetEmojiCandidate();
     snap.dayiTwoCode             = CConfig::GetDayiTwoCode();
@@ -191,6 +195,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetArraySingleQuoteCustomPhrase(snap.arraySingleQuoteCustomPhrase);
     CConfig::SetArrayAutoCommit(snap.arrayAutoCommit);
     CConfig::SetFullCodeAutoCommit(snap.fullCodeAutoCommit);
+    CConfig::SetGenericTable(snap.genericTable);
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
     CConfig::SetEmojiCandidate(snap.emojiCandidate);
     CConfig::SetDayiTwoCode(snap.dayiTwoCode);
@@ -215,6 +220,7 @@ bool SettingsModel::OptionApplies(SettingsControlId id, const SettingsSnapshot& 
     const bool array40 = static_cast<ARRAY_SCOPE>(s.arrayScope) == ARRAY_SCOPE::ARRAY40_BIG5;
     if (id == CTRL_EMOJI_CANDIDATE) return CConfig::HasEmoji();
     if (id == CTRL_DAYI_TWO_CODE) return CConfig::HasTwoCodeMode();
+    if (id == CTRL_GENERIC_TABLE) return CConfig::HasTwoCodeMode();    // 只有 Rust 核心的建置能讀取詞庫的碼表。
     if (id == CTRL_DAYI_LIVE_LIST) return CConfig::HasTwoCodeMode() && s.dayiTwoCode;
     // 二碼模式有自己的按鍵和選字規則。其他輸入法的 dayiTwoCode 一律是 FALSE。
     if (CConfig::HasTwoCodeMode() && s.dayiTwoCode)
@@ -288,58 +294,17 @@ SettingsModel::LineValidation SettingsModel::ValidateLine(const wchar_t* line, i
     LineValidation v = { true, {} };
     if (!line || len <= 0) return v;
 
-    // Trim
-    int s = 0;
-    while (s < len && iswspace(line[s])) ++s;
-    int e = len;
-    while (e > s && iswspace(line[e - 1])) --e;
-    if (s >= e) return v; // empty line → valid (skip)
-
-    // Level 0: hard length cap. Bounds worst-case validator runtime regardless
-    // of caller. Defends against the catastrophic-backtracking footgun that the
-    // old std::wregex below used to hit when the read path fed the validator a
-    // single mega-line (issue #130).
-    if ((e - s) > MAX_TABLE_LINE_LENGTH) {
+    CustomTableSave::CustomRow row{};
+    const bool valid = row.Parse(line, len, false);
+    if (row.key == row.end) return v;
+    const int s = int(row.key - line);
+    const int count = int(row.end - row.key);
+    if (!valid || count > MAX_TABLE_LINE_LENGTH) {
         v.valid = false;
-        v.errors.push_back({ LineError::Format, s, e - s });
+        v.errors.push_back({ LineError::Format, s, count });
         return v;
     }
-
-    // Level 1: manual format scan. Per-line format is documented as
-    // "輸入碼 空白 詞彙" (key whitespace value) — exactly two non-whitespace
-    // tokens. Anything else (no separator, no value, or extra tokens after
-    // the value like "key value extra") is a format error.
-    const wchar_t* p      = line + s;
-    const wchar_t* end    = line + e;
-
-    // Key: first non-whitespace run.
-    const wchar_t* keyEnd = p;
-    while (keyEnd < end && !iswspace(*keyEnd)) ++keyEnd;
-    if (keyEnd == p || keyEnd == end) {
-        v.valid = false;
-        v.errors.push_back({ LineError::Format, s, e - s });
-        return v;
-    }
-    // Separator: whitespace run.
-    const wchar_t* valStart = keyEnd;
-    while (valStart < end && iswspace(*valStart)) ++valStart;
-    if (valStart == end) {
-        v.valid = false;
-        v.errors.push_back({ LineError::Format, s, e - s });
-        return v;
-    }
-    // Value: second non-whitespace run.
-    const wchar_t* valEnd = valStart;
-    while (valEnd < end && !iswspace(*valEnd)) ++valEnd;
-    // Anything after the value must be whitespace only — no third token.
-    const wchar_t* tail = valEnd;
-    while (tail < end && iswspace(*tail)) ++tail;
-    if (tail != end) {
-        v.valid = false;
-        v.errors.push_back({ LineError::Format, s, e - s });
-        return v;
-    }
-    std::wstring key(p, keyEnd - p);
+    std::wstring key(row.key, row.keyEnd);
 
     // Level 2: Check key length
     UINT maxKeyLength = (mode == IME_MODE::IME_MODE_PHONETIC) ? MAX_KEY_LENGTH : maxCodes;
@@ -437,10 +402,30 @@ void SettingsModel::DestroyEngine(CCompositionProcessorEngine*& pEngine)
 // Custom table file paths
 // ============================================================================
 
+bool SettingsModel::SaveCustomTable(IME_MODE mode, LPCWSTR text, size_t length, size_t* uncheckedComments)
+{
+    WCHAR txtPath[MAX_PATH] = {}, cinPath[MAX_PATH] = {};
+    GetCustomTableTxtPath(mode, txtPath, MAX_PATH);
+    GetCustomTableCINPath(mode, cinPath, MAX_PATH);
+    return CustomTableSave::Save(txtPath, cinPath, text, length, Global::MAX_CIN_FILE_SIZE, uncheckedComments);
+}
+
+void SettingsModel::RecoverCustomTables()
+{
+    for (const auto mode : { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_CANGJIE,
+        IME_MODE::IME_MODE_GENERIC })
+    {
+        WCHAR txtPath[MAX_PATH] = {}, cinPath[MAX_PATH] = {};
+        GetCustomTableTxtPath(mode, txtPath, MAX_PATH);
+        GetCustomTableCINPath(mode, cinPath, MAX_PATH);
+        if (*txtPath && *cinPath) CustomTableSave::RecoverPair(txtPath, cinPath);
+    }
+}
+
 void SettingsModel::GetCustomTableTxtPath(IME_MODE mode, WCHAR* out, DWORD cch)
 {
     WCHAR appData[MAX_PATH] = {};
-    SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
+    if (!SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE)) { *out = 0; return; }
     const wchar_t* suffix;
     switch (mode) {
     case IME_MODE::IME_MODE_DAYI:     suffix = L"\\DIME\\DAYI-Custom.txt";     break;
@@ -449,13 +434,13 @@ void SettingsModel::GetCustomTableTxtPath(IME_MODE mode, WCHAR* out, DWORD cch)
     case IME_MODE::IME_MODE_CANGJIE:  suffix = L"\\DIME\\CANGJIE-Custom.txt";  break;
     default:                          suffix = L"\\DIME\\GENERIC-Custom.txt";  break;
     }
-    StringCchPrintfW(out, cch, L"%s%s", appData, suffix);
+    if (FAILED(StringCchPrintfW(out, cch, L"%s%s", appData, suffix))) *out = 0;
 }
 
 void SettingsModel::GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch)
 {
     WCHAR appData[MAX_PATH] = {};
-    SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
+    if (!SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE)) { *out = 0; return; }
     const wchar_t* suffix;
     switch (mode) {
     case IME_MODE::IME_MODE_DAYI:     suffix = L"\\DIME\\DAYI-Custom.cin";     break;
@@ -464,7 +449,7 @@ void SettingsModel::GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch)
     case IME_MODE::IME_MODE_CANGJIE:  suffix = L"\\DIME\\CANGJIE-Custom.cin";  break;
     default:                          suffix = L"\\DIME\\GENERIC-Custom.cin";  break;
     }
-    StringCchPrintfW(out, cch, L"%s%s", appData, suffix);
+    if (FAILED(StringCchPrintfW(out, cch, L"%s%s", appData, suffix))) *out = 0;
 }
 
 // ============================================================================
@@ -485,8 +470,13 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (hFile == INVALID_HANDLE_VALUE) return nullptr;
 
-    DWORD dwSize = GetFileSize(hFile, nullptr);
-    if (dwSize == INVALID_FILE_SIZE || dwSize == 0) {
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(hFile, &size) || size.QuadPart > INT_MAX) {
+        CloseHandle(hFile);
+        return nullptr;
+    }
+    const DWORD dwSize = DWORD(size.QuadPart);
+    if (dwSize == 0) {
         CloseHandle(hFile);
         // Empty file → return a valid 1-wchar NUL buffer so callers can
         // SetWindowTextW(L"") rather than blank-on-failure.
@@ -498,7 +488,7 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
     BYTE* raw = new (std::nothrow) BYTE[dwSize];
     if (!raw) { CloseHandle(hFile); return nullptr; }
     DWORD dwRead = 0;
-    if (!ReadFile(hFile, raw, dwSize, &dwRead, nullptr) || dwRead == 0) {
+    if (!ReadFile(hFile, raw, dwSize, &dwRead, nullptr) || dwRead != dwSize) {
         delete[] raw;
         CloseHandle(hFile);
         return nullptr;
@@ -508,11 +498,13 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
     // ---- Detect BOM ----
     // UTF-16LE BOM: FF FE
     if (dwRead >= 2 && raw[0] == 0xFF && raw[1] == 0xFE) {
+        if (dwRead % 2) { delete[] raw; return nullptr; }
         size_t bytes = dwRead - 2;
         size_t wlen = bytes / sizeof(WCHAR);
         LPWSTR out = new (std::nothrow) WCHAR[wlen + 1];
         if (!out) { delete[] raw; return nullptr; }
         memcpy(out, raw + 2, wlen * sizeof(WCHAR));
+        if (wmemchr(out, 0, wlen)) { delete[] out; delete[] raw; return nullptr; }
         out[wlen] = 0;
         delete[] raw;
         if (outLen) *outLen = wlen;
@@ -520,6 +512,7 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
     }
     // UTF-16BE BOM: FE FF — byte-swap into LE
     if (dwRead >= 2 && raw[0] == 0xFE && raw[1] == 0xFF) {
+        if (dwRead % 2) { delete[] raw; return nullptr; }
         size_t bytes = dwRead - 2;
         size_t wlen = bytes / sizeof(WCHAR);
         LPWSTR out = new (std::nothrow) WCHAR[wlen + 1];
@@ -528,9 +521,8 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
             BYTE hi = raw[2 + i * 2];
             BYTE lo = raw[2 + i * 2 + 1];
             out[i] = (WCHAR)((hi << 8) | lo);
-            // swap to LE
-            out[i] = (WCHAR)(((out[i] & 0xFF) << 8) | ((out[i] >> 8) & 0xFF));
         }
+        if (wmemchr(out, 0, wlen)) { delete[] out; delete[] raw; return nullptr; }
         out[wlen] = 0;
         delete[] raw;
         if (outLen) *outLen = wlen;
@@ -566,6 +558,7 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
     if (!out) { delete[] raw; return nullptr; }
     int wlen = MultiByteToWideChar(useCp, useFlags,
         (LPCCH)utf8Start, (int)utf8Bytes, out, wcharsNeeded);
+    if (wlen != wcharsNeeded || wmemchr(out, 0, wlen)) { delete[] out; delete[] raw; return nullptr; }
     out[wlen] = 0;
     delete[] raw;
     if (outLen) *outLen = (size_t)wlen;
@@ -659,6 +652,55 @@ const wchar_t* SettingsModel::GetLoadTableSuffix(SettingsControlId id)
     case CTRL_LOAD_ARRAY_PHRASE:   return L"\\DIME\\Array-Phrase.cin";
     default: return nullptr;
     }
+}
+
+// ============================================================================
+// 自建輸入法的碼表
+// ============================================================================
+
+bool SettingsModel::HasOwnInputMethod(const std::wstring& code)
+{
+    for (const wchar_t* own : { L"dayi", L"array", L"array40", L"array_shortcode", L"array_special", L"phonetic", L"cj" })
+        if (code == own) return true;
+    return false;
+}
+
+std::vector<SettingsModel::TableChoice> SettingsModel::GenericTables(const std::wstring& chosen, bool* readable)
+{
+    std::vector<TableChoice> choices{ { L"", L"自建碼表（Generic.cin）" } };
+    std::vector<CTableDatabase::Input> tables;
+    CTableDatabase database;
+    const bool read = database.InputTables(tables);
+    if (readable) *readable = read;
+    for (const auto& one : tables)
+    {
+        if (HasOwnInputMethod(one.code)) continue;
+        std::wstring name = one.name.empty() ? InputTableName(one.table) : one.name;
+        if (name.empty()) name = one.table;
+        choices.push_back({ one.table, name });
+    }
+    // 名稱相同時，加上資料表的名稱以便分辨。
+    const auto listed = choices;
+    for (auto& choice : choices)
+        for (const auto& other : listed)
+            if (other.table != choice.table && other.label == choice.label)
+            {
+                choice.label += L"（" + choice.table + L"）";
+                break;
+            }
+    bool found = chosen.empty();
+    for (const auto& choice : choices) found = found || choice.table == chosen;
+    if (!found)
+    {
+        const std::wstring name = InputTableName(chosen);
+        choices.push_back({ chosen, (name.empty() ? chosen : name) + (read ? L"（找不到）" : L"（無法讀取）") });
+    }
+    return choices;
+}
+
+UINT SettingsModel::MaxCodesFor(UINT maxCodes, UINT tableMaxCodeLength)
+{
+    return max(maxCodes, min(tableMaxCodeLength, UINT(MAX_CODES)));
 }
 
 // ============================================================================

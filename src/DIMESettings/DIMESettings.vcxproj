@@ -107,6 +107,7 @@
     <ClInclude Include="..\LimeDbRename.h" />
     <ClInclude Include="..\resource.h" />
     <ClInclude Include="Backup.h" />
+    <ClInclude Include="InputTableNames.h" />
     <ClInclude Include="CLI.h" />
     <ClInclude Include="SuppliedTables.h" />
     <ClInclude Include="SettingsKeys.h" />

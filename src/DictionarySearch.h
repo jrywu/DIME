@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -96,18 +96,11 @@ private:
 		, _Inout_opt_ _T_RadicalMap* pRadicalMap = nullptr, _Inout_opt_ _T_RadicalIndexMap* pRadicalIndexMap = nullptr
         , _Inout_opt_ PWCH pSelkey = nullptr, _Inout_opt_ PWCH pEndkey = nullptr);
 
-    DWORD_PTR GetBufferInWCharLength()
-    {
-        return (_pFile->GetFileSize() / sizeof(WCHAR)) - _charIndex;     // in char count as a returned length.
-    }
-
-    const WCHAR* GetBufferInWChar(BOOL *fileReloaded)
-    {
-        return _pFile->GetReadBufferPointer(fileReloaded) + _charIndex;
-    }
+    // 同一次查詢的索引和候選字都指向同一份檔案內容。下一次查詢才檢查更新。
+    const WCHAR* _buffer;
+    DWORD_PTR _length;
 	void initialRadialIndexMap(_Inout_ _T_RadicalIndexMap* pRadicalIndexMap);
 
-    CFile* _pFile;
 	SEARCH_MODE _searchMode;
 	BOOL _sortedSearchResultFound;
 	CDIME *_pTextService;

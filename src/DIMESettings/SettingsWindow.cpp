@@ -24,6 +24,7 @@
 #include "..\Globals.h"
 #include "..\Config.h"
 #include "..\ProfileFiles.h"
+#include "..\CustomTableSave.h"
 #include "..\CompositionProcessorEngine.h"
 #include "..\TfInputProcessorProfile.h"
 #include "..\BuildInfo.h"
@@ -37,6 +38,7 @@
 #include <MLang.h>
 #include <Shlwapi.h>
 #include <regex>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -261,6 +263,8 @@ namespace ThemedMsgBox {
             if (wParam == VK_ESCAPE) {
                 for (int i = 0; i < md->btnCount; i++) {
                     if (md->btnIds[i] == IDCANCEL) { s_result = IDCANCEL; DestroyWindow(hWnd); return 0; }
+                }
+                for (int i = 0; i < md->btnCount; i++) {
                     if (md->btnIds[i] == IDNO) { s_result = IDNO; DestroyWindow(hWnd); return 0; }
                 }
                 s_result = md->btnIds[md->defaultBtn];
@@ -458,6 +462,33 @@ static bool RestoreUserData(HWND hWnd)
     const bool complete = Backup::complete(entries), partial = Backup::partial(entries);
     ThemedMessageBox(hWnd, ((!complete ? L"部分資料沒有還原。\n\n" : partial ? L"還原完成，但有部分資料需要留意。\n\n" : L"還原完成。\n\n") +
         Backup::resultText(entries)).c_str(), L"DIME 還原", complete && !partial ? MB_ICONINFORMATION : MB_ICONWARNING);
+    return true;
+}
+
+// Return true if the live data changed.
+static bool MergeUserData(HWND hWnd)
+{
+    const std::wstring file = AskBackupFile(hWnd, false);
+    if (file.empty()) return false;
+    Backup::Entries content, entries;
+    Backup::Package package;
+    Backup::Code code = Backup::Code::Internal;
+    RunBackupTask(hWnd, [&] { code = package.open(file, content); });
+    if (code == Backup::Code::Ok) {
+        if (ThemedMessageBox(hWnd, L"合併會將備份檔的詞語、學習紀錄和碼表加入目前的個人詞庫。目前的資料和設定會保留。"
+                L"DIME 會先自動備份目前的資料。確定要合併嗎？", L"DIME 合併",
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES) return false;
+        code = Backup::Code::Internal;
+        RunBackupTask(hWnd, [&] { code = package.merge(entries); });
+    }
+    if (code != Backup::Code::Ok) {
+        ThemedMessageBox(hWnd, (L"無法合併，目前的資料沒有變更。\n\n" + Backup::mergeErrorText(code, content) +
+            Backup::safetyText(entries, false, true)).c_str(), L"DIME 合併", MB_ICONERROR);
+        return false;
+    }
+    Backup::startUpgrade();
+    ThemedMessageBox(hWnd, (L"合併完成。\n\n" + Backup::mergeText(entries)).c_str(), L"DIME 合併",
+        Backup::complete(entries) && !Backup::partial(entries) ? MB_ICONINFORMATION : MB_ICONWARNING);
     return true;
 }
 #endif
@@ -713,7 +744,9 @@ static void EnableSaveButton(SettingsWindow::WindowData* wd, BOOL enable)
 {
     if (!wd) return;
     HWND hSaveBtn = SettingsWindow::FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
-    if (hSaveBtn) EnableWindow(hSaveBtn, enable);
+    if (!hSaveBtn || wd->ctReadFailed) return;
+    wd->ctDirty = enable != FALSE;
+    EnableWindow(hSaveBtn, enable);
 }
 
 // Set the Save button caption and force a repaint. Used to give the user
@@ -818,7 +851,6 @@ static BOOL SnapshotEditorForBgScan(HWND hRE, SettingsWindow::WindowData* wd)
 
 // Custom table path helpers — delegated to SettingsModel
 #define GetCustomTableTxtPath  SettingsModel::GetCustomTableTxtPath
-#define GetCustomTableCINPath  SettingsModel::GetCustomTableCINPath
 
 // ============================================================================
 // Window placement persistence (registry)
@@ -1467,9 +1499,26 @@ void SettingsWindow::UpdateTheme(HWND hWnd, WindowData* wd)
 // Each function will be written step by step
 // ============================================================================
 
-// Placeholder stubs — will be replaced one by one
+static bool CanLeaveEditor(HWND hWnd, SettingsWindow::WindowData* wd)
+{
+    if (!wd->ctDirty) return true;
+    const int result = ThemedMessageBox(hWnd,
+        L"自建詞庫尚未儲存，是否要儲存後離開？\n\n[是] 儲存並離開\n[否] 不儲存離開\n[取消] 繼續編輯",
+        L"自建詞庫未儲存", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (result == IDNO) {
+        wd->ctDirty = false;
+        return true;
+    }
+    if (result != IDYES) return false;
+    HWND save = SettingsWindow::FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
+    if (save) SendMessageW(wd->hContentArea, WM_COMMAND,
+        MAKEWPARAM(3000 + CTRL_CUSTOM_TABLE_SAVE, BN_CLICKED), (LPARAM)save);
+    return !wd->ctDirty;
+}
+
 void SettingsWindow::SwitchMode(HWND hWnd, WindowData* wd, IME_MODE mode)
 {
+    if (!CanLeaveEditor(hWnd, wd)) return;
     bool modeChanged = (mode != wd->currentMode);
     wd->currentMode = mode;
     wd->selectedModeIndex = ModeToIndex(mode);
@@ -1486,15 +1535,19 @@ void SettingsWindow::SwitchMode(HWND hWnd, WindowData* wd, IME_MODE mode)
         for (int i = 0; i < ltCount && (4 + i) < 16; i++)
             wd->cardExpanded[4 + i] = ltCards[i].defaultExpanded;
     }
-    // Re-enumerate and reload only on actual mode change.
+    // Only a mode change needs a new list. Retry the settings read on every return.
     // SetIMEMode() filters self from the list but skips if mode is unchanged.
     // Don't re-enumerate when staying on the same mode (e.g., sidebar click from
     // Level 1 back to Level 0) — the list is already correctly filtered.
     if (modeChanged)
         CConfig::EnumerateReverseConversionProviders(1028);
-    CConfig::LoadConfig(mode);
-    CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
-    wd->snapshot = SettingsModel::LoadFromConfig();
+    bool loaded = false;
+    CConfig::LoadConfig(mode, &loaded);
+    if (loaded || modeChanged || !wd->pEngine) {
+        wd->retryMaxCodes = false;
+        CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
+        wd->snapshot = SettingsModel::LoadFromConfig();
+    }
     // Recreate composition engine for the new mode (custom table validation)
     SettingsModel::DestroyEngine(wd->pEngine);
     wd->pEngine = SettingsModel::CreateEngine(mode);
@@ -1951,8 +2004,10 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
             RECT rcD = { labelLeft, curY + thisH / 2 - ScaleForDpi(g_geo.rowLabelMidOff, dpi), descRight, curY + thisH - ScaleForDpi(g_geo.rowDescBotOff, dpi) };
             // 組字區最大長度小於碼表的最長字碼時，滿碼自動上字不會觸發。改顯示提示文字。
             WCHAR hint[64] = {};
+            const bool big5 = wd->snapshot.charsetScope == 1;
+            const UINT chosen = lr.id == CTRL_FULL_CODE_AUTO_COMMIT && wd->pEngine ? wd->pEngine->ChosenTableCodeLength(big5) : 0;
             const bool showHint = lr.id == CTRL_FULL_CODE_AUTO_COMMIT && SettingsModel::FullCodeHint(
-                wd->snapshot.maxCodes, SettingsModel::GenericTableMaxCodeLength(wd->snapshot.charsetScope == 1), hint, _countof(hint));
+                wd->snapshot.maxCodes, chosen ? chosen : SettingsModel::GenericTableMaxCodeLength(big5), hint, _countof(hint));
             DrawTextW(hdc, showHint ? hint : lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
@@ -2098,7 +2153,11 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     int reY = curY + ScaleForDpi(g_geo.editorHeaderH, dpi);
     int reW = cardW - 2 * pad;
     int reH = thisH - ScaleForDpi(g_geo.editorHeaderH + g_geo.rowHeightSingle, dpi);
-    HWND hRE = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", nullptr,
+    HWND hRE = wd->ctRetainedEditor;
+    wd->ctRetainedEditor = nullptr;
+    const bool retained = hRE != nullptr;
+    if (retained) MoveWindow(hRE, reX, reY, reW, reH, TRUE);
+    else hRE = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", nullptr,
         WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL,
         reX, reY, reW, reH,
         wd->hContentArea, (HMENU)(UINT_PTR)(3000 + lr.id), wd->hInstance, nullptr);
@@ -2126,10 +2185,15 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     // Load existing custom table from file. Issue #130: use the encoding-aware
     // helper. The file we wrote ourselves is UTF-16LE+BOM, but be defensive in
     // case a user externally edited the file with a non-UTF-16 editor.
-    if (hRE) {
+    if (hRE && !retained) {
+        wd->ctReadFailed = false;
         WCHAR txtPath[MAX_PATH] = {};
+        SettingsModel::RecoverCustomTables();
         GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-        if (PathFileExistsW(txtPath)) {
+        const DWORD attributes = GetFileAttributesW(txtPath);
+        const DWORD error = GetLastError();
+        if (attributes != INVALID_FILE_ATTRIBUTES ||
+            (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)) {
             CHARFORMAT2W cf = {};
             cf.cbSize = sizeof(cf);
             cf.dwMask = CFM_FACE | CFM_SIZE | CFM_WEIGHT;
@@ -2140,9 +2204,11 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
 
             size_t wlen = 0;
             LPWSTR text = SettingsModel::LoadTextFileAsUtf16(txtPath, &wlen);
-            if (text) {
-                SetWindowTextW(hRE, text);
-                delete[] text;
+            wd->ctReadFailed = !text || !SetWindowTextW(hRE, text);
+            delete[] text;
+            if (wd->ctReadFailed) {
+                SetWindowTextW(hRE, L"無法讀取自建詞庫。請檢查檔案權限，關閉占用檔案的程式，再重新開啟此頁。");
+                SendMessageW(hRE, EM_SETREADONLY, TRUE, 0);
             }
         }
         SetWindowSubclass(hRE, CustomTableRE_SubclassProc, 0, 0);
@@ -2167,6 +2233,7 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
         wd->hContentArea, (HMENU)(UINT_PTR)(3000 + CTRL_CUSTOM_TABLE_SAVE), wd->hInstance, nullptr);
     if (hSave) SendMessage(hSave, WM_SETFONT, (WPARAM)wd->hFontBody, TRUE);
     AddControl(wd, CTRL_CUSTOM_TABLE_SAVE, hSave, ctrlRight - btnW, saveY, btnW, btnH);
+    if (retained) EnableWindow(hSave, TRUE);
 }
 
 // Candidate + Notify preview — owner-draw card for RowType::CandidatePreview
@@ -2669,8 +2736,12 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
 {
     if (!wd->hContentArea) return;
 
-    // Destroy all existing child controls
+    // Keep the editor and its undo history during layout changes.
     for (auto& ch : wd->controlHandles) {
+        if (wd->ctDirty && ch.id == CTRL_CUSTOM_TABLE_EDITOR) {
+            wd->ctRetainedEditor = ch.hWnd;
+            continue;
+        }
         if (ch.hWnd) DestroyWindow(ch.hWnd);
     }
     wd->controlHandles.clear();
@@ -2824,6 +2895,10 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
             }
             wd->totalContentHeight = curY + pad + ScaleForDpi(g_geo.cardGap, dpi);
             PopulateControls(wd);
+            if (wd->ctReadFailed) {
+                if (HWND h = FindControl(wd, CTRL_CUSTOM_TABLE_IMPORT)) EnableWindow(h, FALSE);
+                if (HWND h = FindControl(wd, CTRL_CUSTOM_TABLE_EXPORT)) EnableWindow(h, FALSE);
+            }
         }
     }
 
@@ -2898,6 +2973,15 @@ void SettingsWindow::PopulateControls(WindowData* wd)
             }
         }
     }
+    if ((h = FindControl(wd, CTRL_GENERIC_TABLE))) {
+        SendMessage(h, CB_RESETCONTENT, 0, 0);
+        wd->genericTables.clear();
+        for (const auto& choice : SettingsModel::GenericTables(s.genericTable)) {
+            const LRESULT idx = SendMessage(h, CB_ADDSTRING, 0, (LPARAM)choice.label.c_str());
+            wd->genericTables.push_back(choice.table);
+            if (choice.table == s.genericTable) SendMessage(h, CB_SETCURSEL, (WPARAM)idx, 0);
+        }
+    }
     if ((h = FindControl(wd, CTRL_CHARSET_SCOPE))) {
         const bool phonetic = wd->currentMode == IME_MODE::IME_MODE_PHONETIC;
         const wchar_t* f[] = { phonetic ? L"Big5 繁體中文" : L"完整字集",
@@ -2929,8 +3013,10 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         ComboAddAndSelect(h, l, 2, s.phoneticKeyboardLayout);
     }
     if ((h = FindControl(wd, CTRL_MAX_CODES))) {
-        WCHAR buf[16]; StringCchPrintfW(buf, 16, L"%u", s.maxCodes);
+        WCHAR buf[16]; StringCchPrintfW(buf, 16, L"%u", wd->retryMaxCodes ? wd->pendingMaxCodes : s.maxCodes);
+        wd->fillingMaxCodes = true;
         SetWindowTextW(h, buf);
+        wd->fillingMaxCodes = false;
     }
     if ((h = FindControl(wd, CTRL_ARROW_KEY_SW_PAGES)))
         SendMessage(h, BM_SETCHECK, s.arrowKeySWPages ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -3290,20 +3376,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
                 int margin = ScaleForDpi(g_geo.contentMargin, dpi);
                 int relX = x - sidebarW;
                 if (relX >= margin && relX < margin + ScaleForDpi(g_geo.bcModeNameW, dpi)) {
-                    // Dirty check: if custom table editor has unsaved changes, ask user
-                    HWND hSaveBtn = FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
-                    if (hSaveBtn && IsWindowEnabled(hSaveBtn)) {
-                        int result = ThemedMessageBox(hWnd,
-                            L"自建詞庫尚未儲存，是否要儲存後離開？\n\n[是] 儲存並離開\n[否] 不儲存離開\n[取消] 繼續編輯",
-                            L"自建詞庫未儲存", MB_YESNOCANCEL | MB_ICONQUESTION);
-                        if (result == IDYES) {
-                            SendMessageW(wd->hContentArea, WM_COMMAND,
-                                MAKEWPARAM(3000 + CTRL_CUSTOM_TABLE_SAVE, BN_CLICKED),
-                                (LPARAM)hSaveBtn);
-                        } else if (result == IDCANCEL) {
-                            return 0;
-                        }
-                    }
+                    if (!CanLeaveEditor(hWnd, wd)) return 0;
                     NavigateBack(hWnd, wd);
                     return 0;
                 }
@@ -3328,6 +3401,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
             if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                 SwitchMode(hWnd, wd, newMode);
         } else if (idx >= SIDEBAR_LOAD_TABLE) {
+            if (!CanLeaveEditor(hWnd, wd)) return 0;
             wd->selectedModeIndex = idx;
             wd->navLevel = 0;
             wd->scrollPos = 0;
@@ -3465,11 +3539,12 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         return 0;
     }
 
-#ifdef DIME_BACKUP
     case WM_CLOSE:
+#ifdef DIME_BACKUP
         if (s_backupActive) return 0;
-        break;
 #endif
+        if (wd && !CanLeaveEditor(hWnd, wd)) return 0;
+        break;
 
     case WM_DESTROY:
         SaveWindowPlacement(hWnd);
@@ -3711,6 +3786,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                         if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                             SwitchMode(hParent, wd, newMode);
                     } else if (idx >= SIDEBAR_LOAD_TABLE) {
+                        if (!CanLeaveEditor(hParent, wd)) return 0;
                         wd->selectedModeIndex = idx;
                         wd->navLevel = 0;
                         wd->scrollPos = 0;
@@ -3785,6 +3861,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             // Programmatically created button not in layout tree
             if (action == RowAction::None && btnId == CTRL_CUSTOM_TABLE_SAVE)
                 action = RowAction::SaveCustomTable;
+            if (wd->ctReadFailed && (action == RowAction::SaveCustomTable ||
+                action == RowAction::ImportCustomTable || action == RowAction::ExportCustomTable))
+                return 0;
 
             switch (action) {
             case RowAction::OpenFontDialog:
@@ -3829,6 +3908,8 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 if (!Save(wd)) break;
                 CConfig::LoadConfig(wd->currentMode);
                 wd->snapshot = SettingsModel::LoadFromConfig();
+                SettingsModel::DestroyEngine(wd->pEngine);
+                wd->pEngine = SettingsModel::CreateEngine(wd->currentMode);
                 RebuildContentArea(GetParent(hWnd), wd);
                 InvalidateRect(hWnd, nullptr, FALSE);
                 UpdateWindow(hWnd);
@@ -3838,9 +3919,10 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             case RowAction::BackupProfile:
                 BackupUserData(GetParent(hWnd));
                 break;
+            case RowAction::MergeProfile:
             case RowAction::RestoreProfile:
-                // Read the restored settings again. The next change must not write the old values.
-                if (RestoreUserData(GetParent(hWnd))) {
+                // Read the restored settings again. The next change must not write the old values. A merge can add tables.
+                if (action == RowAction::MergeProfile ? MergeUserData(GetParent(hWnd)) : RestoreUserData(GetParent(hWnd))) {
                     CConfig::LoadConfig(wd->currentMode);
                     CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
                     wd->snapshot = SettingsModel::LoadFromConfig();
@@ -3899,7 +3981,10 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 LPWSTR text = new (std::nothrow) WCHAR[dwLen + 1];
                 if (!text) break;
                 ZeroMemory(text, (dwLen + 1) * sizeof(WCHAR));
-                GetWindowTextW(hRE, text, dwLen + 1);
+                if (GetWindowTextW(hRE, text, dwLen + 1) != dwLen) {
+                    delete[] text;
+                    break;
+                }
 
                 // Pre-persist validation. On error: message box with first N
                 // line numbers, abort write. On clean: persist.
@@ -3938,38 +4023,31 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     break;
                 }
 
-                // Persist — UTF-16+BOM .txt then parseCINFile(customTableMode=TRUE).
-                WCHAR txtPath[MAX_PATH] = {};
-                GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-                WCHAR cinPath[MAX_PATH] = {};
-                GetCustomTableCINPath(wd->currentMode, cinPath, MAX_PATH);
-                // After an error, the old files stay and the user can save again.
-                const bool saved = ProfileFiles::WriteText(txtPath, text, dwLen) && CConfig::parseCINFile(txtPath, cinPath, TRUE);
+                const bool saved = SettingsModel::SaveCustomTable(wd->currentMode, text, dwLen);
                 delete[] text;
                 if (saved)
                     EnableSaveButton(wd, FALSE);   // not dirty until next edit
                 else
-                    ThemedMessageBox(GetParent(hWnd), L"無法儲存自建詞庫。DIME 仍使用原來的詞庫，您輸入的內容還在這個視窗中。\n請檢查磁碟空間，並關閉正在使用詞庫的程式，再儲存一次。", L"DIME 自建詞庫", MB_ICONERROR);
+                    ThemedMessageBox(GetParent(hWnd), CustomTableSave::FailureMessage(), L"DIME 自建詞庫", MB_ICONERROR);
                 break;
             }
             case RowAction::ExportCustomTable:
             {
                 // Validate before export using the in-memory path (issue #130:
                 // ValidateCustomTableRE was O(N²) on the RichEdit gap buffer).
+                HWND hRE = FindControl(wd, CTRL_CUSTOM_TABLE_EDITOR);
+                const int length = hRE ? GetWindowTextLengthW(hRE) : 0;
+                std::unique_ptr<WCHAR[]> text(new (std::nothrow) WCHAR[length + 1]);
+                if (!hRE || !text || GetWindowTextW(hRE, text.get(), length + 1) != length) {
+                    ThemedMessageBox(GetParent(hWnd), L"無法讀取完整的編輯內容，未匯出詞庫。", L"DIME 自建詞庫", MB_ICONERROR);
+                    break;
+                }
                 {
-                    HWND hRE = FindControl(wd, CTRL_CUSTOM_TABLE_EDITOR);
-                    if (!hRE) break;
-                    DWORD dwLen = GetWindowTextLengthW(hRE);
-                    LPWSTR vText = new (std::nothrow) WCHAR[dwLen + 1];
-                    if (!vText) break;
-                    ZeroMemory(vText, (dwLen + 1) * sizeof(WCHAR));
-                    GetWindowTextW(hRE, vText, dwLen + 1);
                     int firstErrorLine = 0;
                     wchar_t errSummary[1024] = {};
-                    int errCount = ValidateCustomTableBuffer(vText, dwLen,
+                    int errCount = ValidateCustomTableBuffer(text.get(), length,
                         wd->currentMode, wd->snapshot.maxCodes, wd->pEngine,
                         &firstErrorLine, errSummary, _countof(errSummary), 10);
-                    delete[] vText;
                     if (errCount > 0) {
                         wchar_t msg[2048];
                         StringCchPrintfW(msg, _countof(msg),
@@ -3995,26 +4073,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                         ofn.Flags = OFN_OVERWRITEPROMPT;
                         ofn.lpstrFilter = L"詞庫文字檔(*.txt)\0*.txt\0\0";
                         if (pGetSave(&ofn)) {
-                            // Write RichEdit content to selected file
-                            HWND hRE = FindControl(wd, CTRL_CUSTOM_TABLE_EDITOR);
-                            if (hRE) {
-                                DWORD dwLen = GetWindowTextLengthW(hRE);
-                                LPWSTR text = new (std::nothrow) WCHAR[dwLen + 1];
-                                if (text) {
-                                    ZeroMemory(text, (dwLen + 1) * sizeof(WCHAR));
-                                    GetWindowTextW(hRE, text, dwLen + 1);
-                                    HANDLE hFile = CreateFileW(pathToWrite, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                                    if (hFile != INVALID_HANDLE_VALUE) {
-                                        DWORD written = 0;
-                                        WCHAR bom = 0xFEFF;
-                                        WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                                        WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                                        CloseHandle(hFile);
-                                    }
-                                    delete[] text;
-                                }
-                            }
+                            if (!ProfileFiles::WriteText(pathToWrite, text.get(), length))
+                                ThemedMessageBox(GetParent(hWnd), L"匯出失敗。請檢查磁碟空間與寫入權限，或選擇其他檔名再試一次。",
+                                    L"DIME 自建詞庫", MB_ICONERROR);
                         }
                     }
                     FreeLibrary(hDlgLib);
@@ -4039,9 +4100,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                             // Read file and set into RichEdit. Issue #130:
                             // 1. Use the encoding-aware helper so ANSI/Big5/UTF-8
                             //    sources are properly decoded — not byte-aliased.
-                            // 2. Pre-flight ValidateLine in memory before SetWindowTextW.
-                            //    Aborts atomically with a message box on errors —
-                            //    matches the CLI --import-custom contract.
+                            // 2. Check the incoming rows before asking about unsaved edits.
                             // 3. Suppress ENM_CHANGE around SetWindowTextW so the
                             //    bulk load does not trigger the synchronous full-file
                             //    EN_CHANGE → ValidateCustomTableRE pass (which is
@@ -4055,6 +4114,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                     ThemedMessageBox(GetParent(hWnd),
                                         L"無法讀取或解碼檔案，請確認檔案編碼為 UTF-8 / UTF-16 / ANSI(Big5)。",
                                         L"DIME 自建詞庫", MB_ICONERROR);
+                                    FreeLibrary(hDlgLib);
                                     break;
                                 }
 
@@ -4070,10 +4130,22 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                     wd->currentMode, wd->snapshot.maxCodes, wd->pEngine,
                                     &firstErrorLine, errSummary, _countof(errSummary), MAX_REPORT);
 
-                                // Load content (with EN_CHANGE muted) — always.
+                                // Keep the editor intact until the file is ready and the user agrees.
+                                if (!CanLeaveEditor(GetParent(hWnd), wd)) {
+                                    delete[] text;
+                                    FreeLibrary(hDlgLib);
+                                    break;
+                                }
                                 LRESULT prevMask = SendMessageW(hRE, EM_GETEVENTMASK, 0, 0);
                                 SendMessageW(hRE, EM_SETEVENTMASK, 0, 0);
-                                SetWindowTextW(hRE, text);
+                                if (!SetWindowTextW(hRE, text)) {
+                                    SendMessageW(hRE, EM_SETEVENTMASK, 0, (LPARAM)prevMask);
+                                    delete[] text;
+                                    EnableSaveButton(wd, TRUE);
+                                    ThemedMessageBox(GetParent(hWnd), L"無法載入詞庫，請檢查編輯內容。", L"DIME 自建詞庫", MB_ICONERROR);
+                                    FreeLibrary(hDlgLib);
+                                    break;
+                                }
                                 wd->ctLastLineCount = (int)SendMessageW(hRE, EM_GETLINECOUNT, 0, 0);
                                 wd->ctLastEditedLine = -1;
                                 wd->ctKeystrokeCount = 0;
@@ -4134,9 +4206,43 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 WCHAR buf[16] = {};
                 GetWindowTextW((HWND)lParam, buf, 16);
                 UINT val;
-                if (SettingsModel::ParseMaxCodes(buf, val)) {
-                    wd->snapshot.maxCodes = val;
-                    ApplyAndSave(wd);
+                if (!wd->fillingMaxCodes && SettingsModel::ParseMaxCodes(buf, val) &&
+                    (wd->retryMaxCodes || val != wd->snapshot.maxCodes)) {
+                    wd->pendingMaxCodes = val;
+                    const UINT confirmed = wd->snapshot.maxCodes;
+                    const bool retry = wd->retryMaxCodes;
+                    if (retry) {
+                        bool loaded = false;
+                        CConfig::LoadConfig(wd->currentMode, &loaded, false);
+                        if (!loaded) {
+                            MessageBoxW(hWnd, L"無法讀取設定檔。請確認檔案可供讀取後再試。", L"設定錯誤", MB_ICONERROR);
+                            return 0;
+                        }
+                        CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
+                        wd->snapshot = SettingsModel::LoadFromConfig();
+                        wd->retryMaxCodes = false;
+                        // Keep a change to this field from another settings window.
+                        if (wd->snapshot.maxCodes != confirmed) {
+                            if (wd->snapshot.maxCodes != val)
+                                MessageBoxW(hWnd, L"組字區最大長度已變更。請確認目前的設定後再試。", L"設定錯誤", MB_ICONERROR);
+                            RebuildContentArea(GetParent(hWnd), wd);
+                            return 0;
+                        }
+                    }
+                    // Change only this field. Other settings can have changed during the outage.
+                    CConfig::SetMaxCodes(val);
+                    bool recovered = false;
+                    if (CConfig::WriteConfig(wd->currentMode, TRUE, &recovered)) {
+                        wd->snapshot.maxCodes = val;
+                        if (retry) RebuildContentArea(GetParent(hWnd), wd);
+                    } else if (recovered) {
+                        CConfig::LoadColorsForMode((IME_COLOR_MODE)CConfig::GetColorMode());
+                        wd->snapshot = SettingsModel::LoadFromConfig();
+                        RebuildContentArea(GetParent(hWnd), wd);
+                    } else {
+                        CConfig::SetMaxCodes(confirmed);
+                        wd->retryMaxCodes = true;
+                    }
                 }
             }
         }
@@ -4159,6 +4265,25 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     break;
                 }
                 case CTRL_REVERSE_CONVERSION:  CConfig::SetReverseConversionSelection(sel); break;
+                case CTRL_GENERIC_TABLE: {
+                    if (size_t(sel) >= wd->genericTables.size()) break;
+                    StringCchCopyW(wd->snapshot.genericTable, _countof(wd->snapshot.genericTable), wd->genericTables[sel].c_str());
+                    CConfig::SetGenericTable(wd->snapshot.genericTable);
+                    // 自建詞庫的檢查和滿碼的提示使用選用的碼表。
+                    SettingsModel::DestroyEngine(wd->pEngine);
+                    wd->pEngine = SettingsModel::CreateEngine(wd->currentMode);
+                    const UINT codes = SettingsModel::MaxCodesFor(wd->snapshot.maxCodes, wd->pEngine ? wd->pEngine->ChosenTableCodeLength(false) : 0);
+                    if (codes != wd->snapshot.maxCodes) {
+                        wd->snapshot.maxCodes = codes;
+                        wd->retryMaxCodes = false;
+                        WCHAR text[16];
+                        StringCchPrintfW(text, _countof(text), L"%u", codes);
+                        wd->fillingMaxCodes = true;
+                        if (HWND edit = FindControl(wd, CTRL_MAX_CODES)) SetWindowTextW(edit, text);
+                        wd->fillingMaxCodes = false;
+                    }
+                    break;
+                }
                 default:
                     SettingsModel::SyncComboToSnapshot(wd->snapshot, (SettingsControlId)settingsId, sel);
                     break;
@@ -4180,7 +4305,13 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     wd->snapshot.selectedBGColor = clrs[5].color;
                     RebuildContentArea(GetParent(hWnd), wd);
                 } else {
+                    const std::wstring table = wd->snapshot.genericTable;
                     ApplyAndSave(wd);
+                    // 無法儲存時，恢復設定檔中的選項。
+                    if (table != wd->snapshot.genericTable) {
+                        SettingsModel::DestroyEngine(wd->pEngine);
+                        wd->pEngine = SettingsModel::CreateEngine(wd->currentMode);
+                    }
                 }
                 InvalidateRect(hWnd, nullptr, FALSE);
                 UpdateWindow(hWnd);

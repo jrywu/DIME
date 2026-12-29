@@ -1,4 +1,4 @@
-﻿// Backup.cpp — 備份與還原：使用者檔案的清單、結果和畫面文字。
+﻿// Backup.cpp — 備份、合併與還原：使用者檔案的清單、結果和畫面文字。
 
 #include "framework.h"
 #include "Backup.h"
@@ -12,6 +12,7 @@
 #include <thread>
 #include "../BuildInfo.h"
 #include "SuppliedTables.h"
+#include "InputTableNames.h"
 
 #define BACKUP_WIDE2(text) L##text
 #define BACKUP_WIDE(text) BACKUP_WIDE2(text)
@@ -59,19 +60,13 @@ const File TABLES[] = {
     { L"character-frequency",   L"TCFreq.cin",          L"字頻表" },
 };
 
-// 還原 LIME 的備份檔時，lime.db 內的資料表名稱。
+// 還原 LIME 的備份檔或合併時，lime.db 內的資料表名稱。輸入法的資料表使用 InputTableName。
 struct Row { const wchar_t* table; const wchar_t* label; };
 
 const Row ROWS[] = {
     { L"ngram", L"學習紀錄" }, { L"related", L"LIME 聯想詞" }, { L"dictionary", L"LIME 英文單字" },
     { L"emoji_user", L"表情符號紀錄" }, { L"im", L"LIME 碼表資訊" },
-    { L"cj", L"倉頡" }, { L"cj5", L"倉頡五代" }, { L"dayi", L"大易" },
-    { L"lime_cj", L"LIME 倉頡" }, { L"lime_cj5", L"LIME 倉頡五代" }, { L"lime_dayi", L"LIME 大易" },
-    { L"lime_phonetic", L"LIME 注音" }, { L"lime_array", L"LIME 行列" }, { L"lime_array_shortcode", L"LIME 行列簡碼" },
-    { L"lime_array_special", L"LIME 行列特別碼" },
-    { L"array", L"行列" }, { L"array10", L"行列10" }, { L"array_shortcode", L"行列簡碼" }, { L"array_special", L"行列特別碼" },
-    { L"cj4", L"倉頡四代" }, { L"custom", L"自建" }, { L"ecj", L"速成" }, { L"ez", L"輕鬆" }, { L"hs", L"華象直覺" },
-    { L"phonetic", L"注音" }, { L"pinyin", L"拼音" }, { L"scj", L"快倉" }, { L"tricode", L"三碼" }, { L"wb", L"筆順五碼" },
+    { L"table_decision", L"輸入法的安裝和移除紀錄" }, { L"other-tables", L"其他資料表" },
 };
 
 // 沒有還原的資料列和原因。核心的 include/dbserver.h 說明每個原因。
@@ -180,12 +175,24 @@ size_t count(const Entries& entries, Part part, Status status)
     return result;
 }
 
+// 檔案的說明。核心的其他文字是技術細節，直接顯示。
+std::wstring detailText(const Entry& entry)
+{
+    if (entry.detail == L"changed") return L"其他程式剛才變更了這個檔案";
+    if (entry.detail == L"not-merged") return {};
+    if (!entry.detail.compare(0, 6, L"added ")) return L"加入 " + entry.detail.substr(6) + L" 行";
+    return entry.detail;
+}
+
 std::wstring list(const Entries& entries, Part part, Status status)
 {
     std::wstring text;
     for (const auto& entry : entries)
         if (entry.part == part && entry.status == status)
-            text += L"\n　" + label(entry) + (entry.detail.empty() ? L"" : L"：" + entry.detail);
+        {
+            const std::wstring detail = detailText(entry);
+            text += L"\n　" + label(entry) + (detail.empty() ? L"" : L"：" + detail);
+        }
     return text;
 }
 
@@ -237,10 +244,10 @@ std::wstring join(const std::vector<std::wstring>& names)
 }
 
 // 併入 LIME 資料的結果。核心列為 Done 的數字只是資訊，不在這裡顯示。
-std::wstring rowsText(const Entries& entries)
+std::wstring rowsText(const Entries& entries, bool merging = false)
 {
-    std::wstring text, partial, failed;
-    std::vector<std::wstring> merged, stored, kept, unknown;
+    std::wstring text, partial, failed, unknown;
+    std::vector<std::wstring> merged, stored, kept, newer, removed;
     for (const auto& entry : entries)
     {
         if (entry.part != Part::Rows) continue;
@@ -251,14 +258,20 @@ std::wstring rowsText(const Entries& entries)
             text += L"\n學習紀錄：已併入";
             if (!phrases.empty() && !pairs.empty() && (phrases != L"0" || pairs != L"0"))
                 text += L"。LIME 碼表中有 " + phrases + L" 個詞和 " + pairs + L" 組相鄰詞的紀錄";
+            const auto own = number(entry, L"own-pairs"), deleted = number(entry, L"deleted-pairs");
+            if (!own.empty()) text += L"\n您在 LIME 新增的聯想詞：已加入 " + own + L" 組";
+            if (!deleted.empty()) text += L"\n您在 LIME 刪除的聯想詞：" + deleted + L" 組不再列出";
             const auto tooLong = number(entry, L"long");
             if (!tooLong.empty() && tooLong != L"0")
                 partial += L"\n　" + label(entry) + L"：" + tooLong + L" 筆紀錄的詞超過八個字，因此沒有加入";
         }
+        else if (done && has(entry, L"removed")) removed.push_back(label(entry));
+        // 成功時，這份紀錄的作用已列在移除的輸入法中。
+        else if (entry.name == L"table_decision" && done) {}
         else if (entry.name == L"cj" && done) stored.push_back(L"倉頡的選字次數");
         else if (done) (has(entry, L"unused") || entry.name == L"related" || entry.name == L"dictionary" ? stored : merged).push_back(label(entry));
-        else if (entry.status == Status::Kept && entry.name != L"ngram") kept.push_back(label(entry));
-        else if (entry.status == Status::Ignored) unknown.push_back(label(entry));
+        else if (entry.status == Status::Kept && entry.name != L"ngram") (has(entry, L"newer-table") ? newer : kept).push_back(label(entry));
+        else if (entry.status == Status::Ignored) unknown = number(entry, L"tables");
         else if (entry.status == Status::Failed)
             failed += L"\n　" + label(entry) + (has(entry, L"other-columns") ? L"：缺少必要的欄位" :
                 has(entry, L"newer-list") ? L"：備份檔來自較新的版本，因此保留目前的內容" : L"：" + entry.detail);
@@ -272,11 +285,14 @@ std::wstring rowsText(const Entries& entries)
                 }
     }
     if (!merged.empty()) text += L"\n使用次數已併入：" + join(merged);
-    if (!stored.empty()) text += L"\n已存入詞庫，供還原到 LIME 時使用，DIME 不使用：" + join(stored);
+    if (!stored.empty()) text += L"\n已存入詞庫，供自建輸入法選用，或還原到 LIME 時使用：" + join(stored);
+    if (!removed.empty()) text += L"\n您在 LIME 移除了這些輸入法，因此不再保留：" + join(removed);
     if (!kept.empty()) text += L"\n備份檔沒有資料，因此保留目前的內容：" + join(kept);
-    if (!partial.empty()) text += L"\n\n下列資料只還原了一部分：" + partial;
-    if (!failed.empty()) text += L"\n\n下列資料沒有還原：" + failed;
-    if (!unknown.empty()) text += L"\n\n這個版本不認得下列資料表，沒有還原：" + join(unknown);
+    if (!newer.empty()) text += L"\n目前的內容較新，因此保留：" + join(newer);
+    const std::wstring task = merging ? L"加入" : L"還原";
+    if (!partial.empty()) text += L"\n\n下列資料只" + task + L"了一部分：" + partial;
+    if (!failed.empty()) text += L"\n\n下列資料沒有" + task + L"：" + failed;
+    if (!unknown.empty()) text += L"\n\n備份檔有 " + unknown + L" 個資料表是這個版本不認得的，因此沒有" + task + L"。";
     for (const auto& entry : entries)
         if (entry.part == Part::Package && has(entry, L"repaired"))
             text += L"\n\nLIME 建立備份時正在變更資料。DIME 已修復備份檔的資料，再併入詞庫。";
@@ -360,6 +376,12 @@ Code Package::apply(Entries& entries)
     return handle ? LimeStore::lime_restore_apply(handle, record, &entries) : Code::Internal;
 }
 
+Code Package::merge(Entries& entries)
+{
+    std::lock_guard<std::mutex> lock(work);
+    return handle ? LimeStore::lime_restore_merge(handle, record, &entries) : Code::Internal;
+}
+
 std::wstring errorText(Code code)
 {
     switch (code)
@@ -382,6 +404,7 @@ std::wstring errorText(Code code)
     case Code::ReadOnly:     return L"Windows 不允許 DIME 變更個人詞庫。請檢查 %LOCALAPPDATA%\\DIME\\lime.db 是不是唯讀檔案，以及您有沒有寫入權限。";
     case Code::Sqlite:       return L"讀取或寫入個人詞庫時發生錯誤。";
     case Code::Io:           return L"無法讀取或寫入檔案。請檢查檔案位置和存取權限。";
+    case Code::Argument:     return L"DIME 傳給備份功能的參數不正確，資料沒有變更。請重新安裝 DIME 後再試一次。";
     default:                 return L"發生內部錯誤。";
     }
 }
@@ -401,9 +424,8 @@ std::wstring label(const Entry& entry)
         const bool user = name.size() > copy.size() && name != L"emoji_user" &&
             !name.compare(name.size() - copy.size(), copy.size(), copy);
         if (user) name.resize(name.size() - copy.size());
-        std::wstring text;
+        std::wstring text = InputTableName(name);
         for (const auto& row : ROWS) if (name == row.table) text = row.label;
-        if (!name.compare(0, 7, L"imtable")) text = L"自訂碼表 " + name.substr(7);
         if (text.empty()) return entry.name;
         return user ? text + L"（清除碼表前保留的紀錄）" : text;
     }
@@ -481,18 +503,48 @@ std::wstring resultText(const Entries& entries)
     return text + safetyText(entries, true);
 }
 
-std::wstring safetyText(const Entries& entries, bool restored)
+std::wstring mergeErrorText(Code code, const Entries& content)
 {
+    switch (code)
+    {
+    case Code::NoDatabase:   return L"備份檔沒有個人詞庫，因此沒有可以合併的詞語和學習紀錄。";
+    case Code::LiveDatabase: return L"目前的個人詞庫已損壞或格式不正確，因此無法合併。您可以從先前的 DIME 備份檔還原。";
+    case Code::Unsafe:       return L"備份檔含有不安全的內容，DIME 不會合併。";
+    case Code::TooLarge:     return L"備份檔的內容超過大小上限，DIME 不會合併。";
+    case Code::OtherSchema:  return L"備份檔的資料庫不屬於 DIME 或 LIME，無法合併。";
+    default:                 return errorText(code, content);
+    }
+}
+
+std::wstring mergeText(const Entries& entries)
+{
+    std::wstring text = L"個人詞庫：已加入備份檔的資料" + rowsText(entries, true);
+    if (count(entries, Part::Table, Status::Done))
+        text += L"\n\n下列檔案已加入缺少的內容：" + list(entries, Part::Table, Status::Done);
+    if (count(entries, Part::Table, Status::Ignored) || count(entries, Part::Settings, Status::Ignored))
+        text += L"\n\n備份檔的下列檔案和目前的不同，因此保留目前的檔案：" +
+            list(entries, Part::Table, Status::Ignored) + list(entries, Part::Settings, Status::Ignored);
+    if (count(entries, Part::Table, Status::Failed) || count(entries, Part::Settings, Status::Failed))
+        text += L"\n\n無法合併下列檔案。請依原因處理後，再合併一次。若檔案正在使用中，請先關閉使用它的應用程式。" +
+            list(entries, Part::Table, Status::Failed) + list(entries, Part::Settings, Status::Failed);
+    if (count(entries, Part::Package, Status::Ignored) && !interrupted(entries))
+        text += L"\n\n這個版本不認得下列項目，因此沒有加入：" + list(entries, Part::Package, Status::Ignored);
+    return text + safetyText(entries, true, true);
+}
+
+std::wstring safetyText(const Entries& entries, bool finished, bool merging)
+{
+    const std::wstring task = merging ? L"合併" : L"還原";
     for (const auto& entry : entries)
         if (entry.part == Part::Safety && entry.status == Status::Failed)
-            return L"\n\nDIME 必須先備份目前的資料才能還原，但無法建立這份備份。備份的位置：\n" + entry.name;
+            return L"\n\nDIME 必須先備份目前的資料才能" + task + L"，但無法建立這份備份。備份的位置：\n" + entry.name;
     for (const auto& entry : entries)
-        if (entry.part == Part::Safety && entry.status == Status::Done && !restored)
-            return L"\n\n這次還原前建立的備份：\n" + entry.name;
+        if (entry.part == Part::Safety && entry.status == Status::Done && !finished)
+            return L"\n\n這次" + task + L"前建立的備份：\n" + entry.name;
         else if (entry.part == Part::Safety && entry.status == Status::Done)
-            return L"\n\n還原前的資料已備份到：\n" + entry.name + (entry.detail.empty()
-                ? L"\n若要回復還原前的資料，請還原這個檔案。DIME 只保留最近 5 份自動備份。"
-                : L"\n還原前的個人詞庫已損壞或格式不正確，因此 DIME 不能還原這份備份。它只供救援資料使用。");
+            return L"\n\n" + task + L"前的資料已備份到：\n" + entry.name + (entry.detail.empty()
+                ? L"\n若要回復" + task + L"前的資料，請還原這個檔案。DIME 只保留最近 5 份自動備份。"
+                : L"\n" + task + L"前的個人詞庫已損壞或格式不正確，因此 DIME 不能還原這份備份。它只供救援資料使用。");
     return {};
 }
 

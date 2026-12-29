@@ -35,6 +35,7 @@ static const LayoutRow s_soundRows[] = {
 // Single ∨ expandable group per plan
 // ============================================================================
 static const LayoutRow s_inputSettingsRows[] = {
+    { CTRL_GENERIC_TABLE,         RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"使用的碼表",           L"您的 Generic.cin 或詞庫中的碼表",     SM_MODE_GENERIC,   false, L'\xE8F1' },
     { CTRL_DAYI_TWO_CODE,         RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"二碼模式",             L"輸入首碼和末碼就轉換。Enter 會學習送出的文字。", SM_MODE_DAYI, false, L'\xE8FB' },
     { CTRL_DAYI_LIVE_LIST,        RowType::Toggle,   RowAction::ToggleValue, CTRL_NONE, 0, L"即時選字",             L"持續顯示候選字。關閉時按 ↓ 開啟候選字。", SM_MODE_DAYI,   false, L'\xE8FD' },
     { CTRL_PRESELECT_CANDIDATE,   RowType::ComboBox, RowAction::None,        CTRL_NONE, 0, L"重碼選字方式",         nullptr,                                SM_MODE_ALL,       false, L'\xE8B3' },
@@ -156,11 +157,14 @@ static const int s_loadTablePageLayoutCount = COUNTOF(s_loadTablePageLayout);
 // ============================================================================
 #ifdef DIME_BACKUP
 static const LayoutRow s_backupRow[]  = { { CTRL_BACKUP,  RowType::Button, RowAction::BackupProfile,  CTRL_NONE, 0, L"備份", nullptr, SM_MODE_ALL } };
+static const LayoutRow s_mergeRow[]   = { { CTRL_MERGE,   RowType::Button, RowAction::MergeProfile,   CTRL_NONE, 0, L"合併", nullptr, SM_MODE_ALL } };
 static const LayoutRow s_restoreRow[] = { { CTRL_RESTORE, RowType::Button, RowAction::RestoreProfile, CTRL_NONE, 0, L"還原", nullptr, SM_MODE_ALL } };
 
 static const LayoutCard s_backupPageLayout[] = {
     { L"備份",         L"將個人詞庫、學習紀錄、自訂碼表和設定存成一個檔案",
       RowAction::None, s_backupRow, 1, 0, L'\xE74E', false },
+    { L"合併另一部裝置的備份檔", L"保留目前的資料，並加入備份檔的詞語和學習紀錄",
+      RowAction::None, s_mergeRow, 1, 0, L'\xE8C8', false },
     { L"還原 DIME 或 LIME 的備份檔", L"還原前會自動備份目前的資料，只保留最近 5 份",
       RowAction::None, s_restoreRow, 1, 0, L'\xE777', false },
     { L"備份檔未加密", L"備份檔包含您輸入過的詞語，請存放在安全的位置",

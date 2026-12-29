@@ -1,4 +1,4 @@
-﻿// Backup.h — 備份與還原：將使用者的檔案交給 Rust 核心處理。
+﻿// Backup.h — 備份、合併與還原：將使用者的檔案交給 Rust 核心處理。
 //
 // 只有 Rust 核心的建置會定義 DIME_BACKUP。其他建置不顯示備份頁面，命令列則回報錯誤。
 
@@ -44,6 +44,8 @@ public:
     Code open(const std::wstring& file, Entries& entries);
     // 每次還原前都會建立新的備份。entries 的 Part::Safety 是這次備份的位置。
     Code apply(Entries& entries);
+    // 將備份檔的資料加入目前的資料，不取代任何資料。合併前也會建立新的備份。失敗時，目前的資料不變。
+    Code merge(Entries& entries);
 private:
     LimeStore::Restore* handle = nullptr;
 };
@@ -55,8 +57,11 @@ std::wstring label(const Entry& entry);          // 例如「大易主碼表」
 std::wstring createdText(const Entries& entries);
 std::wstring confirmText(const Entries& entries);
 std::wstring resultText(const Entries& entries);
-std::wstring safetyText(const Entries& entries, bool restored); // 還原前備份的位置，或無法建立備份的說明。沒有備份時是空字串
-bool complete(const Entries& entries);           // 沒有還原失敗的檔案或資料表
-bool partial(const Entries& entries);            // LIME 的部分資料沒有還原
+std::wstring mergeErrorText(Code code, const Entries& content);
+std::wstring mergeText(const Entries& entries);
+// 還原或合併前備份的位置，或無法建立備份的說明。沒有備份時是空字串。
+std::wstring safetyText(const Entries& entries, bool finished, bool merging = false);
+bool complete(const Entries& entries);           // 沒有還原或合併失敗的檔案或資料表
+bool partial(const Entries& entries);            // 部分資料列沒有還原或合併
 }
 #endif

@@ -64,6 +64,10 @@ public:
 
         // Settings snapshot
         SettingsSnapshot snapshot;
+        bool fillingMaxCodes = false;
+        bool retryMaxCodes = false;
+        UINT pendingMaxCodes = 0;
+        std::vector<std::wstring> genericTables; // CTRL_GENERIC_TABLE 各項目的資料表名稱
 
         // Composition engine for custom table validation (ValidateCompositionKeyCharFull)
         CCompositionProcessorEngine* pEngine;
@@ -80,6 +84,9 @@ public:
         int scrollMax;
 
         // Custom table editor state (EN_CHANGE smart validation tracking)
+        bool ctReadFailed = false;
+        bool ctDirty = false;
+        HWND ctRetainedEditor = nullptr;
         int ctLastLineCount;
         int ctLastEditedLine;
         int ctKeystrokeCount;

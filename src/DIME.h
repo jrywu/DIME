@@ -250,6 +250,8 @@ public:
 
 	//warning beeps and messages in notify window
 	void DoBeep(BEEP_TYPE type);
+	// 使用者的碼表無法讀取時，在插入點旁顯示訊息。下一個按鍵會清除通知，所以在期限內重新顯示。
+	void _ShowTableNotice();
 
 	//integrity level and process name specific functions
 	BOOL isHighIntegrityProcess(){ return (_processIntegrityLevel == PROCESS_INTEGRITY_LEVEL::PROCESS_INTEGRITY_LEVEL_HIGH || _processIntegrityLevel == PROCESS_INTEGRITY_LEVEL::PROCESS_INTEGRITY_LEVEL_SYSTEM); }
@@ -278,8 +280,10 @@ private:
     friend class CClickEditSession;
     friend class CPasswordEditSession;
     friend class CKeyHandlerEditSession;
-    BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts);
-    bool _IsPasswordField(ITfContext* context);
+    friend class CUIPresenter;
+    HRESULT _InvokeGameKey(ITfContext* context, UINT code, WCHAR ch, _KEYSTROKE_STATE state);
+    BOOL _ReadKeyboardState(ITfContext* keyContext, BOOL isOpen, BOOL converts, bool requireScope = false);
+    bool _IsPasswordField(ITfContext* context, bool requireScope = false);
     friend class CCompositionProcessorEngine;
     bool _IsFocusInPasswordField(ITfThreadMgr* manager);
     BOOL _ReadContextFlags(ITfContext* context, BOOL& disabled, BOOL& empty);
@@ -292,7 +296,7 @@ private:
     // A retry must resume at the first character that Windows did not queue.
     UINT _gameQueued = 0;
     HWND _gameTarget = nullptr;
-    WCHAR _gamePrefix[MAX_COMMIT_LENGTH] = {};
+    std::wstring _gamePrefix; // 已送進遊戲的文字。
     HRESULT _GameStartCandidateList(TfEditCookie ec, _In_ ITfContext *pContext);
 
     
@@ -300,7 +304,7 @@ private:
 	HRESULT _AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString);
 	BOOL _FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_ ITfRange *pSelection, _Outptr_result_maybenull_ ITfRange **ppRange);
     HRESULT _SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing = 0, bool* accepted = nullptr);
-    static HRESULT _PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing);
+    static HRESULT _PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing, const CStringRange* sent = nullptr);
     HRESULT _InsertAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, _In_ CStringRange *pstrAddString, _Outptr_ ITfRange **ppCompRange);
 
     HRESULT _RemoveDummyCompositionForComposing(TfEditCookie ec, _In_ ITfComposition *pComposition);
@@ -450,7 +454,7 @@ private:
 	//ReverseConversion Interface object
 	ITfReverseConversion* _pITfReverseConversion[IM_SLOTS];
 
-	WCHAR _commitString[MAX_COMMIT_LENGTH];
+	std::wstring _commitString;
 	WCHAR _commitKeyCode[MAX_KEY_LENGTH];
 
 	BOOL _isChinese;
@@ -505,6 +509,9 @@ private:
     void _DismissPhraseList(TfEditCookie ec, ITfContext* context);
     bool _SmartLearningAllowed(TfEditCookie ec, ITfContext* context);
     bool _PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range);
+    // 自建輸入法使用詞庫的碼表時，選字紀錄的內容。context 是目前候選字的字碼，沒有紀錄時是空字串。
+    std::wstring _ChosenTableContext(const CStringRange& word);
+    void _AddChosenTableUses(const Smart::Buffer& buffer, std::vector<std::pair<std::wstring, std::wstring>>& pairs) const;
     enum class ScopeAnswer { No, Yes, Unknown };
     static ScopeAnswer _HasInputScope(TfEditCookie ec, ITfContext* context, ITfRange* range, bool (*match)(InputScope));
     void _RememberCandidate(TfEditCookie ec, ITfContext* context, const CStringRange& value);
@@ -513,7 +520,8 @@ private:
     bool _continuesCommit = false; // 這次組字緊接上一次送出的文字。應用程式無法提供前文時使用。
     static bool _UsesNextWords();
     bool _ReadTextBefore(TfEditCookie ec, ITfContext* context, bool picked, std::wstring& text);
-    bool _FindNextWords(const Smart::NextWords::Context& context, int limit, std::vector<Smart::NextWord>& words);
+    size_t _NextWordsContextLength() const;
+    bool _FindNextWords(const Smart::NextWords::Context& context, std::vector<Smart::NextWord>& words);
 #ifdef DIME_TWO_CODE
     bool _UsesTwoKeys() const;
     bool _TakesTwoKey(UINT code, WCHAR wch);
@@ -533,6 +541,8 @@ private:
     static std::vector<std::wstring> _PickedEmoji(const Smart::Buffer& buffer);
     size_t _emojiStart = 0, _emojiCount = 0; // 選出表情符號時，它取代 _smart 的這些字。
     Smart::Buffer _smart;
+    std::wstring _tableNotice;
+    ULONGLONG _tableNoticeEnd = 0;
     Smart::Unit _arrayInput;
     std::wstring _smartDisplay;
     ITfContext* _autoSpaceContext = nullptr; // 僅比對識別值，不透過此指標存取內容。
