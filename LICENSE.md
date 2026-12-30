@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
 | 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
 | 注音標點符號 | 注音標點碼表取自 [McBopomofo 標點符號表](https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFPunctuations.txt)。DIME 將標點對應至大千鍵碼，並合併重複項目。適用下列 MIT 授權。 |
+| 繁轉簡碼表（`TCSC.cin`） | 取自 [OpenCC 1.4.2](https://github.com/BYVoid/OpenCC/tree/025f371dc76b598d77384fbdab90c937471844d8)。DIME 將資料轉為 UTF-16LE CIN，每個繁體字只保留一個簡體字對應，省略詞組及原字不變的項目，並套用單字對應修正。適用 Apache License 2.0，全文見隨附的 `OpenCC-LICENSE.txt`。 |
 
 ## 注音標點符號授權
 

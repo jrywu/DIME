@@ -5,6 +5,9 @@
 #include "CppUnitTest.h"
 #include "Config.h"
 #include "Globals.h"
+#include "../SuppliedTable.h"
+#include "../TableDictionaryEngine.h"
+#include <filesystem>
 #include <fstream>
 #include <vector>
 #include <string>
@@ -68,6 +71,37 @@ namespace DIMEUnitTests
             fclose(fp);
             return result;
         }
+
+        std::wstring FindInstallerFile(const wchar_t* name)
+        {
+            namespace fs = std::filesystem;
+            std::vector<fs::path> starts = { fs::current_path(), fs::path(__FILE__).parent_path() };
+            WCHAR module[MAX_PATH] = {};
+            const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+            if (length && length < MAX_PATH) starts.push_back(fs::path(module).parent_path());
+            for (auto current : starts)
+            {
+                current = fs::absolute(current);
+                for (int depth = 0; depth < 12; ++depth)
+                {
+                    const fs::path candidate = current / L"installer" / name;
+                    if (fs::exists(candidate)) return candidate.wstring();
+                    const fs::path parent = current.parent_path();
+                    if (parent == current) break;
+                    current = parent;
+                }
+            }
+            return L"";
+        }
+
+        std::vector<char> ReadBytes(const std::wstring& filename)
+        {
+            std::ifstream file(filename, std::ios::binary);
+            return std::vector<char>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        }
+
+
+
 
     public:
         TEST_METHOD_INITIALIZE(MethodInit)
@@ -387,6 +421,55 @@ namespace DIMEUnitTests
             // After chardef end: plain again
             Assert::IsTrue(output.find(L"footer\tvalue3") != std::wstring::npos,
                 L"Post-chardef line should be plain again");
+        }
+        TEST_METHOD(TCSC_UsesTheDIME13UTF16Parser)
+        {
+            const std::wstring path = FindInstallerFile(L"TCSC.cin");
+            Assert::IsTrue(!path.empty(), L"installer/TCSC.cin was not found.");
+            const auto bytes = ReadBytes(path);
+            Assert::IsTrue(bytes.size() > 2 && static_cast<unsigned char>(bytes[0]) == 0xff &&
+                static_cast<unsigned char>(bytes[1]) == 0xfe, L"The table must have a UTF-16LE byte order mark.");
+            CFile file;
+            Assert::IsTrue(file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ),
+                L"The supplied table did not open.");
+            const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+            CTableDictionaryEngine table(locale, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+            table.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+            CStringRange key;
+            key.Set(L"\u4fc1", 1);
+            CDIMEArray<CCandidateListItem> found;
+            table.CollectWord(&key, &found);
+            Assert::IsTrue(found.Count() == 1, L"The supplied table did not parse its mapping.");
+            Assert::AreEqual(std::wstring(L"\u4fe3"), std::wstring(found.GetAt(0)->_ItemString.Get(), found.GetAt(0)->_ItemString.GetLength()));
+        }
+
+        TEST_METHOD(SuppliedProfileCopyUsesProgramTableAndStaysUnchanged)
+        {
+            const std::wstring installed = FindInstallerFile(L"TCSC.cin");
+            Assert::IsTrue(!installed.empty(), L"installer/TCSC.cin was not found.");
+            const std::wstring profile = testDir + L"TCSC-profile.cin";
+            Assert::IsTrue(CopyFileW(installed.c_str(), profile.c_str(), FALSE) != 0,
+                L"The supplied profile copy could not be created.");
+            createdFiles.push_back(profile);
+            const auto before = ReadBytes(profile);
+            Assert::IsTrue(IsSuppliedTableFile(profile.c_str()), L"The supplied profile copy was not recognized.");
+            Assert::AreEqual(static_cast<int>(SuppliedTableSource::Installed),
+                static_cast<int>(SelectConversionTableSource(profile.c_str(), installed.c_str())));
+            Assert::IsTrue(before == ReadBytes(profile), L"The profile copy changed during source selection.");
+            Assert::IsTrue(IsSuppliedTableHash(
+                L"86b01d66155f8250db8077debbb34974a00d019090f7f4855ff923d62bdd1c6c"),
+                L"The hash of the earlier supplied TCSC.cin is missing.");
+            Assert::AreEqual(static_cast<int>(SuppliedTableSource::Installed),
+                static_cast<int>(SelectConversionTableSource((testDir + L"absent.cin").c_str(), installed.c_str())));
+
+            std::ofstream modified(profile, std::ios::binary | std::ios::app);
+            modified.put('x');
+            modified.close();
+            const auto changed = ReadBytes(profile);
+            Assert::IsFalse(IsSuppliedTableFile(profile.c_str()), L"The changed profile copy was treated as supplied.");
+            Assert::AreEqual(static_cast<int>(SuppliedTableSource::Profile),
+                static_cast<int>(SelectConversionTableSource(profile.c_str(), installed.c_str())));
+            Assert::IsTrue(changed == ReadBytes(profile), L"The changed profile copy changed during source selection.");
         }
     };
 }
