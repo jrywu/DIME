@@ -51,12 +51,23 @@ Both WiX files put the legacy file removal in the program directory. The install
 
 The patched x64 DLL has no SQLite import or string for `winsqlite3.dll`, `sqlite3_open_v2`, or `Phrase.db`. The base DLL contains all three strings. The source search found the old names only in upgrade actions and tests.
 
-## VM checks
+## Check in a virtual machine
 
-1. Install 1.3.711 in a disposable profile. Record the SHA-256 of its personal database. Install 1.3.730 and compare the hash. Check that the program copies of the seed and its notice are absent.
-2. Load a settings file that uses value 2. Check that Settings selects 聯想預選. Check that the menu also offers 手動選字 and that the other input options are available.
-3. Compare input in Excel, LibreOffice, and Notepad++ with the base in contextual mode. Check the candidate order, highlighted match, Space, number keys, next root, and focus changes. Check the fallback when the app cannot return text before the caret.
-4. Check phonetic punctuation, Dayi and Array shortcuts, the composition caret, and horizontal candidates. Check both selection modes.
-5. Trace file opens during input. Check that the DLL does not open either copy of the database.
+31 Dec 2026, Windows 11 x64, with a private test build of master and all twelve open DIME 1.3 changes, this one included.
 
-Installer execution, live TSF tests, and UI tests remain for the VM.
+- An upgrade from 1.3.730 with a saved 智慧選字 setting gives 聯想預選. DIME Settings offers only 手動選字 and 聯想預選.
+- The program folder has no `Phrase.db`. The personal `Phrase.db` keeps its SHA-256.
+- A file trace of Notepad shows no open database file while the user types.
+- 聯想預選 works in 大易, 行列, 注音 and 自建, in Notepad and in Edge.
+- 注音 punctuation, the 大易 and 行列 shortcuts, the horizontal candidate list and Backspace work.
+- The complete test assembly passed, 742 of 742.
+
+Not checked, or a known limit:
+
+- Excel, LibreOffice and Notepad++.
+- The 大易 `=` symbol key was not checked conclusively.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-Universal.exe, bundle | `b6d170e3c049e5eae2f437c264bdfe24c461d14e9f43371c1f860b4282b63bb2` |
+| DIME-64bit.msi | `73d345e26fdacf028ec8a9ba33c406758944ab1be52306287b2dfa879b2dbb11` |
