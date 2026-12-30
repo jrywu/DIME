@@ -32,7 +32,7 @@
     <Launch Condition="NOT VersionNT64"
             Message="!(loc.x86OnlyWarning)" />
 
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <MajorUpgrade Schedule="afterInstallExecute"
                   AllowDowngrades="yes" />
 
     <MediaTemplate EmbedCab="yes" />

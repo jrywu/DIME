@@ -29,7 +29,7 @@
 
     <SummaryInformation Description="DIME 輸入法安裝程式 (x64/ARM64)" Manufacturer="Jeremy Wu" />
 
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <MajorUpgrade Schedule="afterInstallExecute"
                   AllowDowngrades="yes" />
 
     <MediaTemplate EmbedCab="yes" />
@@ -452,7 +452,7 @@
       <Custom Action="EarlyRenameForValidate" Before="InstallValidate"
               Condition="REMOVE OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED" />
 
-      <!-- Install/upgrade/downgrade: rename old DLLs away BEFORE RemoveExistingProducts
+      <!-- Install/upgrade/downgrade: rename old DLLs away BEFORE InstallFiles
            so Windows Installer's file version costing sees them as absent and
            installs the new version unconditionally (fixes downgrade DLL skip).
            Guard: skip in maintenance-mode reinstall (Installed=1, no upgrade)
