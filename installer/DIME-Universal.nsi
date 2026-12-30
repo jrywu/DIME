@@ -223,11 +223,19 @@ Section "MainSection" SEC01
 	${ElseIf} ${IsNativeARM64}
 		File "system32.arm64\DIME.dll"
 	${EndIf}
-  	ExecWait '"$SYSDIR\regsvr32.exe" /s $SYSDIR\DIME.dll'
+  	ExecWait '"$SYSDIR\regsvr32.exe" /s $SYSDIR\DIME.dll' $0
+  	Push $0
   	${EnableX64FSRedirection}
+  	Pop $0
+  	${If} $0 != 0
+  		Abort "無法註冊 64 位元輸入法，安裝未完成。"
+  	${EndIf}
   ${EndIf}
   File "system32.x86\DIME.dll"
-  ExecWait '"$SYSDIR\regsvr32.exe" /s $SYSDIR\DIME.dll'
+  ExecWait '"$SYSDIR\regsvr32.exe" /s $SYSDIR\DIME.dll' $0
+  ${If} $0 != 0
+    Abort "無法註冊 32 位元輸入法，安裝未完成。"
+  ${EndIf}
   CreateDirectory  "$INSTDIR"
   SetOutPath "$INSTDIR"
   File "*.cin"

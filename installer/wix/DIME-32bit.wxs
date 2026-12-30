@@ -204,7 +204,7 @@
                   BinaryRef="Wix4UtilCA_X86"
                   DllEntry="WixQuietExec"
                   Execute="deferred"
-                  Return="ignore"
+                  Return="check"
                   Impersonate="no" />
 
     <SetProperty Id="RollbackRegisterX86Dll"
