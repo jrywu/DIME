@@ -91,7 +91,7 @@ BOOL CFile::CreateFile(_In_ PCWSTR pFileName, DWORD desiredAccess,
 DWORD creationDisposition,
 DWORD sharedMode, _Inout_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD flagsAndAttributes, _Inout_opt_ HANDLE templateFileHandle)
 {
-	debugPrint(L" CFile::CreateFile() filename = %s", pFileName);
+	debugPrint(L" CFile::CreateFile()");
     size_t fullPathLen = wcslen(pFileName);
     if (!_pFileName)
     {

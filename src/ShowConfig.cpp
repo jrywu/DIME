@@ -93,7 +93,7 @@ HRESULT CDIME::Show(_In_opt_ HWND hwndParent, _In_ LANGID inLangid, _In_ REFGUID
 		// Launch DIMESettings.exe --mode <mode>
 		WCHAR cmdLine[MAX_PATH] = {};
 		StringCchPrintf(cmdLine, MAX_PATH, L"\"%s\" --mode %s", exePath, modeName);
-		debugPrint(L"CDIME::Show() launching: %s", cmdLine);
+		debugPrint(L"CDIME::Show() launching Settings");
 
 		STARTUPINFOW si = { sizeof(si) };
 		PROCESS_INFORMATION pi = {};

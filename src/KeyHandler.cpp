@@ -180,7 +180,7 @@ void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool just
 
 HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, bool justCommitted)
 {
-	debugPrint(L"CDIME::_HandleCompositionInput(), _candidateMode = %d, wch = %c (0x%x)", _candidateMode, wch, wch);
+	debugPrint(L"CDIME::_HandleCompositionInput(), _candidateMode = %d", _candidateMode);
     ITfRange* pRangeComposition = nullptr;
     TF_SELECTION tfSelection;
     ULONG fetched = 0;
@@ -216,12 +216,12 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 
         if (pCompositionProcessorEngine->AddVirtualKey(wch))
         {
-            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
+            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey succeeded");
             _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
         }
         else
         {
-            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey FAILED with wch=%c (0x%x)", wch, wch);
+            debugPrint(L"CDIME::_HandleCompositionInput() [GameMode] AddVirtualKey failed");
             if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
                 DoBeep(BEEP_TYPE::BEEP_WARNING);
             else
@@ -275,12 +275,12 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Add virtual key to composition processor engine
 	if (pCompositionProcessorEngine->AddVirtualKey(wch))
 	{
-		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey succeeded with wch=%c (0x%x)", wch, wch);
+		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey succeeded");
 		_HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, true);
 	}
 	else
 	{
-		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey FAILED with wch=%c (0x%x)", wch, wch);
+		debugPrint(L"CDIME::_HandleCompositionInput() AddVirtualKey failed");
 		if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
 			DoBeep(BEEP_TYPE::BEEP_WARNING);
 		else

@@ -107,7 +107,7 @@ HRESULT CTfInputProcessorProfile::GetReverseConversionProviders(LANGID langid, C
 			hr = _pInputProcessorProfile->IsEnabledLanguageProfile(langProfile.clsid, langid, langProfile.guidProfile, &active);
 			if (SUCCEEDED(hrDesc) && SUCCEEDED(hr))
 			{
-				debugPrint(L"CTfInputProcessorProfile::GetReverseConversionProviders() Got IM with descrition = %s and enabled = %d", bstrDescription, active);
+				debugPrint(L"CTfInputProcessorProfile::GetReverseConversionProviders() profile enabled = %d", active);
 				ITfReverseConversionMgr * pITfReverseConversionMgr;
 				if(SUCCEEDED(CoCreateInstance(langProfile.clsid, nullptr, CLSCTX_INPROC_SERVER, IID_ITfReverseConversionMgr, (void**)&pITfReverseConversionMgr)))
 				{
@@ -130,7 +130,7 @@ HRESULT CTfInputProcessorProfile::GetReverseConversionProviders(LANGID langid, C
 							pLangProfileInfo->description = pwchDescription;
 						}
 
-						debugPrint(L"%s supports reverse conversion ", bstrDescription);
+						debugPrint(L"reverse conversion provider found");
 						if(pITfReverseConversion)
 							pITfReverseConversion->Release();
 					}	

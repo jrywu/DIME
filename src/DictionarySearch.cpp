@@ -594,7 +594,7 @@ ReadValue:
 					size_t selkeylen= valueStrings.GetAt(0)->GetLength();
 					assert(selkeylen <= MAX_CAND_SELKEY);
 					StringCchCopyN(pSelkey, MAX_CAND_SELKEY, valueStrings.GetAt(0)->Get(), selkeylen);
-					debugPrint(L"selkey  = %s, len = %d", pSelkey, selkeylen);
+					debugPrint(L"selection key loaded, len = %d", selkeylen);
 
 				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"%endkey", 7)) == CSTR_EQUAL)
@@ -602,7 +602,7 @@ ReadValue:
 					size_t endkeylen = valueStrings.GetAt(0)->GetLength();
 					assert(endkeylen <= MAX_CAND_SELKEY);
 					StringCchCopyN(pEndkey, MAX_CAND_SELKEY, valueStrings.GetAt(0)->Get(), endkeylen);
-					debugPrint(L"endkey  = %s, len = %d", pEndkey, endkeylen);
+					debugPrint(L"end key loaded, len = %d", endkeylen);
 				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"%sorted", 7)) == CSTR_EQUAL)
 				{

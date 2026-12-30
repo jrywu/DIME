@@ -376,7 +376,7 @@ BOOL CCompositionProcessorEngine::IsEscapeInputChar(WCHAR wch)
 	}
 	if (_keystrokeBuffer.Get() == nullptr || _keystrokeBuffer.GetLength() > 2)  // > 2 to allow HG+digit (len==2)
 		goto exit;
-	debugPrint(L"CCompositionProcessorEngine::IsEscapeInputChar(), len = %d, c = %d", _keystrokeBuffer.GetLength(), *_keystrokeBuffer.Get());
+	debugPrint(L"CCompositionProcessorEngine::IsEscapeInputChar(), len = %d", _keystrokeBuffer.GetLength());
 
 	if (_keystrokeBuffer.GetLength() == 0)
 	{
