@@ -51,10 +51,15 @@ The test project does not contain the settings window. `Issue171_SettingsStart_W
 
 Win32 Release Settings build: passed.
 
-## Open checks
+## Checks in a virtual machine
 
-On a virtual machine:
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
 
-- Confirm that a Microsoft Store app can still read the settings after a first start with this change.
-- Save a settings file as UTF-8. Open DIME Settings, select each input method, and close the program. The file must not change.
-- With the same file, change one setting. A `.bak` file with the old content must appear.
+- A settings file saved as UTF-8 stays identical after the first start and after DIME Settings opens. With 1.3.644, DIME Settings wrote it again.
+- One change in DIME Settings makes a `.bak` file with the old content.
+- The Start search, which is a Store app, reads the settings.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `ac171f65e8e2f69d5ba9bccc45a0da5733db8e6bd62eff0451258d2f9fa81476` |
+| DIMESettings.exe | `334cb70abdf6a15e26e81d8ea977ccbafbc0a34233c5b44b01a3e0b0744e9869` |
