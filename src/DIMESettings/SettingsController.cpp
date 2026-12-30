@@ -17,6 +17,11 @@
 #include "SettingsController.h"
 #include "SettingsPageLayout.h"
 
+static bool CreateSiblingTempFile(LPCWSTR target, WCHAR* tempPath, DWORD cch);
+static bool WriteCustomTextFile(LPCWSTR path, const WCHAR* text, size_t length);
+static bool ReplaceCustomFile(LPCWSTR target, LPCWSTR replacement, LPCWSTR backup, bool& existed,
+    LPWSTR recoveryPath, DWORD recoveryPathCch);
+
 // ============================================================================
 // IME mode bitmask
 // ============================================================================
@@ -406,6 +411,117 @@ void SettingsModel::GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch)
     default:                          suffix = L"\\DIME\\GENERIC-Custom.cin";  break;
     }
     StringCchPrintfW(out, cch, L"%s%s", appData, suffix);
+}
+
+static bool CreateSiblingTempFile(LPCWSTR target, WCHAR* tempPath, DWORD cch)
+{
+    WCHAR folder[MAX_PATH] = {};
+    if (FAILED(StringCchCopyW(folder, _countof(folder), target))) return false;
+    WCHAR* slash = wcsrchr(folder, L'\\');
+    WCHAR* altSlash = wcsrchr(folder, L'/');
+    if (!slash || (altSlash && altSlash > slash)) slash = altSlash;
+    if (slash) *slash = L'\0';
+    else StringCchCopyW(folder, _countof(folder), L".");
+    return GetTempFileNameW(folder, L"DCT", 0, tempPath) != 0;
+}
+
+static bool WriteCustomTextFile(LPCWSTR path, const WCHAR* text, size_t length)
+{
+    if (length > MAXDWORD / sizeof(WCHAR)) return false;
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const WCHAR bom = 0xFEFF;
+    DWORD written = 0;
+    bool good = WriteFile(file, &bom, sizeof(bom), &written, nullptr) && written == sizeof(bom);
+    if (good && length) {
+        const DWORD bytes = static_cast<DWORD>(length * sizeof(WCHAR));
+        good = WriteFile(file, text, bytes, &written, nullptr) && written == bytes;
+    }
+    if (good) good = FlushFileBuffers(file) != FALSE;
+    const DWORD error = GetLastError();
+    if (!CloseHandle(file)) good = false;
+    SetLastError(error);
+    return good;
+}
+
+static bool ReplaceCustomFile(LPCWSTR target, LPCWSTR replacement, LPCWSTR backup, bool& existed,
+    LPWSTR recoveryPath, DWORD recoveryPathCch)
+{
+    const DWORD attributes = GetFileAttributesW(target);
+    existed = attributes != INVALID_FILE_ATTRIBUTES;
+    if (!existed && GetLastError() != ERROR_FILE_NOT_FOUND && GetLastError() != ERROR_PATH_NOT_FOUND)
+        return false;
+    if (existed) {
+        if (ReplaceFileW(target, replacement, backup, REPLACEFILE_WRITE_THROUGH, nullptr, nullptr))
+            return true;
+        if (GetFileAttributesW(target) == INVALID_FILE_ATTRIBUTES &&
+            GetFileAttributesW(backup) != INVALID_FILE_ATTRIBUTES) {
+            if (!MoveFileExW(backup, target, MOVEFILE_WRITE_THROUGH) && recoveryPath && recoveryPathCch)
+                StringCchCopyW(recoveryPath, recoveryPathCch, backup);
+        }
+        return false;
+    }
+    return MoveFileExW(replacement, target, MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+
+BOOL SettingsModel::SaveCustomTable(IME_MODE mode, const WCHAR* text, size_t length,
+    LPWSTR recoveryPath, DWORD recoveryPathCch)
+{
+    if (recoveryPath && recoveryPathCch) recoveryPath[0] = L'\0';
+    if (!text) return FALSE;
+    WCHAR txtPath[MAX_PATH] = {}, cinPath[MAX_PATH] = {};
+    GetCustomTableTxtPath(mode, txtPath, _countof(txtPath));
+    GetCustomTableCINPath(mode, cinPath, _countof(cinPath));
+    return SaveCustomTableFiles(txtPath, cinPath, text, length, recoveryPath, recoveryPathCch);
+}
+
+BOOL SettingsModel::SaveCustomTableFiles(LPCWSTR txtPath, LPCWSTR cinPath, const WCHAR* text, size_t length,
+    LPWSTR recoveryPath, DWORD recoveryPathCch)
+{
+    if (recoveryPath && recoveryPathCch) recoveryPath[0] = L'\0';
+    if (!txtPath || !cinPath || !text) return FALSE;
+    WCHAR txtTemp[MAX_PATH] = {}, cinTemp[MAX_PATH] = {};
+    WCHAR txtBackup[MAX_PATH] = {};
+    if (!CreateSiblingTempFile(txtPath, txtTemp, _countof(txtTemp)) ||
+        !CreateSiblingTempFile(cinPath, cinTemp, _countof(cinTemp)) ||
+        !CreateSiblingTempFile(txtPath, txtBackup, _countof(txtBackup))) {
+        if (*txtTemp) DeleteFileW(txtTemp);
+        if (*cinTemp) DeleteFileW(cinTemp);
+        if (*txtBackup) DeleteFileW(txtBackup);
+        return FALSE;
+    }
+    DeleteFileW(txtBackup);
+    bool saved = WriteCustomTextFile(txtTemp, text, length) &&
+        CConfig::parseCINFile(txtTemp, cinTemp, TRUE, TRUE);
+    bool txtExisted = false;
+    if (saved) saved = ReplaceCustomFile(txtPath, txtTemp, txtBackup, txtExisted, recoveryPath, recoveryPathCch);
+    if (saved) {
+        WCHAR cinBackup[MAX_PATH] = {};
+        if (CreateSiblingTempFile(cinPath, cinBackup, _countof(cinBackup))) {
+            DeleteFileW(cinBackup);
+            bool cinExisted = false;
+            saved = ReplaceCustomFile(cinPath, cinTemp, cinBackup, cinExisted, nullptr, 0);
+            if (saved || GetFileAttributesW(cinPath) != INVALID_FILE_ATTRIBUTES ||
+                GetFileAttributesW(cinBackup) == INVALID_FILE_ATTRIBUTES) DeleteFileW(cinBackup);
+        } else saved = false;
+        if (!saved) {
+            if (txtExisted) {
+                if (!ReplaceFileW(txtPath, txtBackup, nullptr, REPLACEFILE_WRITE_THROUGH, nullptr, nullptr)) {
+                    if (recoveryPath && recoveryPathCch)
+                        StringCchCopyW(recoveryPath, recoveryPathCch, txtBackup);
+                    txtBackup[0] = L'\0';
+                }
+            } else {
+                DeleteFileW(txtPath);
+            }
+        }
+    }
+    if (*txtTemp) DeleteFileW(txtTemp);
+    if (*cinTemp) DeleteFileW(cinTemp);
+    if (*txtBackup && (GetFileAttributesW(txtPath) != INVALID_FILE_ATTRIBUTES ||
+        GetFileAttributesW(txtBackup) == INVALID_FILE_ATTRIBUTES)) DeleteFileW(txtBackup);
+    return saved ? TRUE : FALSE;
 }
 
 // ============================================================================

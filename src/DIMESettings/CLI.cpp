@@ -807,39 +807,16 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
     }
 
     // ---- Stage 3: persist .txt (UTF-16+BOM) — mirrors GUI 儲存 ----------
-    WCHAR txtPath[MAX_PATH] = {};
-    WCHAR cinPath[MAX_PATH] = {};
-    SettingsModel::GetCustomTableTxtPath(args.mode, txtPath, MAX_PATH);
-    SettingsModel::GetCustomTableCINPath(args.mode, cinPath, MAX_PATH);
-
-    HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE)
-    {
-        fwprintf_s(err, L"Error: could not open %s for writing (error %lu)\n",
-            txtPath, GetLastError());
-        delete[] text;
-        return 2;
-    }
-    DWORD written = 0;
-    WCHAR bom = 0xFEFF;
-    BOOL writeOk = WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr)
-                && WriteFile(hFile, text, (DWORD)(wlen * sizeof(WCHAR)), &written, nullptr);
-    CloseHandle(hFile);
+    WCHAR recoveryPath[MAX_PATH] = {};
+    const BOOL saved = SettingsModel::SaveCustomTable(args.mode, text, wlen,
+        recoveryPath, _countof(recoveryPath));
     delete[] text;
-
-    if (!writeOk)
+    if (!saved)
     {
-        fwprintf_s(err, L"Error: failed to write %s\n", txtPath);
-        return 2;
-    }
-
-    // ---- Stage 4: parseCINFile(customTableMode=TRUE) → .cin -------------
-    // customTableMode=TRUE opens the .txt with ccs=UTF-16LE and emits an
-    // escaped %chardef-wrapped .cin for the IME runtime.
-    if (!CConfig::parseCINFile(txtPath, cinPath, TRUE, TRUE))
-    {
-        fwprintf_s(err, L"Error: failed to parse %s into %s\n", txtPath, cinPath);
+        if (*recoveryPath)
+            fwprintf_s(err, L"Error: save failed; the previous TXT file remains at %s. Restore it manually.\n", recoveryPath);
+        else
+            fwprintf_s(err, L"Error: could not save the matching custom dictionary files for %s\n", ModeName(args.mode));
         return 2;
     }
     return 0;
