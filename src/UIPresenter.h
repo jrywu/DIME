@@ -207,6 +207,26 @@ private:
 
     HRESULT MakeCandidateWindow(_In_ ITfContext *pContextDocument, _In_ UINT wndWidth);
 	
+    // Holds a reference for the scope of a method that can destroy a window.
+    // DestroyWindow can re-enter CDIME::Deactivate, which releases the reference of the text service.
+    // Shutdown() and the destructor do not need a reference, and a reference from the destructor deletes the object twice.
+    class CKeepAlive
+    {
+    public:
+        explicit CKeepAlive(_In_ CUIPresenter* presenter) : _presenter(presenter->_shutdown ? nullptr : presenter)
+        {
+            if (_presenter) _presenter->AddRef();
+        }
+        ~CKeepAlive()
+        {
+            if (_presenter) _presenter->Release();
+        }
+        CKeepAlive(const CKeepAlive&) = delete;
+        CKeepAlive& operator=(const CKeepAlive&) = delete;
+    private:
+        CUIPresenter* _presenter;
+    };
+
     void DisposeCandidateWindow();
 	void DisposeNotifyWindow(_In_opt_ NOTIFY_TYPE notifyType = NOTIFY_TYPE::NOTIFY_COUNT);  // NOTIFY_COUNT = dispose all slots
 	// Stack-layout helpers (see docs/MULTI_NOTIFY.md).
