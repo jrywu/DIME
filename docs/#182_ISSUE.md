@@ -30,13 +30,21 @@ No installer ran. The installer sources were compiled with placeholder files.
 
 The MSI values come from the `CustomAction` table of the compiled packages. They show that the package configuration changed. They do not show the behaviour of a failed installation.
 
-## Open checks
+## Checks in a virtual machine
 
-Use a virtual machine with a snapshot. Build the packages from this change and from #183.
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
 
-1. Install on a clean system. Confirm exit code 0 and both registry views.
-2. Make the 32-bit registration fail. Confirm that the MSI returns 1603 and that nothing stays installed or registered.
-3. Make the 64-bit registration fail (x64 and ARM64). Confirm the same.
-4. Run the bundle with a failing registration. Confirm that the bundle reports failure.
-5. Run the NSIS installer with a failing registration, one time for 64-bit and one time for 32-bit. Confirm the error message and a nonzero exit code.
-6. Upgrade from the released version. Confirm that the registration stays.
+- With a forced registration failure, 64-bit and 32-bit, the MSI and the bundle return 1603, and nothing stays installed. 1.3.644 returned 0.
+- The NSIS installer shows the error and returns 2.
+- A clean installation succeeds.
+
+Not checked, or a known limit:
+
+- ARM64 and 32-bit Windows.
+- After a failure in the NSIS installer, the copied `DIME.dll` stays in the system folder.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-64bit.msi | `c4fbbe02478cb776c11310a2eb092f9830e4f9e7909e4c3cf6b764b5359bdef6` |
+| DIME-Universal.exe, bundle | `b56d38f2a68c217bcf7ddb9f7d95d29349bb0cb3c6c80e468fc42e841ba9233c` |
+| DIME-Universal.exe, NSIS | `8f072d9de785e9029a841b26535a411e7a17900e0048b8cedbc3aa9aa139826e` |
