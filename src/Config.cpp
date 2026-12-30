@@ -982,6 +982,20 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 						fwprintf_s(fpw, L"%s", line);
 					continue;
 				}
+				if (customTableMode)
+				{
+					// The editor accepts leading and trailing row whitespace. Remove it from
+					// the key so the runtime table uses the same key that validation checked.
+					size_t keyStart = 0;
+					size_t keyEnd = wcslen(key);
+					while (keyStart < keyEnd && iswspace(key[keyStart])) ++keyStart;
+					while (keyEnd > keyStart && iswspace(key[keyEnd - 1])) --keyEnd;
+					if (keyStart || keyEnd < wcslen(key))
+					{
+						memmove(key, key + keyStart, (keyEnd - keyStart) * sizeof(WCHAR));
+						key[keyEnd - keyStart] = L'\0';
+					}
+				}
 				if ((CompareString(1028, NORM_IGNORECASE, key, (int)wcslen(key), L"%keyname", 8) == CSTR_EQUAL
 					&& CompareString(1028, NORM_IGNORECASE, value, (int)wcslen(value), L"begin", 5) == CSTR_EQUAL) ||
 					(CompareString(1028, NORM_IGNORECASE, key, (int)wcslen(key), L"%chardef", 8) == CSTR_EQUAL
