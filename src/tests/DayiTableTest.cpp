@@ -2,7 +2,7 @@
 //
 // The reference for the shortcuts is the in-memory list that DIME used before the dayi table.
 // The reference for the other lookups is the scan of the source file.
-// Each test sets LOCALAPPDATA and ProgramW6432 to its own folder in %TEMP%.
+// Each test sets APPDATA, LOCALAPPDATA and ProgramW6432 to its own folders in %TEMP%.
 // A C++ core build has no database table. It uses the table scan for the same candidates.
 
 #include "pch.h"
@@ -81,13 +81,14 @@ namespace DIMEUnitTests
         struct Profile
         {
             fs::path root;
-            std::unique_ptr<Environment> local, programs;
+            std::unique_ptr<Environment> local, appdata, programs;
             Profile()
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeDayi-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming");
                 {
                     Connection seed(root / L"programs\\DIME\\lime.db", true);
                     seed.run("CREATE TABLE ngram(context TEXT NOT NULL,word TEXT NOT NULL,basescore REAL,userscore INTEGER NOT NULL DEFAULT 0,"
@@ -96,6 +97,7 @@ namespace DIMEUnitTests
                         "INSERT INTO ngram VALUES('','ab',-2.5,0,NULL);PRAGMA user_version=3");
                 }
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                appdata = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
             }
             ~Profile()
@@ -103,7 +105,7 @@ namespace DIMEUnitTests
                 std::error_code error;
                 fs::remove_all(root, error);
             }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Private\\lime.db"; }
             fs::path source(const wchar_t* name, const Text& rows) const
             {
                 const fs::path path = root / name;
@@ -325,6 +327,7 @@ namespace DIMEUnitTests
         TEST_METHOD(ShortcutTableUpgradesToTheFullTable)
         {
             Profile profile;
+            fs::create_directories(profile.lime().parent_path());
             fs::copy_file(profile.root / L"programs\\DIME\\lime.db", profile.lime());
             {
                 // The state after the first version of the dayi table.
@@ -670,23 +673,21 @@ namespace DIMEUnitTests
         {
             const Text rows = L"\"1FG.\"=\"詩\"\r\n\"ABDC\"=\"文\"\r\n";
             {
-                // Phrase.db stays free for the pending rename.
+                // A Local AppData database must not affect the private Roaming database.
                 Profile profile;
-                const auto legacy = profile.root / L"local\\DIME\\Phrase.db";
-                fs::copy_file(profile.root / L"programs\\DIME\\lime.db", legacy);
-                const auto before = bytes(legacy);
+                const auto local = profile.root / L"local\\DIME\\lime.db";
+                fs::copy_file(profile.root / L"programs\\DIME\\lime.db", local);
+                const auto before = bytes(local);
                 Table table(profile.source(L"one.txt", rows));
-                Assert::IsFalse(table.engine->PrepareDayiTable(true));
-                Assert::AreEqual(L"詩", lookup(*table.engine, L"1f.").c_str());
-                Assert::IsTrue(before == bytes(legacy));
-                Assert::IsFalse(fs::exists(profile.lime()));
-                fs::rename(legacy, profile.lime());
                 Assert::AreEqual(database, table.engine->PrepareDayiTable(true));
                 Assert::AreEqual(L"詩", lookup(*table.engine, L"1f.").c_str());
+                Assert::IsTrue(before == bytes(local));
+                Assert::AreEqual(database, fs::exists(profile.lime()));
             }
             {
                 // Another process writes. The next activation tries again.
                 Profile profile;
+                fs::create_directories(profile.lime().parent_path());
                 fs::copy_file(profile.root / L"programs\\DIME\\lime.db", profile.lime());
                 Connection writer(profile.lime());
                 Table table(profile.source(L"one.txt", rows));
@@ -707,6 +708,7 @@ namespace DIMEUnitTests
             {
                 // A complete Dayi table from LIME belongs to the user.
                 Profile profile;
+                fs::create_directories(profile.lime().parent_path());
                 fs::copy_file(profile.root / L"programs\\DIME\\lime.db", profile.lime());
                 {
                     Connection db(profile.lime());

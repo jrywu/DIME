@@ -11,7 +11,6 @@
 #include "..\BuildInfo.h"
 #include "..\TfInputProcessorProfile.h"
 #include "SettingsWindow.h"
-#include "..\LimeDbRename.h"
 #include "Backup.h"
 
 #include <io.h>      // _open_osfhandle, _dup2, _fileno
@@ -112,27 +111,10 @@ enum _PROCESS_DPI_AWARENESS
 
 INT_PTR CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 
-// --rename-phrase-db: rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for the current user.
-// The installer registers this command in Active Setup. Windows starts it once
-// for each user at the next sign-in, before applications can load DIME.
-// Returns 0 when no work remains, 2 when the rename must run again later.
-static int RenamePersonalDatabase()
-{
-    switch (LimeDb::RenameCurrentUserDatabase())
-    {
-    case LimeDb::Result::Renamed:
-    case LimeDb::Result::NoLegacyFile:
-    case LimeDb::Result::TargetExists:
-        return 0;
-    default:
-        return 2;
-    }
-}
-
-class SettingsDatabaseRename
+class SettingsDatabaseUpgrade
 {
 public:
-    ~SettingsDatabaseRename()
+    ~SettingsDatabaseUpgrade()
     {
 #ifdef DIME_BACKUP
         // The window is closed. The process ends after the current step of the upgrade.
@@ -148,7 +130,6 @@ public:
 private:
     static DWORD WINAPI Run(void*)
     {
-        LimeDb::RenameCurrentUserDatabase(1);
 #ifdef DIME_BACKUP
         Backup::keepUpgrading();
 #endif
@@ -164,10 +145,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
                      _In_ int       nCmdShow)
 {
     UNREFERENCED_PARAMETER(hPrevInstance);
-
-    // This command shows no window and opens no console.
-    if (lpCmdLine && wcsstr(lpCmdLine, L"--rename-phrase-db"))
-        return RenamePersonalDatabase();
 
     // A command, a backup, and the settings window read the custom tables.
     SettingsModel::RecoverCustomTables();
@@ -334,8 +311,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
         return -1;
     }
 
-    // Wait for the rename thread only after the settings window closes.
-    const SettingsDatabaseRename databaseRename;
+    // Wait for the database upgrade thread only after the settings window closes.
+    const SettingsDatabaseUpgrade databaseUpgrade;
 
     // DPI awareness: tiered approach with runtime fallback
     // Tier 1: Per-Monitor V2 (Win10 1703+) — automatic non-client/dialog/control scaling

@@ -101,7 +101,8 @@ public:
     bool PrepareDayiTable(bool build);
     // 使用自訂的 Dayi.cin 時，lime.db 沒有大易碼表就從 Windows 碼表建立。輸入仍然只使用 Dayi.cin。
     // 已有碼表時只讀取版本，不讀取 Windows 碼表。installed 是 Windows 提供的檔案，source 是個人目錄的副本。
-    static void BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale);
+    // 個人詞庫尚未就緒時傳回 false，呼叫端稍後再試。
+    static bool BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale);
     // 關閉 lime.db，並釋放查詢過的對應。
     void ReleaseDayiTable()
     {

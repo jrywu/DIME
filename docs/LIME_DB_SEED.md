@@ -15,35 +15,37 @@ The language model is not final. Make this file again when an input changes. See
 
 DIME needs the first two values to accept the file.
 
-## Content, sources, and licenses
+## Tables and inputs
 
-| Table | Rows | Source | License |
-|---|---:|---|---|
-| `ngram` | 603,881 | The language model of DIME. [Phrase-LICENSE.txt](../installer/Phrase-LICENSE.txt) lists each source. | CC BY 4.0. The sources keep their own licenses. |
-| `related` | 93,396 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. | CC BY 4.0, the same as the model |
-| `cj` | 119,089 | [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) at `41ff4f3`. Some codes come from [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, [Cangjie5](https://github.com/Jackchows/Cangjie5) at `c9b64e7`, [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, and [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805 (16 codes). 115 more codes come from the old table `cj_CJK.lime` of [LIME](https://github.com/lime-ime/limeime). [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md) has the details. | MIT. The table of libcangjie is in the public domain. The codes of Unihan have the Unicode License V3. The codes of CNS11643 have the [政府資料開放授權條款第1版](https://data.gov.tw/license). The old table of LIME has no license text. The `basescore` values are CC BY 4.0, the same as the model. |
-| `array` | 32,851 | 行列30: `installer/Array.cin` | See the [table of licenses in README.md](../README.md). |
-| `array40` | 14,738 | 行列40: `installer/Array40.cin` | See the [table of licenses in README.md](../README.md). |
-| `phonetic` | 97,925 | 注音: `installer/bpmf-ext.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_ext_b` | 49,417 | 行列30, Unicode Ext. B: `installer/Array-Ext-B.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_ext_cd` | 4,985 | 行列30, Unicode Ext. C and D: `installer/Array-Ext-CD.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_ext_ej` | 29,948 | 行列30, Unicode Ext. E to J: `installer/Array-Ext-EF.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_shortcode` | 9,300 | 行列30 簡碼: `installer/Array-shortcode.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_special` | 394 | 行列30 特別碼: `installer/Array-special.cin` | See the [table of licenses in README.md](../README.md). |
-| `array_phrase` | 60,368 | 行列30 詞庫: `installer/Array-Phrase.cin`. Only a 行列 input method can use this table. | See the [table of licenses in README.md](../README.md). |
-| `phonetic_symbol` | 1,141 | 注音標點: `installer/bpmf-punctuations.cin` | See the [table of licenses in README.md](../README.md). |
-| `im` | 61 | The name, the version, the number of rows, and the key names of the input tables | The same as the table |
-| `emoji_data` | 1,914 | The emoji with their names and tags: `src/rust/txt/emoji_rows.txt`, from Unicode 17.0 and emojibase-data 17.0.0. `emoji_fts` has the search index of these rows. | `installer/Emoji-LICENSE.txt` |
-| `keyboard` | 22 | `Database/lime.db` of [LIME](https://github.com/lime-ime/limeime): the names and the settings of its keyboards | GPL v3. The installer supplies the text of this license as [GPL-3.0.txt](../installer/GPL-3.0.txt). |
-| `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale | None necessary |
+See [版權說明](版權說明.md) for the terms that apply to each input.
+
+| Table | Rows | Input |
+|---|---:|---|
+| `ngram` | 603,881 | The DIME language model |
+| `related` | 93,396 | Pairs that lime-core calculates from this language model. No row comes from the old `related` table of LIME. |
+| `cj` | 119,089 | Cangjie3-Plus `41ff4f3`, libcangjie 1.4.0, Cangjie5 `c9b64e7`, Unihan 18.0.0, CNS11643 20260805 (16 codes), and `cj_CJK.lime` (115 codes) |
+| `array` | 32,851 | 行列30: `installer/Array.cin` |
+| `array40` | 14,738 | 行列40: `installer/Array40.cin` |
+| `phonetic` | 97,925 | 注音: `installer/bpmf-ext.cin` |
+| `array_ext_b` | 49,417 | 行列30, Unicode Ext. B: `installer/Array-Ext-B.cin` |
+| `array_ext_cd` | 4,985 | 行列30, Unicode Ext. C and D: `installer/Array-Ext-CD.cin` |
+| `array_ext_ej` | 29,948 | 行列30, Unicode Ext. E to J: `installer/Array-Ext-EF.cin` |
+| `array_shortcode` | 9,300 | 行列30 簡碼: `installer/Array-shortcode.cin` |
+| `array_special` | 394 | 行列30 特別碼: `installer/Array-special.cin` |
+| `array_phrase` | 60,368 | 行列30 詞庫: `installer/Array-Phrase.cin`. Only a 行列 input method can use this table. |
+| `phonetic_symbol` | 1,141 | 注音標點: `installer/bpmf-punctuations.cin` |
+| `im` | 61 | The name, the version, the number of rows, and the key names of the input tables |
+| `emoji_data` | 1,914 | `src/rust/txt/emoji_rows.txt` (Unicode 17.0 and emojibase-data 17.0.0). `emoji_fts` indexes the names and tags. |
+| `keyboard` | 22 | Keyboard names and settings from the LIME file `Database/lime.db` |
+| `metadata`, `android_metadata` | 4, 1 | Version numbers and the locale |
 
 These data sets help to select the codes and the order of `cj`:
 
-- The list of characters in CNS11643 of 數位發展部 (Open Government Data License, version 1.0)
-- `IDS.TXT` of BabelStone (free use)
-- `phrase.occ` of McBopomofo (MIT)
+- The list of characters in CNS11643
+- `IDS.TXT`
+- `phrase.occ`
 
-lime-core calculates the `basescore` values of `cj` from the language model of DIME (CC BY 4.0). The values follow the supplied order in each code.
+lime-core calculates the `basescore` values of `cj` from the language model of DIME. The values follow the supplied order in each code.
 
 The last rows of `cj` come from `Tables/cangjie-more-codes.tsv`. They have codes and symbols that LIME has and the other sources of `cj` do not give. Their `basescore` is -1. This value is the sign of an added row, and it keeps them behind the other candidates. [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md) explains the selection.
 
@@ -85,7 +87,7 @@ DIME does this only for a table that DIME supplied. The version of such a table 
    ```
 
 3. Read the output. It has the SHA-256 value of each input and the number of rows in each table.
-4. If the sources of the model changed, change the notices in `installer/Phrase-LICENSE.txt`.
+4. If the model inputs change, update the source notices in `installer/Phrase-LICENSE.txt`.
 5. Run `python scripts/build_tcfreq_table.py`, and commit `installer/TCFreq.cin`. Then run `python scripts/list_supplied_table_hashes.py`, and build the programs again. The programs contain a list of all supplied tables, and `TCFreq.cin` changes with the model.
 6. Run the tests again. See [Tests after a new language model](#tests-after-a-new-language-model).
 

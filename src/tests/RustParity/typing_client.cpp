@@ -95,7 +95,9 @@ int wmain(int count, wchar_t** arguments)
             good,opened-begin,called-opened,first-called,now()-called,result);
         return 0;
     }
-    const auto model = std::make_shared<Model>();
+    // Another process can be securing the private folder. DIME then gets a new model at the next composition.
+    auto model = std::make_shared<Model>();
+    for (const double deadline = now() + 1000; !*model && now() < deadline; Sleep(1)) model = std::make_shared<Model>();
     if (command == L"trace")
     {
         for (const auto& sentence : sentences)

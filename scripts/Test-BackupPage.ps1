@@ -66,7 +66,7 @@ $OutDir = (Resolve-Path $OutDir).Path
 $Exe = (Resolve-Path $Exe).Path
 $profileDir = Join-Path $env:TEMP "dime-backup-page-$PID"
 $roaming = "$profileDir\AppData\Roaming\DIME"
-$local = "$profileDir\AppData\Local\DIME"
+$personal = "$profileDir\AppData\Roaming\DIME\Private"
 $package = "$profileDir\我的備份.limedb"
 $failures = 0
 $proc = $null
@@ -142,8 +142,8 @@ function Start-Settings($arguments) {
 
 try {
     # The file dialog needs the folders Desktop and Documents.
-    New-Item -ItemType Directory -Force $roaming, $local, "$profileDir\Desktop", "$profileDir\Documents" | Out-Null
-    Copy-Item $Seed "$local\lime.db"
+    New-Item -ItemType Directory -Force $roaming, $personal, "$profileDir\Desktop", "$profileDir\Documents" | Out-Null
+    Copy-Item $Seed "$personal\lime.db"
     $code = [IO.File]::ReadAllBytes($Exe)
     $text = [Text.Encoding]::Latin1.GetString($code)
     $name = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('{B11F1FB2-3ECC-409E-A036-4162ADCEF1A3}'))
@@ -198,7 +198,7 @@ try {
     Assert-That ([BackupWin]::IsWindowEnabled($main)) 'the window accepts input again'
     Assert-That ((Get-Value dayi FontSize) -eq '22' -and (Get-Value array FontSize) -eq '22') 'the restore brings back the settings of each input method'
     Assert-That ((Get-Content "$roaming\Generic.cin" -Encoding unicode -Raw) -match '人') 'the restore brings back the table'
-    $safety = @(Get-ChildItem $local -Filter 'BeforeRestore*')
+    $safety = @(Get-ChildItem $personal -Filter 'BeforeRestore*')
     Assert-That ($safety.Count -eq 1 -and $safety[0].Name -match '^BeforeRestore-\d{8}-\d{6}\.limedb$') 'the safety backup has the date and time in its name'
 
     # 合併 keeps the settings and the table of this computer.
@@ -223,14 +223,14 @@ try {
     Assert-That ($lines -match '(?s)這裡.*自訂') 'the merge adds the missing line at the end'
     Assert-That ((Get-Content "$roaming\Generic.cin" -Encoding unicode -Raw) -match '火') 'the merge keeps the present table'
     Assert-That ((Get-Value dayi FontSize) -eq '22') 'the merge keeps the settings'
-    Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'the merge writes a safety backup first'
+    Assert-That (@(Get-ChildItem $personal -Filter 'BeforeRestore*').Count -eq 2) 'the merge writes a safety backup first'
     # The later checks count from one safety backup.
-    Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+    Get-ChildItem $personal -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
 
     # The command must not restore while this window keeps the current settings.
     $command = Start-Settings "--restore ""$package"""
     $command.WaitForExit()
-    Assert-That ($command.ExitCode -eq 2 -and @(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 1) 'the command --restore stops while the window is open'
+    Assert-That ($command.ExitCode -eq 2 -and @(Get-ChildItem $personal -Filter 'BeforeRestore*').Count -eq 1) 'the command --restore stops while the window is open'
 
     # A change in the open window must keep the restored values.
     Open-Page 0
@@ -267,7 +267,7 @@ try {
         Save-Picture $message "8-lime-$number-result.png"
         Close-Message $message 0
         Assert-That ((Get-Value dayi FontSize) -eq '22') 'the restore of a LIME backup keeps the settings'
-        Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+        Get-ChildItem $personal -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
     }
 
     # A file that is not a backup.
@@ -279,7 +279,7 @@ try {
     Close-Message $message 0
 
     # A failed restore also shows the name of its safety backup. This lock imitates an application.
-    $busy = [IO.File]::Open("$local\lime.db", 'Open', 'ReadWrite', 'ReadWrite')
+    $busy = [IO.File]::Open("$personal\lime.db", 'Open', 'ReadWrite', 'ReadWrite')
     try {
         # SQLite readers lock 510 bytes at this place. A reader permits the safety backup but blocks the restore.
         $place = [Threading.NativeOverlapped]::new(); $place.OffsetLow = 0x40000002
@@ -290,13 +290,13 @@ try {
         Close-Message $message 1
         $message = Wait-Top 'DIMEThemedMsgBoxClass'
         Save-Picture $message '6-restore-busy.png'
-        Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
+        Assert-That (@(Get-ChildItem $personal -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
         Close-Message $message 0
     } finally { $busy.Dispose() }
 
     # A program that shares nothing stops the safety backup. The message must name this cause. The data stays.
-    $before = (Get-FileHash "$local\lime.db").Hash
-    $busy = [IO.File]::Open("$local\lime.db", 'Open', 'ReadWrite', 'None')
+    $before = (Get-FileHash "$personal\lime.db").Hash
+    $busy = [IO.File]::Open("$personal\lime.db", 'Open', 'ReadWrite', 'None')
     try {
         Push-Button 401
         Select-File $package
@@ -306,11 +306,11 @@ try {
         Save-Picture $message '10-no-safety-backup.png'
         Close-Message $message 0
     } finally { $busy.Dispose() }
-    Assert-That ((Get-FileHash "$local\lime.db").Hash -eq $before -and @(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a restore without a safety backup changes no data'
+    Assert-That ((Get-FileHash "$personal\lime.db").Hash -eq $before -and @(Get-ChildItem $personal -Filter 'BeforeRestore*').Count -eq 2) 'a restore without a safety backup changes no data'
 
     # DIME updates the word database in another process. The restore waits 20 seconds.
     $locks = 'maintenance.lock', 'database-update.lock'
-    $update = $locks | ForEach-Object { [IO.File]::Open("$local\$_", 'OpenOrCreate', 'Write', 'None') }
+    $update = $locks | ForEach-Object { [IO.File]::Open("$personal\$_", 'OpenOrCreate', 'Write', 'None') }
     try {
         Push-Button 401
         Select-File $package
@@ -319,10 +319,10 @@ try {
         $message = Wait-Top 'DIMEThemedMsgBoxClass' 400
         Save-Picture $message '9-restore-during-update.png'
         Close-Message $message 0
-    } finally { $update | ForEach-Object Dispose; $locks | ForEach-Object { Remove-Item "$local\$_" -ErrorAction SilentlyContinue } }
+    } finally { $update | ForEach-Object Dispose; $locks | ForEach-Object { Remove-Item "$personal\$_" -ErrorAction SilentlyContinue } }
 
     # A damaged database and a table that another program holds.
-    [IO.File]::WriteAllBytes("$local\lime.db", [byte[]]::new(8192))
+    [IO.File]::WriteAllBytes("$personal\lime.db", [byte[]]::new(8192))
     $held = [IO.File]::Open("$roaming\Generic.cin", 'Open', 'Read', 'Read')
     try {
         Push-Button 401
@@ -333,7 +333,7 @@ try {
         Save-Picture $message '7-restore-incomplete.png'
         Close-Message $message 0
     } finally { $held.Dispose() }
-    Assert-That ((Get-Item "$local\lime.db").Length -gt 1MB) 'the restore replaces a database without a header'
+    Assert-That ((Get-Item "$personal\lime.db").Length -gt 1MB) 'the restore replaces a database without a header'
     Assert-That (-not $proc.HasExited) 'the program still runs'
 }
 finally {

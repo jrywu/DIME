@@ -26,15 +26,15 @@ This program will not transfer any information to other networked systems unless
 除非使用者、安裝者或操作者明確要求，本程式不會將任何資訊傳送到其他連網系統。
 
 - DIME、DIME 設定程式和安裝程式沒有傳送或下載資料的功能，也不檢查更新。
-- DIME 將學習紀錄和您新增的詞存放在您電腦的 `%LOCALAPPDATA%\DIME`，將設定和自訂碼表存放在 `%APPDATA%\DIME`。這些檔案未加密。
-- 備份檔只在您使用備份功能時建立，並存放在您選擇的位置。還原前的自動備份存放在 `%LOCALAPPDATA%\DIME`。
+- DIME 將學習紀錄和您新增的詞存放在 `%APPDATA%\DIME\Private`。設定和自訂碼表仍存放在 `%APPDATA%\DIME`。這些檔案未加密。
+- 備份檔只在您使用備份功能時建立，並存放在您選擇的位置。還原前的自動備份存放在 `%APPDATA%\DIME\Private`。
 - 移除 DIME 時，安裝程式會保留這些個人資料。您可以自行刪除。
 - Windows 檢查數位簽章時，可能自行連線到憑證機構。
 
 In English:
 
 - DIME, its settings program, and its installer have no function that sends or downloads data. They do not check for updates.
-- DIME keeps the learned words and your own words in `%LOCALAPPDATA%\DIME` on your PC. It keeps the settings and your own tables in `%APPDATA%\DIME`. These files are not encrypted.
-- DIME makes a backup file only if you use the backup function, and saves it in the place that you select. The automatic backup before a restore is in `%LOCALAPPDATA%\DIME`.
+- DIME keeps learned words and user words in `%APPDATA%\DIME\Private` on your PC. It keeps settings and user tables in `%APPDATA%\DIME`. These files are not encrypted.
+- DIME makes a backup file only if you use the backup function. It saves the file in the place that you select. The automatic backup before a restore is in `%APPDATA%\DIME\Private`.
 - The removal of DIME keeps this personal data. You can delete it.
 - Windows itself can connect to a certificate authority when it checks a signature.

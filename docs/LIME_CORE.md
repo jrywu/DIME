@@ -12,7 +12,7 @@ The work for macOS, Android, and iOS belongs to LIME. Its plan is `docs/LIME_MAC
 
 On 2026-12-22, DIME had implemented and committed stages 0 through 4 on `jrywu/dime-2.0`. lime-core is the default engine of DIME. A build without options uses all three Rust components.
 
-The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME 2.0 uses a commit of the branch `jrywu/emoji-han-for-dime-2.0` at `src/rust`. This branch has the core of DIME 2.0 with 繁簡, the emoji, and the scores of the characters. The crate is `lime_core`. The C interface uses the `lime_` prefix.
+The core is in the public [lime-core repository](https://github.com/jrywu/lime-core) under the BSD 3-Clause License. DIME 2.0 uses the commit `6ba736e` of the branch `jrywu/lime-core-common` at `src/rust`. DIME and LIME share this version. `docs/COMMON_VERSION_DIME_LIME.md` in lime-core lists its changes for each program. The crate is `lime_core`. The C interface uses the `lime_` prefix.
 
 The options below are for comparison tests. `DimeRustSession=false` builds the old C++ learning and selection engine. The proposal is to remove that engine after DIME 2.0. The reader for `.cin` and TTS files is in each build. It is the fallback if `lime.db` has no table for the input method.
 
@@ -26,9 +26,9 @@ DIME keeps Windows TSF, CIN and Windows Table Text Service (TTS) parsing, CIN lo
 
 ### DIME 2.0 release
 
-The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. DIME uses lime-core. The [packaging script](../installer/deploy-wix-installer.ps1) builds each DIME DLL with the default settings of the project and puts it into the installers. lime-core uses the [common database](#step-2-common-schema) of DIME and LIME. The model tables in it keep the v3 format.
+The Windows target is Windows 10 or later. DIME v1.3.730 is the last version that supports Windows 8. DIME uses lime-core. The [packaging script](../installer/deploy-wix-installer.ps1) builds each DIME DLL with the default settings of the project and puts it into the installers. lime-core uses the [common database](#common-schema) of DIME and LIME. The model tables in it keep the v3 format.
 
-The [file rename](#step-1-file-rename) is complete. The [Dayi table](#dayi-table) is complete on its development branch. The [common schema](#step-2-common-schema) and the restore of LIME backups are complete on the branch `jrywu/connect-common-db`.
+The personal DIME 2 database uses `%APPDATA%\DIME\Private\lime.db`. DIME does not inspect earlier trial databases in Local AppData. The [Dayi table](#dayi-table) is complete on its development branch. The [common schema](#common-schema) and the restore of LIME backups are complete on the branch `jrywu/connect-common-db`.
 
 ### Limits of the tests
 
@@ -125,7 +125,7 @@ Use a Rust library with a small C interface. Link the library into the Windows i
 
 | Component | First Windows implementation | Later use |
 |---|---|---|
-| Store | Own all runtime SQLite operations on the v3 database during compatibility testing. Its file name is `lime.db`. The name was `Phrase.db` through v1.3.730. | Use one shared `lime.db` schema and migration history for both products. Upgrade existing `lime.db` profiles in place. |
+| Store | Own all runtime SQLite operations on the v3 database during compatibility testing. DIME 2 stores its personal file as `lime.db` in a private Roaming AppData folder. | Use one shared `lime.db` schema and migration history for both products. Upgrade supported `lime.db` profiles in place. |
 | Language model | Preserve DIME’s lookup, scoring, segmentation, and correction rules. | Score the same words for desktop and mobile clients. |
 | Desktop session | Maintain editable text, reading units, candidate options, and pending edits. | Supply the same decisions to Swift and InputMethodKit on macOS. |
 | SearchServer | Accept ordered candidates from the Windows dictionary engine. | Add SQLite dictionary queries, mobile continuous input (LD), and Quick Phrase (QP) search. |
@@ -154,14 +154,14 @@ Use explicit lengths and ownership for every string and result buffer. Windows t
 
 Keep allocation and release in the same library. Define status codes for unavailable data, read-only operation, contention, rejected edits, and invalid handles. Prevent Rust panics and C++ exceptions from crossing the interface. Do not hold database transactions across calls into the host application.
 
-## 4. Windows compatibility before migration
+## 4. Windows runtime compatibility
 
 Keep the existing file locations, database schema, trained data, and personal history. A Rust installation must open the same valid v3 profile without rewriting it simply because the implementation changed.
 
 | Area | Required behavior |
 |---|---|
 | Provider | First use dynamic loading of the system `winsqlite3.dll` from System32. Keep the current fallback if SQLite is unavailable. Verify the existing DLL dependencies after linking Rust. |
-| Files | Keep the installed seed and the per-user `%LOCALAPPDATA%\DIME\lime.db`. Use the per-user `Phrase.db` in place while the installer rename is not complete. Preserve safe first-use initialization when several applications start together. |
+| Files | Keep the installed seed and the per-user `%APPDATA%\DIME\Private\lime.db`. Protect the private folder before first-use initialization. Preserve safe first-use initialization when several applications start together. |
 | AppContainer | Open the installed seed read-only. Do not create a writable personal copy, learn, or add phrases from that host. |
 | Upgrade | Reproduce the v1 and v2 upgrade to v3. Import the seed’s reading and supplementary rows. Preserve personal counts and explicit phrase order. Roll back incomplete upgrades. |
 | Data | Preserve `ngram(context, word, basescore, userscore, customorder)`, its composite key, metadata, null values, and score precision. |
@@ -206,17 +206,9 @@ The installer or app bundle supplies a read-only seed. Each profile owns a writa
 
 ### DIME 2.0 database
 
-The database change has two steps. Step 1 changes the file name. Step 2 changes the schema.
+The DIME 2 personal database uses a private Roaming AppData folder. DIME does not migrate or inspect trial databases in Local AppData.
 
-#### Step 1: file rename
-
-The WiX installer replaces the bundled `Phrase.db` with `lime.db`. It renames the personal database for users who are signed out. For users who are signed in, Active Setup starts the rename at their next sign-in.
-
-When DIME Settings opens, a background thread tries once to rename the database for the current user. The window opens without waiting and shows no error. The procedure leaves the files in place if an application has `Phrase.db` open or if `lime.db` exists.
-
-DIME uses `Phrase.db` until the rename succeeds. When both files exist, DIME uses `lime.db`. The rename keeps the format, `user_version` 3, and all learning. DIME and lime-core keep the same v3 data rules. See the [installer procedure and results](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
-
-#### Step 2: common schema
+#### Common schema
 
 A common database has `user_version` 105 and the value 3 for `ngram_schema` in `metadata`. The file name alone cannot identify the format. The C++ core and the Rust core use a v3 database and a common database. Only the Rust core changes a v3 database into a common database.
 
@@ -226,7 +218,7 @@ A common database has `user_version` 105 and the value 3 for `ngram_schema` in `
 4. If the upgrade fails, the v3 database stays usable. The next process tries again.
 5. A process with an open database can continue to read and to learn during the upgrade.
 
-DIME does not upgrade a database in an AppContainer process or with the name `Phrase.db`.
+DIME does not upgrade a database in an AppContainer process.
 
 **A new language model for existing users.** `ngram_data` is the version of the supplied model rows. If the installed database has a larger number, the same call of `lime_model_upgrade` replaces the supplied rows after step 3.
 
@@ -244,8 +236,6 @@ DIME does not upgrade a database in an AppContainer process or with the name `Ph
 **Marks of a later version.** `customorder` can have a value that this version does not know, for example -2 for a phrase that is not active. When the user adds the same phrase, DIME makes the warning sound and does not change the row.
 
 **Learning during a restore.** A restore can lock the database when DIME writes a selection. `Smart::store` tries again on the background thread for approximately three seconds. If the generation changed, it stops, because the selection belongs to the earlier data.
-
-Step 1 always leaves an unused `Phrase.db` in place. If step 2 adds cleanup, wait until the new database opens and all legacy connections close.
 
 #### Existing LIME profiles
 
@@ -325,7 +315,7 @@ The owner also decided that `lime.db` always gets the Windows table, also for th
 | The current rule number or a newer one | DIME reads only the version. It does not read the Windows file for a hash. |
 | Rows without a host version | The table belongs to the user. DIME does not change it. |
 
-An AppContainer process and a profile with `Phrase.db` do not build the table. If the Windows file is missing or the import fails, DIME continues with `Dayi.cin`. The next activation tries again. If the user removes `Dayi.cin`, DIME uses the `dayi` table and compares the full version again.
+An AppContainer process does not build the table. If the Windows file is missing or the import fails, DIME continues with `Dayi.cin`. The next activation tries again. If the user removes `Dayi.cin`, DIME uses the `dayi` table and compares the full version again.
 
 #### Source of the rows
 
@@ -353,7 +343,6 @@ Exact, prefix, incremental, wildcard, and reverse lookup use the table. Only the
 DIME scans the loaded TTS text if it cannot use the table. The candidates are the same. This applies to these cases:
 
 - An AppContainer process. It cannot read the personal database.
-- A profile that still uses `Phrase.db`. DIME does not open the file for this purpose, so that the rename can continue.
 - A locked, missing, or unreadable database.
 - A TTS file with lowercase letters, wildcard characters, or characters outside ASCII in its codes. The LIME table does not keep this information.
 - A build with the C++ core, and DIME Settings.
@@ -465,10 +454,8 @@ Use one installation path for local files and downloads. Follow LIME’s [Androi
 
 | Scenario | Evidence required |
 |---|---|
-| Fresh install and v1/v2 migration | Existing `SmartSelectionDatabase` results remain unchanged. Reopening a v3 profile during the compatibility phase does not refresh its data. |
-| File rename (step 1) | Upgrade from v1.3.730 with learned data. Test a signed-out user, a signed-in user, an application that holds the file, a restart, an existing `lime.db`, and uninstall. Verify that learned rows stay the same. See the [results](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb). |
-| Windows installer upgrade | Test both MSI architectures. Verify removal of the installed `Phrase.db`. Test deferred cleanup with an active legacy client and failed initialization. |
-| First DIME profile | Test neither file, each file alone, and both files. For step 2, verify the reset or the upgrade that the owner selects, preservation of CIN files, interrupted initialization, and retention of new learning after restart. |
+| Fresh install | Verify first-use initialization in `%APPDATA%\DIME\Private`, a protected DACL, concurrent starts, interrupted initialization, preservation of CIN files, and retention of new learning after restart. Verify Local AppData stays unchanged. |
+| Windows installer upgrade | Test both MSI architectures. Verify the installed `lime.db` seed and CIN fallback. Verify that no personal database migration runs. |
 | Common profile upgrade | Verify identical target schemas for fresh DIME and upgraded LIME profiles. Preserve existing `lime.db` learning across upgrades and retries. |
 | Shared workflow | Run identical install, edit, upgrade, backup, restore, and removal sequences on DIME and LIME. Exchange backups in both directions. Compare logical rows, revisions, and candidate order for the same IM and settings. |
 | Combined release | Upgrade the model and one managed table together. Verify that downloaded variants, user tables, disabled IMs, explicit removals, and personal scores survive. |
@@ -506,7 +493,7 @@ The split VM checks used the two cores in Notepad, Edge, and 32-bit PowerShell I
 
 ### DIME 2.0 integration
 
-The integration at `c3fa82d` merged the database rename, #161 candidate selection modes, the #139 selection mode reload, and the Notepad focus-loss fix. DIME Settings gained the background database rename. The C++ key handlers implement #161 and #139 in both builds. The Rust-session build also uses lime-core for smart selection and session edits.
+The integration at `c3fa82d` merged the database rename, #161 candidate selection modes, the #139 selection mode reload, and the Notepad focus-loss fix. That earlier integration also added a background database rename. The current DIME 2 design removes that rename path. The C++ key handlers implement #161 and #139 in both builds. The Rust-session build also uses lime-core for smart selection and session edits.
 
 The Notepad fix keeps native windows and their presenter alive through nested focus callbacks. In the fix branch VM test, Notepad stopped in 10 of 10 runs before the correction and 0 of 12 after it. The VM test used the x64 Release C++ build of `af2526b`. The integration suite checks the lifetime rule with both cores.
 

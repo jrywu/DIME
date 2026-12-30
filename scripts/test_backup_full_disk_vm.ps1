@@ -34,8 +34,8 @@ function Invoke-Settings($root, $arguments) {
     [pscustomobject]@{ Code = $process.ExitCode; Result = $result }
 }
 function New-TestProfile($root, $table) {
-    New-Item -ItemType Directory -Force "$root\AppData\Roaming\DIME", "$root\AppData\Local\DIME" | Out-Null
-    Copy-Item "$here\lime.db" "$root\AppData\Local\DIME\lime.db"
+    New-Item -ItemType Directory -Force "$root\AppData\Roaming\DIME\Private" | Out-Null
+    Copy-Item "$here\lime.db" "$root\AppData\Roaming\DIME\Private\lime.db"
     [IO.File]::WriteAllText("$root\AppData\Roaming\DIME\Generic.cin", $table, [Text.Encoding]::Unicode)
 }
 function Get-State($root) {
@@ -69,7 +69,7 @@ try {
         Assert-That $good "$real MB free: restore result '$($done.Result)', exit code $($done.Code), old data kept: $same"
         if (Test-Path V:\filler) { Remove-Item V:\filler }
         [IO.File]::WriteAllText('V:\p\AppData\Roaming\DIME\Generic.cin', 'old table', [Text.Encoding]::Unicode)
-        Remove-Item V:\p\AppData\Local\DIME\BeforeRestore-*.limedb
+        Remove-Item V:\p\AppData\Roaming\DIME\Private\BeforeRestore-*.limedb
     }
 
     fsutil file createnew V:\filler ((New-Object IO.DriveInfo 'V').AvailableFreeSpace - 2MB) | Out-Null

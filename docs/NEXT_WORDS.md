@@ -36,7 +36,11 @@ DIME gives up to eight characters before the insertion point. Each text gets one
 - The score is the only rule. The program has no list of words that it hides. A pair that the supplied model does not have is learned and shown as each other pair.
 - Only a pair or a phrase that the user deleted in LIME stays away.
 
-The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
+The list has all texts that can follow, and each row of the own list. DIME calls `lime_model_next` with the limit 0, so one answer has all texts. For example, 5,023 texts can follow 的. A text that the user deleted in LIME stays away.
+
+聯想預選 compares the candidates of the first page with all these texts.
+
+A line break in a text shows as ⏎ in the list (`CandidateDisplayText` in `src/BaseStructure.h`). DIME commits the text as it is. The window measures only the first 1,024 characters of a text, because the list has no place for more. The commit always has the complete text.
 
 ## Learning
 
@@ -52,7 +56,8 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 - 智慧選字 takes a used pair as a strong correction, and typed text is no correction. So typed pairs have their own context `@>`, and 智慧選字 does not read it.
 - Each text that DIME sends from a list counts, for example OK, 3C, 1234 or an emoji. The list then shows it. DIME gives these texts to lime-core with `kind` 0.
 - A text of punctuation and spaces only does not count. It starts and ends no pair. A sign such as %, ° or ※ is no punctuation, so it counts.
-- A text that starts with `@`, `~`, `*`, `+`, `-` or `!#e/` does not count, because `ngram` uses these starts for internal rows.
+- A text can have each length, each sign at its start, and line breaks. lime-core writes `@>` before a text that starts with a reserved sign, for example `@>@home` (`docs/DESIGN_NEXT_WORD_ANY_TEXT.md` in lime-core).
+- The file cannot keep some texts: a text with a NUL, with half of a surrogate pair, or with U+FFFE or U+FFFF, and a text that starts with U+FEFF. DIME sends such a text to the application and does not give it to lime-core (`Remember` in `src/NextWords.cpp`).
 - A text that the user typed letter by letter, for example in the English mode, does not count. DIME does not send it, so DIME cannot see if it is a name or a password.
 - After a text without a Chinese character at its end, the first text of the pair is the complete last commit. DIME gives its number of characters (`NextWords::Context::last`). If DIME did not send the text directly before the insertion point, this number is 0 and the pair does not count.
 - DIME learns nothing and reads no text before the insertion point if the application answers the question about the input scope with an error. The user can still type. An application without input scopes is a usual field. Windows gives `E_FAIL` for such an application (`ITfReadOnlyProperty::GetValue`), and it gives the same answer if the text store of the application reports an error. DIME cannot see the difference, so both are usual fields.
@@ -61,7 +66,7 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 - DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.
 - An application that does not give the text before the insertion point has fewer typed pairs. Then DIME uses its last commits, if the insertion point did not move (only with 聯想預選). A pick always counts.
 
-The rows are in `%LOCALAPPDATA%\DIME\lime.db`. A backup contains them. LIME reads the same rows.
+The rows are in `%APPDATA%\DIME\Private\lime.db`. A backup contains them. LIME reads the same rows.
 
 ## The own list of the user
 

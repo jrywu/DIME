@@ -520,9 +520,10 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
     _dayiFailed = false;
     try
     {
-        // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案，也不加入碼表。
+        // 沙箱不能讀取個人詞庫。
         if (Smart::inAppContainer()) return false;
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+        if (!LimePrivate::ensureDatabase()) return false;
+        const std::wstring directory = LimePrivate::folder();
         bool legacy = false;
         if (directory.empty()) return false;
         const std::wstring path = Smart::profileDatabase(directory, legacy);
@@ -604,25 +605,26 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
     return false;
 }
 
-void CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale)
+bool CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR* source, LCID locale)
 {
 #ifdef DIME_RUST_STORE
     try
     {
-        if (Smart::inAppContainer()) return;
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+        if (Smart::inAppContainer()) return true;
+        if (!LimePrivate::ensureDatabase()) return false;
+        const std::wstring directory = LimePrivate::folder();
         bool legacy = false;
-        if (directory.empty()) return;
+        if (directory.empty()) return true;
         const std::wstring path = Smart::profileDatabase(directory, legacy);
-        if (legacy) return;
+        if (legacy) return true;
         if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
         {
             Smart::Model model(path, std::wstring(), true);
-            if (!model || model.dayiRule(DayiRule) != 0) return;
+            if (!model || model.dayiRule(DayiRule) != 0) return true;
         }
         CopyFileW(installed, source, TRUE); // 已有副本時不覆寫。
         CTableTextFile file;
-        if (!file.CreateFile(source, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return;
+        if (!file.CreateFile(source, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return true;
         CTableDictionaryEngine engine(locale, &file, DICTIONARY_TYPE::TTS_DICTIONARY);
         engine.ParseConfig(IME_MODE::IME_MODE_DAYI);
         engine.PrepareDayiTable(true);
@@ -631,6 +633,7 @@ void CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR*
 #else
     UNREFERENCED_PARAMETER(installed); UNREFERENCED_PARAMETER(source); UNREFERENCED_PARAMETER(locale);
 #endif
+    return true;
 }
 
 CFile* CTableDictionaryEngine::CreateCangjieFile()
@@ -660,12 +663,12 @@ bool CTableDictionaryEngine::PrepareCangjieTable(bool active)
     if (_dayiModel && _dayiModel == _personal) return true;
     try
     {
-        if (!_personal && !Smart::inAppContainer())
+        // 個人詞庫尚未就緒時使用安裝的詞庫，下次組字再試。
+        if (!_personal && !Smart::inAppContainer() && LimePrivate::ensureDatabase())
         {
-            const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+            const std::wstring directory = LimePrivate::folder();
             bool legacy = false;
             const std::wstring path = directory.empty() ? directory : Smart::profileDatabase(directory, legacy);
-            // Phrase.db 改名前不佔用檔案。反查不建立個人詞庫。
             if (!path.empty() && !legacy)
             {
                 if (active) _personal = std::make_shared<Smart::Model>();

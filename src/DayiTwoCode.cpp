@@ -78,6 +78,7 @@ void CDayiTwoCode::Release()
     _engine.reset();
     _file.reset();
     _failed = false;
+    _waiting = false;
 }
 
 CTableDictionaryEngine* CDayiTwoCode::File()
@@ -100,18 +101,30 @@ bool CDayiTwoCode::FindRows(const std::wstring& code, std::vector<std::wstring>&
 {
     const size_t first = words.size();
     auto keep = [&](LimeStore::Text word) { words.emplace_back(word.data, word.size); };
-    if (!_table)
+    if ((!_table || _waiting) && !_model && !Smart::inAppContainer())
     {
-        if (!_model && !Smart::inAppContainer())
+        // 個人詞庫尚未就緒時先使用碼表，下次查詢再試。
+        _waiting = !LimePrivate::ensureDatabase();
+        if (!_waiting)
         {
-            const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
             bool legacy = false;
-            const std::wstring path = directory.empty() ? directory : Smart::profileDatabase(directory, legacy);
-            if (!path.empty() && !legacy) _model = std::make_shared<Smart::Model>(path, std::wstring(), true);
+            const std::wstring path = Smart::profileDatabase(LimePrivate::folder(), legacy);
+            if (!legacy) _model = std::make_shared<Smart::Model>(path, std::wstring(), true);
         }
-        if (_model && *_model && _model->dayiTwoKeys(CTableDictionaryEngine::DayiRule, code, keep)) return true;
+    }
+    if (_model)
+    {
+        if (*_model && _model->dayiTwoKeys(CTableDictionaryEngine::DayiRule, code, keep))
+        {
+            LimeStore::lime_dayi2_table_free(_table);
+            _table = nullptr;
+            return true;
+        }
         words.resize(first);
         _model.reset();
+    }
+    if (!_table)
+    {
         if (auto* engine = File()) _table = engine->BuildDayiTwoKeys();
         if (!_table) return false;
     }

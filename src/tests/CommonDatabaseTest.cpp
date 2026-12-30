@@ -1,6 +1,6 @@
 ﻿// CommonDatabaseTest.cpp - the common database of DIME and LIME: first use, upgrade, marks, and late learning
 //
-// Each test sets LOCALAPPDATA and ProgramW6432 to its own folder in %TEMP%.
+// Each test sets APPDATA, LOCALAPPDATA and ProgramW6432 to its own folders in %TEMP%.
 // The installed database is installer\lime.db, or lime.db in DIME_TEST_INSTALLER_DIR.
 // A version 3 profile is a copy of it without the LIME tables, as an earlier DIME has it.
 // A C++ core build does not upgrade a database. It uses both formats.
@@ -8,6 +8,7 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 #ifndef DIME_UNIT_TESTING
@@ -86,16 +87,18 @@ namespace DIMEUnitTests
         struct Profile
         {
             fs::path root;
-            std::unique_ptr<Environment> local, programs, programs32;
+            std::unique_ptr<Environment> local, appdata, programs, programs32;
             Profile()
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeCommon-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming");
                 fs::copy_file(installed(), seed());
                 fs::permissions(seed(), fs::perms::owner_write, fs::perm_options::add);
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                appdata = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
                 programs32 = std::make_unique<Environment>(L"ProgramFiles", (root / L"programs").wstring());
             }
@@ -105,11 +108,13 @@ namespace DIMEUnitTests
                 fs::remove_all(root, error);
             }
             fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Private\\lime.db"; }
 
             // The database of an earlier DIME, with learning and phrases of the user.
             void version3() const
             {
+                Assert::IsTrue(LimePrivate::ensureDatabase());
+                fs::create_directories(lime().parent_path());
                 fs::copy_file(seed(), lime());
                 Connection db(lime());
                 db.run("BEGIN;DROP TABLE IF EXISTS emoji_fts");
@@ -192,6 +197,109 @@ namespace DIMEUnitTests
             return double(now.QuadPart - start.QuadPart) * 1000 / double(frequency.QuadPart);
         }
 
+        static void createDatabase()
+        {
+            const Smart::Model model({}, {}, false);
+            Assert::IsTrue(!!model);
+        }
+
+        static void write(const fs::path& path)
+        {
+            std::ofstream file(path, std::ios::binary);
+            Assert::IsTrue(file.is_open());
+            file.put('x');
+        }
+
+        // The user can read the file, but cannot change its permissions, also as its owner.
+        static void makeUnsecurable(const fs::path& path)
+        {
+            std::vector<BYTE> storage;
+            PSID sid = nullptr;
+            LPWSTR user = nullptr;
+            Assert::IsTrue(LimePrivate::userSid(storage, sid) && ConvertSidToStringSidW(sid, &user));
+            const Text text = Text(L"D:P(A;;FR;;;S-1-3-4)(A;;FR;;;") + user + L")";
+            LocalFree(user);
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            Assert::IsTrue(ConvertStringSecurityDescriptorToSecurityDescriptorW(text.c_str(), SDDL_REVISION_1,
+                &descriptor, nullptr) != 0);
+            const BOOL set = SetFileSecurityW(path.c_str(), DACL_SECURITY_INFORMATION, descriptor);
+            LocalFree(descriptor);
+            Assert::IsTrue(set != 0);
+            Assert::IsFalse(LimePrivate::applyUserAcl(path.wstring(), false));
+        }
+
+        static Text permissions(const fs::path& path)
+        {
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            Assert::IsTrue(GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                nullptr, nullptr, nullptr, nullptr, &descriptor) == ERROR_SUCCESS);
+            LPWSTR text = nullptr;
+            Assert::IsTrue(ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION, &text, nullptr) != 0);
+            const Text result = text;
+            LocalFree(text);
+            LocalFree(descriptor);
+            return result;
+        }
+
+        static HANDLE start(Text command)
+        {
+            STARTUPINFOW startup = { sizeof(startup) };
+            PROCESS_INFORMATION process = {};
+            Assert::IsTrue(CreateProcessW(nullptr, &command[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                nullptr, nullptr, &startup, &process) != 0);
+            CloseHandle(process.hThread);
+            return process.hProcess;
+        }
+
+        struct Junction
+        {
+            fs::path path;
+            Junction(const fs::path& link, const fs::path& target) : path(link)
+            {
+                const HANDLE process = start(L"cmd.exe /d /c mklink /J \"" + link.wstring() + L"\" \"" + target.wstring() + L"\"");
+                WaitForSingleObject(process, 30000);
+                CloseHandle(process);
+                Assert::IsTrue((GetFileAttributesW(link.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0);
+            }
+            // Removes the link. The target stays.
+            ~Junction() { RemoveDirectoryW(path.c_str()); }
+        };
+
+        // Another process that holds the lock of the private folder. It releases the lock after 3 seconds at the latest.
+        // The name is the same as in DIME, so the time is short.
+        struct LockHolder
+        {
+            HANDLE ready = nullptr, done = nullptr, process = nullptr;
+            LockHolder()
+            {
+                std::vector<BYTE> storage;
+                PSID sid = nullptr;
+                LPWSTR user = nullptr;
+                Assert::IsTrue(LimePrivate::userSid(storage, sid) && ConvertSidToStringSidW(sid, &user));
+                const Text lock = Text(L"Local\\DIME.PrivateDatabase.") + user;
+                LocalFree(user);
+                const Text name = L"Local\\DIMETests.LockHolder." + std::to_wstring(GetCurrentProcessId());
+                ready = CreateEventW(nullptr, TRUE, FALSE, (name + L".ready").c_str());
+                done = CreateEventW(nullptr, TRUE, FALSE, (name + L".done").c_str());
+                process = start(L"powershell.exe -NoProfile -NonInteractive -Command \""
+                    L"$m=New-Object Threading.Mutex($false,'" + lock + L"');$null=$m.WaitOne(10000);"
+                    L"$null=[Threading.EventWaitHandle]::OpenExisting('" + name + L".ready').Set();"
+                    L"$null=[Threading.EventWaitHandle]::OpenExisting('" + name + L".done').WaitOne(3000);"
+                    L"$m.ReleaseMutex()\"");
+                const HANDLE handles[] = { ready, process };
+                Assert::AreEqual(DWORD(WAIT_OBJECT_0), WaitForMultipleObjects(2, handles, FALSE, 60000));
+            }
+            ~LockHolder()
+            {
+                SetEvent(done);
+                WaitForSingleObject(process, 30000);
+                CloseHandle(process);
+                CloseHandle(ready);
+                CloseHandle(done);
+            }
+        };
+
     public:
         TEST_METHOD(InstalledDatabaseHasTheCommonTables)
         {
@@ -230,6 +338,113 @@ namespace DIMEUnitTests
                 Assert::AreEqual(Text(L"3\n"), db.rows("SELECT value FROM metadata WHERE key='common_schema'"));
             }
 #endif
+        }
+
+        TEST_METHOD(PersonalDatabaseUsesPrivateRoamingFolder)
+        {
+            Profile profile;
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            Assert::AreEqual(profile.lime().wstring(), LimePrivate::database());
+            Assert::IsTrue(LimePrivate::verifyUserAcl(LimePrivate::folder()));
+            Smart::Model model({}, {}, false);
+            Assert::IsTrue(!!model);
+            Assert::IsTrue(fs::exists(profile.lime()));
+            Assert::IsTrue(LimePrivate::verifyUserAcl(profile.lime().wstring()));
+            Assert::IsFalse(fs::exists(profile.root / L"local\\DIME\\lime.db"));
+        }
+
+        // Files that are in the folder before the first use also get the permissions of the user.
+        TEST_METHOD(TheFirstUseSecuresTheFilesInTheFolder)
+        {
+            Profile profile;
+            const fs::path folder = profile.lime().parent_path();
+            fs::create_directories(folder);
+            const fs::path files[] = { folder / L"lime.db-wal", folder / L"lime.db-shm", folder / L"lime.db-journal",
+                                       folder / L"backup-1.limedb" };
+            for (const auto& path : files) write(path);
+            Assert::IsTrue(LimePrivate::ensureFolder());
+            for (const auto& path : files) Assert::IsTrue(LimePrivate::verifyUserAcl(path.wstring()), path.c_str());
+        }
+
+        // A key press does not wait while another process holds the lock of the folder.
+        TEST_METHOD(AKeyPressDoesNotWaitForAnotherProcess)
+        {
+            Profile profile;
+            LARGE_INTEGER start;
+            {
+                LockHolder holder;
+                QueryPerformanceCounter(&start);
+                Assert::IsFalse(LimePrivate::ensureDatabase());
+                Smart::Model model({}, {}, false);
+                Assert::IsFalse(!!model);
+                const double time = milliseconds(start);
+                Assert::IsTrue(time < 500, std::to_wstring(time).c_str());
+            }
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            Smart::Model model({}, {}, false);
+            Assert::IsTrue(!!model);
+        }
+
+        TEST_METHOD(TheFolderIsScannedOnce)
+        {
+            Profile profile;
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            const fs::path later = profile.lime().parent_path() / L"later.txt";
+            write(later);
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            // The file has the permissions of the folder. A second scan would protect its own list.
+            Assert::IsFalse(LimePrivate::verifyUserAcl(later.wstring()));
+            // A new database gets its own permissions.
+            write(profile.lime());
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            Assert::IsTrue(LimePrivate::verifyUserAcl(profile.lime().wstring()));
+        }
+
+        TEST_METHOD(OneItemThatCannotBeSecuredDoesNotCloseTheDatabase)
+        {
+            Profile profile;
+            const fs::path folder = profile.lime().parent_path();
+            fs::create_directories(folder);
+            write(folder / L"extra.txt");
+            write(folder / L"next.txt");
+            makeUnsecurable(folder / L"extra.txt");
+            Assert::IsTrue(LimePrivate::ensureDatabase());
+            Assert::IsTrue(LimePrivate::verifyUserAcl((folder / L"next.txt").wstring()));
+            Smart::Model model({}, {}, false);
+            Assert::IsTrue(!!model);
+        }
+
+        TEST_METHOD(ADatabaseThatCannotBeSecuredStaysClosed)
+        {
+            for (const wchar_t* name : { L"lime.db", L"lime.db-journal" })
+            {
+                Profile profile;
+                const fs::path folder = profile.lime().parent_path();
+                fs::create_directories(folder);
+                write(folder / name);
+                makeUnsecurable(folder / name);
+                Assert::IsFalse(LimePrivate::ensureDatabase(), name);
+                Smart::Model model({}, {}, false);
+                Assert::IsFalse(!!model, name);
+            }
+        }
+
+        TEST_METHOD(AReparsePointIsNotFollowed)
+        {
+            Profile profile;
+            const fs::path folder = profile.lime().parent_path(), outside = profile.root / L"outside";
+            fs::create_directories(folder);
+            fs::create_directories(outside);
+            write(outside / L"other.txt");
+            const Text before = permissions(outside) + permissions(outside / L"other.txt");
+            {
+                const Junction link(folder / L"link", outside);
+                Assert::IsTrue(LimePrivate::ensureDatabase());
+                Assert::AreEqual(before, permissions(outside) + permissions(outside / L"other.txt"));
+            }
+            const Junction database(profile.lime(), outside);
+            Assert::IsFalse(LimePrivate::ensureDatabase());
+            Assert::AreEqual(before, permissions(outside) + permissions(outside / L"other.txt"));
         }
 
         TEST_METHOD(AddPhraseReplacesTheMarksThatItKnows)
@@ -525,7 +740,7 @@ namespace DIMEUnitTests
             {
                 Profile first;
                 first.version3();
-                job.folder = Smart::directory(L"LOCALAPPDATA");
+                job.folder = LimePrivate::folder();
                 {
                     Profile second;
                     second.version3();
@@ -539,6 +754,146 @@ namespace DIMEUnitTests
             Profile third;
             third.version3();
             Assert::IsTrue(Smart::store(job) == Smart::Stored::Old);
+        }
+
+        // The private folder is deleted while DIME runs. The next pick makes it again and is kept.
+        TEST_METHOD(APickAfterTheFolderIsDeletedIsKept)
+        {
+            Profile profile;
+            profile.version3();
+            Smart::remember({ L"刪除前學習" }, {}, -1);
+            Assert::IsTrue(Smart::LearningQueue::get().wait());
+            std::error_code error;
+            fs::remove_all(LimePrivate::folder(), error);
+            Assert::IsFalse(static_cast<bool>(error));
+            Assert::IsFalse(fs::exists(LimePrivate::folder()));
+            Smart::remember({ L"刪除後學習" }, {}, -1);
+            Assert::IsTrue(Smart::LearningQueue::get().wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='刪除後學習'"));
+        }
+
+        // The user deletes lime.db to remove the learned words. A pick that waited belongs to that database.
+        TEST_METHOD(AWaitingPickIsNotWrittenIntoANewDatabase)
+        {
+            for (const int generation : { 0, -1 })
+            {
+                Profile profile;
+                createDatabase();
+                Smart::Pending job;
+                job.folder = LimePrivate::folder();
+                job.words = { L"刪除的學習" };
+                job.generation = generation;
+                {
+                    Connection db(profile.lime());
+                    db.run("BEGIN EXCLUSIVE");
+                    Assert::IsTrue(Smart::store(job) == Smart::Stored::Later);
+                    db.run("COMMIT");
+                }
+                Assert::IsTrue(fs::remove(profile.lime()));
+                createDatabase();
+                Assert::IsTrue(Smart::store(job) == Smart::Stored::Old, std::to_wstring(generation).c_str());
+                Connection db(profile.lime());
+                Assert::AreEqual(Text(), db.rows(u8"SELECT * FROM ngram WHERE word='刪除的學習'"));
+            }
+        }
+
+        // The background thread also knows the database of a pick that waits behind another pick.
+        TEST_METHOD(NoPickOfTheQueueIsWrittenIntoANewDatabase)
+        {
+            Profile profile;
+            createDatabase();
+            {
+                Connection db(profile.lime());
+                db.run("BEGIN EXCLUSIVE");
+                Smart::remember({ L"第一筆刪除的學習" }, {}, 0);
+                Smart::remember({ L"第二筆刪除的學習" }, {}, -1);
+                // The pauses between two attempts become long.
+                Sleep(7000);
+                db.run("COMMIT");
+            }
+            std::error_code error;
+            for (int n = 0; n < 1000 && !fs::remove(profile.lime(), error) && error; ++n) Sleep(1);
+            createDatabase();
+            Assert::IsTrue(Smart::LearningQueue::get().wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(), db.rows(u8"SELECT word FROM ngram WHERE word LIKE '%筆刪除的學習'"));
+        }
+
+        // DIME renews the supplied data in the same file. A pick that waits is kept.
+        TEST_METHOD(AWaitingPickIsKeptThroughARenewal)
+        {
+#ifdef DIME_RUST_STORE
+            Profile profile;
+            profile.version3();
+            Smart::Pending job;
+            job.folder = LimePrivate::folder();
+            job.words = { L"換新前的學習" };
+            job.generation = 4;
+            {
+                Connection db(profile.lime());
+                db.run("BEGIN EXCLUSIVE");
+                Assert::IsTrue(Smart::store(job) == Smart::Stored::Later);
+                db.run("COMMIT");
+            }
+            const Text file = profile.lime().wstring(), seed = profile.seed().wstring();
+            Assert::AreEqual(2, LimeStore::lime_model_upgrade({ file.data(), file.size() }, { seed.data(), seed.size() }));
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Done);
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='換新前的學習'"));
+#endif
+        }
+
+        // A restore that repairs a damaged database makes a new file with a generation from the clock.
+        TEST_METHOD(AWaitingPickIsKeptInARepairedDatabase)
+        {
+            Profile profile;
+            createDatabase();
+            Smart::Pending job;
+            job.folder = LimePrivate::folder();
+            job.words = { L"修復前的學習" };
+            {
+                Connection db(profile.lime());
+                db.run("BEGIN EXCLUSIVE");
+                Assert::IsTrue(Smart::store(job) == Smart::Stored::Later);
+                db.run("COMMIT");
+            }
+            Assert::IsTrue(fs::remove(profile.lime()));
+            createDatabase();
+            Connection db(profile.lime());
+            db.run("INSERT OR REPLACE INTO metadata(key,value) VALUES('generation','212000000')");
+            Assert::IsTrue(Smart::store(job) == Smart::Stored::Done);
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='修復前的學習'"));
+        }
+
+        // A pick before the first use has no database yet. It is learned.
+        TEST_METHOD(APickBeforeAnyDatabaseIsLearned)
+        {
+            Profile profile;
+            Assert::IsFalse(fs::exists(profile.lime()));
+            Smart::remember({ L"最早的學習" }, {}, -1);
+            Assert::IsTrue(Smart::LearningQueue::get().wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='最早的學習'"));
+        }
+
+        // A pick that waits keeps the private folder of its time, not a folder in Local AppData.
+        TEST_METHOD(AWaitingPickKeepsItsPrivateFolder)
+        {
+            Profile first;
+            first.version3();
+            Connection db(first.lime());
+            db.run("BEGIN EXCLUSIVE");
+            Smart::remember({ L"等待中學習" }, {}, 4);
+            Profile second;
+            second.version3();
+            // The first attempt ends and DIME tries again while the other profile is current.
+            Sleep(7000);
+            db.run("COMMIT");
+            Assert::IsTrue(Smart::LearningQueue::get().wait());
+            Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='等待中學習'"));
+            Connection other(second.lime());
+            Assert::AreEqual(Text(), other.rows(u8"SELECT * FROM ngram WHERE word='等待中學習'"));
         }
 
         TEST_METHOD(LateLearningStopsAfterARestoreAndNotAfterALock)
@@ -657,15 +1012,18 @@ namespace DIMEUnitTests
             Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE word='失敗後學習'"));
         }
 
-        TEST_METHOD(UpgradeNeedsTheDatabasesWithTheirNewNames)
+        TEST_METHOD(UpgradeIgnoresLocalAppDataDatabase)
         {
             Profile profile;
             profile.version3();
             Upgrades upgrades;
-            fs::rename(profile.lime(), profile.root / L"local\\DIME\\Phrase.db");
+            const auto local = profile.root / L"local\\DIME\\lime.db";
+            fs::rename(profile.lime(), local);
             Smart::upgradeDatabase();
             Assert::AreEqual(-1, upgrades.wait());
-            fs::rename(profile.root / L"local\\DIME\\Phrase.db", profile.lime());
+            Assert::IsTrue(fs::exists(local));
+            Assert::IsFalse(fs::exists(profile.lime()));
+            fs::rename(local, profile.lime());
             // The installed database of an earlier DIME has no LIME tables. Its model is in use, so there is nothing to do.
             fs::copy_file(profile.lime(), profile.seed(), fs::copy_options::overwrite_existing);
             Smart::upgradeDatabase();

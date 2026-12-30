@@ -131,9 +131,9 @@ try {
         $name = "$($test.Name)-part$shard"
         if ($variant -eq 'before' -and (Test-Path "$cache\$name.txt")) { continue }
         $root = "$work\profiles\$variant-$name"
-        New-Item -ItemType Directory "$root\AppData\Roaming\DIME","$root\AppData\Local\DIME" -Force | Out-Null
-        # A profile with Phrase.db does not use the database for Dayi.
-        $database = "$root\AppData\Local\DIME\$(if ($test.Source -eq 'file' -and $variant -eq 'after') { 'Phrase.db' } else { 'lime.db' })"
+        $databaseFolder = "$root\AppData\Roaming\DIME\Private"
+        New-Item -ItemType Directory "$root\AppData\Roaming\DIME",$databaseFolder -Force | Out-Null
+        $database = "$databaseFolder\lime.db"
         Copy-Item "$repo\installer\lime.db" $database
         if ($test.Custom) { Copy-Item "$work\DAYI-CUSTOM.cin" "$root\AppData\Roaming\DIME" }
         if ($test.Source -eq 'cin') { Copy-Item "$work\Dayi.cin" "$root\AppData\Roaming\DIME" }

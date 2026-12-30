@@ -104,7 +104,6 @@
     <ClInclude Include="..\CompositionProcessorEngine.h" />
     <ClInclude Include="..\Config.h" />
     <ClInclude Include="..\Globals.h" />
-    <ClInclude Include="..\LimeDbRename.h" />
     <ClInclude Include="..\resource.h" />
     <ClInclude Include="Backup.h" />
     <ClInclude Include="InputTableNames.h" />

@@ -68,7 +68,8 @@ class Computer:
         self.programs = root / "programs"
         self.local = self.home / "AppData" / "Local" / "DIME"
         self.roaming = self.home / "AppData" / "Roaming" / "DIME"
-        for folder in (self.local, self.roaming, self.home / "Temp"):
+        self.personal = self.roaming / "Private"
+        for folder in (self.local, self.roaming, self.personal, self.home / "Temp"):
             folder.mkdir(parents=True)
 
     def environment(self):
@@ -92,7 +93,7 @@ class Computer:
         return self.run("--mode", mode, "--get-all").stdout
 
     def database(self):
-        with sqlite3.connect(self.local / "lime.db") as db:
+        with sqlite3.connect(self.personal / "lime.db") as db:
             tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
             rows = {t: sorted(map(repr, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
         db.close()
@@ -107,7 +108,7 @@ class Computer:
         DIME reads the emoji only from the installed database, so a restored database has none of them.
         The table `im` has names and values, and their order has no effect.
         """
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.personal / "lime.db")
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
         rows = {}
         for table in tables:
@@ -124,13 +125,13 @@ class Computer:
         return {table: found for table, found in rows.items() if found or table not in FORM_TABLES}
 
     def generation(self):
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.personal / "lime.db")
         row = db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
         db.close()
         return int(row[0]) if row else 0
 
     def execute(self, sql, *values):
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.personal / "lime.db")
         db.execute(sql, values)
         db.commit()
         db.close()
@@ -189,7 +190,7 @@ def first_table():
 def test(root, exe, seed, old_table=None):
     a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
     for computer in (a, b):
-        shutil.copy(seed, computer.local / "lime.db")
+        shutil.copy(seed, computer.personal / "lime.db")
     # A backup has no supplied rows. The restore reads them from the installed database of the computers in this test.
     (a.programs / "DIME").mkdir(parents=True)
     shutil.copy(seed, a.programs / "DIME/lime.db")
@@ -291,7 +292,7 @@ def test(root, exe, seed, old_table=None):
     check("a truncated package is refused", done[0] == 3, done)
     done = b.json("--restore", root / "missing.limedb")
     check("a missing file is an I/O error", done[0] == 2 and done[1]["result"] == "io-error", done)
-    done = b.json("--backup", b.local / "lime.db")
+    done = b.json("--backup", b.personal / "lime.db")
     check("the live database is not a target", done[0] == 1 and done[1]["result"] == "live-file", done)
     check("--restore needs a file", b.run("--restore").returncode == 1)
     check("one command only", b.run("--backup", refused, "--restore", refused).returncode == 1)
@@ -302,7 +303,7 @@ def test(root, exe, seed, old_table=None):
     code, report = b.json("--restore", package)
     check("restore", code == 0 and report["result"] == "ok", report)
     check("the database is the same", b.content() == a.content(), difference(b.content(), a.content()))
-    with sqlite3.connect(b.local / "lime.db") as db:
+    with sqlite3.connect(b.personal / "lime.db") as db:
         form = db.execute("SELECT value FROM metadata WHERE key='common_schema'").fetchall()
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     db.close()
@@ -330,7 +331,7 @@ def test(root, exe, seed, old_table=None):
 
     # The safety backup brings back the earlier state.
     backups = [i["name"] for i in report["items"] if i["part"] == "safety-backup"]
-    check("the report has the name of the safety backup", [str(p) for p in b.local.glob("BeforeRestore*")] == backups
+    check("the report has the name of the safety backup", [str(p) for p in b.personal.glob("BeforeRestore*")] == backups
           and re.fullmatch(r"BeforeRestore-\d{8}-\d{6}\.limedb", pathlib.Path(backups[0]).name), backups)
     safety = pathlib.Path(backups[0])
     done = b.run("--restore", safety)
@@ -339,7 +340,7 @@ def test(root, exe, seed, old_table=None):
     check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
 
     check("the undo keeps its input and makes one more safety backup",
-          safety.exists() and len(list(b.local.glob("BeforeRestore-*.limedb"))) == 2)
+          safety.exists() and len(list(b.personal.glob("BeforeRestore-*.limedb"))) == 2)
 
     # An open settings window.
     state = b.files()
@@ -355,7 +356,7 @@ def test(root, exe, seed, old_table=None):
     kernel.CreateFileW.restype = ctypes.c_void_p
     names = ["maintenance.lock"]
     for wanted, text in ("busy", "稍後再試一次"), ("updating", "正在更新詞庫。請在一分鐘後再試一次"):
-        held = [kernel.CreateFileW(str(b.local / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
+        held = [kernel.CreateFileW(str(b.personal / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
         with concurrent.futures.ThreadPoolExecutor() as pool:
             done = list(pool.map(lambda command: b.json(*command), [("--restore", package), ("--backup", root / "busy.limedb")]))
         for handle in held:
@@ -364,17 +365,17 @@ def test(root, exe, seed, old_table=None):
               and text in done[0][1]["message"] and b.files() == state and not (root / "busy.limedb").exists(), done)
         names.append("database-update.lock")
     # A program that shares nothing stops the safety backup. The restore must stop, keep all data, and tell the user the cause.
-    held = kernel.CreateFileW(str(b.local / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
+    held = kernel.CreateFileW(str(b.personal / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
     done = b.json("--restore", package)
     kernel.CloseHandle(ctypes.c_void_p(held))
     check("a restore without a safety backup stops, names the cause, and changes nothing",
-          done[0] == 2 and [pathlib.Path(n) for n in items(done[1], "safety-backup", "failed")] == [b.local]
+          done[0] == 2 and [pathlib.Path(n) for n in items(done[1], "safety-backup", "failed")] == [b.personal]
           and "無法建立這份備份" in done[1]["message"] and b.files() == state, done)
     done = b.json("--backup", root / "busy.limedb")
     check("the backup is successful after the update", done[0] == 0, done)
 
     # A backup into a data folder.
-    for target in (b.local / "new.limedb", b.roaming / "new.limedb"):
+    for target in (b.personal / "new.limedb", b.roaming / "new.limedb"):
         done = b.json("--backup", target)
         check(f"no backup into {target.parent.parent.name}", done[0] == 1 and done[1]["result"] == "live-file", done)
 
@@ -397,13 +398,13 @@ def test(root, exe, seed, old_table=None):
     with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
         new.write(later, "databases/lime.db")
     e = Computer(root, "電腦 E", exe)
-    shutil.copy(seed, e.local / "lime.db")
+    shutil.copy(seed, e.personal / "lime.db")
     code, report = e.json("--restore", refused)
     message = report.get("message", "")
     check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
     for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "備份檔有 1 個資料表是這個版本不認得的，因此沒有還原"):
         check(f"the message has: {part}", part in message, message)
-    with sqlite3.connect(e.local / "lime.db") as db:
+    with sqlite3.connect(e.personal / "lime.db") as db:
         rows = db.execute("SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY context,word").fetchall()
     db.close()
     check("only the known data is in the database", rows == [("", "測新詞", 7, None), ("@z", "測移除", 0, -2)], rows)
@@ -419,8 +420,8 @@ def test(root, exe, seed, old_table=None):
           and "備份檔有 1 個資料表是這個版本不認得的，因此沒有還原" in report["message"] and "認得的欄位" not in report["message"], report)
 
     # A live database without a header.
-    damaged = bytes(len((b.local / "lime.db").read_bytes()))
-    (b.local / "lime.db").write_bytes(damaged)
+    damaged = bytes(len((b.personal / "lime.db").read_bytes()))
+    (b.personal / "lime.db").write_bytes(damaged)
     done = b.json("--backup", refused)
     check("a backup names the damaged database", done[0] == 2 and done[1]["result"] == "live-database", done)
     code, report = b.json("--restore", package)
@@ -452,7 +453,7 @@ def test(root, exe, seed, old_table=None):
 def merge(root, exe, seed, a, package):
     """--merge keeps the data of this computer and adds the data of the package."""
     f = Computer(root, "電腦 F", exe)
-    shutil.copy(seed, f.local / "lime.db")
+    shutil.copy(seed, f.personal / "lime.db")
     f.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue000\ue001',3)")
     f.execute("INSERT INTO ngram(context,word,userscore) VALUES('','\ue004',5)")
     f.run("--mode", "dayi", "--set", "FontSize", 33)
@@ -462,7 +463,7 @@ def merge(root, exe, seed, a, package):
     table = "SELECT code,word FROM cj ORDER BY _id"
 
     def rows(sql):
-        db = sqlite3.connect(f.local / "lime.db")
+        db = sqlite3.connect(f.personal / "lime.db")
         found = db.execute(sql).fetchall()
         db.close()
         return found
@@ -483,7 +484,7 @@ def merge(root, exe, seed, a, package):
     done = f.json("--merge", package)
     kernel.CloseHandle(ctypes.c_void_p(window))
     check("an open settings window stops the merge", done == (2, {"result": "settings-open", "items": []}) and f.files() == state, done)
-    held = kernel.CreateFileW(str(f.local / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
+    held = kernel.CreateFileW(str(f.personal / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
     done = f.json("--merge", package)
     kernel.CloseHandle(ctypes.c_void_p(held))
     check("a merge without a safety backup stops and changes nothing", done[0] == 2 and items(done[1], "safety-backup", "failed")
@@ -505,7 +506,7 @@ def merge(root, exe, seed, a, package):
     text = (f.roaming / "DAYI-CUSTOM.txt").read_text(encoding="utf-16").split()
     check("自建詞庫 has the lines of both computers", text == ["b", "這裡", "a", "自訂"], text)
     backups = [pathlib.Path(i["name"]) for i in report["items"] if i["part"] == "safety-backup"]
-    check("a merge writes a safety backup first", backups == list(f.local.glob("BeforeRestore-*.limedb")) and len(backups) == 1, backups)
+    check("a merge writes a safety backup first", backups == list(f.personal.glob("BeforeRestore-*.limedb")) and len(backups) == 1, backups)
     check("the message names the safety backup of the merge", "合併前的資料已備份到" in report["message"], report)
     after = f.content()
     done = f.json("--merge", package)
@@ -517,7 +518,7 @@ def merge(root, exe, seed, a, package):
 def generic_table(root, exe, seed):
     """自建 takes a table with rows in the word database. The command refuses each other name."""
     g = Computer(root, "電腦 G", exe)
-    shutil.copy(seed, g.local / "lime.db")
+    shutil.copy(seed, g.personal / "lime.db")
 
     def value(key):
         return g.run("--mode", "generic", "--get", key).stdout.decode("ascii", "replace").strip()

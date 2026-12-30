@@ -97,12 +97,13 @@ def check(folder, installer, cangjie):
             (root / f'{table}.txt').write_bytes('\n'.join(expected).encode() + b'\n')
             for preselect in (0, 2):
                 profile = root / f'{table}{preselect}'
-                for part in ('AppData/Roaming/DIME', 'AppData/Local/DIME'):
+                for part in ('AppData/Roaming/DIME/Private', 'AppData/Local', 'Temp'):
                     (profile / part).mkdir(parents=True)
                 # 倉頡 reads the personal database in the list, and it uses the supplied order for 智慧選字.
-                shutil.copy(installer / 'lime.db', profile / 'AppData/Local/DIME')
+                shutil.copy(installer / 'lime.db', profile / 'AppData/Roaming/DIME/Private')
                 environment = os.environ | {'USERPROFILE': str(profile), 'APPDATA': str(profile / 'AppData/Roaming'),
                                             'LOCALAPPDATA': str(profile / 'AppData/Local'), 'ProgramW6432': str(root / 'programs'),
+                                            'TEMP': str(profile / 'Temp'), 'TMP': str(profile / 'Temp'),
                                             'ProgramFiles': str(root / 'programs')}
                 output = root / f'{table}{preselect}.txt'
                 while sum(job[3].poll() is None for job in jobs) >= 4:

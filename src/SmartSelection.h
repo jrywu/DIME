@@ -33,9 +33,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 #pragma once
 #include <winsqlite/winsqlite3.h>
+#include "PrivateDatabase.h"
 #include "SmartBuffer.h"
 #include "NextWords.h"
-#include "LimeDbRename.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -140,18 +140,11 @@ inline Text installedDatabase()
     return path.empty() ? path : path + L"\\lime.db";
 }
 
-// 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
-// 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
-// 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
-// 改名若在中途停止，這裡先把紀錄檔改回原名，SQLite 才能讀到最後的選字紀錄。
+// 個人詞庫位於私用資料夾。DIME 2 不檢查舊版的 Local AppData 檔案。
 inline Text profileDatabase(const Text& dir, bool& legacy)
 {
-    const Text file = dir + L"\\lime.db";
-    const Text old = dir + L"\\Phrase.db";
-    legacy = GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES &&
-        GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (legacy) LimeDb::UndoStoppedRename(dir.c_str());
-    return legacy ? old : file;
+    legacy = false;
+    return dir + L"\\lime.db";
 }
 
 #if !defined(DIME_RUST_STORE) || defined(DIME_UNIT_TESTING)
@@ -256,7 +249,8 @@ public:
         if (file.empty())
         {
             if (readOnly) return;
-            Text dir = directory(L"LOCALAPPDATA");
+            if (!LimePrivate::ensureDatabase()) return;
+            Text dir = LimePrivate::folder();
             if (dir.empty()) return;
             bool legacy = false;
             file = profileDatabase(dir, legacy);
@@ -271,6 +265,7 @@ public:
                     if (!MoveFileW(temp.c_str(), file.c_str())) DeleteFileW(temp.c_str());
                 }
             }
+            if (!LimePrivate::ensureDatabase()) return;
         }
         char path[MAX_PATH * 4];
         if (!WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, path, sizeof(path), nullptr, nullptr)) return;
@@ -1106,8 +1101,9 @@ template<class Read> bool retryRead(Model& model, Read read, ULONGLONG deadline 
 inline bool databaseExists()
 {
     bool legacy = false;
-    const Text dir = directory(L"LOCALAPPDATA");
-    const Text file = inAppContainer() ? installedDatabase() : dir.empty() ? dir : profileDatabase(dir,legacy);
+    const Text dir = LimePrivate::folder();
+    const Text file = inAppContainer() ? installedDatabase() :
+        !LimePrivate::ensureDatabase() || dir.empty() ? Text() : profileDatabase(dir,legacy);
     return !file.empty() && GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
@@ -1354,20 +1350,35 @@ struct Pending
     long long seconds = 0;         // 選用表情符號的時間，從 1970 年起算。
     Text folder;                   // 選字當時的個人資料夾。
     int generation = -1;           // -1 表示選字以前沒有讀到詞庫。第一次讀到時，使用當時的資料世代。
+    LimePrivate::Identity database; // 背景執行緒收到紀錄時的資料庫檔案。
+    bool hasDatabase = false;       // false 表示還沒有看到資料庫。第一次看到時，使用當時的檔案。
 };
 
 enum class Stored
 {
     Later, // 詞庫忙碌，或暫時無法開啟或寫入。紀錄留在記憶體。
     Done,
-    Old    // 選字以後還原了資料，或刪除了個人資料夾。紀錄屬於以前的詞庫，不再寫入。
+    Old    // 選字以後還原了資料，或刪除了個人詞庫。紀錄屬於以前的詞庫，不再寫入。
 };
+
+// 記下紀錄所屬的資料庫檔案。傳回目前的檔案是否另一個。只由背景執行緒呼叫。
+inline bool otherDatabase(Pending& job)
+{
+    LimePrivate::Identity file;
+    if (LimePrivate::identify((job.folder.empty() ? LimePrivate::folder() : job.folder) + L"\\lime.db",false,file) !=
+        LimePrivate::Found::Plain) return false;
+    if (job.hasDatabase) return !(file == job.database);
+    job.database = file;
+    job.hasDatabase = true;
+    return false;
+}
 
 // 寫入一筆紀錄。每次寫入都是一個交易，失敗時詞庫不變，所以重試不會重複計算。
 inline Stored store(Pending& job)
 {
+    const LimePrivate::MayWait wait; // 背景執行緒可以等候個人詞庫。
     std::unique_ptr<Model> opened;
-    const Text folder = directory(L"LOCALAPPDATA");
+    const Text folder = LimePrivate::folder();
     if (job.folder.empty() || !_wcsicmp(job.folder.c_str(),folder.c_str())) opened.reset(new Model);
     else
     {
@@ -1383,6 +1394,13 @@ inline Stored store(Pending& job)
         if (job.generation < 0) job.generation = model.generation();
         return true;
     };
+    // 模型開啟時，檔案無法刪除。DIME 換新資料、還原和合併，都保留原來的檔案。
+    if (otherDatabase(job))
+    {
+        // 世代 0 是剛複製的初始詞庫：使用者刪除了原來的詞庫。修復時建立的詞庫有其他世代。
+        if (!current()) return Stored::Later;
+        if (model.generation() == 0) return Stored::Old;
+    }
     // 表情符號的寫入函式不檢查資料世代，所以先檢查。
     if (job.generation < 0 || !job.emoji.empty())
     {
@@ -1442,6 +1460,16 @@ struct LearningQueue
         while (!jobs.empty())
         {
             hurry = false;
+            // 新紀錄一到就記下資料庫檔案，不等前面的紀錄寫完。讀取檔案時不持有 guard。
+            for (size_t n = 0; n < jobs.size(); ++n)
+            {
+                Pending* const job = jobs[n].get();
+                if (job->hasDatabase) continue;
+                lock.unlock();
+                try { otherDatabase(*job); }
+                catch (...) {} // 記憶體不足時，寫入前再記下。
+                lock.lock();
+            }
             bool changed = false;
             for (const bool emoji : { false, true })
             {
@@ -1507,7 +1535,7 @@ inline void CALLBACK save(PTP_CALLBACK_INSTANCE instance, void* data)
 inline void submit(std::unique_ptr<Pending> job)
 {
     if (inAppContainer()) return;
-    job->folder = directory(L"LOCALAPPDATA");
+    job->folder = LimePrivate::folder();
     if (job->folder.empty()) return; // 沒有個人詞庫。
     LearningQueue::get().add(std::move(job));
 }
@@ -1583,13 +1611,14 @@ inline void upgradeDatabase()
     if (!state.enabled || inAppContainer()) return;
     try
     {
-        const Text folder = directory(L"LOCALAPPDATA");
+        if (!LimePrivate::ensureDatabase()) return;
+        const Text folder = LimePrivate::folder();
         bool legacy = false;
         if (folder.empty()) return;
         std::unique_ptr<UpgradeJob> job(new UpgradeJob);
         job->file = profileDatabase(folder,legacy);
         job->seed = installedDatabase();
-        // Phrase.db 改名前不佔用檔案。還沒有個人詞庫時，DIME 會複製已有這些資料表的初始詞庫。
+        // 還沒有個人詞庫時，DIME 會複製初始詞庫。
         if (legacy || job->seed.empty() || GetFileAttributesW(job->file.c_str()) == INVALID_FILE_ATTRIBUTES) return;
         std::lock_guard<std::mutex> lock(state.guard);
         if (!state.tried.insert(job->file).second) return;

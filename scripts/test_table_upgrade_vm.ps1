@@ -33,7 +33,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($env:COMPUTERNAME -ne $Computer) { throw "This computer is $env:COMPUTERNAME. Run the script only in the test VM." }
 $Only = $Only | ForEach-Object { $_ -split ',' }
-$roaming = "$env:APPDATA\DIME"; $local = "$env:LOCALAPPDATA\DIME"; $programs = "$env:ProgramW6432\DIME"
+$roaming = "$env:APPDATA\DIME"; $personal = "$roaming\Private"; $programs = "$env:ProgramW6432\DIME"
 $out = "$Work\results"; New-Item -ItemType Directory -Force $out | Out-Null
 $report = "$Work\report.txt"; $script:failed = 0
 $own = [string][char]0x9F98
@@ -50,7 +50,7 @@ function Invoke-Msi([string]$verb, [string]$item, [string]$name, [string[]]$more
 }
 function Clear-Dime {
     foreach ($product in @(Get-Product)) { Invoke-Msi '/x' $product.PSChildName "remove-$($product.DisplayVersion)" }
-    foreach ($folder in $roaming, $local, "$programs\lime.db.keep") { if (Test-Path $folder) { Remove-Item $folder -Recurse -Force } }
+    foreach ($folder in $roaming, "$programs\lime.db.keep") { if (Test-Path $folder) { Remove-Item $folder -Recurse -Force } }
 }
 function Invoke-Typing([string]$name, [string]$inputs = 'inputs.txt') {
     $run = Start-Process "$Work\TableTyping.exe" -Wait -PassThru -ArgumentList "`"$Work\$inputs`"", "`"$out\$name.txt`""
@@ -107,7 +107,6 @@ $saved = "$Work\saved-profile"
 if (!(Test-Path $saved)) {
     New-Item -ItemType Directory $saved | Out-Null
     if (Test-Path $roaming) { Move-Item $roaming "$saved\Roaming" }
-    if (Test-Path $local) { Move-Item $local "$saved\Local" }
 }
 try {
     if ('own' -in $Only) {
@@ -192,14 +191,14 @@ try {
         Clear-Dime; Invoke-Msi '/i' "$Work\new.msi" 'lime-new'; Invoke-Typing 'lime-before'
         Invoke-Settings '--restore' "$Work\lime-backup.limedb"
         Invoke-Typing 'lime-after'; Test-Same 'lime-before' 'lime-after'
-        Copy-Item "$local\lime.db" "$out\lime-after.db" -Force
+        Copy-Item "$personal\lime.db" "$out\lime-after.db" -Force
     }
     if ('held' -in $Only) {
         # With 手動選字, the user has no personal lime.db. With 智慧選字, the renewal adds the tables to it after the upgrade.
         foreach ($mode in 0, 2) {
             Write-Line "== held: an upgrade, a repair, and a removal with an open program that uses DIME, PreselectCandidate = $mode"
             Clear-Dime; Invoke-Msi '/i' "$Work\v2.msi" 'held-v2'; Set-Mode $mode; Invoke-Typing 'held-v2'
-            if ($mode) { Test-That 'the user has a personal lime.db' (Test-Path "$local\lime.db") }
+            if ($mode) { Test-That 'the user has a personal lime.db' (Test-Path "$personal\lime.db") }
             Invoke-Msi '/i' "$Work\new.msi" 'held-new'
             $signals = "$out\signals"; Remove-Item $signals -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $signals | Out-Null
             # The program types at once, so the personal lime.db does not have the tables.
@@ -283,13 +282,13 @@ try {
     if ('files' -in $Only) {
         Write-Line '== files: no lime.db, then a damaged lime.db'
         Clear-Dime; Invoke-Msi '/i' "$Work\new.msi" 'files-new'; Invoke-Typing 'files-database'
-        Move-Item "$programs\lime.db" "$programs\lime.db.keep"; Remove-Item "$local\*" -Recurse -Force -ErrorAction SilentlyContinue
+        Move-Item "$programs\lime.db" "$programs\lime.db.keep"; Remove-Item "$personal\*" -Recurse -Force -ErrorAction SilentlyContinue
         Invoke-Typing 'files-none'; Test-Same 'files-database' 'files-none' -ArrayOnly
-        Remove-Item "$local\*" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $local | Out-Null
-        foreach ($file in "$programs\lime.db", "$local\lime.db") { [IO.File]::WriteAllText($file, 'This file is not a database. ' * 400) }
+        Remove-Item "$personal\*" -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $personal | Out-Null
+        foreach ($file in "$programs\lime.db", "$personal\lime.db") { [IO.File]::WriteAllText($file, 'This file is not a database. ' * 400) }
         Invoke-Typing 'files-damaged'; Test-Same 'files-database' 'files-damaged' -ArrayOnly
         Remove-Item "$programs\lime.db"; Move-Item "$programs\lime.db.keep" "$programs\lime.db"
-        Remove-Item "$local\*" -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item "$personal\*" -Recurse -Force -ErrorAction SilentlyContinue
         Invoke-Typing 'files-again'; Test-Same 'files-database' 'files-again'
     }
     if ('time' -in $Only) {

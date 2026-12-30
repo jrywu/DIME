@@ -15,10 +15,11 @@ std::shared_ptr<Smart::Model> CTableDatabase::Open(bool personal, bool* absent)
 {
     std::wstring path;
     if (!personal) path = Smart::installedDatabase();
-    // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案。
+    // 沙箱不能讀取個人詞庫。
     else if (!Smart::inAppContainer())
     {
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
+        if (!LimePrivate::ensureDatabase()) return nullptr;
+        const std::wstring directory = LimePrivate::folder();
         bool legacy = false;
         if (!directory.empty()) path = Smart::profileDatabase(directory, legacy);
         if (legacy) path.clear();

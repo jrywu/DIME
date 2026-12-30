@@ -108,7 +108,7 @@ class RenewalTyping
         IntPtr db = IntPtr.Zero;
         if (block || renewal)
         {
-            string file = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "DIME", "lime.db");
+            string file = Path.Combine(Environment.GetEnvironmentVariable("APPDATA"), "DIME", "Private", "lime.db");
             if (sqlite3_open16(file, out db) != 0) throw new InvalidOperationException("The database did not open.");
             Sql(db, block ? "PRAGMA busy_timeout=2000" : "PRAGMA busy_timeout=0");
         }

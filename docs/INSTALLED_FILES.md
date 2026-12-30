@@ -34,24 +34,22 @@
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
 | `TCFreq.cin` | 字頻表，用於萬用字元的候選字排序（備用） |
 | `TCSC.cin` | 繁簡轉換表（備用） |
-| `Phrase-LICENSE.txt` | `lime.db` 與智慧選字的資料來源和授權 |
-| `OpenCC-LICENSE.txt` | 繁簡轉換表的來源和授權 |
-| `Emoji-LICENSE.txt` | 表情符號資料的來源和授權 |
-| `GPL-3.0.txt` | LIME 資料適用的 GPL v3 授權全文 |
+| `Phrase-LICENSE.txt` | DIME、核心、Microsoft 範例程式、Rust、碼表及資料的合併聲明 |
+| `OpenCC-LICENSE.txt` | `TCSC.cin` 指定的繁簡轉換表聲明 |
 
 行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
 
 使用萬用字元 `*` 或 `?` 時，DIME 依安裝目錄 `lime.db` 的語言模型計算字頻，最常用的字在前。無法讀取這份 `lime.db` 時，DIME 改讀 `TCFreq.cin`，一分鐘後再試 `lime.db`。`scripts/build_tcfreq_table.py` 從同一個語言模型產生 `TCFreq.cin`，兩者的分數相同，因此候選字的順序也相同。
 
-繁簡轉換表在 `DIME.dll` 中，是 lime-core 的一部分，不需要 `lime.db`。lime-core 無法轉換時，DIME 改讀 `TCSC.cin`，例如原文含有不完整的 UTF-16 字元。`TCSC.cin` 和 lime-core 的繁簡轉換表相同，每個字的結果都一樣。
+繁簡轉換表在 `DIME.dll` 中，是 lime-core 的一部分，不需要 `lime.db`。lime-core 無法轉換時，DIME 改讀 `TCSC.cin`，例如原文含有不完整的 UTF-16 字元。`TCSC.cin` 和 lime-core 的繁簡轉換表相同，每個字的結果都一樣。使用者自己修改過的 `TCSC.cin` 優先，請見下方的「詞頻與簡繁轉換表」。
 
 ### 智慧選字的個人詞庫
 
-在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](../README.md#備份與還原)。
+在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%APPDATA%\DIME\Private\lime.db`。這份副本也會儲存學習紀錄和手動新增的詞。若要備份這份資料，請使用[備份與還原](../README.md#備份與還原)。
 
 #### 個人詞庫的檔名與更新
 
-v1.3.730 及更早版本的檔名是 `Phrase.db`。升級後，安裝程式將個人詞庫改名為 `lime.db`，內容和學習紀錄不變。安裝時已登入的使用者，在下次登入 Windows 時完成改名。改名完成前，DIME 沿用 `Phrase.db`。若 `lime.db` 已存在，安裝程式不覆寫它。
+DIME 2 不會讀取或變更舊版試用資料夾中的資料庫。首次使用時，DIME 會在私用 Roaming AppData 資料夾建立新的個人詞庫。
 
 2.0 版的 `lime.db` 增加了與 LIME 共用的資料表。升級後首次啟用 DIME 時，DIME 在背景將這些資料表加入個人詞庫。輸入不需要等候，學習紀錄和自行新增的詞都會保留。DIME 同時換用新版的語言模型，因此智慧選字的候選字順序可能改變。若這個步驟失敗，個人詞庫仍可使用，下次啟動應用程式時再試。
 
@@ -81,7 +79,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 | `Array.cin` / `Array40.cin` | 使用者匯入的行列30/40主碼表 |
 | `Phone.cin` | 使用者匯入的注音主碼表 |
 | `Cangjie.cin` | 使用者匯入的倉頡主碼表 |
-| `Generic.cin` | 自建輸入法主碼表 |
+| `Generic.cin` | 自建輸入法主碼表。`GenericConfig.ini` 的 `GenericTable` 有值時，自建輸入法改用個人詞庫 `lime.db` 中的這個碼表。找不到或無法讀取時，仍使用 `Generic.cin`。 |
 
 **Windows 內建碼表：**
 
@@ -164,9 +162,11 @@ DIME 不會將 `TCFreq.cin` 和 `TCSC.cin` 複製到這個資料夾。這個資�
 | 使用者自己的檔案 | `lime.db` 和 lime-core 可以使用時 | 無法使用時 |
 |------|------|------|
 | `TCFreq.cin` | DIME 依這個檔案排列萬用字元的候選字，不使用 `lime.db` 的字頻 | 相同 |
-| `TCSC.cin` | DIME 不讀取這個檔案 | DIME 讀取這個檔案，不讀取安裝目錄的 `TCSC.cin` |
+| `TCSC.cin` | DIME 只依這個檔案轉換繁簡，和 1.3 版相同。檔案中沒有的字維持原字 | 相同 |
 
-這兩個檔案的編碼可以是 UTF-16 LE（含 BOM）或 UTF-8。檔案空白，或 DIME 讀不到任何一列時，DIME 當作沒有這個檔案。
+這兩個檔案的編碼可以是 UTF-16 LE（含 BOM）或 UTF-8。檔案空白時，DIME 當作沒有這個檔案。DIME 讀不到任何一列時，暫時使用內建的資料。
+
+這個資料夾中的碼表存在，但 DIME 無法讀取時，例如另一個程式正在使用它，DIME 會在插入點旁顯示「無法讀取您的 Array.cin，暫時使用內建的資料」。沒有內建資料可用時，訊息是「暫時無法使用」。DIME 下次載入碼表時會再試一次。
 
 2.0 以前的版本會將這兩個檔案複製到這個資料夾。DIME 依檔案內容辨識這些副本，不會讀取它們。
 

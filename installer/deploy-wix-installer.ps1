@@ -251,9 +251,6 @@ if ($ProductVersionOverride -ne "") {
     $fullVersion = "$buildVersionStrShort.$buildSubVersionStr"  # e.g. "1.2.476.60303"
 }
 $displayVersion = "v$buildVersionStrShort"                    # e.g. "v1.2.476" (no build counter)
-# Active Setup compares versions that use commas, e.g. "2,0,730".
-# The MSI registers "DIMESettings.exe --rename-phrase-db" with this version, so each build runs it once for each user.
-$activeSetupVersion = $buildVersionStrShort -replace '\.', ','
 
 # Generate deterministic ProductCode GUIDs from major.minor.commitcount.
 # Same version always gets the same ProductCode so rebuilds of the same version
@@ -334,24 +331,23 @@ $wixDir = "$PSScriptRoot\wix"
 
 # WiX uses the Windows Installer COM API to create MSI databases.
 # msiserver is demand-start and can stop between calls; ensure it is running.
+Start-Service msiserver -ErrorAction SilentlyContinue
+
+if ($Stage -in 'All', 'Msi') {
 $noticeDir = Join-Path $env:TEMP ("DimeNotice-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $noticeDir
 try {
 $noticePath = Join-Path $noticeDir 'Phrase-LICENSE.txt'
 & "$repoRoot\scripts\New-DimeNotice.ps1" -OutputPath $noticePath -CoreRevision $CoreRevision
-Start-Service msiserver -ErrorAction SilentlyContinue
-
-if ($Stage -in 'All', 'Msi') {
 # Build x64 MSI (covers AMD64 + ARM64 Windows)
 Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x64 `
     -d "ProductVersion=$fullVersion" `
-    -d "DimeNotice=$noticePath" `
     -d "DisplayVersion=$displayVersion" `
-    -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuid=$productCodeGuid" `
     -d "PackageCodeGuid=$packageCodeGuid" `
+    -d "DimeNotice=$noticePath" `
     -d "InstallerSourceDir=$PSScriptRoot" `
     -ext WixToolset.Util.wixext `
     -ext WixToolset.UI.wixext `
@@ -370,12 +366,11 @@ Write-Host "  DIME-64bit.msi built successfully!" -ForegroundColor Green
 Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x86 `
-    -d "DimeNotice=$noticePath" `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
-    -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuidX86=$productCodeGuidX86" `
     -d "PackageCodeGuidX86=$packageCodeGuidX86" `
+    -d "DimeNotice=$noticePath" `
     -d "InstallerSourceDir=$PSScriptRoot" `
     -ext WixToolset.Util.wixext `
     -ext WixToolset.UI.wixext `
@@ -384,14 +379,14 @@ Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  ERROR: Failed to build DIME-32bit.msi!" -ForegroundColor Red
     if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
-} finally {
-    Remove-Item -LiteralPath $noticeDir -Recurse -Force
-}
     exit 1
 }
 Set-MsiPackageCode "$srcDir\DIME-32bit.msi" $packageCodeGuidX86
 Write-Host "  DIME-32bit.msi PackageCode patched: $packageCodeGuidX86" -ForegroundColor Gray
 Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
+} finally {
+    Remove-Item -LiteralPath $noticeDir -Recurse -Force
+}
 } # end of the MSI files
 
 # SignPath cannot open a Burn bundle, so the engine needs its own signature.

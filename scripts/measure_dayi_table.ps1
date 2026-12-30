@@ -46,12 +46,11 @@ try {
             foreach ($state in $upgrades + 'new','existing','ready') {
                 if ($state -ne 'ready') {
                     if (Test-Path $user) { Remove-Item $user -Recurse -Force }
-                    New-Item -ItemType Directory "$user\AppData\Roaming\DIME","$user\AppData\Local" -Force | Out-Null
+                    New-Item -ItemType Directory "$user\AppData\Roaming\DIME\Private","$user\AppData\Local" -Force | Out-Null
                     Copy-Item "$root\programs\Windows NT\TableTextService\TableTextServiceDaYi.txt" "$user\AppData\Roaming\DIME"
                     if ($UserCin) { Copy-Item "$root\Dayi.cin" "$user\AppData\Roaming\DIME" }
                     if ($state -ne 'new') {
-                        New-Item -ItemType Directory "$user\AppData\Local\DIME" | Out-Null
-                        Copy-Item "$root\programs\DIME\lime.db" "$user\AppData\Local\DIME"
+                        Copy-Item "$root\programs\DIME\lime.db" "$user\AppData\Roaming\DIME\Private"
                     }
                 }
                 $env:USERPROFILE = $user
@@ -68,7 +67,7 @@ try {
                 if ($round -eq 0) { continue }
                 foreach ($line in $output) { $pair = $line.Split(' '); Add-Value "$state,$($pair[0]),$variant" ([double]$pair[1]) }
                 # Version A does not open the database during the setup of a new profile.
-                $files = @(Get-ChildItem "$user\AppData\Local\DIME\lime.db*" -ErrorAction SilentlyContinue)
+                $files = @(Get-ChildItem "$user\AppData\Roaming\DIME\Private\lime.db*" -ErrorAction SilentlyContinue)
                 if ($files) { Add-Value "$state,database_bytes,$variant" ($files | Measure-Object Length -Sum).Sum }
             }
         }

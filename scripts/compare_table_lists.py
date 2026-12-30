@@ -121,9 +121,7 @@ def programs(folder, database, tables):
 
 
 def profile(folder, inputs, item, source, database):
-    """Each part has its own files, because a version can write copies there. All parts read the same database."""
-    local = folder / 'Local/DIME'
-    local.mkdir(parents=True)
+    """Each part has its own files, because a version can write copies there. Each part gets the same database."""
     for shard in range(SHARDS):
         roaming = folder / f'{shard}/AppData/Roaming/DIME'
         roaming.mkdir(parents=True)
@@ -138,20 +136,24 @@ def profile(folder, inputs, item, source, database):
         for name in item['own']:
             # The date is later than the date of the supplied file.
             shutil.copyfile(inputs / 'own' / f'{name}.cin', roaming / f'{name}.cin')
-    if source == 'personal':
-        shutil.copyfile(database, local / 'lime.db')
-    elif source == 'damaged':
-        (local / 'lime.db').write_bytes(b'This is not a database. ' * 4000)
-    elif source:
-        # A profile with only Phrase.db does not get a copy of the installed database.
-        (local / 'Phrase.db').write_bytes(b'')
+        private = roaming / 'Private'
+        private.mkdir()
+        if source == 'personal':
+            shutil.copyfile(database, private / 'lime.db')
+        elif source == 'damaged':
+            (private / 'lime.db').write_bytes(b'This is not a database. ' * 4000)
+        elif source:
+            # A profile with only Phrase.db does not get a copy of the installed database.
+            (private / 'Phrase.db').write_bytes(b'')
     return folder
 
 
 def run(program, item, shard, inputs, root, installed, output, full=False):
     user = root / str(shard)
-    environment = dict(os.environ, USERPROFILE=str(user), APPDATA=str(user / 'AppData/Roaming'), LOCALAPPDATA=str(root / 'Local'),
-                       ProgramW6432=str(installed), ProgramFiles=str(installed))
+    for part in ('AppData/Local', 'Temp'):
+        (user / part).mkdir(parents=True, exist_ok=True)
+    environment = dict(os.environ, USERPROFILE=str(user), APPDATA=str(user / 'AppData/Roaming'), LOCALAPPDATA=str(user / 'AppData/Local'),
+                       TEMP=str(user / 'Temp'), TMP=str(user / 'Temp'), ProgramW6432=str(installed), ProgramFiles=str(installed))
     command = [str(program), *map(str, item['arguments']), str(inputs), str(output)] + (['full'] if full else [])
     done = subprocess.run(command, env=environment, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if done.returncode:

@@ -34,10 +34,8 @@ The section [The removed codes](#the-removed-codes-of-cns11643-edition-942) expl
 | 智慧選字 | Last, by the same order |
 | Codes of a character | Last |
 
-- A selection does not change the order. DIME keeps the `score` values of LIME for a restore in LIME.
-- 智慧選字 shows all rows in the list. It does not select six added characters by itself: 丶 and 广 `xi`, 痲 `kdd`, 憙 `grp`, 䢏 `iyyj`, and 㷳 `mogf`. The user can select them in the list. After that, 智慧選字 can use the character for this code. The rule for these characters is in `src/cj.rs` of lime-core:
-  - The language model has the word. So 智慧選字 gives 、 for `xi`, because the model has 丶 but not 、.
-  - The word is a Chinese character, and the present rows of the code have only marks or characters newer than Unicode 15. A phrase ends at such a code.
+- A selection does not change the order. The numbers of the selections are in `ngram`, in the rows `@#cj/` and the code. DIME keeps the numbers of LIME for a restore in LIME.
+- 智慧選字 shows all rows in the list, and it can select each of them. The sign gives only the place in the list. Without a text that decides, 智慧選字 gives the first row. So `xi` gives 、, and `kdd` gives 痳. If the text decides, 智慧選字 can give an added row. So `kdd khni` gives 痲瘋.
 - A program without this rule, for example LIME 6, can read the table. Only its live list shows some added rows before present rows.
 
 lime-core has the rule in `src/reader.rs` and `src/cj.rs`. DIME has no own code for these lists.
@@ -79,16 +77,18 @@ With this rule, LIME does not need a file of its own for the punctuation keys, s
 
 We read the license of each source in the source itself on 2026-12-25.
 
-| Source | What the source says | Common table | Notice |
-|---|---|---|---|
-| [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) `41ff4f3` | `LICENSE` is the MIT license | Yes | Copyright line and MIT text. DIME already has them. |
-| [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, `data/table.txt` | `data/README.table.md`: "The data in the `table.txt` file is hereby placed under the Public Domain". The program has the LGPL, but the table does not. | Yes | None necessary. DIME names the source. |
-| [Cangjie5](https://github.com/Jackchows/Cangjie5) `c9b64e7` | `LICENSE` is the MIT license, with another copyright line than Cangjie3-Plus | Yes | Copyright line and MIT text |
-| [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, `kCangjie` | [Unicode License V3](https://www.unicode.org/license.txt): use, change, and distribution are free with the notice | Yes | Full text of the license |
-| 數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805, `CNS_cangjie.txt` | [政府資料開放授權條款第1版](https://data.gov.tw/license): use, change, and distribution are free with the credit | Yes, 16 pairs | Credit text of the license |
-| [LIME](https://github.com/lime-ime/limeime), `cj_CJK.lime` in `cce963c6a` | No license text | Yes, 115 pairs. The owner decided this. | DIME names the source and says that it has no license text. |
-| CNS11643, edition 94.2 | Not known. See [The removed codes](#the-removed-codes-of-cns11643-edition-942). | **No** | |
-| [ibus-table-chinese](https://github.com/mike-fabian/ibus-table-chinese), `cangjie3.txt` | Not clear. See below. | **No** | |
+| Source | What the source says | Common table |
+|---|---|---|
+| [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus) `41ff4f3` | `LICENSE` is the MIT license | Yes |
+| [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie) 1.4.0, `data/table.txt` | `data/README.table.md`: "The data in the `table.txt` file is hereby placed under the Public Domain". The program has the LGPL, but the table does not. | Yes |
+| [Cangjie5](https://github.com/Jackchows/Cangjie5) `c9b64e7` | `LICENSE` is the MIT license, with another copyright line than Cangjie3-Plus | Yes |
+| [Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip) 18.0.0, `kCangjie` | [Unicode License V3](https://www.unicode.org/license.txt): use, change, and distribution are free with the notice | Yes |
+| 數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961) 20260805, `CNS_cangjie.txt` | [政府資料開放授權條款第1版](https://data.gov.tw/license): use, change, and distribution are free with the credit | Yes, 16 pairs |
+| [LIME](https://github.com/lime-ime/limeime), `cj_CJK.lime` in `cce963c6a` | No license text | Yes, 115 pairs. The owner decided this. |
+| CNS11643, edition 94.2 | Not known. See [The removed codes](#the-removed-codes-of-cns11643-edition-942). | **No** |
+| [ibus-table-chinese](https://github.com/mike-fabian/ibus-table-chinese), `cangjie3.txt` | Not clear. See below. | **No** |
+
+The notices for these sources are on [版權說明](版權說明.md).
 
 **The origin of the libcangjie table.** The first data came from the [earlier libcangjie](https://github.com/wanleung/libcangjie). Its file `tables/COPYING.tables` names 倉頡之友·馬來西亞 as the owner of the copyright and says: "All Cangjie tables included in libcangjie are in the Public Domain." The two statements agree. All selected pairs of version 3 from libcangjie are also in the earlier tables.
 

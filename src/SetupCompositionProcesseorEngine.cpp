@@ -461,9 +461,8 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	if (imeMode == IME_MODE::IME_MODE_DAYI && imeMode == Global::imeMode && !_dayiTableChecked && _pTableDictionaryEngine[(UINT)imeMode] &&
 		_pTableDictionaryEngine[(UINT)imeMode]->GetDictionaryType() == DICTIONARY_TYPE::CIN_DICTIONARY)
 	{
-		_dayiTableChecked = true;
 		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt");
-		CTableDictionaryEngine::BuildDayiTable(pwszCINFileNameProgramFiles, pwszTTSFileName, locale);
+		_dayiTableChecked = CTableDictionaryEngine::BuildDayiTable(pwszCINFileNameProgramFiles, pwszTTSFileName, locale);
 	}
 
 	// Config-change path: if neither of the loading branches above called

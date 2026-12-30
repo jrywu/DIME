@@ -25,8 +25,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:TEMP "dime-typing-$PID"
-$roaming = "$root\AppData\Roaming\DIME"; $local = "$root\AppData\Local\DIME"; $programs = "$root\programs\DIME"
-New-Item -ItemType Directory -Force $roaming, $local, $programs, $OutDir | Out-Null
+$roaming = "$root\AppData\Roaming\DIME"; $personal = "$roaming\Private"; $programs = "$root\programs\DIME"
+New-Item -ItemType Directory -Force $roaming, $personal, $programs, $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 $framework = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 $jobs = @()
@@ -41,7 +41,7 @@ try {
     Copy-Item -LiteralPath $PhoneTable "$roaming\Phone.cin"
     Copy-Item "$(Split-Path (Resolve-Path $Seed).Path)\*.cin" $programs
     [IO.File]::WriteAllText("$roaming\PhoneConfig.ini", "[Config]`r`nPreselectCandidate = 2`r`nDoBeep = 0`r`n", [Text.Encoding]::Unicode)
-    Copy-Item -LiteralPath $OldSeed "$local\lime.db"
+    Copy-Item -LiteralPath $OldSeed "$personal\lime.db"
     if ($TwoKey) {
         New-Item -ItemType Directory -Force "$root\programs\Windows NT\TableTextService" | Out-Null
         Copy-Item -LiteralPath $windows "$root\programs\Windows NT\TableTextService"
@@ -72,19 +72,19 @@ try {
         # The installed database of the earlier DIME starts no renewal.
         Copy-Item -LiteralPath $(if ($phase -eq 'before') { $OldSeed } else { $Seed }) "$programs\lime.db" -Force
         # With a busy disk, the renewal can need more time than its phase. The last phase needs a complete database.
-        if ($phase -eq 'after') { Copy-Item -LiteralPath $Seed "$local\lime.db" -Force; Remove-Item "$local\lime.db-journal" -ErrorAction SilentlyContinue }
+        if ($phase -eq 'after') { Copy-Item -LiteralPath $Seed "$personal\lime.db" -Force; Remove-Item "$personal\lime.db-journal" -ErrorAction SilentlyContinue }
         if ($phase -eq 'during') {
             # The profile before the renewal, with the Dayi table and without learned words
-            Copy-Item "$local\lime.db" "$root\start.db"
+            Copy-Item "$personal\lime.db" "$root\start.db"
             & "$root\RenewalTyping.exe" clean "$root\start.db"
             if ($LASTEXITCODE) { throw 'The profile did not lose the learned words.' }
             $count = 0
             for ($run = 1; $count -lt $Sentences; ++$run) {
-                Copy-Item "$root\start.db" "$local\lime.db" -Force
-                Remove-Item "$local\lime.db-journal" -ErrorAction SilentlyContinue
+                Copy-Item "$root\start.db" "$personal\lime.db" -Force
+                Remove-Item "$personal\lime.db-journal" -ErrorAction SilentlyContinue
                 & "$root\RenewalTyping.exe" 300 "$OutDir\during-$run.txt" $Pause renewal $keys | Out-Host
                 if ($LASTEXITCODE) { throw "The run $run of the phase during failed." }
-                if ($TwoKey) { Copy-Item "$local\lime.db" "$OutDir\during-$run.db" -Force }
+                if ($TwoKey) { Copy-Item "$personal\lime.db" "$OutDir\during-$run.db" -Force }
                 $during += "$OutDir\during-$run"
                 $count += @(Get-Content "$OutDir\during-$run.txt" -Encoding UTF8 | Where-Object { $_.Split("`t")[3] -eq '0' }).Count
             }
@@ -92,7 +92,7 @@ try {
         }
         & "$root\RenewalTyping.exe" 8 "$OutDir\$phase.txt" $Pause $(if ($phase -eq 'locked') { 'lock' } else { 'none' }) $keys | Out-Host
         if ($LASTEXITCODE) { throw "The phase $phase failed." }
-        Copy-Item "$local\lime.db" "$OutDir\$phase.db" -Force
+        Copy-Item "$personal\lime.db" "$OutDir\$phase.db" -Force
     }
 }
 finally {

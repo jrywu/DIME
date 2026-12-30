@@ -1,6 +1,6 @@
 ﻿// CangjieTableTest.cpp - the 倉頡 table cj in lime.db
 //
-// Each test sets LOCALAPPDATA and ProgramW6432 to its own folder in %TEMP%.
+// Each test sets APPDATA, LOCALAPPDATA and ProgramW6432 to its own folders in %TEMP%.
 // A C++ core build has no database table. There, 倉頡 needs the Cangjie.cin file of the user.
 
 #include "pch.h"
@@ -89,7 +89,7 @@ namespace DIMEUnitTests
         struct Profile
         {
             fs::path root;
-            std::unique_ptr<Environment> local, programs;
+            std::unique_ptr<Environment> local, appdata, programs;
             IME_MODE mode = Global::imeMode;
             int selection = CConfig::GetPreselectCandidate();
             BOOL filter = CConfig::GetBig5Filter();
@@ -101,6 +101,7 @@ namespace DIMEUnitTests
                 root = fs::temp_directory_path() / (L"DimeCangjie-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming");
                 if (real) fs::copy_file(installer() / L"lime.db", seed());
                 else
                 {
@@ -109,6 +110,7 @@ namespace DIMEUnitTests
                     db.run(rows);
                 }
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                appdata = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
                 wchar_t roaming[MAX_PATH] = {};
                 Assert::IsTrue(SHGetSpecialFolderPathW(nullptr, roaming, CSIDL_APPDATA, TRUE) != 0);
@@ -140,7 +142,7 @@ namespace DIMEUnitTests
                     "INSERT INTO ngram VALUES('','ab',-2.5,0,NULL);PRAGMA user_version=3");
             }
             fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Private\\lime.db"; }
             void userTable(const Text& mappings) const
             {
                 std::ofstream file(cin, std::ios::binary);
@@ -436,6 +438,7 @@ namespace DIMEUnitTests
         TEST_METHOD(OlderDatabaseReadsTheSeedFirst)
         {
             Profile profile;
+            fs::create_directories(profile.lime().parent_path());
             {
                 Connection old(profile.lime(), true);
                 Profile::base(old);

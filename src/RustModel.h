@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "PrivateDatabase.h"
 #include "rust/include/model.h"
 
 namespace Smart
@@ -46,23 +47,26 @@ public:
     explicit Model(Text file = {}, Text seed = {}, bool seedOnly = inAppContainer()) : readOnly(seedOnly)
     {
         const bool firstUse = file.empty() && !readOnly;
-        // 沿用尚未改名的 Phrase.db 時，不從初始詞庫建立檔案。
-        bool legacy = false;
         if (file.empty())
         {
             seed = installedDatabase();
             if (readOnly) file = seed;
             else
             {
-                file = directory(L"LOCALAPPDATA");
-                if (!file.empty()) file = profileDatabase(file, legacy);
+                if (!LimePrivate::ensureDatabase()) return;
+                file = LimePrivate::database();
             }
         }
         if (file.empty()) return;
         // 同一個按鍵已經無法讀取個人詞庫時，不再等候。
         const bool personal = _wcsicmp(file.c_str(), installedDatabase().c_str()) != 0;
         if (personal && KeyBudget::spent()) return;
-        store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse && !legacy);
+        store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse);
+        if (store && !readOnly && file == LimePrivate::database() && !LimePrivate::ensureDatabase())
+        {
+            lime_model_close(store);
+            store = nullptr;
+        }
         if (personal && !*this) KeyBudget::fail();
     }
 

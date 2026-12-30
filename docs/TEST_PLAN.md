@@ -1,4 +1,4 @@
-# DIME Test Plan
+﻿# DIME Test Plan
 
 **Version**: 3.5 (RichEdit viewport tests; custom-table validation primitives; issue #130)
 **Last Updated**: 2026-04-30
@@ -112,7 +112,7 @@ OpenCppCoverage --sources DIME --excluded_sources tests ^
 | **Functional Correctness** | IME modes work correctly<br>Accurate radical-to-character conversion<br>Complete candidate window functionality | Unit tests + Integration tests |
 | **Stability** | No memory leaks<br>No crashes<br>Long-term stability | Memory tests + Automated runs |
 | **Performance** | Input response < 50ms<br>Dictionary lookup < 100ms<br>Reasonable memory usage | Unit tests + Manual validation |
-| **Compatibility** | Windows 8.1/10/11<br>x86/x64/ARM64/ARM64EC<br>Various applications | Automated builds + Manual validation |
+| **Compatibility** | Windows 10/11<br>x86/x64/ARM64/ARM64EC<br>Various applications | Automated builds + Manual validation |
 
 ---
 
@@ -765,6 +765,47 @@ Hosts a bare `RICHEDIT50W` in-process (no Settings UI needed). Verifies the Rich
 
 ---
 
+### DIME 2.0: the common lime-core, 合併, and the table of 自建
+
+`DIMETests` and the scripts run only in a VM. The tests need the Rust core and `scripts\test_isolated_profile.ps1`.
+
+| Test | What it checks |
+|---|---|
+| `StringTest::CandidateDisplayText_ShowsLineBreaks` | A line break shows as ⏎, and the text stays the same |
+| `DayiTwoCodeTest::NextWordsHaveNoLastPlace` | One answer has all texts and all own rows |
+| `DayiTwoCodeTest::NextWordsTakeAnyText` | 聯想字 learns, shows and commits a text with a reserved sign, a text of 120 characters and a text with a line break |
+| `DayiTwoCodeTest::NextWordsSkipATextThatTheFileCannotKeep` | Such a text gives no row, and the next pair counts |
+| `DayiTwoCodeTest::ANextWordWithALineBreakKeepsTheInsertionPointAfterIt` | The insertion point is after a text with CR+LF, also if the application stores CR+LF as one unit and reports two. The next character counts after the last character and after the last two characters of the text, and after no other text |
+| `DayiTwoCodeTest::LearningMovesNoEntryOfASmartList` | 20 picks move no entry of the list. In 二碼, one correction of one character counts, and its small effect does not have to change the text |
+| `CommonDatabaseTest::AddedPhraseCountsOneUseWhenTheTextIsSent` | An added phrase has -2.5 or more |
+| `CommonDatabaseTest::FirstUseCopiesTheInstalledDatabase` | The first start writes `common_schema` 3 and returns 2. The second start returns 1 |
+| `TSFCoreLogicIntegrationTest::SmartPhoneticRareReadings` | In 注音, one corrected character teaches the phrase with its neighbor. The character alone gets no row without keys |
+| `CangjieTableTest::StoredSelectionsKeepTheOrder`, `CountsOfAPhoneMoveAndHideNothing` | The counts in `ngram` (`@#cj/code`) move no candidate |
+| `CangjieTableTest::ChosenTableKeepsTheOrderOfTheRows` | Each list of 自建 has the order of the rows, also with a wildcard and with counts |
+| `CangjieTableTest::ChosenTableGivesTheKeysAndTheLongestCode` | The names of the keys, the longest code, and the Big5 filter |
+| `CangjieTableTest::MissingChosenTableUsesTheOwnTable` | 自建 uses `Generic.cin`, one message appears, and the table returns |
+| `CangjieTableTest::ChoicesOfTheOwnInputMethod` | The list in the settings, equal labels, a missing table, and a damaged database |
+| `DayiTwoCodeTest::ChosenTableLearnsTheSelections`, `ChosenTableLearnsFromTheLiveList`, `ChosenTableInSmartSelection` | A selection counts in `@#cj5/code`, a correction in 智慧選字 counts in `@#cj5/code #cj5/`, the list stays, and a private field counts nothing |
+| `ConfigTest::GenericTableSetting`, `SettingsModelTest::GenericTableRowAndSnapshot`, `GenericTableRules` | The key `GenericTable`, the row in the settings, and the rule for `MaxCodes` |
+| `CLIParserTest`: `GenericTable_Applicable_OnlyToGeneric`, `Backup_ParsesWithoutMode`, `Backup_RefusesUnsafeArguments` | `GenericTable` and `--merge` |
+| `scripts/test_backup_commands.py` | `--merge` with two profiles: each failure changes nothing, the safety backup, the larger counts, no moved row, the files of the user, and a second merge that does not change `sync_state`. A restored database has the four tables of the form 3. The supplied file does not have them, so a table without rows is no difference. `GenericTable` with a real database |
+| `scripts/test_common_database.py` | The first start, the restore, the trips between DIME and LIME, and the related pairs. The group `measure` compares the times with an earlier DIME. The typing client repeats a read that a lock stops for at most 120 ms, as DIME does. `failed` is the number of keys without the language model after this time, `waited` is the number of keys that waited, and `lock` is the longest lock in milliseconds |
+| `DayiTwoCodeTest::ArrayTablesKeepTheirOwnSelections` | 行列 30 and 行列 40 have their own selections. In 行列 40, a correction in 智慧選字 counts in the row `@#array40/code #array40/` |
+| `SettingsWindowTest`: `MaxCodesRetryAfterOutage`, `MaxCodesRetryPreservesOtherChoice`, `MaxCodesRetryRefusesConflict`, `MaxCodesPendingDpi` | Each test has its own names in the picture folder, and it replaces the files of an earlier run |
+| `scripts/measure_smart_buffer.py --check` | The simulation gives the same text as real key events |
+| `scripts/Test-BackupPage.ps1` | The button 合併, its question and its result, and the choice 使用的碼表 |
+
+**Check by hand in a VM**
+
+1. Restore or merge a LIME backup with 倉頡五代. Select it for 自建. Type in Notepad with 手動選字, 聯想預選 and 智慧選字. Each list has the order of the table.
+2. Remove the table from `lime.db`. Type with 自建 again. The message appears one time, and `Generic.cin` works.
+3. Use 自建 in an app container, for example the search box of the Start menu. DIME uses `Generic.cin`.
+4. Add a text with a line break to `ngram` as a next word. The list shows ⏎ in the vertical and in the horizontal window. The application gets two lines. In Notepad, use a text with CR+LF too. The insertion point is after the text, and DIME learns the next word.
+5. Merge while an application types. No key waits, and no selection gets lost.
+6. Open the settings of 自建 at 100 %, 150 % and 200 %. The labels 使用的碼表 and 合併另一部裝置的備份檔 are complete.
+
+---
+
 ## Testing Tools
 
 ### Automated Testing
@@ -847,6 +888,10 @@ jobs:
 ---
 
 ## Document Revision History
+
+### Version 3.6 - 2026-12-28
+
+- Added the tests for the common lime-core, 合併, and the table of 自建. They did not run yet.
 
 ### Version 3.5 - 2026-04-30
 **RichEdit viewport tests; custom-table validation primitives; issue #130 fix coverage:**

@@ -57,8 +57,8 @@ function Send-ProbeKey([int]$Code) {
 }
 
 function Test-ProbeScope([int]$Scope, [bool]$AddPhrase) {
-    $env:LOCALAPPDATA = Join-Path $tempRoot "$Scope-$AddPhrase"
-    $folder = Join-Path $env:LOCALAPPDATA 'DIME'
+    $env:APPDATA = Join-Path $tempRoot "$Scope-$AddPhrase"
+    $folder = Join-Path $env:APPDATA 'DIME\Private'
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     $db = Join-Path $folder 'lime.db'
     Copy-Item -LiteralPath $seed -Destination $db
@@ -112,7 +112,7 @@ function Test-ProbeScope([int]$Scope, [bool]$AddPhrase) {
 
 $seed = Join-Path $env:ProgramW6432 'DIME\lime.db'
 $seedHash = Get-DatabaseHash $seed
-$original = $env:LOCALAPPDATA
+$original = $env:APPDATA
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('DimeScope-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
 try {
@@ -120,7 +120,7 @@ try {
         foreach ($scope in 0,61,31) { Test-ProbeScope $scope $save }
     }
 } finally {
-    $env:LOCALAPPDATA = $original
+    $env:APPDATA = $original
     if ((Resolve-Path -LiteralPath $tempRoot).Path -eq $tempRoot -and
         (Split-Path $tempRoot -Leaf) -match '^DimeScope-[a-f0-9-]{36}$') {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force

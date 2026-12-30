@@ -5,6 +5,7 @@
 
 #ifdef DIME_BACKUP
 #include <shlobj.h>
+#include "../PrivateDatabase.h"
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -105,6 +106,11 @@ std::wstring installedFolder()
     return std::wstring(path) + L"\\DIME\\";
 }
 
+std::wstring privateFolder()
+{
+    return LimePrivate::ensureDatabase() ? LimePrivate::folder() + L"\\" : std::wstring();
+}
+
 std::wstring fullPath(const std::wstring& file)
 {
     const DWORD size = GetFullPathNameW(file.c_str(), 0, nullptr, nullptr);
@@ -119,8 +125,8 @@ class Profile
 {
 public:
     Profile()
-        : data(folder(CSIDL_LOCAL_APPDATA)), roaming(folder(CSIDL_APPDATA)), installed(installedFolder()),
-          database(data + L"lime.db"), legacy(data + L"Phrase.db"), seed(installed + L"lime.db"),
+        : data(privateFolder()), roaming(folder(CSIDL_APPDATA)), installed(installedFolder()),
+          database(data + L"lime.db"), seed(installed + L"lime.db"),
           safety(data)
     {
         texts.reserve(3 * (_countof(SETTINGS) + _countof(TABLES)));
@@ -141,6 +147,8 @@ public:
     }
     // 找不到使用者資料夾時，不能用相對路徑代替。
     bool valid() const { return !data.empty() && !roaming.empty(); }
+    // 無法使用時回報的原因。個人詞庫無法設定權限時，data 是空的。
+    Code problem() const { return !data.empty() ? Code::Io : LimePrivate::busy() ? Code::DatabaseBusy : Code::ReadOnly; }
 
     LimeStore::Profile value{};
 
@@ -355,7 +363,7 @@ Code create(const std::wstring& file, Entries& entries)
 {
     std::lock_guard<std::mutex> lock(work);
     const Profile profile;
-    if (!profile.valid()) return Code::Io;
+    if (!profile.valid()) return profile.problem();
     return LimeStore::lime_backup_create(&profile.value, view(fullPath(file)), record, &entries);
 }
 
@@ -363,7 +371,7 @@ Code Package::open(const std::wstring& file, Entries& entries)
 {
     std::lock_guard<std::mutex> lock(work);
     const Profile profile;
-    if (!profile.valid()) return Code::Io;
+    if (!profile.valid()) return profile.problem();
     LimeStore::lime_restore_close(handle);
     Code code = Code::Internal;
     handle = LimeStore::lime_restore_open(&profile.value, view(fullPath(file)), record, &entries, &code);
@@ -401,7 +409,7 @@ std::wstring errorText(Code code)
     case Code::LivePath:     return L"DIME 使用這個檔案或資料夾。請選擇其他位置。";
     case Code::Upgrade:      return L"DIME 無法更新舊版資料庫。請重新安裝 DIME 後再試一次。";
     case Code::LiveDatabase: return L"目前的個人詞庫已損壞或格式不正確，因此無法備份，也無法併入 LIME 的資料。您可以從先前的 DIME 備份檔還原。";
-    case Code::ReadOnly:     return L"Windows 不允許 DIME 變更個人詞庫。請檢查 %LOCALAPPDATA%\\DIME\\lime.db 是不是唯讀檔案，以及您有沒有寫入權限。";
+    case Code::ReadOnly:     return L"Windows 不允許 DIME 變更個人詞庫。請檢查 %APPDATA%\\DIME\\Private\\lime.db 是不是唯讀檔案，以及您有沒有寫入權限。";
     case Code::Sqlite:       return L"讀取或寫入個人詞庫時發生錯誤。";
     case Code::Io:           return L"無法讀取或寫入檔案。請檢查檔案位置和存取權限。";
     case Code::Argument:     return L"DIME 傳給備份功能的參數不正確，資料沒有變更。請重新安裝 DIME 後再試一次。";

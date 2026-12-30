@@ -312,13 +312,10 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     # 13b. The bundled database has the name lime.db. No Phrase.db stays in the program folder.
     Assert-FileAbsent "$base\Phrase.db" $ctx
 
-    # 13c. Active Setup runs "DIMESettings.exe --rename-phrase-db" at the next sign-in of each user.
+    # 13c. DIME 2 does not register a database migration at sign-in.
     $activeSetup = 'HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}'
-    $stubPath = (Get-ItemProperty $activeSetup -Name StubPath -EA SilentlyContinue).StubPath
-    Assert-True ($stubPath -like '*\DIMESettings.exe" --rename-phrase-db') "$ctx -- Active Setup StubPath" `
-        "StubPath was '$stubPath'"
-    $stubVersion = (Get-ItemProperty $activeSetup -Name Version -EA SilentlyContinue).Version
-    Assert-True ($stubVersion -match '^\d+(,\d+){2}$') "$ctx -- Active Setup Version" "Version was '$stubVersion'"
+    Assert-True (!(Test-Path $activeSetup)) "$ctx -- no Active Setup database migration" `
+        "Active Setup key was '$activeSetup'"
 
     # 14. DIMESettings.exe present
     Assert-FileExists "$base\DIMESettings.exe" $ctx
@@ -411,6 +408,9 @@ function Assert-UninstalledClean($ctx = 'Assert-UninstalledClean') {
 }
 
 # ==============================================================================
+# Phase 3 — Build helper
+# ==============================================================================
+
 # 兩種 MSI 都使用一個內嵌 CAB。只讀取 File 表列出的授權文件，不執行安裝程式。
 function Get-DimeNoticeHashes([string]$MsiPath, [hashtable]$Sources, [switch]$RequireCombined) {
     $dir = Join-Path $env:TEMP ("DimeNotices-" + [guid]::NewGuid().ToString('N'))
@@ -481,9 +481,6 @@ function Get-DimeNoticeHashes([string]$MsiPath, [hashtable]$Sources, [switch]$Re
     }
 }
 
-# Phase 3 — Build helper
-# ==============================================================================
-
 function Build-TestInstallers {
     $deployScript = "$PSScriptRoot\..\deploy-wix-installer.ps1"
     $Script:NoticeHashes = @{}
@@ -504,10 +501,10 @@ function Build-TestInstallers {
     $buildTmp     = "$TestWorkDir\_build_tmp"
     $staleAfter   = (Get-Date).AddHours(-1)
 
-        $msi32 = "$TestWorkDir\DIME-32bit-$ver.msi"
     foreach ($ver in @($OldVersion, $NewVersion)) {
         $exeDest = "$TestWorkDir\DIME-Universal-$ver.exe"
         $msiDest = "$TestWorkDir\DIME-64bit-$ver.msi"
+        $msi32 = "$TestWorkDir\DIME-32bit-$ver.msi"
 
         # Skip build if both outputs exist, were written within the last hour, no source
         # file is newer than the outputs, and -Rebuild was not specified.
@@ -523,10 +520,10 @@ function Build-TestInstallers {
                 $exeInfo.LastWriteTime -gt $staleAfter -and
                 $msiInfo.LastWriteTime -gt $staleAfter) {
                 # Invalidate cache if any WXS source file or the deploy script is newer
-                    Get-Item -LiteralPath $inputs -EA SilentlyContinue
                 # than the cached MSI — even a 1-second difference matters here.
                 $srcFiles = @(
                     Get-ChildItem "$PSScriptRoot\*.wxs" -EA SilentlyContinue
+                    Get-Item -LiteralPath $inputs -EA SilentlyContinue
                     Get-Item "$PSScriptRoot\..\deploy-wix-installer.ps1" -EA SilentlyContinue
                     Get-ChildItem "$PSScriptRoot\DIMEInstallerCA\*.cpp" -EA SilentlyContinue
                     Get-ChildItem "$PSScriptRoot\DIMEInstallerCA\*.h" -EA SilentlyContinue
@@ -581,6 +578,9 @@ function Build-TestInstallers {
             & $deployScript -ProductVersionOverride $ver -OutputDir $tmpDir -NonInteractive -SkipChecksumUpdate
             if ($LASTEXITCODE -ne 0) { throw "Failed to build $ver installer (exit $LASTEXITCODE)" }
         } finally {
+            Pop-Location
+        }
+
         $expected = @{
             'Phrase-LICENSE.txt' = & $generator -HashOnly
             'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt'] -Algorithm SHA256).Hash
@@ -595,15 +595,12 @@ function Build-TestInstallers {
         }
         $Script:NoticeHashes[$ver] = $expected
 
-            Pop-Location
-        }
-
-        if ($KeepBuilds) {
-            Move-Item -LiteralPath "$tmpDir\DIME-32bit.msi" -Destination $msi32 -Force
-        }
         # Move outputs to TestWorkDir with version suffix in filename
         Move-Item "$tmpDir\DIME-Universal.exe" $exeDest -Force
         Move-Item "$tmpDir\DIME-64bit.msi"     $msiDest -Force
+        if ($KeepBuilds) {
+            Move-Item -LiteralPath "$tmpDir\DIME-32bit.msi" -Destination $msi32 -Force
+        }
     }
     Remove-Item $buildTmp -Recurse -Force -EA SilentlyContinue
 

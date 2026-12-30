@@ -191,125 +191,13 @@ Known limit of Windows: `ctfmon.exe` stops and starts again and again if a user 
 
 ---
 
-## Database rename (`Phrase.db` to `lime.db`)
+## Personal database location
 
-DIME v1.3.730 and earlier versions use the file name `Phrase.db` for the smart selection database. Later versions use `lime.db`. The installer does the rename. The database format, the schema, `user_version` (3), and the contents do not change.
+DIME 2 stores the personal database in `%APPDATA%\DIME\Private\lime.db`. The first desktop use copies the installed `lime.db` seed into this folder. DIME protects the folder with a DACL that grants access to the current user and blocks inherited access. It verifies the DACL before it opens or creates personal files.
 
-### Installed seed
+SQLite journals, temporary files, staging files, and automatic safety backups are created under the protected folder. They inherit the same user-only access. Settings and CIN files remain in `%APPDATA%\DIME` and keep their existing access scope.
 
-Component `CmpLimeDb` installs `[INSTALLDIR]lime.db`. Its `RemoveFile` entry deletes `[INSTALLDIR]Phrase.db` during an installation. In a major upgrade, the removal of the old product also deletes the old file.
-
-### Personal database
-
-The MSI is a per-machine package. Its deferred and commit actions run as SYSTEM. Each user has a personal database in `%LOCALAPPDATA%\DIME`. The installer uses two paths, and both paths call the same code in [LimeDbRename.h](../src/LimeDbRename.h).
-
-| State of the user during the installation | Who renames the file | When |
-|---|---|---|
-| Signed out. The registry hive of the user is not loaded. | Commit custom action `RenameUserDatabases`, as SYSTEM | At the end of the installation |
-| Signed in | `DIMESettings.exe --rename-phrase-db`, as the user. Active Setup starts it. | At the next sign-in of that user |
-
-**Signed-in users wait.** The owner approved the next sign-in for these users. Applications of a signed-in user can have the old `DIME.dll` in memory. The old DLL knows only the name `Phrase.db`. If the installer renames the file at that time, smart selection stops in those applications until they restart. At the next sign-in, no application of that user has the old DLL.
-
-**Active Setup.** Component `CmpRenameUserDb` writes `HKLM\SOFTWARE\Microsoft\Active Setup\Installed Components\{27D9D0E4-F1E7-48DB-87C4-3592BFF2F08C}`. `StubPath` is `"[INSTALLDIR]DIMESettings.exe" --rename-phrase-db`. `Version` is the build version with commas, for example `2,0,732`. Windows runs the command one time for each user and each version at sign-in, before the desktop starts. The command shows no window. [deploy-wix-installer.ps1](../installer/deploy-wix-installer.ps1) supplies the version to `wix build`.
-
-**DIME Settings.** When the window opens, a background thread tries once to rename the database for the current user. If an application has the file open, the thread stops. The window opens without waiting and shows no error.
-
-### Rename procedure for one folder
-
-1. If `Phrase.db` is absent, stop. There is nothing to rename.
-2. If `lime.db` exists, stop. The installer does not replace `lime.db`. It does not delete `Phrase.db`.
-3. Open `Phrase.db` with share mode 0. SQLite opens a database without delete sharing, so this step is successful only when no connection is open. While the handle is open, no process can open the database. If an application holds the file, try 10 times in 2 seconds, then stop. The file stays as it is.
-4. Delete `Phrase.db-shm` and `lime.db-shm`. A `-shm` file is an index for the WAL file and holds no committed data.
-5. Move `Phrase.db-journal` to `lime.db-journal` and `Phrase.db-wal` to `lime.db-wal`. SQLite then finds a hot journal or WAL file under the new name and completes its recovery at the next open.
-6. Rename the database. This is the last step. If it fails, move the files of step 5 back.
-
-DIME uses `journal_mode=delete`. A `-journal` file exists only after a process stopped during a write. The procedure does not open the database with SQLite.
-
-If a `lime.db-journal` or `lime.db-wal` file exists without `lime.db`, step 5 replaces it only when the same `Phrase.db` file also exists. If it does not, an earlier run stopped between steps 5 and 6. The procedure then keeps the file, because it belongs to this database.
-
-### Safety as SYSTEM
-
-`RenameUserDatabases` reads the profile list from `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`. It uses only local and domain accounts (`S-1-5-21-`) and Microsoft Entra accounts (`S-1-12-1-`). It does not use a path from a user registry hive.
-
-- It opens the profile folder and reads its final path. The database folder is `<final path>\AppData\Local\DIME`.
-- It opens each file with `FILE_FLAG_OPEN_REPARSE_POINT`. It rejects a reparse point and a directory.
-- It compares the final path of each handle with the expected path. A junction or a link in the path gives a different final path, and the action then stops for that user.
-- It renames through the open handle with a file name that has no path. The target cannot be in a different folder.
-- It does not use `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`. That operation follows links as SYSTEM during startup. It cannot check for an existing `lime.db` at that time. It also sets the reboot-pending flag, which the Burn bundle must not get.
-
-These other methods were rejected:
-
-- DIME renames the file on its first use. The owner decided against it.
-- The action opens the databases of the users with SQLite as SYSTEM.
-- Active Setup starts `msiexec /fu`, a scheduled task runs as SYSTEM, or `rundll32` loads the custom action DLL.
-
-The action writes one line for each user to the [log of Windows Installer](#log-of-the-custom-actions). It always returns success. A failure for one user does not stop the installation.
-
-### Behavior of DIME until the rename is complete
-
-DIME selects the file in `profileDatabase` in [SmartSelection.h](../src/SmartSelection.h). The C++ model and the [Rust adapter](../src/RustModel.h) use the same function.
-
-| Files in `%LOCALAPPDATA%\DIME` | DIME opens | Seed copy |
-|---|---|---|
-| `lime.db` only | `lime.db` | No |
-| `Phrase.db` only | `Phrase.db` | No. DIME does not create `lime.db`. |
-| Both | `lime.db` | No |
-| Neither | `lime.db` | Yes |
-
-A new DIME thus continues to learn into `Phrase.db` until the rename. The rename then keeps that data. An old `DIME.dll` that is still in memory can create a new `Phrase.db` after the rename. DIME ignores that file when `lime.db` exists. The installer does not delete it.
-
-### Maintenance operations
-
-| Operation | Result |
-|---|---|
-| Rollback | `RenameUserDatabases` is a commit action. It runs only after a successful installation, so a rollback has nothing to undo. The MSI rolls back the seed file and the Active Setup values. |
-| Repair | The commit action runs again. The procedure does nothing for a user who has `lime.db`. |
-| Uninstall | The treatment of user data does not change. The uninstall does not touch `%LOCALAPPDATA%\DIME`. The MSI removes the Active Setup key. |
-| Downgrade to v1.3.730 or earlier | The installer does not rename `lime.db` back. The old version creates a new `Phrase.db` from its seed. `lime.db` stays, and a later upgrade uses it again. |
-
-### Limits
-
-- A sandboxed (AppContainer) application that has the old `DIME.dll` in memory cannot open `[INSTALLDIR]Phrase.db` after the upgrade. Smart selection stops in that application until it restarts.
-- Active Setup runs when the Explorer shell starts. A user who gets a different shell does not run the command. DIME continues to use `Phrase.db` until the rename succeeds.
-- If an application holds `Phrase.db` open during the sign-in command, the rename does not occur. Active Setup does not run the command again for the same version. DIME continues to use `Phrase.db`. DIME Settings tries again when the user opens its window. The next version of the installer also tries again.
-- The SYSTEM action expects the local data folder at `<profile>\AppData\Local`. For a signed-out user with a redirected folder, the sign-in command does the rename.
-
-### Test results
-
-Date: 2026-12-22. System: a new virtual machine with Windows 11 Pro 24H2 (26100.4349), x64. Old version: the released v1.3.730 packages. New version: build 2.0.733 with the Rust core. The VM had four local accounts. One administrator was signed in. Three standard users were signed out.
-
-[test_lime_db_rename_vm.ps1](../scripts/test_lime_db_rename_vm.ps1) prepared the accounts and printed the state. [inspect_smart_database.ps1](../scripts/inspect_smart_database.ps1) read each database. "Same content" in the table means that the SHA-256 value, the row count, and the learned rows did not change.
-
-| Case | Result |
-|---|---|
-| Upgrade with `DIME-64bit.msi /qn` | Exit code 0. `[INSTALLDIR]` has `lime.db` and no `Phrase.db`. The Active Setup key has `Version` `2,0,733`. |
-| Upgrade with `DIME-Universal.exe /quiet`, from the v1.3.730 bundle | Exit code 0. The results for the four accounts were the same as with the MSI. |
-| Signed-out user with learned data and an empty `Phrase.db-journal` | The custom action renamed the database. Same content. The journal file moved to `lime.db-journal`. |
-| Signed-out user with `Phrase.db` and an existing `lime.db` | No change to the two files. |
-| Signed-out user, and a different process holds `Phrase.db` open | No change during the installation. The log shows `in use`. The sign-in command did the rename later. Same content. |
-| Signed-in user. Notepad has the old `DIME.dll` and an open composition, so it holds `Phrase.db`. | No change during the installation. The old DLL continued to learn into `Phrase.db`. |
-| A new application loads DIME 2.0.733 before the restart | DIME used the personal `Phrase.db`. It showed the choice that the old DLL learned, and it saved a new choice. DIME did not create `lime.db`. |
-| `DIMESettings.exe --rename-phrase-db` while an application holds the file | Exit code 2 after 3 seconds. No change to the file. |
-| Restart, then sign-in of the first user | Active Setup ran the command. `lime.db` has the same content that `Phrase.db` had before the restart. DIME then learned into `lime.db` and did not create `Phrase.db`. |
-| Sign-in of a standard user whose rename was not complete | Active Setup ran the command. Same content. |
-| Repair with `msiexec /fomus` | Exit code 0 without a restart. No change to the databases. |
-| Uninstall with `msiexec /x` | The program folder and the Active Setup key are gone. All user databases stay the same. |
-| v1.3.730 installed after the uninstall | The old version created a new `Phrase.db` from its seed. `lime.db` stays the same. |
-| v1.3.730 installed directly over 2.0.733 | `[INSTALLDIR]` has `Phrase.db` and no `lime.db`. The Active Setup key is gone. All user databases stay the same. |
-| Upgrade to 2.0.733 again for a signed-in user with the two files | No change to the two files. The unit tests show that DIME uses `lime.db` in this condition. |
-
-`msiexec /fa` with `/qn` restarted the VM while an application had `DIME.dll` in memory. That option replaces all files, and the installer moves a locked `DIME.dll` only during an installation or an upgrade. The rename did not cause the restart. The databases did not change.
-
-These cases were not tested:
-
-- An installation of `DIME-32bit.msi`. It needs 32-bit Windows 10. The package was built, and the Win32 unit tests of the rename code pass.
-- ARM64 Windows.
-- A rollback of a failed installation.
-- A hot journal file in the VM. The unit tests in [LimeDbRenameTest.cpp](../src/tests/LimeDbRenameTest.cpp) move a journal file and a WAL file.
-- Domain accounts, Microsoft Entra accounts, a redirected local data folder, and a shell that is not Explorer.
-- A sandboxed application.
-
----
+The installer does not inspect or change trial databases in Local AppData. It does not register a personal database migration command. AppContainer clients continue to read the installed seed as read-only data.
 
 ## Custom Action DLL (`DIMEInstallerCA.dll`)
 
@@ -327,7 +215,6 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
 | `CleanupDimeDllBakUninstall` | commit | no (SYSTEM) | Removal only: do `CleanupDimeDllBak`, then let Windows delete the baks in use at the next restart |
 | `AddCangjieProfile` | commit | no (SYSTEM) | Add the TSF profile of 倉頡 if it is missing. An upgrade does not register the DLL again, and an earlier DIME does not have this profile. The action changes no other profile and no setting of a user. Condition: `NOT REMOVE AND WIX_UPGRADE_DETECTED` |
-| `RenameUserDatabases` | commit | no (SYSTEM) | Rename the personal `Phrase.db` of each signed-out user to `lime.db`. See [Database rename](#database-rename-phrasedb-to-limedb). Condition: `NOT REMOVE` |
 | `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
 
 Deferred/rollback/commit CAs use `Impersonate="no"` (SYSTEM token) — a UAC-filtered user token cannot write to `%ProgramFiles%`. `ConfirmAndRemoveNsisInstall` uses `Execute="immediate"` to run in the user session (for UI access) before elevation. For the full CA-by-CA execution order see the [Scenario Comparison table](#scenario-comparison--execution-chain).
@@ -341,7 +228,7 @@ The actions write their lines to the log of Windows Installer. They write no log
 
 DIME 1.3 versions also wrote these lines to `DIMEBurnCA.txt` in `C:\Windows\Temp` and `C:\Users\Public`. An upgrade from such a version can still write these two files, because Windows Installer runs the actions of the old package to remove it.
 
-A custom action that runs as SYSTEM does not create, move or delete a file in a folder where a standard user can write. `RenameUserDatabases` is the only exception. [Safety as SYSTEM](#safety-as-system) describes its checks.
+A custom action that runs as SYSTEM does not create, move or delete a file in a folder where a standard user can write.
 
 ### `ConfirmDowngrade` — decision logic
 
@@ -615,7 +502,7 @@ After every successful install, `Assert-InstalledClean` verifies:
 14. `DIMESettings.exe` present
 15. Start Menu shortcut `DIME設定.lnk` present with correct target
 16. `lime.db` present and `Phrase.db` absent in `%ProgramFiles%\DIME\`
-17. Active Setup key present, with the `--rename-phrase-db` command in `StubPath` and a `Version` value with commas
+17. No Active Setup database migration key is present
 
 ### Assertions — Uninstalled State
 

@@ -173,7 +173,7 @@ Restore a backup. The command asks no question. It checks the file first. It the
 
 The file can also be a full backup of LIME for Android or iOS (`.zip` or `.limedb`). The command then merges the learning and the tables of LIME into the database. The current data stays. The command does not restore the settings of LIME. A second restore of the same file changes no row.
 
-Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
+Each safety backup is a new file in `%APPDATA%\DIME\Private`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
 
 If Windows stops during a restore, a table can stay next to its old place with the name `<table>.dime-old`. The next backup or restore brings it back. If a new table with different content exists, DIME keeps the old one as `<table>.dime-old-1`.
 
@@ -183,10 +183,32 @@ Close the DIME settings window before this command. An open window can write its
 DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 ```
 
-`--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`. The JSON output of `--restore` also has `message`, the text that the settings window shows. Some errors occur before the check of the file, for example `settings-open`. They have no `message`.
+---
+
+### `--merge <file>`
+Add the data of a backup to the data of this computer. The command asks no question. It checks the file first. It then writes a safety backup, as `--restore` does. No `--mode` is required. The file can be a backup of DIME or a full backup of LIME.
+
+| Data | Result |
+|------|--------|
+| Learning | The learned words of both sides are there. For each use, the larger number counts. |
+| Added and removed phrases | The later decision counts. |
+| Input tables in the database | Missing rows go to the end. No present row moves or goes away. |
+| 自建詞庫 | Each present line stays in its place. Each missing line goes to the end of the file. |
+| Settings, own `.cin` tables | The present files stay. A file that this computer does not have can come from a backup only with 自建詞庫 and `Generic.cin`. |
+
+A second merge of the same file changes nothing. After an error, the data did not change. An open settings window stops the command with the result `settings-open`.
 
 ```
-safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
+DIMESettings.exe --merge "D:\backup\laptop.limedb" --json
+```
+
+---
+
+### The output of the three commands
+`--backup`, `--restore` and `--merge` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`. The JSON output of `--restore` and `--merge` also has `message`, the text that the settings window shows. Some errors occur before the check of the file, for example `settings-open`. They have no `message`.
+
+```
+safety-backup=done C:\Users\<name>\AppData\Roaming\DIME\Private\BeforeRestore-20261223-090502.limedb
 database=done databases/dime.sqlite
 table=done tables/Generic.cin
 settings=done preferences/windows/DayiConfig.ini
@@ -196,15 +218,15 @@ result=ok
 
 | Status | Meaning |
 |--------|---------|
-| `done` | The item is in the backup, or the restore was successful. |
-| `failed` | The restore of this file failed. The text in parentheses is the reason. The other items are complete. |
-| `kept` | A table of the user is not in the backup. It stays. |
-| `ignored` | This version does not know the file in the backup. |
+| `done` | The item is in the backup, or the restore or the merge was successful. After a merge, `added <number>` is the number of new lines in 自建詞庫. |
+| `failed` | The restore or the merge of this file failed. The text in parentheses is the reason. The other items are complete. |
+| `kept` | A table of the user is not in the backup, or both files are equal. It stays. |
+| `ignored` | This version does not know the file in the backup. With `not-merged`, the file of the backup is different, and the merge keeps the present file. |
 | `supplied` | DIME supplies this table. It is not in the backup. |
 | `absent` | The computer has no data for a safety backup. |
-| `partial` | Only for `rows`: some rows of the LIME backup did not get into the table. The text in parentheses has the reasons. |
+| `partial` | Only for `rows`: some rows of the backup did not get into the table. The text in parentheses has the reasons. |
 
-After the restore of a LIME backup, each table has a line that starts with `rows`. The item `ngram` is the learning.
+After a merge, and after the restore of a LIME backup, each table has a line that starts with `rows`. The item `ngram` is the learning. The word `removed` means that the user removed this input method in LIME, so its table went away here too. 大易, 行列, 注音 and 倉頡 stay.
 
 ```
 rows=done ngram (merged phrases=1 pairs=1 characters=4 long=0 signs=0)
@@ -242,7 +264,7 @@ The detail `damaged` after a safety backup means that the live database was dama
 
 Except for `incomplete`, an error means that the live database, tables, and settings did not change.
 
-A build without the Rust core has no backup and restore. The two commands then return exit code 1.
+A build without the Rust core has no backup, restore and merge. The three commands then return exit code 1.
 
 ---
 
@@ -270,7 +292,7 @@ DIMESettings.exe --mode phonetic --list-keys
 ---
 
 ### `--json`
-Optional flag on any read command (`--get`, `--get-all`, `--list-keys`), `--backup`, and `--restore`. Output is a single JSON object.
+Optional flag on any read command (`--get`, `--get-all`, `--list-keys`), `--backup`, `--restore`, and `--merge`. Output is a single JSON object.
 
 ---
 
@@ -290,11 +312,6 @@ DIMESettings.exe --reset-ui --mode array
 ```
 
 ---
-
-### `--rename-phrase-db`
-Rename `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db` for the current user. The installer registers this command with Active Setup. Windows runs it at the next sign-in of each user. See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
-
-The command shows no window and writes no output. It does not replace an existing `lime.db`. Exit code 0: the rename is complete, or there is nothing to rename. Exit code 2: the rename did not occur, for example because an application holds the file.
 
 ---
 
@@ -326,7 +343,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
 | `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
 | `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫（行列40 不使用此設定，一律查詢自建詞庫） | 0 | array |
-| `FullCodeAutoCommit` | 滿碼自動上字（滿碼長度取自載入的碼表） | 0 | generic |
+| `FullCodeAutoCommit` | 滿碼自動上字（滿碼長度取自使用的碼表） | 0 | generic |
 
 ### Integer / enum keys
 
@@ -360,6 +377,7 @@ The command shows no window and writes no output. It does not replace an existin
 | `ReverseConversionCLSID` | 反查輸入字根 (CLSID) | empty | `{XXXXXXXX-...}` format |
 | `ReverseConversionGUIDProfile` | 反查輸入字根 (GUIDProfile) | empty | `{XXXXXXXX-...}` format |
 | `ReverseConversionDescription` | 反查輸入字根 (Description) | empty | Free text |
+| `GenericTable` | 使用的碼表 | empty | Only `generic`. The name of an input table with rows in `lime.db`, for example `cj5`. An empty value selects `Generic.cin`. Another name gives the exit code 1, and a database that DIME cannot read gives 2. The command also raises `MaxCodes` to the longest code. |
 
 ### Color keys (hex, `0xRRGGBB`)
 
@@ -393,7 +411,7 @@ DIMESettings.exe --mode array --set ColorMode 3 --set ItemColor 0xFFFFFF --set I
 | 0 | Success |
 | 1 | Invalid argument or unknown key/value |
 | 2 | I/O error (config file read/write failed) |
-| 3 | Key not applicable to the selected mode, or the file for `--restore` is not accepted |
+| 3 | Key not applicable to the selected mode, or the file for `--restore` or `--merge` is not accepted |
 
 ---
 

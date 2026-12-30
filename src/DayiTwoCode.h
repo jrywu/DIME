@@ -75,5 +75,6 @@ private:
     std::shared_ptr<Smart::Model> _model;
     LimeStore::DayiTwoKeyTable* _table = nullptr;
     bool _failed = false; // 沒有可用的來源。Release 之前不再嘗試。
+    bool _waiting = false; // 個人詞庫尚未就緒。下次查詢時再試。
     CCandidateRange _keys;
 };

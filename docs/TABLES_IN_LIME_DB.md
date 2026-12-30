@@ -18,7 +18,7 @@ The rule of the owner: one engine, one model, one `lime.db`, and one learned con
 DIME looks for each of the ten tables alone:
 
 1. The file of the user in `%APPDATA%\DIME`, for example `Array.cin` or `Phone.cin`
-2. The personal `%LOCALAPPDATA%\DIME\lime.db`, through a read-only connection
+2. The personal `%APPDATA%\DIME\Private\lime.db`, through a read-only connection
 3. The installed `lime.db`, read-only
 4. The installed `.cin` file
 
@@ -78,9 +78,9 @@ The scores are for LIME, which joins the characters of several codes in one list
 
 **Files without a table**
 
-- `TCSC.cin` is the fallback of the 繁簡 table in lime-core. The table is in the code, so no table of `lime.db` is necessary. `scripts/build_tcsc_table.py` makes the file and compares it with lime-core.
+- `TCSC.cin` is the fallback of the 繁簡 table in lime-core. The table is in the code, so no table of `lime.db` is necessary. `scripts/build_tcsc_table.py` makes the file and compares it with lime-core. A `TCSC.cin` of the user that differs from all supplied versions has priority.
 - `TCFreq.cin` is the fallback of the scores for `*` and `?`. `scripts/build_tcfreq_table.py` makes the file from the language model. DIME reads it if it cannot read the installed `lime.db`. The source of the earlier file was unknown. For `*` and `?`, lime-core calculates the order from `ngram`: for each character, the sum of `10^basescore` of all words that contain the character. `lime_scores_order` gives the order of a list, so LIME macOS can use the same function. [WILDCARD_ORDER_COMPARISON.md](WILDCARD_ORDER_COMPARISON.md) compares the present order with the order of the earlier file. A `TCFreq.cin` of the user that differs from all supplied versions stays in use.
-- `Generic.cin`, `Phrase.cin`, and the files of 自建詞庫 belong to the user. They stay files.
+- `Generic.cin`, `Phrase.cin`, and the files of 自建詞庫 belong to the user. They stay files. 自建 can also use another input table in the personal `lime.db`, see [section 6](#6-自建-with-a-table-of-limedb).
 
 **License.** `array_phrase` serves only 行列. No import and no search may use it for `ngram`, `related`, the next words, or another input method. `lime.db` and the notices name gontera/array30 and gontera/array40.
 
@@ -149,3 +149,21 @@ The size of the installed `.cin` files does not change. DIME no longer makes cop
 - 手動選字: the user of this test has no personal `lime.db`. DIME opens the installed `lime.db` for each read. This adds about 1 ms to a key.
 - 智慧選字: all 96 sentences are the same in both versions.
 - With 智慧選字, 注音 reads all rows of its table one time at the start, because it needs the share of each reading. This adds about 34 ms to the start. It adds no time to a key.
+
+## 6. 自建 with a table of lime.db
+
+The user can select an input table with rows in `lime.db` for 自建. The setting is 使用的碼表, or `GenericTable` in `GenericConfig.ini` and in `--set`. The default is the own `Generic.cin`.
+
+**The list.** `lime_model_tables` gives the tables with rows of the personal database, and then the tables that only the installed database has (`CTableDatabase::InputTables`). 大易, 行列, 行列40, 注音 and 倉頡 have their own input method, so their tables are not in the list. The installed `lime.db` has no other table with rows. So the list has more than `Generic.cin` only after the restore or the merge of a LIME backup.
+
+**The label** is the value `name` in `im`. Without it, the label is the name in `src/DIMESettings/InputTableNames.h`, and else the name of the table. Two equal labels get the name of the table in parentheses.
+
+**The keys.** `selkey`, `endkey`, `imkeys` and `imkeynames` come from `im`. A key without a name has the name of 倉頡 in the tables `cj4`, `cj5`, `scj` and `ecj`. In other tables, it shows itself. A key that is only in the codes is valid too. `*` and `?` stay wildcards.
+
+**The order** of each list is the order of the rows (`_id`), also for `*`, `?` and the live list. `basescore`, `score` and the selections move no row. Only an own `TCFreq.cin` of the user sorts a list with a wildcard, as for 倉頡.
+
+**The learning.** DIME gives each selection to lime-core with the context `^#code/keys`. The code is the name of the input method, for example `cj5`. lime-core adds one to the row `@#cj5/keys` in `ngram`. 智慧選字 uses the prefix `#cj5/`. Its correction of one character is in the row `@#cj5/keys #cj5/`, so the row of the list keeps the number of each character. 行列40 has the same two rows with `#array40/`. Earlier versions wrote the correction to the row of the list. DIME reads such a row as a correction while the new row has no uses. The table `custom` uses `#g/`, as in LIME.
+
+**A missing table.** If the table is not there, or DIME cannot read it, 自建 uses the own `Generic.cin` and shows one message. DIME looks for the table again at the next use, after two seconds at the earliest. While the table is in use and the database is busy, DIME keeps the table.
+
+**Limits.** An app container cannot read the personal `lime.db`, so 自建 uses `Generic.cin` there, with a message. 組字區最大長度 has the maximum 20. DIME raises the value to the longest code when the user selects a table, and never makes it smaller.
