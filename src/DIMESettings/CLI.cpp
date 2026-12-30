@@ -835,7 +835,7 @@ static int HandleExportCustom(const CLIArgs& args, FILE* out, FILE* err)
         fwprintf_s(err, L"Error: no custom table found for mode '%s'.\n", ModeName(args.mode));
         return 2;
     }
-    if (!CopyFileW(srcPath, args.filePath, FALSE))
+    if (!SettingsModel::CopyCustomTableExport(args.mode, args.filePath))
     {
         fwprintf_s(err, L"Error: could not write to %s (error %lu)\n",
             args.filePath, GetLastError());

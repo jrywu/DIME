@@ -3829,16 +3829,11 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                 LPWSTR text = new (std::nothrow) WCHAR[dwLen + 1];
                                 if (text) {
                                     ZeroMemory(text, (dwLen + 1) * sizeof(WCHAR));
-                                    GetWindowTextW(hRE, text, dwLen + 1);
-                                    HANDLE hFile = CreateFileW(pathToWrite, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                                    if (hFile != INVALID_HANDLE_VALUE) {
-                                        DWORD written = 0;
-                                        WCHAR bom = 0xFEFF;
-                                        WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                                        WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                                        CloseHandle(hFile);
-                                    }
+                                    const bool read = GetWindowTextW(hRE, text, dwLen + 1) == dwLen;
+                                    const bool exported = read && SettingsModel::WriteCustomTableExport(pathToWrite, text, dwLen);
+                                    if (!exported)
+                                        ThemedMessageBox(GetParent(hWnd), L"匯出失敗。既有檔案未變更。請檢查磁碟空間與寫入權限。",
+                                            L"DIME 自建詞庫", MB_ICONERROR);
                                     delete[] text;
                                 }
                             }

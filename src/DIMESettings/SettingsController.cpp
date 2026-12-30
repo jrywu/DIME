@@ -524,6 +524,50 @@ BOOL SettingsModel::SaveCustomTableFiles(LPCWSTR txtPath, LPCWSTR cinPath, const
     return saved ? TRUE : FALSE;
 }
 
+BOOL SettingsModel::WriteCustomTableExport(LPCWSTR path, const WCHAR* text, size_t length)
+{
+    if (!path || !text) return FALSE;
+    WCHAR temp[MAX_PATH] = {}, backup[MAX_PATH] = {};
+    if (!CreateSiblingTempFile(path, temp, _countof(temp)) ||
+        !CreateSiblingTempFile(path, backup, _countof(backup))) {
+        if (*temp) DeleteFileW(temp);
+        if (*backup) DeleteFileW(backup);
+        return FALSE;
+    }
+    DeleteFileW(backup);
+    bool existed = false;
+    const bool saved = WriteCustomTextFile(temp, text, length) && ReplaceCustomFile(path, temp, backup, existed, nullptr, 0);
+    DeleteFileW(temp);
+    if (saved || !existed) DeleteFileW(backup);
+    return saved ? TRUE : FALSE;
+}
+
+BOOL SettingsModel::CopyCustomTableExport(IME_MODE mode, LPCWSTR path)
+{
+    if (!path) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    WCHAR source[MAX_PATH] = {}, temp[MAX_PATH] = {}, backup[MAX_PATH] = {};
+    GetCustomTableTxtPath(mode, source, _countof(source));
+    if (!CreateSiblingTempFile(path, temp, _countof(temp)) ||
+        !CreateSiblingTempFile(path, backup, _countof(backup))) {
+        const DWORD error = GetLastError();
+        if (*temp) DeleteFileW(temp);
+        if (*backup) DeleteFileW(backup);
+        SetLastError(error);
+        return FALSE;
+    }
+    DeleteFileW(backup);
+    bool existed = false;
+    const bool saved = CopyFileW(source, temp, FALSE) && ReplaceCustomFile(path, temp, backup, existed, nullptr, 0);
+    const DWORD error = saved ? ERROR_SUCCESS : GetLastError();
+    DeleteFileW(temp);
+    if (saved || !existed) DeleteFileW(backup);
+    SetLastError(error);
+    return saved ? TRUE : FALSE;
+}
+
 // ============================================================================
 // Encoding-aware text loader (issue #130)
 // ============================================================================
