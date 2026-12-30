@@ -1,4 +1,8 @@
-# BSD 3-Clause License
+﻿# 版權說明
+
+## DIME 程式碼
+
+BSD 3-Clause License
 
 Copyright (c) 2022, Jeremy Wu
 All rights reserved.
@@ -27,3 +31,36 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## 碼表來源與授權
+
+| 碼表 | 來源與授權 |
+|------|------------|
+| 行列30、行列40、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。 |
+| 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
+| 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
+| 注音標點符號 | 注音標點碼表取自 [McBopomofo 標點符號表](https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFPunctuations.txt)。DIME 將標點對應至大千鍵碼，並合併重複項目。適用下列 MIT 授權。 |
+
+## 注音標點符號授權
+
+MIT License
+
+Copyright (c) 2011-2026 Mengjuei Hsieh et al.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

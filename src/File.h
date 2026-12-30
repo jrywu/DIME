@@ -36,16 +36,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <sys/types.h> 
 #include <wchar.h>
-#include <string>
-#include <unordered_map>
-#include <vector>
 
 class CFile
 {
 public:
     CFile(UINT codePage = CP_ACP);
     virtual ~CFile();
-    virtual double ReadingShare(PCWSTR, size_t, PCWSTR, size_t) { return 1; }
 
     BOOL CreateFile(_In_ PCWSTR pFileName, DWORD desiredAccess, DWORD creationDisposition,
         DWORD sharedMode = 0, _Inout_opt_ LPSECURITY_ATTRIBUTES lpSecurityAttributes = nullptr, DWORD flagsAndAttributes = 0, _Inout_opt_ HANDLE templateFileHandle = nullptr);
@@ -101,17 +97,12 @@ private:
 class CPhoneticFile final : public CFile
 {
 public:
-    explicit CPhoneticFile(int scope, bool eager = false) : _scope(scope), _eager(eager) {}
+    explicit CPhoneticFile(int scope) : _scope(scope) {}
     static bool IsLegacyTable(PCWSTR path);
-    double ReadingShare(PCWSTR value, size_t length, PCWSTR key, size_t keyLength) override;
 protected:
     BOOL SetupReadBuffer() override;
 private:
-    void BuildReadingIndex();
     const int _scope;
-    const bool _eager;
-    bool _ranked = false;
-    std::unordered_map<std::wstring,std::vector<std::pair<std::wstring,double>>> _readings;
 };
 
 // CMemoryFile: CFile subclass that builds its buffer by filtering lines from a

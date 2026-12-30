@@ -84,7 +84,6 @@ UINT CConfig::_maxCodes = 4;
 BOOL CConfig::_appPermissionSet = FALSE;
 BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
-int CConfig::_smartBufferMode = 2;
 BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
@@ -431,7 +430,6 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 			fwprintf_s(fp, L"PreselectCandidate = %d\n", _preselectCandidate);
 			fwprintf_s(fp, L"HorizontalCandidate = %d\n", _horizontalCandidate ? 1 : 0);
 			fwprintf_s(fp, L"MakePhrase = %d\n", _makePhrase ? 1 : 0);
-			fwprintf_s(fp, L"SmartBufferMode = %d\n", _smartBufferMode);
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
             {
                 fwprintf_s(fp, L"PhoneticPunctuation = %d\n", _phoneticPunctuation ? 1 : 0);
@@ -591,7 +589,6 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
 	_preselectCandidate = 0;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
@@ -662,7 +659,6 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 	_activatedKeyboardMode        = TRUE;
 	_makePhrase                   = TRUE;
 	_phoneticPunctuation = TRUE;
-	_smartBufferMode = 2;
 	_doHanConvert                 = FALSE;
 	_showNotifyDesktop            = TRUE;
 	_dayiArticleMode              = FALSE;

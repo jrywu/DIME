@@ -50,7 +50,6 @@ enum SettingsControlId {
     CTRL_AUTO_COMPOSE,
     CTRL_CLEAR_ON_BEEP,
     CTRL_MAKE_PHRASE,
-    CTRL_SMART_BUFFER,
     CTRL_PHONETIC_PUNCTUATION,
     CTRL_PRESELECT_CANDIDATE,
     CTRL_HORIZONTAL_CANDIDATE,
@@ -127,7 +126,6 @@ struct SettingsSnapshot {
     BOOL doBeepNotify;
     BOOL doBeepOnCandi;
     BOOL makePhrase;
-    int smartBufferMode;
     BOOL phoneticPunctuation;
     int preselectCandidate;
     BOOL horizontalCandidate;

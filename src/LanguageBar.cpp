@@ -1124,8 +1124,7 @@ void CDIME::OnKeyboardClosed()
 	_isChinese = FALSE;
 	if (_IsComposing())
 	{
-		// 切換到英文時，先送出智慧選字緩衝區內的文字。
-		_EndComposition(_pContext, !_smart.empty());
+		_EndComposition(_pContext);
 	}
 	_DeleteCandidateList(TRUE,_pContext);
 }

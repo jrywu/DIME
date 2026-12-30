@@ -53,8 +53,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 class CEndCompositionEditSession : public CEditSessionBase
 {
 public:
-    CEndCompositionEditSession(CDIME* service, ITfContext* context, ITfComposition* composition, bool commitSmart)
-        : CEditSessionBase(service, context), _expected(composition), _commitSmart(commitSmart)
+    CEndCompositionEditSession(CDIME* service, ITfContext* context, ITfComposition* composition)
+        : CEditSessionBase(service, context), _expected(composition)
     {
     }
 
@@ -63,15 +63,12 @@ public:
     {
         // 非同步要求可能在下一次組字開始後才執行。
         if (!_pTextService || _pTextService->_pComposition != _expected.Get()) return S_OK;
-        if (_commitSmart)
-            return _pTextService->_CommitSmart(ec, _pContext);
         _pTextService->_TerminateComposition(ec, _pContext, TRUE, _expected.Get());
         return S_OK;
     }
 
 private:
     Microsoft::WRL::ComPtr<ITfComposition> _expected;
-    const bool _commitSmart;
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -95,9 +92,7 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
     _compositionPrefix = {};
     auto* context = _pContext;
     _pComposition = nullptr;
-    _smart = {};
     lastReadingString.Set(nullptr,0);
-    _smartDisplay.clear();
     _pContext = nullptr;
 
     if (isCalledFromDeactivate)
@@ -120,13 +115,13 @@ bool CDIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pContext, BO
 //
 //----------------------------------------------------------------------------
 
-void CDIME::_EndComposition(_In_opt_ ITfContext *pContext, bool commitSmart)
+void CDIME::_EndComposition(_In_opt_ ITfContext *pContext)
 {
 	debugPrint(L"CDIME::_EndComposition()\n");
 
 	if (!pContext || !_pComposition) return;
 
-	CEndCompositionEditSession *pEditSession = new (std::nothrow) CEndCompositionEditSession(this, pContext, _pComposition, commitSmart);
+	CEndCompositionEditSession *pEditSession = new (std::nothrow) CEndCompositionEditSession(this, pContext, _pComposition);
 	HRESULT hr = S_OK;
 	if (pEditSession)
 	{

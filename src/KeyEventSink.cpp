@@ -220,7 +220,6 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		}
 
 		if (pCompositionProcessorEngine->IsVirtualKeyNeed(*pCodeOut, pwch, _IsComposing(), _candidateMode, _isCandidateWithWildcard, candiCount, candiSelection, pKeyState,
-            _pUIPresenter && _pUIPresenter->InlinePreview(),
             _pUIPresenter && _pUIPresenter->IsCandidateGridExpanded()))
         {
             return TRUE;

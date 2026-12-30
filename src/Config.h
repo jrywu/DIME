@@ -158,14 +158,11 @@ public:
 	static void SetDoBeepOnCandi(BOOL doBeepOnCandi) { _doBeepOnCandi = doBeepOnCandi; }
 	static BOOL GetDoBeepOnCandi() { return _doBeepOnCandi; }
 	static void SetMakePhrase(BOOL makePhrase) { _makePhrase = makePhrase;}
-	static void SetSmartBufferMode(int value) { _smartBufferMode = value>=0 && value<=3 ? value : 2; }
-    static int GetSmartBufferMode() { return _smartBufferMode; }
-    static size_t SmartBufferLimit() { return size_t(8) << _smartBufferMode; }
     static void SetPhoneticPunctuation(BOOL value) { _phoneticPunctuation = value; }
     static BOOL GetPhoneticPunctuation() { return _phoneticPunctuation; }
 	static BOOL GetMakePhrase() {return _makePhrase;}
 	static int GetPreselectCandidate() { return _preselectCandidate; }
-	static void SetPreselectCandidate(int mode) { _preselectCandidate = mode >= 0 && mode <= 2 ? mode : 0; }
+	static void SetPreselectCandidate(int mode) { _preselectCandidate = mode == 1 || mode == 2 ? 1 : 0; }
 	static BOOL GetHorizontalCandidate() { return _horizontalCandidate; }
 	static void SetHorizontalCandidate(BOOL enabled) { _horizontalCandidate = enabled; }
 	static BOOL GetArrayAutoCommit() { return _arrayAutoCommit; }
@@ -364,7 +361,6 @@ private:
 	static BOOL _reloadReverseConversion;
 	static BOOL _activatedKeyboardMode;
 	static BOOL _makePhrase;
-	static int _smartBufferMode;
     static BOOL _phoneticPunctuation;
 	static int _preselectCandidate;
 	static BOOL _horizontalCandidate;

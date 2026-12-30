@@ -94,14 +94,10 @@ public:
   
 
 #ifndef DIMESettings
-	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState, bool inlinePreview = false, bool gridExpanded = false);
+	BOOL IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR *pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE *pKeyState, bool gridExpanded = false);
 
     BOOL AddVirtualKey(WCHAR wch);
     bool IsPhoneticPunctuation(WCHAR key) const;
-    bool OpensSymbolList() const
-    {
-        return HasPhoneticPunctuation() && *_keystrokeBuffer.Get() == L'`';
-    }
     bool HasPhoneticPunctuation() const
     {
         return _keystrokeBuffer.GetLength() == 1 && _keystrokeBuffer.Get() &&
@@ -112,12 +108,6 @@ public:
 
     DWORD_PTR GetVirtualKeyLength() { return _keystrokeBuffer.GetLength(); }
     WCHAR GetVirtualKey(DWORD_PTR dwIndex);
-    double PhoneticReadingShare(const CCandidateListItem& item) const
-    {
-        auto file = GetDictionaryFile();
-        return file ? file->ReadingShare(item._ItemString.Get(),item._ItemString.GetLength(),
-            item._FindKeyCode.Get(),item._FindKeyCode.GetLength()) : 1;
-    }
 
 
 	void GetReadingString(_Inout_ CStringRange *pReadingString, _Inout_opt_ BOOL *pIsWildcardIncluded, _In_opt_ CStringRange *pKeyCode = nullptr);

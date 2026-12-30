@@ -1,6 +1,6 @@
 ﻿# DIME 輸入法
 
-[![License](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](LICENSE.md)
+[版權說明](LICENSE.md)
 [![Windows](https://img.shields.io/badge/Windows-8%20%7C%2010%20%7C%2011-blue)](https://github.com/jrywu/DIME)
 [![Test](https://github.com/jrywu/DIME/workflows/Test/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/DIME_tests.yml)
 [![Build](https://github.com/jrywu/DIME/workflows/Build/badge.svg)](https://github.com/jrywu/DIME/actions/workflows/build_installer.yml)
@@ -21,7 +21,7 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
   - 支援 Unicode CJK Ext-A~G (行列30)
 - **注音輸入法**
   - 支援標準/許氏 鍵盤排列
-  - 支援標準字集、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源與授權](#碼表來源與授權)
+  - 支援標準字集、Unicode ExtA 及 Unicode ExtAB
 - **自訂字根檔**
   - 所有輸入法支援自行載入 .cin 碼表
 - **自建詞庫輸入**
@@ -340,9 +340,7 @@ Shift+數字鍵的輸出對照：
 
 可透過開始選單中的「DIME設定」開啟設定程式，或在使用輸入法時按下 `Ctrl + \` 直接開啟該輸入法的設定頁面。
 
-在「輸入設定」中展開「重碼選字方式」，即可選擇「手動選字」、「聯想預選」或「智慧選字」。下圖以行列 30 Big5 為例。
-
-![行列輸入法的重碼選字方式選單，已選取智慧選字](docs/NewSettings_Array.png)
+在「輸入設定」中展開「重碼選字方式」，即可選擇「手動選字」或「聯想預選」。
 
 ### 側邊欄導覽
 
@@ -413,11 +411,10 @@ Shift+數字鍵的輸出對照：
 | 組字區最大長度 | 設定輸入碼的最大字元數 |
 | 以方向鍵換頁 | 直向排列時，用左右鍵換頁。橫向清單收合時，可用上鍵回到上一頁。下鍵一律展開多頁清單。 |
 | 以空白鍵換頁 | 使用空白鍵切換至下一頁候選字 |
-| 重碼選字方式 | 同一組輸入碼對應多個字時，可選擇「手動選字」（預設）、「聯想預選」或「智慧選字」。各輸入法可分別設定。 |
-| 智慧選字保留長度 | 各輸入法可分別設定為 8、16、32 或 64 字，預設為 32 字。組字區中的標點也算一字。 |
+| 重碼選字方式 | 同一組輸入碼對應多個字時，可選擇「手動選字」（預設）或「聯想預選」。各輸入法可分別設定。 |
 | 打字時同步組字 | 輸入時即時查詢並顯示候選字 |
-| 錯誤組字時清除字根 | 輸入錯誤時自動清除目前的字根。使用智慧選字時，已選好的文字和游標位置會保留。 |
-| 提示聯想字詞 | 上字後顯示相關詞語。使用智慧選字時，這個選項會反灰。 |
+| 錯誤組字時清除字根 | 輸入錯誤時自動清除目前的字根。 |
+| 提示聯想字詞 | 上字後顯示相關詞語。 |
 | 自建詞優先 | 輸入時優先顯示自建詞庫中的字詞（注音無此設定） |
 | 中英切換熱鍵 | 設定切換中英輸入的熱鍵（`左右SHIFT鍵`、`右SHIFT鍵`、`左SHIFT鍵`、`無(僅Ctrl-Space鍵)`） |
 | 全半形輸入模式 | 設定全半形模式（`以 Shift-Space 熱鍵切換`、`半型`、`全型`） |
@@ -480,21 +477,6 @@ Shift+數字鍵的輸出對照：
 
 - **手動選字**一律反白第一個候選字。
 - **聯想預選**依序檢查第一頁，反白第一個能與前一字組成兩字詞的候選字。例如使用行列 30 輸入「人」後，打 `nor` 再按空白鍵。若只有「人性」符合，清單仍列出「1 產、2 性」，並反白「性」。開啟「打字時同步組字」時，大易、通用及行列 40 只比對即時清單第一頁中輸入碼完全相符的重碼字。若即時清單超過一頁且已開啟「以空白鍵換頁」，按空白鍵會翻到下一頁。要選取即時清單中反白的字，請按 Enter。翻到其他頁時反白第一項，回到第一頁時恢復預選。手動改選後，翻頁時保留手動選取的位置。
-- **智慧選字**會參考游標前最多八個連續漢字，從所有頁面的候選字中選出建議字，顯示在游標處。繼續輸入時，DIME 會依上下文重新選字，調整整段尚未確認的文字。按 **←** 或 **→** 移動游標。游標左邊的字就是目前選取的字，按 **↓** 可展開候選清單。從清單選定的字不會再自動改選。按 Enter 確認整段文字。
-
-大易、行列、注音和自建輸入法都支援整詞修改。組字區會標示目前選取的字。按 **↓** 時，清單會反白目前的建議詞或單字。較長的詞排在前面，等長的詞依分數由高到低排列，最後列出單字。按 **Home** 或 **End** 移到組字區的第一個或最後一個字。移到句中再輸入，新字會插在目前選取的字後面。
-
-要把新詞加入個人詞庫，先移到詞首或詞尾。按住 **Shift**，再按 **←** 或 **→** 標記 2 至 8 個字。標記範圍不能跨越標點。按 **Enter** 儲存新詞後，文字仍留在組字區。此時可以繼續輸入，或再按一次 **Enter** 確認整段文字。若不想儲存新詞，請在標記時按 **Esc** 取消標記。DIME 會記住新增詞語時使用的輸入法和字碼。
-
-超過保留長度時，DIME 會先送出最前面的詞。若應用程式不支援這項操作，或已啟用繁簡轉換，DIME 會送出整段。按 **Esc** 只能取消尚未送出的部分。
-
-候選清單隱藏時，按 **Backspace** 或 **Delete** 可刪除目前選取的字。若還在輸入字碼，按 **Backspace** 會先刪除最後一碼。
-
-萬用字元、行列詞組和滿碼自動轉換等查詢，有時只會預覽候選字，尚未加入組字區。按 **Backspace** 後，DIME 會清除原來的預覽，再用剩下的字碼查詢。如果 DIME 將查到的字加入組字區，接著輸入的字碼會用來查下一個字。若使用逸出鍵輸入符號，按 **Backspace** 會取消該次輸入。
-
-使用智慧選字時，「打字時同步組字」和「提示聯想字詞」會暫停並反灰。切回手動選字或聯想預選時，DIME 會恢復原來的設定。
-
-使用智慧選字時，DIME 會在上字後自動記住你從候選清單選定的字詞。直接接受建議或取消組字時，DIME 不會記錄。各輸入法共用本機的字詞使用次數。DIME 也會分別記住各輸入法的字碼和前一個詞，供下次選字時參考。若應用程式將欄位標示為密碼或私人輸入，DIME 會停用學習及新增詞語。瀏覽器的私密視窗不一定會標示個別欄位。
 
 **打滿四碼自動上字**只適用於行列 30 和行列 40 的 Big5 字集。切換到 Unicode 字集時，這個選項會反灰，切回 Big5 後就會恢復原設定。
 
@@ -506,7 +488,7 @@ Shift+數字鍵的輸出對照：
 
 ### 注音標點符號
 
-注音預設開啟「注音標點符號」。在中文模式下關閉 Caps Lock，即可使用以下兩種輸入方式。手動選字、聯想預選和智慧選字都適用。
+注音預設開啟「注音標點符號」。在中文模式下關閉 Caps Lock，即可使用以下兩種輸入方式。手動選字和聯想預選都適用。
 
 **按反引號（<kbd>&#96;</kbd>）開啟完整符號表。** 反引號鍵位於數字 1 左邊，不必按 Shift。按 **1** 可輸入左引號（「），按 **2** 可輸入右引號（」）。要輸入箭頭、數學符號、希臘字母等，請查閱[注音符號表（1,129 個符號的按鍵對照）](docs/PHONETIC_SYMBOLS.md)。
 
@@ -519,8 +501,7 @@ Shift+數字鍵的輸出對照：
 | Shift + `;`（分號鍵） | ：　； |
 | Shift + `'`（單引號鍵） | 標準注音鍵盤輸入「；」，倚天鍵盤輸入「、」 |
 
-- **手動選字、聯想預選**：候選清單出現時，按數字鍵選取標點。只有一個選項時，DIME 會直接輸入。
-- **智慧選字**：DIME 會先在組字區顯示該組的第一個標點。要改選時，將游標移到標點上，按 **↓** 展開該組候選清單。例如，打完「好嗎」後按 **Shift + .**，再按 **↓**、**2**，就會得到「好嗎？」。
+候選清單出現時，按數字鍵選取標點。只有一個選項時，DIME 會直接輸入。
 
 DIME 先查主碼表與自建碼表。兩者都查不到時，才查注音標點碼表。標點組字優先於 Shift 英數直接輸出。若要直接輸入 `,`、`.`、`<` 或 `>`，請在「輸入設定」關閉「注音標點符號」，再設定「Shift英數模式其他符號鍵行為」。
 
@@ -768,17 +749,7 @@ c	3v
 
 
 
-## 碼表來源與授權
-
-| 碼表 | 來源與授權 |
-|------|------------|
-| 行列30、行列40、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。 |
-| 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
-| 大易主碼表及聯想詞表 | DIME 安裝程式不附這兩份碼表。DIME 預設從 Windows 內建的 Table Text Service（TTS）讀取資料，首次使用時會將所需檔案複製到 `%APPDATA%\DIME`。 |
-
 行列詞庫供行列輸入法依詞組編碼查詢。手動選字及聯想預選使用自訂的 `Phrase.cin` 提示聯想字詞。未提供這份檔案時，DIME 會查詢 Windows TTS 的 `[Phrase]` 區段。
-
-智慧選字使用隨附的 `Phrase.db`。詞庫取自國家教育研究院通用詞頻表、MozTW 繁體中文例句及 UD Chinese-GSD 訓練集。注音讀音和標點符號取自 McBopomofo 的 BPMFMappings.txt 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY-SA 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)及[智慧選字設計](docs/SMART_SELECTION.md)。
 
 ## 檔案說明
 
@@ -809,19 +780,11 @@ c	3v
 | `Array-Phrase.cin` | 行列詞庫 |
 | `Array-shortcode.cin` | 行列簡碼表 |
 | `Array-special.cin` | 行列特別碼表 |
-| `Phrase.db` | 智慧選字的初始詞庫 |
-| `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
 | `TCFreq.cin` | 常用字頻率表 |
 | `TCSC.cin` | 繁簡轉換對照表 |
 | `uninst.exe` | 移除程式 |
-
-### 智慧選字的個人詞庫
-
-在一般桌面程式首次使用智慧選字時，DIME 會將初始詞庫複製到 `%LOCALAPPDATA%\DIME\Phrase.db`。這份副本也會儲存學習紀錄和手動新增的詞。目前無法單獨清除學習紀錄或刪除個別新增詞。刪除整份副本會同時失去兩者。
-
-若 DIME 在 Windows 的 AppContainer 沙箱內執行，只會以唯讀方式開啟安裝目錄的初始詞庫。此時仍可使用內建詞頻選字，但無法使用個人詞庫、記住選字結果或新增詞語。能否讀取初始詞庫仍受應用程式的檔案權限限制。
 
 ### 使用者資料（`%APPDATA%\DIME\`）
 
@@ -938,7 +901,6 @@ DIME is an open-source project. Developers are welcome to fork and build derivat
 
 **專案特色 / Project Highlights:**
 - ✅ **100% 原生 C++** / 100% Native C++ - 無外部依賴 / No external dependencies
-- ✅ **BSD 3-Clause 授權** / BSD 3-Clause License - 商業與非商業皆可使用 / Free for commercial and non-commercial use
 - ✅ **多平台支援** / Multi-platform Support - x86/x64/ARM64EC 單一程式碼基底 / Single codebase for all platforms
 - ✅ **完整的 TSF 實作** / Complete TSF Implementation - Windows Text Services Framework 標準實作 / Standard Windows TSF implementation
 
