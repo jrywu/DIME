@@ -473,8 +473,6 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
             BYTE hi = raw[2 + i * 2];
             BYTE lo = raw[2 + i * 2 + 1];
             out[i] = (WCHAR)((hi << 8) | lo);
-            // swap to LE
-            out[i] = (WCHAR)(((out[i] & 0xFF) << 8) | ((out[i] >> 8) & 0xFF));
         }
         out[wlen] = 0;
         delete[] raw;
