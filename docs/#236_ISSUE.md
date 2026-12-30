@@ -18,8 +18,18 @@ The removal tried to delete the renamed files only once. A file that was still o
 ## Tests
 
 - The custom action DLL and both MSI packages (x64 and Win32) build in Release.
-- The removal with an open DIME file runs in the virtual machine.
 
 ## Check in a virtual machine
 
-The check in a virtual machine follows. This document gets the result.
+31 Dec 2026, Windows 11 x64, with a private test build of master and all fifteen open DIME 1.3 changes, this one included.
+
+- DIME was removed while Notepad used it: exit code 0 and no restart request. After the next start of Windows, no program folder and no DIME file is left.
+
+Not checked, or a known limit:
+
+- ARM64 and 32-bit Windows.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-Universal.exe, bundle | `5c59f715cbd2177607ef785a914df0c57b35ca64e53c5a7050387a88338fe5ff` |
+| DIME-64bit.msi | `a0171e664bc12c81bbb38cceee01994a1b34f7b6ab2f75b64f0ca6cd9c8a94f8` |
