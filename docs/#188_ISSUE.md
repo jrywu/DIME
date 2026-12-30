@@ -29,9 +29,17 @@ A small native probe started a fresh process with a stand-in profile. Native `SH
 - The corrected windowless test run passed 534 of 534 tests. All five stand-in markers stayed identical.
 - The test module removed its temporary profile after each run.
 
-## Open checks
+## Checks in a virtual machine
 
-The test run excluded these window tests: `CandidateWindowIntegrationTest`, `NotificationWindowIntegrationTest`, `SettingsDialogIntegrationTest`, `UIPresenterIntegrationTest`, and `RichEditViewportTest`. It also excluded `ConfigTest.CustomTableValidationUnitTest` and `TSFCoreLogicIntegrationTest.Issue129_SameKeyCommitRequiresEmptySelection`, which create windows.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
+
+- All 731 tests ran, with the tests that open a window. 730 passed.
+- The one failure was `Issue160_PassedKeysClosePhraseListInBothCallbacks`. The correction of #142, which was in the same test build, causes it. It is not a fault of this change.
+- The four marked settings files and `lime.db` were identical after the run.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIMETests.dll x64 | `2dd14bdb50119f74b9a1c651f1e6764fce3255affbc343817a1921d984d4b2d5` |
 
 ## Branch compatibility
 
