@@ -3790,24 +3790,21 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                     break;
                 }
 
-                // Persist — UTF-16+BOM .txt then parseCINFile(customTableMode=TRUE).
-                WCHAR txtPath[MAX_PATH] = {};
-                GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-                HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (hFile != INVALID_HANDLE_VALUE) {
-                    DWORD written = 0;
-                    WCHAR bom = 0xFEFF;
-                    WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                    WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                    CloseHandle(hFile);
-                    WCHAR cinPath[MAX_PATH] = {};
-                    GetCustomTableCINPath(wd->currentMode, cinPath, MAX_PATH);
-                    if (!CConfig::parseCINFile(txtPath, cinPath, TRUE))
-                        ThemedMessageBox(GetParent(hWnd), L"自建詞庫載入發生錯誤！", L"DIME 自建詞庫", MB_ICONERROR);
-                }
+                WCHAR recoveryPath[MAX_PATH] = {};
+                const BOOL saved = SettingsModel::SaveCustomTable(wd->currentMode, text, dwLen,
+                    recoveryPath, _countof(recoveryPath));
                 delete[] text;
-                EnableSaveButton(wd, FALSE);   // not dirty until next edit
+                if (saved) {
+                    EnableSaveButton(wd, FALSE);
+                } else if (*recoveryPath) {
+                    WCHAR msg[MAX_PATH + 256] = {};
+                    StringCchPrintfW(msg, _countof(msg),
+                        L"儲存失敗。原 TXT 檔仍保留在：%s\n請手動還原該檔。編輯內容仍留在此視窗。", recoveryPath);
+                    ThemedMessageBox(GetParent(hWnd), msg, L"DIME 自建詞庫", MB_ICONERROR);
+                } else {
+                    ThemedMessageBox(GetParent(hWnd), L"自建詞庫儲存失敗。DIME 仍使用原來的詞庫，您輸入的內容還在這個視窗中。",
+                        L"DIME 自建詞庫", MB_ICONERROR);
+                }
                 break;
             }
             case RowAction::ExportCustomTable:

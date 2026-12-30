@@ -796,4 +796,129 @@ namespace DIMEUnitTests
         }
     };
 
+    TEST_CLASS(CustomTablePairSaveTest)
+    {
+        static std::wstring TempPath(const wchar_t* suffix)
+        {
+            WCHAR folder[MAX_PATH] = {};
+            GetTempPathW(_countof(folder), folder);
+            return std::wstring(folder) + L"dime_atomic_" + std::to_wstring(GetCurrentProcessId()) + L"_" + suffix;
+        }
+
+        static void WriteBytes(const std::wstring& path, const std::vector<BYTE>& bytes)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE, L"Could not create a test file");
+            DWORD written = 0;
+            const BOOL good = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+            CloseHandle(file);
+            Assert::IsTrue(good && written == bytes.size(), L"Could not write a test file");
+        }
+
+        static std::vector<BYTE> ReadBytes(const std::wstring& path)
+        {
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE, L"Could not read a test file");
+            const DWORD size = GetFileSize(file, nullptr);
+            std::vector<BYTE> bytes(size);
+            DWORD read = 0;
+            const BOOL good = ReadFile(file, bytes.data(), size, &read, nullptr);
+            CloseHandle(file);
+            Assert::IsTrue(good && read == size, L"Could not read all test bytes");
+            return bytes;
+        }
+
+        static std::wstring ReadText(const std::wstring& path)
+        {
+            const std::vector<BYTE> bytes = ReadBytes(path);
+            Assert::IsTrue(bytes.size() >= sizeof(WCHAR) && bytes.size() % sizeof(WCHAR) == 0,
+                L"The test file must contain UTF-16 data");
+            return std::wstring(reinterpret_cast<const WCHAR*>(bytes.data() + sizeof(WCHAR)),
+                (bytes.size() - sizeof(WCHAR)) / sizeof(WCHAR));
+        }
+
+    public:
+        TEST_METHOD(SaveCustomTableFiles_RetainsPairWhenCINReplacementFails)
+        {
+            const std::wstring txt = TempPath(L"custom.txt");
+            const std::wstring cin = TempPath(L"custom.cin");
+            const std::vector<BYTE> oldTxt = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            const std::vector<BYTE> oldCin = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(txt, oldTxt);
+            WriteBytes(cin, oldCin);
+            HANDLE lock = CreateFileW(cin.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(lock != INVALID_HANDLE_VALUE, L"Could not lock the old CIN file");
+
+            const BOOL saved = SettingsModel::SaveCustomTableFiles(txt.c_str(), cin.c_str(), L"b\t\x4E2D\r\n", 5);
+            CloseHandle(lock);
+
+            Assert::IsFalse(saved, L"The locked CIN file must make the pair save fail");
+            Assert::IsTrue(ReadBytes(txt) == oldTxt, L"The old TXT file must be restored");
+            Assert::IsTrue(ReadBytes(cin) == oldCin, L"The old CIN file must stay intact");
+            DeleteFileW(txt.c_str());
+            DeleteFileW(cin.c_str());
+        }
+
+        TEST_METHOD(SaveCustomTableFiles_KeepsTextWhenTableFolderIsMissing)
+        {
+            const std::wstring folder = TempPath(L"missing-table-folder");
+            CreateDirectoryW(folder.c_str(), nullptr);
+            const std::wstring txt = folder + L"\\custom.txt";
+            const std::wstring cin = folder + L"\\missing\\custom.cin";
+            const std::vector<BYTE> oldTxt = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(txt, oldTxt);
+
+            const BOOL saved = SettingsModel::SaveCustomTableFiles(txt.c_str(), cin.c_str(), L"a\t\x4E2D\r\n", 5);
+
+            Assert::IsFalse(saved, L"A missing table folder must make the pair save fail");
+            Assert::IsTrue(ReadBytes(txt) == oldTxt, L"A failed pair save must keep the old TXT file");
+            WIN32_FIND_DATAW entry = {};
+            HANDLE find = FindFirstFileW((folder + L"\\DCT*.tmp").c_str(), &entry);
+            Assert::IsTrue(find == INVALID_HANDLE_VALUE, L"A failed pair save must remove its temporary TXT file");
+            if (find != INVALID_HANDLE_VALUE) FindClose(find);
+            DeleteFileW(txt.c_str());
+            RemoveDirectoryW(folder.c_str());
+        }
+
+        TEST_METHOD(SaveCustomTableFiles_SkipsLineWithoutValue)
+        {
+            const std::wstring txt = TempPath(L"skipped-line.txt");
+            const std::wstring cin = TempPath(L"skipped-line.cin");
+            DeleteFileW(txt.c_str());
+            DeleteFileW(cin.c_str());
+            const WCHAR input[] = L"a\t\x4E2D\r\nno-value\r\n";
+
+            const BOOL saved = SettingsModel::SaveCustomTableFiles(txt.c_str(), cin.c_str(), input, _countof(input) - 1);
+
+            Assert::IsTrue(saved, L"A line without a value must not fail the pair save");
+            Assert::AreEqual(std::wstring(input), ReadText(txt), L"The TXT file must keep both input lines");
+            const std::wstring cinText = ReadText(cin);
+            Assert::IsTrue(cinText.find(L"\"a\"\t\"\x4E2D\"") != std::wstring::npos,
+                L"The CIN file must contain the valid table entry");
+            Assert::IsTrue(cinText.find(L"no-value") == std::wstring::npos,
+                L"The CIN file must skip the line without a value");
+            DeleteFileW(txt.c_str());
+            DeleteFileW(cin.c_str());
+        }
+
+        TEST_METHOD(SaveCustomTableFiles_CreatesPairWhenNoEarlierFilesExist)
+        {
+            const std::wstring txt = TempPath(L"new-pair.txt");
+            const std::wstring cin = TempPath(L"new-pair.cin");
+            DeleteFileW(txt.c_str());
+            DeleteFileW(cin.c_str());
+            const BOOL saved = SettingsModel::SaveCustomTableFiles(txt.c_str(), cin.c_str(), L"a\t中\r\n", 5);
+
+            Assert::IsTrue(saved, L"The pair save must create TXT and CIN files when neither exists");
+            Assert::IsTrue(GetFileAttributesW(txt.c_str()) != INVALID_FILE_ATTRIBUTES,
+                L"The TXT file must be created");
+            Assert::IsTrue(GetFileAttributesW(cin.c_str()) != INVALID_FILE_ATTRIBUTES,
+                L"The CIN file must be created");
+            DeleteFileW(txt.c_str());
+            DeleteFileW(cin.c_str());
+        }
+    };
 }

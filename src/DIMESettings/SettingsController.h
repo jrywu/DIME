@@ -207,6 +207,10 @@ public:
     // --- Custom table file paths ---
     static void GetCustomTableTxtPath(IME_MODE mode, WCHAR* out, DWORD cch);
     static void GetCustomTableCINPath(IME_MODE mode, WCHAR* out, DWORD cch);
+    static BOOL SaveCustomTable(IME_MODE mode, const WCHAR* text, size_t length,
+        LPWSTR recoveryPath = nullptr, DWORD recoveryPathCch = 0);
+    static BOOL SaveCustomTableFiles(LPCWSTR txtPath, LPCWSTR cinPath, const WCHAR* text, size_t length,
+        LPWSTR recoveryPath = nullptr, DWORD recoveryPathCch = 0);
 
     // --- Encoding-aware text loader (issue #130) ---
     // Reads a text file from disk and decodes it to UTF-16LE in a freshly
