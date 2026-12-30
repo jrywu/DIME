@@ -240,6 +240,7 @@ Section "MainSection" SEC01
   SetOutPath "$INSTDIR"
   File "*.cin"
   File "OpenCC-LICENSE.txt"
+  File "Phrase-LICENSE.txt"
   File "DIMESettings.exe"
   SetOutPath "$APPDATA\DIME\"
   CreateDirectory "$APPDATA\DIME"

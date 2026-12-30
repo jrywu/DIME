@@ -33,6 +33,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //#define DEBUG_PRINT
 #include <Shlobj.h>
 #include <Shlwapi.h>
+#include <memory>
 #include "DIME.h"
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
@@ -362,71 +363,50 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 	if (!big5EngineRebuilt && _pTableDictionaryEngine[(UINT)imeMode])
 		SetupBig5Engine(imeMode, locale);
 
-	// now load phrase table
-	*pwszCINFileName = L'\0';
-	StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", pwszAppData, L"\\DIME\\Phrase.cin");
-
-	if (PathFileExists(pwszCINFileName))
+	// Select the profile, installed, or Windows phrase table in that order.
 	{
-		if (_pPhraseDictionaryFile == nullptr ||
-			(_pPhraseTableDictionaryEngine && _pPhraseTableDictionaryEngine->GetDictionaryType() == DICTIONARY_TYPE::TTS_DICTIONARY))
-		{
-			if (_pPhraseDictionaryFile)
-				delete _pPhraseDictionaryFile;
-			_pPhraseDictionaryFile = new (std::nothrow) CFile();
-			if (_pPhraseDictionaryFile && _pPhraseDictionaryFile->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-			{
-				if (_pPhraseTableDictionaryEngine)
-					delete _pPhraseTableDictionaryEngine;
-				_pPhraseTableDictionaryEngine =
-					new (std::nothrow) CTableDictionaryEngine(locale, _pPhraseDictionaryFile, DICTIONARY_TYPE::CIN_DICTIONARY); //cin files use tab as delimiter
-				_pPhraseTableDictionaryEngine->ParseConfig(imeMode); //parse config first.				
+		WCHAR programPhrase[MAX_PATH] = {};
+		StringCchPrintfW(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phrase.cin", pwszAppData);
+		StringCchPrintfW(programPhrase, MAX_PATH, L"%s\\DIME\\Phrase.cin", pwszProgramFiles);
+		StringCchPrintfW(pwszCINFileNameProgramFiles, MAX_PATH, L"%s\\Windows NT\\TableTextService\\%s",
+			pwszProgramFiles, imeMode == IME_MODE::IME_MODE_ARRAY ? L"TableTextServiceArray.txt" : L"TableTextServiceDaYi.txt");
+		const LPCWSTR windowsPhrase = PathFileExistsW(pwszTTSFileName) ? pwszTTSFileName : pwszCINFileNameProgramFiles;
+		const bool windowsExists = PathFileExistsW(windowsPhrase) != FALSE;
+		const auto source = SelectPhraseTableSource(pwszCINFileName, programPhrase, windowsExists);
 
-			}
-		}
-		else if (_pPhraseDictionaryFile->IsFileUpdated())
+		const auto loadPhrase = [&](LPCWSTR path, DICTIONARY_TYPE type)
 		{
-			_pPhraseTableDictionaryEngine->ParseConfig(imeMode); //parse config to reload updated dictionary
+			if (_pPhraseDictionaryFile && _wcsicmp(_pPhraseDictionaryFile->GetFileName(), path) == 0 &&
+				!_pPhraseDictionaryFile->IsFileUpdated())
+				return true;
+
+			std::unique_ptr<CFile> file(new (std::nothrow) CFile());
+			if (!file || !file->CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ)) return false;
+			std::unique_ptr<CTableDictionaryEngine> table(new (std::nothrow) CTableDictionaryEngine(locale, file.get(), type));
+			if (!table) return false;
+			table->ParseConfig(imeMode);
+			delete _pPhraseTableDictionaryEngine;
+			delete _pPhraseDictionaryFile;
+			_pPhraseTableDictionaryEngine = table.release();
+			_pPhraseDictionaryFile = file.release();
+			return true;
+		};
+
+		bool loaded = false;
+		if (source == PhraseTableSource::User)
+			loaded = loadPhrase(pwszCINFileName, DICTIONARY_TYPE::CIN_DICTIONARY);
+		else if (source == PhraseTableSource::Program)
+			loaded = loadPhrase(programPhrase, DICTIONARY_TYPE::CIN_DICTIONARY);
+		if (!loaded && windowsExists)
+			loaded = loadPhrase(windowsPhrase, DICTIONARY_TYPE::TTS_DICTIONARY);
+		if (!loaded)
+		{
+			delete _pPhraseTableDictionaryEngine;
+			delete _pPhraseDictionaryFile;
+			_pPhraseTableDictionaryEngine = nullptr;
+			_pPhraseDictionaryFile = nullptr;
 		}
 	}
-	else if (_pPhraseTableDictionaryEngine == nullptr &&
-		(imeMode == IME_MODE::IME_MODE_DAYI || imeMode == IME_MODE::IME_MODE_ARRAY) && _pTableDictionaryFile[(UINT)imeMode] &&
-		_pTableDictionaryEngine[(UINT)imeMode]->GetDictionaryType() == DICTIONARY_TYPE::TTS_DICTIONARY)
-	{
-		_pPhraseTableDictionaryEngine = _pTableDictionaryEngine[(UINT)imeMode];
-	}
-	else if (_pPhraseTableDictionaryEngine == nullptr)
-	{
-		_pPhraseDictionaryFile = new (std::nothrow) CFile();
-		if (_pPhraseDictionaryFile == nullptr)  goto ErrorExit;
-
-		if (!PathFileExists(pwszTTSFileName))
-		{
-			if (imeMode != IME_MODE::IME_MODE_ARRAY)
-				StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt");
-			else
-				StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", pwszProgramFiles, L"\\Windows NT\\TableTextService\\TableTextServiceArray.txt");
-			CopyFile(pwszCINFileNameProgramFiles, pwszTTSFileName, TRUE);
-
-		}
-
-		if (!_pPhraseDictionaryFile->CreateFile(pwszTTSFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
-		{
-			goto ErrorExit;
-		}
-		else  // no user provided phrase table present and we are not in ARRAY or DAYI, thus we load TTS DAYI table to provide phrase table
-		{
-			if (_pPhraseTableDictionaryEngine)
-				delete _pPhraseTableDictionaryEngine;
-			_pPhraseTableDictionaryEngine =
-				new (std::nothrow) CTableDictionaryEngine(locale, _pPhraseDictionaryFile, DICTIONARY_TYPE::TTS_DICTIONARY); //TTS file use '=' as delimiter
-			if (!_pPhraseTableDictionaryEngine)  goto ErrorExit;
-
-			_pPhraseTableDictionaryEngine->ParseConfig(imeMode); //parse config first.
-
-		}
-	}
-
 
 	// now load Array unicode ext-b, ext-cd, ext-e , special code and short-code table
 	if (imeMode == IME_MODE::IME_MODE_ARRAY) //array-special.cin and array-shortcode.cin in personal roaming profile
@@ -730,6 +710,10 @@ ErrorExit:
 
 void CCompositionProcessorEngine::ReleaseDictionaryFiles()  
 {
+    delete _pPhraseTableDictionaryEngine;
+    delete _pPhraseDictionaryFile;
+    _pPhraseTableDictionaryEngine = nullptr;
+    _pPhraseDictionaryFile = nullptr;
     delete _punctuation;
     _punctuation = nullptr;
     for (UINT i = 0; i < IM_SLOTS; i++)  

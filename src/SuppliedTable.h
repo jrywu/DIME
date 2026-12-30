@@ -123,3 +123,66 @@ inline SuppliedTableSource SelectConversionTableSource(LPCWSTR profile, LPCWSTR 
     return SelectSuppliedTableSource(profileExists,
         profileExists && installedExists && profileCheck.Check(profile, IsSuppliedTableFile), installedExists);
 }
+
+enum class PhraseTableSource
+{
+    None,
+    User,
+    Program,
+    Windows
+};
+
+inline PhraseTableSource SelectPhraseTableSource(bool userExists, bool programIsUsable, bool windowsIsUsable)
+{
+    if (userExists) return PhraseTableSource::User;
+    if (programIsUsable) return PhraseTableSource::Program;
+    if (windowsIsUsable) return PhraseTableSource::Windows;
+    return PhraseTableSource::None;
+}
+
+inline bool IsUsablePhraseTable(LPCWSTR path)
+{
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size = {};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 6 || size.QuadPart > 100 * 1024 * 1024 ||
+        (size.QuadPart & 1) != 0)
+    {
+        CloseHandle(file);
+        return false;
+    }
+    std::wstring text(static_cast<size_t>(size.QuadPart / sizeof(WCHAR)), L'\0');
+    DWORD read = 0;
+    const bool readOk = ReadFile(file, &text[0], static_cast<DWORD>(size.QuadPart), &read, nullptr) && read == size.QuadPart;
+    CloseHandle(file);
+    if (!readOk || text[0] != 0xfeff) return false;
+    bool inCodeSection = false;
+    bool hasEntry = false;
+    for (size_t start = 1; start < text.size();)
+    {
+        const size_t next = text.find(L'\n', start);
+        size_t end = next == std::wstring::npos ? text.size() : next;
+        if (end > start && text[end - 1] == L'\r') --end;
+
+        if (text.compare(start, end - start, L"%chardef begin") == 0) inCodeSection = true;
+        else if (inCodeSection && text.compare(start, end - start, L"%chardef end") == 0)
+            return hasEntry;
+        else if (inCodeSection && end > start && text[start] != L'#' && text[start] != L'%')
+        {
+            const size_t tab = text.find(L'\t', start);
+            if (tab != std::wstring::npos && tab > start && tab + 1 < end) hasEntry = true;
+        }
+        if (next == std::wstring::npos) break;
+        start = next + 1;
+    }
+    return false;
+}
+
+inline PhraseTableSource SelectPhraseTableSource(LPCWSTR user, LPCWSTR program, bool windowsIsUsable)
+{
+    const bool userExists = PathFileExistsW(user) != FALSE;
+    static thread_local SuppliedFileCheck programCheck;
+    return SelectPhraseTableSource(userExists,
+        !userExists && programCheck.Check(program, IsUsablePhraseTable), windowsIsUsable);
+}
