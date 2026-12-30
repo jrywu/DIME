@@ -784,7 +784,10 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 				{
 					ea.Trustee.TrusteeForm = TRUSTEE_IS_NAME;
 					ea.Trustee.ptstrName = (LPWCH) L"ALL APPLICATION PACKAGES";
-					dwRes = SetEntriesInAcl(1, &ea, pNewDACL, &pNewDACL);
+					PACL pPreviousDACL = pNewDACL;
+					pNewDACL = NULL;
+					dwRes = SetEntriesInAcl(1, &ea, pPreviousDACL, &pNewDACL);
+					LocalFree(pPreviousDACL);
 					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
 				}
 				if (pNewDACL)
