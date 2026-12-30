@@ -24,6 +24,10 @@ param(
     # If non-empty, skip BuildInfo.h parsing and use this exact version string (e.g. "1.3.001.0")
     [string] $ProductVersionOverride = "",
 
+    # The lime-core commit (40 hex digits) for the license file. A source export without Git data needs it,
+    # or the file installer\lime-core-revision.txt.
+    [string] $CoreRevision = "",
+
     # Write MSI/EXE outputs to this directory instead of $PSScriptRoot (must exist or be creatable)
     [string] $OutputDir = "",
 
@@ -330,6 +334,11 @@ $wixDir = "$PSScriptRoot\wix"
 
 # WiX uses the Windows Installer COM API to create MSI databases.
 # msiserver is demand-start and can stop between calls; ensure it is running.
+$noticeDir = Join-Path $env:TEMP ("DimeNotice-" + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $noticeDir
+try {
+$noticePath = Join-Path $noticeDir 'Phrase-LICENSE.txt'
+& "$repoRoot\scripts\New-DimeNotice.ps1" -OutputPath $noticePath -CoreRevision $CoreRevision
 Start-Service msiserver -ErrorAction SilentlyContinue
 
 if ($Stage -in 'All', 'Msi') {
@@ -338,6 +347,7 @@ Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yello
 & $wix.Source build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x64 `
     -d "ProductVersion=$fullVersion" `
+    -d "DimeNotice=$noticePath" `
     -d "DisplayVersion=$displayVersion" `
     -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuid=$productCodeGuid" `
@@ -360,6 +370,7 @@ Write-Host "  DIME-64bit.msi built successfully!" -ForegroundColor Green
 Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x86 `
+    -d "DimeNotice=$noticePath" `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
     -d "ActiveSetupVersion=$activeSetupVersion" `
@@ -373,6 +384,9 @@ Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  ERROR: Failed to build DIME-32bit.msi!" -ForegroundColor Red
     if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
+} finally {
+    Remove-Item -LiteralPath $noticeDir -Recurse -Force
+}
     exit 1
 }
 Set-MsiPackageCode "$srcDir\DIME-32bit.msi" $packageCodeGuidX86
@@ -457,8 +471,17 @@ if (Test-Path $zipFile) {
     Write-Host "  Removed existing $zipFile" -ForegroundColor Gray
 }
 
-# Create ZIP archive
-Compress-Archive -Path $installerFile -DestinationPath $zipFile -Force
+# Create ZIP archive: the installer and the same two license files that the MSI installs
+$zipDir = Join-Path $env:TEMP ("DimeZip-" + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $zipDir
+try {
+    Copy-Item -LiteralPath $installerFile -Destination $zipDir
+    Copy-Item -LiteralPath "$PSScriptRoot\OpenCC-LICENSE.txt" -Destination $zipDir
+    & "$repoRoot\scripts\New-DimeNotice.ps1" -OutputPath (Join-Path $zipDir 'Phrase-LICENSE.txt') -CoreRevision $CoreRevision
+    Compress-Archive -Path "$zipDir\*" -DestinationPath $zipFile -Force
+} finally {
+    Remove-Item -LiteralPath $zipDir -Recurse -Force
+}
 Write-Host "  Created: $zipFile" -ForegroundColor Green
 Write-Host ""
 

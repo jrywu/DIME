@@ -2,7 +2,8 @@
 <!--
   DIME-64bit.wxs
   x64 MSI — covers AMD64 and ARM64 Windows.
-  Build: wix build DIME-64bit.wxs -arch x64 -d ProductVersion=... -d InstallerSourceDir=...
+  直接封裝前，執行 scripts/New-DimeNotice.ps1 -OutputPath <新檔的完整路徑>。兩個架構使用同一份暫存檔。
+  Build: wix build DIME-64bit.wxs -arch x64 -d ProductVersion=... -d InstallerSourceDir=... -d DimeNotice=...
              -ext WixToolset.Util.wixext -loc zh-TW.wxl -out DIME-64bit.msi
 
   DLL layout (v1.3+):
@@ -603,16 +604,10 @@
           </RegistryKey>
         </Component>
         <Component Id="CmpPhraseLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpGplLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\GPL-3.0.txt" KeyPath="yes" />
+          <File Source="$(var.DimeNotice)" Name="Phrase-LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="CmpOpenCcLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpEmojiLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Emoji-LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
@@ -707,9 +702,7 @@
       <ComponentRef Id="CmpLimeDb" />
       <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
-      <ComponentRef Id="CmpGplLicense" />
       <ComponentRef Id="CmpOpenCcLicense" />
-      <ComponentRef Id="CmpEmojiLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

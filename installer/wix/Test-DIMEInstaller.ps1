@@ -280,11 +280,22 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     # 12. No orphan bak files (DLL baks + CIN baks)
     Assert-NoOrphanBaks $ctx
 
-    # 13. All .cin table files present
+    # 13. 檢查碼表、資料庫與隨附的授權文件。
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin'
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'TCFreq.cin', 'TCSC.cin'
     )) {
         Assert-FileExists "$base\$cin" $ctx
+    }
+    # 依測試版本選用封裝時的雜湊值。客體不必有原始碼。
+    $expected = $Script:NoticeHashes[$expectedVer]
+    Assert-True ($null -ne $expected) "$ctx -- notice reference" "Missing notice reference for $expectedVer"
+    foreach ($name in $expected.Keys) {
+        $path = Join-Path $base $name
+        Assert-FileExists $path $ctx
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+            Assert-True ($actual -eq $expected[$name]) "$ctx -- SHA256 $name" "$expectedVer $name SHA256 mismatch"
+        }
     }
     # The tables of 行列 are in their own folder. DIME 1.3 can still run after an upgrade, and it copies a newer file from
     # the main folder over the file of the user.
@@ -400,14 +411,100 @@ function Assert-UninstalledClean($ctx = 'Assert-UninstalledClean') {
 }
 
 # ==============================================================================
+# 兩種 MSI 都使用一個內嵌 CAB。只讀取 File 表列出的授權文件，不執行安裝程式。
+function Get-DimeNoticeHashes([string]$MsiPath, [hashtable]$Sources, [switch]$RequireCombined) {
+    $dir = Join-Path $env:TEMP ("DimeNotices-" + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $dir
+    $wi = $db = $view = $row = $null
+    try {
+        $wi = New-Object -ComObject WindowsInstaller.Installer
+        $db = $wi.OpenDatabase($MsiPath, 0)
+        $view = $db.OpenView('SELECT `File`, `FileName` FROM `File`')
+        [void]$view.Execute()
+        $ids = @{}
+        while ($null -ne ($row = $view.Fetch())) {
+            $name = ($row.StringData(2) -split '\|')[-1]
+            if ($Sources.ContainsKey($name)) {
+                $ids.Add($name, $row.StringData(1))
+            }
+            [void][Runtime.InteropServices.Marshal]::ReleaseComObject($row)
+            $row = $null
+        }
+        [void]$view.Close()
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+        $view = $null
+        if (!$ids.Count) { return @{} }
+
+        $view = $db.OpenView('SELECT `Data` FROM `_Streams` WHERE `Name` = ''cab1.cab''')
+        [void]$view.Execute()
+        $row = $view.Fetch()
+        if (!$row) { throw "$MsiPath -- cab1.cab missing" }
+        $cab = Join-Path $dir 'payload.cab'
+        $stream = [IO.File]::Create($cab)
+        try {
+            # msiReadStreamBytes 每個字元代表一個位元組。
+            $encoding = [Text.Encoding]::GetEncoding(28591)
+            $remaining = [int]$row.DataSize(1)
+            while ($remaining -gt 0) {
+                $chunk = $row.ReadStream(1, [Math]::Min(65536, $remaining), 1)
+                if (!$chunk.Length) { throw "$MsiPath -- incomplete cabinet" }
+                $bytes = $encoding.GetBytes($chunk)
+                $stream.Write($bytes, 0, $bytes.Length)
+                $remaining -= $bytes.Length
+            }
+        } finally { $stream.Dispose() }
+        $hashes = @{}
+        foreach ($name in $ids.Keys) {
+            $id = $ids[$name]
+            if ($id -notmatch '^[A-Za-z_][A-Za-z0-9_.]*$') { throw "Invalid MSI File id $id" }
+            & "$env:SystemRoot\System32\expand.exe" $cab "-F:$id" $dir | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$MsiPath -- cannot extract $name" }
+            $member = Join-Path $dir $id
+            if ($RequireCombined -and $name -eq 'Phrase-LICENSE.txt') {
+                $body = [IO.File]::ReadAllText($member)
+                foreach ($part in 'LICENSE.md', 'src/rust/LICENSE', 'installer/Phrase-LICENSE.txt',
+                    'installer/Emoji-LICENSE.txt', 'installer/GPL-3.0.txt', 'src/rust/THIRD_PARTY_NOTICES.md',
+                    'src/rust/src/merge/related_d9466e7_LICENSE.txt', 'installer/Microsoft-SampleIME-LICENSE.txt',
+                    'installer/Rust-Runtime-LICENSE.txt') {
+                    $header = '(?m)^===== [^|\r\n]+ \| ' + [regex]::Escape($part) + ' =====\r\n\r\n\s*(?!===== )\S'
+                    if ([regex]::Matches($body, $header).Count -ne 1) { throw "$MsiPath -- missing or duplicate $part" }
+                }
+            }
+            $hashes[$name] = (Get-FileHash -LiteralPath $member -Algorithm SHA256 -ErrorAction Stop).Hash
+        }
+        return $hashes
+    } finally {
+        foreach ($item in @($row, $view, $db, $wi)) {
+            if ($null -ne $item) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($item) }
+        }
+        Remove-Item -LiteralPath $dir -Recurse -Force
+    }
+}
+
 # Phase 3 — Build helper
 # ==============================================================================
 
 function Build-TestInstallers {
-    $deployScript = Resolve-Path "$PSScriptRoot\..\deploy-wix-installer.ps1"
+    $deployScript = "$PSScriptRoot\..\deploy-wix-installer.ps1"
+    $Script:NoticeHashes = @{}
+    $sources = @{
+        'DIME-LICENSE.txt' = "$PSScriptRoot\..\..\LICENSE.md"
+        'lime-core-LICENSE.txt' = "$PSScriptRoot\..\..\src\rust\LICENSE"
+        'lime-core-THIRD-PARTY-NOTICES.txt' = "$PSScriptRoot\..\..\src\rust\THIRD_PARTY_NOTICES.md"
+        'related_d9466e7_LICENSE.txt' = "$PSScriptRoot\..\..\src\rust\src\merge\related_d9466e7_LICENSE.txt"
+    }
+    foreach ($name in 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt') {
+        $sources[$name] = "$PSScriptRoot\..\$name"
+    }
+    $generator = "$PSScriptRoot\..\..\scripts\New-DimeNotice.ps1"
+    $inputs = @($sources.Values) + $generator + "$PSScriptRoot\..\Microsoft-SampleIME-LICENSE.txt" +
+        "$PSScriptRoot\..\Rust-Runtime-LICENSE.txt"
+    $hasSources = @($inputs | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }).Count -eq 0
+    $installedNames = @('Phrase-LICENSE.txt', 'OpenCC-LICENSE.txt')
     $buildTmp     = "$TestWorkDir\_build_tmp"
     $staleAfter   = (Get-Date).AddHours(-1)
 
+        $msi32 = "$TestWorkDir\DIME-32bit-$ver.msi"
     foreach ($ver in @($OldVersion, $NewVersion)) {
         $exeDest = "$TestWorkDir\DIME-Universal-$ver.exe"
         $msiDest = "$TestWorkDir\DIME-64bit-$ver.msi"
@@ -426,6 +523,7 @@ function Build-TestInstallers {
                 $exeInfo.LastWriteTime -gt $staleAfter -and
                 $msiInfo.LastWriteTime -gt $staleAfter) {
                 # Invalidate cache if any WXS source file or the deploy script is newer
+                    Get-Item -LiteralPath $inputs -EA SilentlyContinue
                 # than the cached MSI — even a 1-second difference matters here.
                 $srcFiles = @(
                     Get-ChildItem "$PSScriptRoot\*.wxs" -EA SilentlyContinue
@@ -437,8 +535,39 @@ function Build-TestInstallers {
                 if ($null -ne $newestSrc -and $newestSrc -gt $msiInfo.LastWriteTime) {
                     Write-Host "`nSource files changed since last build ($newestSrc > $($msiInfo.LastWriteTime)) — rebuilding $ver." -ForegroundColor Yellow
                 } else {
-                    Write-Host "`nSkipping build for $ver (outputs fresh, use -Rebuild to force)." -ForegroundColor DarkGray
-                    continue
+                    $cached = Get-DimeNoticeHashes $msiDest $sources -RequireCombined:(!$hasSources -and $ver -eq $NewVersion)
+                    # 客體可能只有各版的安裝程式。舊版只檢查該版實際隨附的文件。
+                    if (!$hasSources) {
+                        if ($ver -eq $NewVersion -and ($cached.Count -ne $installedNames.Count -or
+                            @($installedNames | Where-Object { !$cached.ContainsKey($_) }).Count)) {
+                            throw "$ver -- expected $installedNames"
+                        }
+                        if (Test-Path -LiteralPath $msi32 -PathType Leaf) {
+                            $cached32 = Get-DimeNoticeHashes $msi32 $sources
+                            foreach ($name in $sources.Keys) {
+                                if ($cached[$name] -ne $cached32[$name]) { throw "$ver -- $name differs between MSI files" }
+                            }
+                        }
+                        Write-Warn "Notices $ver" "客體無完整來源。依該版 64 位元 MSI 核對 $($cached.Count) 份文件。"
+                        $Script:NoticeHashes[$ver] = $cached
+                        continue
+                    }
+                    if (Test-Path -LiteralPath $msi32 -PathType Leaf) {
+                        $cached32 = Get-DimeNoticeHashes $msi32 $sources
+                        $matches = $cached.Count -eq $installedNames.Count -and $cached32.Count -eq $installedNames.Count
+                        $current = @{
+                            'Phrase-LICENSE.txt' = & $generator -HashOnly
+                            'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt'] -Algorithm SHA256).Hash
+                        }
+                        foreach ($name in $installedNames) {
+                            if ($cached[$name] -ne $current[$name] -or $cached32[$name] -ne $current[$name]) { $matches = $false }
+                        }
+                        if ($matches) {
+                            $Script:NoticeHashes[$ver] = $cached
+                            Write-Host "Skipping build for $ver (verified notices)." -ForegroundColor DarkGray
+                            continue
+                        }
+                    }
                 }
             }
         }
@@ -452,9 +581,26 @@ function Build-TestInstallers {
             & $deployScript -ProductVersionOverride $ver -OutputDir $tmpDir -NonInteractive -SkipChecksumUpdate
             if ($LASTEXITCODE -ne 0) { throw "Failed to build $ver installer (exit $LASTEXITCODE)" }
         } finally {
+        $expected = @{
+            'Phrase-LICENSE.txt' = & $generator -HashOnly
+            'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt'] -Algorithm SHA256).Hash
+        }
+        foreach ($arch in '32bit', '64bit') {
+            $actual = Get-DimeNoticeHashes "$tmpDir\DIME-$arch.msi" $sources -RequireCombined
+            if ($actual.Count -ne $expected.Count) { throw "$ver $arch -- unexpected notice count" }
+            foreach ($name in $installedNames) {
+                if ($actual[$name] -ne $expected[$name]) { throw "$ver $arch -- $name SHA256 mismatch" }
+            }
+            Write-Pass "$ver $arch -- SHA256 x $($expected.Count)"
+        }
+        $Script:NoticeHashes[$ver] = $expected
+
             Pop-Location
         }
 
+        if ($KeepBuilds) {
+            Move-Item -LiteralPath "$tmpDir\DIME-32bit.msi" -Destination $msi32 -Force
+        }
         # Move outputs to TestWorkDir with version suffix in filename
         Move-Item "$tmpDir\DIME-Universal.exe" $exeDest -Force
         Move-Item "$tmpDir\DIME-64bit.msi"     $msiDest -Force

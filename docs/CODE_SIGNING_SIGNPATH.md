@@ -175,7 +175,7 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 | Term | Facts |
 |---|---|
 | Open-source license for all components | **The 行列 phrases have a limit.** `Array-Phrase.cin` and the table `array_phrase` come from a paid program. Its inventor permits their use by authors of 行列 input methods. This is not an open-source license. |
-| Open-source license for all components | **115 倉頡 codes have no known license.** They come from the old table of LIME: 102 codes, most of them symbols, and 13 codes that are also in the ibus table. The files have no license text. The owner decided to supply them in DIME 2.0. The README and `Phrase-LICENSE.txt` name the source and say that it has no license text. See [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md). |
+| Open-source license for all components | **115 倉頡 codes have no known license.** They come from the old table of LIME: 102 codes, most of them symbols, and 13 codes that are also in the ibus table. The files have no license text. The owner decided to supply them in DIME 2.0. 版權說明 and `Phrase-LICENSE.txt` name the source and say that it has no license text. See [CANGJIE_COMMON_TABLE.md](CANGJIE_COMMON_TABLE.md). |
 
 ### Points that the terms do not settle
 
@@ -195,6 +195,7 @@ This list has facts from the [terms](https://signpath.org/terms.html) and from t
 |---|---|
 | License of the program | DIME and lime-core: BSD 3-Clause. The Rust packages: MIT. The code from KeyKey: BSD 3-Clause. |
 | Other data with an OSI license | OpenCC table: Apache 2.0. Cangjie3-Plus and McBopomofo: MIT. The keyboard data of LIME: GPL v3. The installer supplies the texts. |
+| Code from a Microsoft sample | Parts of DIME come from [SampleIME](https://github.com/microsoft/Windows-classic-samples/tree/d57fb8ce9fff44fe409a8278c438f710625c3ac2/Samples/IME/cpp/SampleIME). DIME changed the code. DIME states the MIT License, an OSI license, for it. `installer/Microsoft-SampleIME-LICENSE.txt` has the text, and the installer supplies it. |
 | WiX | The source has the Microsoft Reciprocal License, an OSI license. The finished programs also have an [agreement about a fee](https://github.com/wixtoolset/wix/blob/main/OSMFEULA.txt). The fee is only for users with a yearly revenue of US$10,000 or more. |
 | No proprietary part | The installer has no 大易 table. DIME reads the table of Windows on the PC of the user. |
 | Maintained and documented | The README describes the functions. The project has regular commits. |
