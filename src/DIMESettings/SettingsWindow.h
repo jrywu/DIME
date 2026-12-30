@@ -81,6 +81,8 @@ public:
 
         // Custom table editor state (EN_CHANGE smart validation tracking)
         bool ctReadFailed;
+        bool ctDirty;
+        HWND ctRetainedEditor;
         int ctLastLineCount;
         int ctLastEditedLine;
         int ctKeystrokeCount;
@@ -132,7 +134,7 @@ public:
             navLevel(0), currentCardIndex(0), hoverRowIndex(-1),
             currentMode(IME_MODE::IME_MODE_DAYI), snapshot{}, pEngine(nullptr),
             hContentArea(nullptr), scrollPos(0), scrollMax(0),
-            ctReadFailed(false), ctLastLineCount(0), ctLastEditedLine(-1), ctKeystrokeCount(0),
+            ctReadFailed(false), ctDirty(false), ctRetainedEditor(nullptr), ctLastLineCount(0), ctLastEditedLine(-1), ctKeystrokeCount(0),
             ctBgScanTimer(0), ctBgScanCursor(0),
             ctBgScanLineCountAtStart(0), ctFirstBgErrorLine(-1),
             ctBgBuffer(nullptr), ctBgBufferLen(0), ctBgLineOffsets(nullptr),

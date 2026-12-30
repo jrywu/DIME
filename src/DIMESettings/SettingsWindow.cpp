@@ -610,6 +610,7 @@ static void EnableSaveButton(SettingsWindow::WindowData* wd, BOOL enable)
     if (!wd) return;
     HWND hSaveBtn = SettingsWindow::FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
     if (!hSaveBtn || wd->ctReadFailed) return;
+    wd->ctDirty = enable != FALSE;
     EnableWindow(hSaveBtn, enable);
 }
 
@@ -1310,9 +1311,27 @@ void SettingsWindow::UpdateTheme(HWND hWnd, WindowData* wd)
 // Each function will be written step by step
 // ============================================================================
 
+static bool CanLeaveEditor(HWND hWnd, SettingsWindow::WindowData* wd)
+{
+    if (!wd->ctDirty) return true;
+    const int result = ThemedMessageBox(hWnd,
+        L"自建詞庫尚未儲存，是否要儲存後離開？\n\n[是] 儲存並離開\n[否] 不儲存離開\n[取消] 繼續編輯",
+        L"自建詞庫未儲存", MB_YESNOCANCEL | MB_ICONQUESTION);
+    if (result == IDNO) {
+        wd->ctDirty = false;
+        return true;
+    }
+    if (result != IDYES) return false;
+    HWND save = SettingsWindow::FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
+    if (save) SendMessageW(wd->hContentArea, WM_COMMAND,
+        MAKEWPARAM(3000 + CTRL_CUSTOM_TABLE_SAVE, BN_CLICKED), (LPARAM)save);
+    return !wd->ctDirty;
+}
+
 // Placeholder stubs — will be replaced one by one
 void SettingsWindow::SwitchMode(HWND hWnd, WindowData* wd, IME_MODE mode)
 {
+    if (!CanLeaveEditor(hWnd, wd)) return;
     bool modeChanged = (mode != wd->currentMode);
     wd->currentMode = mode;
     wd->selectedModeIndex = ModeToIndex(mode);
@@ -1347,6 +1366,7 @@ void SettingsWindow::SwitchMode(HWND hWnd, WindowData* wd, IME_MODE mode)
 
 void SettingsWindow::NavigateToCategory(HWND hWnd, WindowData* wd, int cardIndex)
 {
+    if (!CanLeaveEditor(hWnd, wd)) return;
     wd->navLevel = 1;
     wd->currentCardIndex = cardIndex;
     wd->scrollPos = 0;
@@ -1357,6 +1377,7 @@ void SettingsWindow::NavigateToCategory(HWND hWnd, WindowData* wd, int cardIndex
 
 void SettingsWindow::NavigateBack(HWND hWnd, WindowData* wd)
 {
+    if (!CanLeaveEditor(hWnd, wd)) return;
     wd->navLevel = 0;
     wd->scrollPos = 0;
     RebuildContentArea(hWnd, wd);
@@ -1925,11 +1946,15 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     int reY = curY + ScaleForDpi(g_geo.editorHeaderH, dpi);
     int reW = cardW - 2 * pad;
     int reH = thisH - ScaleForDpi(g_geo.editorHeaderH + g_geo.rowHeightSingle, dpi);
-    HWND hRE = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", nullptr,
+    HWND hRE = wd->ctRetainedEditor;
+    wd->ctRetainedEditor = nullptr;
+    const bool retained = hRE != nullptr;
+    if (retained) MoveWindow(hRE, reX, reY, reW, reH, TRUE);
+    else hRE = CreateWindowExW(WS_EX_CLIENTEDGE, L"RICHEDIT50W", nullptr,
         WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL,
         reX, reY, reW, reH,
         wd->hContentArea, (HMENU)(UINT_PTR)(3000 + lr.id), wd->hInstance, nullptr);
-    if (hRE) {
+    if (hRE && !retained) {
         // Issue #130: raise the text limit. RichEdit50W defaults to ~32K-64K
         // characters; SetWindowTextW bypasses the cap (large bulk loads succeed)
         // but the editor then silently rejects user input because the buffer is
@@ -1954,28 +1979,30 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     // helper. The file we wrote ourselves is UTF-16LE+BOM, but be defensive in
     // case a user externally edited the file with a non-UTF-16 editor.
     if (hRE) {
-        WCHAR txtPath[MAX_PATH] = {};
-        GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-        wd->ctReadFailed = false;
-        const DWORD attributes = GetFileAttributesW(txtPath);
-        const DWORD error = GetLastError();
-        if (attributes != INVALID_FILE_ATTRIBUTES ||
-            (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)) {
-            CHARFORMAT2W cf = {};
-            cf.cbSize = sizeof(cf);
-            cf.dwMask = CFM_FACE | CFM_SIZE | CFM_WEIGHT;
-            StringCchCopyW(cf.szFaceName, LF_FACESIZE, L"Microsoft JhengHei UI");
-            cf.yHeight = 10 * 20;  // 10pt in twips — RichEdit applies DPI itself
-            cf.wWeight = FW_NORMAL;
-            SendMessageW(hRE, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
+        if (!retained) {
+            WCHAR txtPath[MAX_PATH] = {};
+            GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
+            wd->ctReadFailed = false;
+            const DWORD attributes = GetFileAttributesW(txtPath);
+            const DWORD error = GetLastError();
+            if (attributes != INVALID_FILE_ATTRIBUTES ||
+                (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)) {
+                CHARFORMAT2W cf = {};
+                cf.cbSize = sizeof(cf);
+                cf.dwMask = CFM_FACE | CFM_SIZE | CFM_WEIGHT;
+                StringCchCopyW(cf.szFaceName, LF_FACESIZE, L"Microsoft JhengHei UI");
+                cf.yHeight = 10 * 20;  // 10pt in twips — RichEdit applies DPI itself
+                cf.wWeight = FW_NORMAL;
+                SendMessageW(hRE, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
 
-            size_t wlen = 0;
-            LPWSTR text = SettingsModel::LoadTextFileAsUtf16(txtPath, &wlen);
-            wd->ctReadFailed = !text || !SetWindowTextW(hRE, text);
-            delete[] text;
-            if (wd->ctReadFailed) {
-                SetWindowTextW(hRE, L"無法讀取自建詞庫。請檢查檔案權限，關閉占用檔案的程式，再重新開啟此頁。");
-                SendMessageW(hRE, EM_SETREADONLY, TRUE, 0);
+                size_t wlen = 0;
+                LPWSTR text = SettingsModel::LoadTextFileAsUtf16(txtPath, &wlen);
+                wd->ctReadFailed = !text || !SetWindowTextW(hRE, text);
+                delete[] text;
+                if (wd->ctReadFailed) {
+                    SetWindowTextW(hRE, L"無法讀取自建詞庫。請檢查檔案權限，關閉占用檔案的程式，再重新開啟此頁。");
+                    SendMessageW(hRE, EM_SETREADONLY, TRUE, 0);
+                }
             }
         }
         SetWindowSubclass(hRE, CustomTableRE_SubclassProc, 0, 0);
@@ -1995,7 +2022,7 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     // [儲存] button below RichEdit
     int saveY = reY + reH + ScaleForDpi(g_geo.topPad, dpi);
     HWND hSave = CreateWindowExW(0, L"BUTTON", L"儲存",
-        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | WS_DISABLED,
+        WS_CHILD | WS_VISIBLE | BS_OWNERDRAW | (wd->ctDirty ? 0 : WS_DISABLED),
         ctrlRight - btnW, saveY, btnW, btnH,
         wd->hContentArea, (HMENU)(UINT_PTR)(3000 + CTRL_CUSTOM_TABLE_SAVE), wd->hInstance, nullptr);
     if (hSave) SendMessage(hSave, WM_SETFONT, (WPARAM)wd->hFontBody, TRUE);
@@ -2503,8 +2530,12 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
 {
     if (!wd->hContentArea) return;
 
-    // Destroy all existing child controls
+    // Keep the edited control and its undo history during layout changes.
     for (auto& ch : wd->controlHandles) {
+        if (wd->ctDirty && ch.id == CTRL_CUSTOM_TABLE_EDITOR) {
+            wd->ctRetainedEditor = ch.hWnd;
+            continue;
+        }
         if (ch.hWnd) DestroyWindow(ch.hWnd);
     }
     wd->controlHandles.clear();
@@ -3158,20 +3189,6 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
                 int margin = ScaleForDpi(g_geo.contentMargin, dpi);
                 int relX = x - sidebarW;
                 if (relX >= margin && relX < margin + ScaleForDpi(g_geo.bcModeNameW, dpi)) {
-                    // Dirty check: if custom table editor has unsaved changes, ask user
-                    HWND hSaveBtn = FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
-                    if (hSaveBtn && IsWindowEnabled(hSaveBtn)) {
-                        int result = ThemedMessageBox(hWnd,
-                            L"自建詞庫尚未儲存，是否要儲存後離開？\n\n[是] 儲存並離開\n[否] 不儲存離開\n[取消] 繼續編輯",
-                            L"自建詞庫未儲存", MB_YESNOCANCEL | MB_ICONQUESTION);
-                        if (result == IDYES) {
-                            SendMessageW(wd->hContentArea, WM_COMMAND,
-                                MAKEWPARAM(3000 + CTRL_CUSTOM_TABLE_SAVE, BN_CLICKED),
-                                (LPARAM)hSaveBtn);
-                        } else if (result == IDCANCEL) {
-                            return 0;
-                        }
-                    }
                     NavigateBack(hWnd, wd);
                     return 0;
                 }
@@ -3196,6 +3213,7 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
             if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                 SwitchMode(hWnd, wd, newMode);
         } else if (idx == 5) {
+            if (!CanLeaveEditor(hWnd, wd)) return 0;
             wd->selectedModeIndex = 5;
             wd->navLevel = 0;
             wd->scrollPos = 0;
@@ -3332,6 +3350,10 @@ LRESULT CALLBACK SettingsWindow::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPA
         InvalidateRect(hWnd, nullptr, TRUE);
         return 0;
     }
+
+    case WM_CLOSE:
+        if (wd && !CanLeaveEditor(hWnd, wd)) return 0;
+        break;
 
     case WM_DESTROY:
         SaveWindowPlacement(hWnd);
@@ -3573,6 +3595,7 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                         if (newMode != wd->currentMode || wd->navLevel == 1 || wd->selectedModeIndex != idx)
                             SwitchMode(hParent, wd, newMode);
                     } else if (idx == 5) {
+                        if (!CanLeaveEditor(hParent, wd)) return 0;
                         wd->selectedModeIndex = 5;
                         wd->navLevel = 0;
                         wd->scrollPos = 0;
@@ -3920,6 +3943,10 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                     wd->currentMode, wd->snapshot.maxCodes, wd->pEngine,
                                     &firstErrorLine, errSummary, _countof(errSummary), MAX_REPORT);
 
+                                if (!CanLeaveEditor(GetParent(hWnd), wd)) {
+                                    delete[] text;
+                                    break;
+                                }
                                 // Load content (with EN_CHANGE muted) — always.
                                 LRESULT prevMask = SendMessageW(hRE, EM_GETEVENTMASK, 0, 0);
                                 SendMessageW(hRE, EM_SETEVENTMASK, 0, 0);
