@@ -31,15 +31,15 @@ Win32 Release Settings build: passed.
 
 There is no automated test. The changed code runs only with the Settings window.
 
-## Open checks
+## Checks in a virtual machine
 
-Run these checks on a virtual machine with a Settings program built from this change.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
 
-1. Save a custom dictionary with at least two rows. Record the SHA-256 of the TXT and CIN files.
-2. Hold the TXT file with no sharing. Open the custom dictionary page.
-3. Confirm the read error in the editor. Confirm that you cannot type.
-4. Confirm that 儲存, 匯入 and 匯出 are disabled. Press Ctrl+S.
-5. Change the window size. Confirm the same state.
-6. Release the file. Confirm that both SHA-256 values are unchanged.
-7. Open the page again. Confirm that the rows appear and that 儲存 works after an edit.
-8. Delete the TXT file. Confirm an empty editor that accepts and saves a new row.
+- On master, a locked file gave an empty editor, and a save then replaced the rows.
+- With this change, the editor shows the read error, and 儲存, 匯入 and 匯出 are off, also after a change of the window size. The file did not change.
+- After the file was free, the page showed the rows, and a save worked.
+- A missing file and an empty file gave an empty editor that accepts and saves a new row.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIMESettings.exe | `3d6a6ce5c8f7df06b45ef4a4a7f6b6429a327afb097ac2161d67d611e51a882e` |
