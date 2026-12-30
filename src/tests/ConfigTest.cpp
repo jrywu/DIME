@@ -255,6 +255,25 @@ namespace DIMEUnitTests
             CConfig::ResetAllDefaults(array);
         }
 
+        TEST_METHOD(MissingModeSettings_DoNotCarryOrReplacePreviousMode)
+        {
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            const auto phonetic = IME_MODE::IME_MODE_PHONETIC;
+            CConfig::ResetAllDefaults(array);
+            CConfig::SetDoHanConvert(TRUE);
+            CConfig::WriteConfig(array, FALSE);
+            DeleteConfigFile(phonetic);
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            CConfig::_initTimeStamp = {};
+
+            CConfig::LoadConfig(array);
+            Assert::IsTrue(CConfig::GetDoHanConvert() != FALSE, L"Array setting before the mode switch");
+            CConfig::LoadConfig(phonetic);
+            Assert::IsFalse(CConfig::GetDoHanConvert() != FALSE, L"Missing mode must use its own defaults");
+            CConfig::LoadConfig(array);
+            Assert::IsTrue(CConfig::GetDoHanConvert() != FALSE, L"Array setting after the mode switch");
+        }
+
         TEST_METHOD(Issue146_PunctuationCapsLock)
         {
             using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;

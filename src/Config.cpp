@@ -732,9 +732,8 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode, bool* loaded)
 			readSucceeded = FALSE;
 			bRET = TRUE;
 
-			// Set IME-specific defaults before parsing
-			// Valid config values will override defaults; corrupted values are skipped keeping defaults
-			SetIMEModeDefaults(imeMode);
+			// Reset all settings before parsing this input method.
+			ResetAllDefaults(imeMode);
 
 			CFile* iniDictionaryFile;
 			iniDictionaryFile = new (std::nothrow) CFile();
@@ -830,8 +829,9 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode, bool* loaded)
 	else
 	{
 		readSucceeded = FALSE;
-		// Config file doesn't exist - set IME-specific defaults
-		SetIMEModeDefaults(imeMode);
+		// Config file does not exist. Reset all settings before creating it.
+		ResetAllDefaults(imeMode);
+		_configIMEMode = IME_MODE::IME_MODE_NONE;
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
 		// so the combo shows the correct selection when settings first open.
 		_colorMode = Global::isWindows1809OrLater
