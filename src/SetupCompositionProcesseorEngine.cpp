@@ -38,6 +38,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "Globals.h"
 #include "KeyHandlerEditSession.h"
+#include "SuppliedTable.h"
 
 
 //+---------------------------------------------------------------------------
@@ -1384,10 +1385,8 @@ BOOL CCompositionProcessorEngine::SetupHanCovertTable()
 
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\TCSC.cin");
 		StringCchPrintf(pwszCINFileNameProgramFiles, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
-		if (PathFileExists(pwszCINFileNameProgramFiles) && !PathFileExists(pwszCINFileName))
-			CopyFile(pwszCINFileNameProgramFiles, pwszCINFileName, TRUE);
-		if (!PathFileExists(pwszCINFileName)) //failed back to try program files
-			StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s%s", wszProgramFiles, L"\\DIME\\TCSC.cin");
+		if (SelectConversionTableSource(pwszCINFileName, pwszCINFileNameProgramFiles) == SuppliedTableSource::Installed)
+			StringCchCopy(pwszCINFileName, MAX_PATH, pwszCINFileNameProgramFiles);
 
 		if (_pTCSCTableDictionaryFile == nullptr)
 		{
