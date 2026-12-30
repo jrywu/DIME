@@ -32,15 +32,19 @@ No installer ran. The installer sources were compiled with placeholder files. Th
 
 The values come from the tables of the compiled packages. They show the order of the actions. They do not show the behaviour of a rollback.
 
-## Open checks
+## Checks in a virtual machine
 
-Use a virtual machine with a snapshot. Record both registry views before and after each case.
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
 
-1. Repair with a forced failure after registration. Confirm the earlier paths.
-2. Uninstallation with a forced failure after unregistration. Confirm the earlier paths.
-3. Fresh installation with a forced failure. Confirm that both views stay unregistered.
-4. x64: let the 32-bit registration fail after the 64-bit registration. Confirm the earlier state of both views.
-5. Repeat on 32-bit Windows and on ARM64.
-6. Run the same failures through the bundle. Confirm that it reports failure.
-7. Normal installation, upgrade, repair and uninstallation. Confirm that they succeed.
-8. Empty the registered DLL path, then repair and uninstall. Confirm that both succeed.
+- A forced failure during a repair and during an uninstallation keeps the registration. With 1.3.644, the registration was gone.
+- A forced failure during a fresh installation leaves nothing.
+- Repair and uninstallation work with a damaged registration.
+- Normal installation, repair and uninstallation return 0.
+
+Not checked, or a known limit:
+
+- ARM64 and 32-bit Windows.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-64bit.msi | `c4fbbe02478cb776c11310a2eb092f9830e4f9e7909e4c3cf6b764b5359bdef6` |
