@@ -609,7 +609,8 @@ static void EnableSaveButton(SettingsWindow::WindowData* wd, BOOL enable)
 {
     if (!wd) return;
     HWND hSaveBtn = SettingsWindow::FindControl(wd, CTRL_CUSTOM_TABLE_SAVE);
-    if (hSaveBtn) EnableWindow(hSaveBtn, enable);
+    if (!hSaveBtn || wd->ctReadFailed) return;
+    EnableWindow(hSaveBtn, enable);
 }
 
 // Set the Save button caption and force a repaint. Used to give the user
@@ -1955,7 +1956,11 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
     if (hRE) {
         WCHAR txtPath[MAX_PATH] = {};
         GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-        if (PathFileExistsW(txtPath)) {
+        wd->ctReadFailed = false;
+        const DWORD attributes = GetFileAttributesW(txtPath);
+        const DWORD error = GetLastError();
+        if (attributes != INVALID_FILE_ATTRIBUTES ||
+            (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)) {
             CHARFORMAT2W cf = {};
             cf.cbSize = sizeof(cf);
             cf.dwMask = CFM_FACE | CFM_SIZE | CFM_WEIGHT;
@@ -1966,9 +1971,11 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
 
             size_t wlen = 0;
             LPWSTR text = SettingsModel::LoadTextFileAsUtf16(txtPath, &wlen);
-            if (text) {
-                SetWindowTextW(hRE, text);
-                delete[] text;
+            wd->ctReadFailed = !text || !SetWindowTextW(hRE, text);
+            delete[] text;
+            if (wd->ctReadFailed) {
+                SetWindowTextW(hRE, L"無法讀取自建詞庫。請檢查檔案權限，關閉占用檔案的程式，再重新開啟此頁。");
+                SendMessageW(hRE, EM_SETREADONLY, TRUE, 0);
             }
         }
         SetWindowSubclass(hRE, CustomTableRE_SubclassProc, 0, 0);
@@ -1993,6 +2000,7 @@ void SettingsWindow::CreateRichEditorControl(WindowData* wd, const LayoutRow& lr
         wd->hContentArea, (HMENU)(UINT_PTR)(3000 + CTRL_CUSTOM_TABLE_SAVE), wd->hInstance, nullptr);
     if (hSave) SendMessage(hSave, WM_SETFONT, (WPARAM)wd->hFontBody, TRUE);
     AddControl(wd, CTRL_CUSTOM_TABLE_SAVE, hSave, ctrlRight - btnW, saveY, btnW, btnH);
+    if (hSave && wd->ctReadFailed) EnableWindow(hSave, FALSE);
 }
 
 // Candidate + Notify preview — owner-draw card for RowType::CandidatePreview
@@ -2689,6 +2697,10 @@ void SettingsWindow::RebuildContentArea(HWND hWnd, WindowData* wd)
             }
             wd->totalContentHeight = curY + pad + ScaleForDpi(g_geo.cardGap, dpi);
             PopulateControls(wd);
+            if (wd->ctReadFailed) {
+                if (HWND h = FindControl(wd, CTRL_CUSTOM_TABLE_IMPORT)) EnableWindow(h, FALSE);
+                if (HWND h = FindControl(wd, CTRL_CUSTOM_TABLE_EXPORT)) EnableWindow(h, FALSE);
+            }
         }
     }
 
@@ -3635,6 +3647,9 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             // Programmatically created button not in layout tree
             if (action == RowAction::None && btnId == CTRL_CUSTOM_TABLE_SAVE)
                 action = RowAction::SaveCustomTable;
+            if (wd->ctReadFailed && (action == RowAction::SaveCustomTable ||
+                action == RowAction::ImportCustomTable || action == RowAction::ExportCustomTable))
+                return 0;
 
             switch (action) {
             case RowAction::OpenFontDialog:
@@ -3732,7 +3747,11 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 LPWSTR text = new (std::nothrow) WCHAR[dwLen + 1];
                 if (!text) break;
                 ZeroMemory(text, (dwLen + 1) * sizeof(WCHAR));
-                GetWindowTextW(hRE, text, dwLen + 1);
+                if (GetWindowTextW(hRE, text, dwLen + 1) != dwLen) {
+                    delete[] text;
+                    ThemedMessageBox(GetParent(hWnd), L"無法讀取完整的編輯內容，未儲存詞庫。", L"DIME 自建詞庫", MB_ICONERROR);
+                    break;
+                }
 
                 // Pre-persist validation. On error: message box with first N
                 // line numbers, abort write. On clean: persist.
