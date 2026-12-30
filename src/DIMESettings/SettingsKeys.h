@@ -31,6 +31,7 @@ namespace SettingsKeys {
     constexpr const wchar_t ArrayNotifySP[]                = L"ArrayNotifySP";
     constexpr const wchar_t ArraySingleQuoteCustomPhrase[] = L"ArraySingleQuoteCustomPhrase";
     constexpr const wchar_t ArrayAutoCommit[] = L"ArrayAutoCommit";
+    constexpr const wchar_t FullCodeAutoCommit[] = L"FullCodeAutoCommit";
     constexpr const wchar_t Big5Filter[]                   = L"Big5Filter";
 
     // Integer / enum keys
