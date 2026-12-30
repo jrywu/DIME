@@ -67,7 +67,7 @@ These differences stay, because SignPath does not check them:
 
 | Mode | What it does |
 |---|---|
-| `release` | Without the variables of SignPath: the same as today, with the unsigned files of the repository. With them: build, sign with `release-signing`, and make the release. Only the branch `master` can do this. |
+| `release` | Build, sign with `release-signing`, and make the release. Only the branch `master` can do this. The run stops at once if a setting of SignPath is missing. A release never has unsigned files. |
 | `test-signing` | Build and sign with the test certificate. It makes no release. The signed files are in the artifact `signed-test` of the run. Any branch can do this. |
 | `release-signing-test` | Build and sign with the release certificate, and check that Windows trusts each signature. It makes no tag, no release, and no commit. The signed files are in the artifact `signed-release-test` of the run. Only the branches `master` and `jrywu/dime-2.0` can do this. The owner approves the 4 requests. |
 
@@ -82,7 +82,9 @@ These differences stay, because SignPath does not check them:
 
 `deploy-wix-installer.ps1` has a new option `-Stage`, so that the workflow can sign between the steps. Without this option, the script does the same work as before.
 
-To stop the signatures, delete the variable `SIGNPATH_ORGANIZATION_ID`.
+To stop the signatures and the releases, delete the variable `SIGNPATH_ORGANIZATION_ID`.
+
+`scripts/check_release_settings.sh` checks the settings, and `scripts/test_release_settings.py` tests it.
 
 ## Steps for the owner
 
