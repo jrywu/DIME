@@ -283,7 +283,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 			//create CFile object
 			_pTableDictionaryFile[(UINT)imeMode] = imeMode == IME_MODE::IME_MODE_PHONETIC &&
 				!(_phoneticScope == 0 && _useImportedPhone)
-				? new (std::nothrow) CPhoneticFile(_phoneticScope, CConfig::GetPreselectCandidate()==2) : new (std::nothrow) CFile();
+				? new (std::nothrow) CPhoneticFile(_phoneticScope) : new (std::nothrow) CFile();
 			if ((_pTableDictionaryFile[(UINT)imeMode]) && 
 				(_pTableDictionaryFile[(UINT)imeMode])->CreateFile(pwszCINFileName, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ))
 			{

@@ -126,7 +126,6 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.doBeepOnCandi           = CConfig::GetDoBeepOnCandi();
     snap.makePhrase              = CConfig::GetMakePhrase();
     snap.phoneticPunctuation = CConfig::GetPhoneticPunctuation();
-    snap.smartBufferMode = CConfig::GetSmartBufferMode();
     snap.preselectCandidate              = CConfig::GetPreselectCandidate();
     snap.horizontalCandidate              = CConfig::GetHorizontalCandidate();
     snap.customTablePriority     = CConfig::getCustomTablePriority();
@@ -176,7 +175,6 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetDoBeepNotify(snap.doBeepNotify);
     CConfig::SetDoBeepOnCandi(snap.doBeepOnCandi);
     CConfig::SetMakePhrase(snap.makePhrase);
-    CConfig::SetSmartBufferMode(snap.smartBufferMode);
     CConfig::SetPhoneticPunctuation(snap.phoneticPunctuation);
     CConfig::SetPreselectCandidate(snap.preselectCandidate);
     CConfig::SetHorizontalCandidate(snap.horizontalCandidate);
@@ -708,7 +706,6 @@ int SettingsModel::ModeToIndex(IME_MODE mode)
 void SettingsModel::SyncComboToSnapshot(SettingsSnapshot& s, SettingsControlId id, int sel)
 {
     switch (id) {
-    case CTRL_SMART_BUFFER:        s.smartBufferMode = sel; break;
     case CTRL_PRESELECT_CANDIDATE: s.preselectCandidate = sel; break;
     case CTRL_CHARSET_SCOPE:       s.charsetScope = sel; break;
     case CTRL_NUMERIC_PAD:         s.numericPad = sel; break;

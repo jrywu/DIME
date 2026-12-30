@@ -58,9 +58,7 @@ STDAPI CDIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfComposition 
     _pContext = nullptr;
     _pComposition = nullptr;
     _ResetCommitState();
-    _smart = {};
     lastReadingString.Set(nullptr,0);
-    _smartDisplay.clear();
     _RemoveDummyCompositionForComposing(ecWrite, pComposition);
     if (!_pComposition)
         _DeleteCandidateList(TRUE, context);
@@ -423,16 +421,10 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range, LONG trailing)
+HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfRange* range)
 {
     Microsoft::WRL::ComPtr<ITfRange> caret;
     if (range->Clone(&caret) != S_OK || !caret) return S_OK;
-    if (trailing > 0)
-    {
-        LONG moved = 0;
-        if (FAILED(caret->ShiftEnd(ec, -trailing, &moved, nullptr)) || moved != -trailing)
-            caret->ShiftEndToRange(ec, range, TF_ANCHOR_END);
-    }
     HRESULT hr = caret->Collapse(ec, TF_ANCHOR_END);
     if (SUCCEEDED(hr))
     {
@@ -442,7 +434,7 @@ HRESULT CDIME::_PlaceCompositionCaret(TfEditCookie ec, ITfContext* context, ITfR
     return hr;
 }
 
-HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing, LONG trailing)
+HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_opt_ ITfRange *pRange, _In_ CStringRange *pstrAddString, BOOL exist_composing)
 {
 	debugPrint(L"CDIME::_SetInputString() exist_composing = %x", exist_composing);
     ITfRange* pRangeInsert = nullptr;
@@ -481,7 +473,7 @@ HRESULT CDIME::_SetInputString(TfEditCookie ec, _In_ ITfContext *pContext, _Out_
 		goto exit;
 	}
 
-    if (pRange) hr = _PlaceCompositionCaret(ec, pContext, pRange, trailing);
+    if (pRange) hr = _PlaceCompositionCaret(ec, pContext, pRange);
 
 exit:
     if (pRangeInsert)

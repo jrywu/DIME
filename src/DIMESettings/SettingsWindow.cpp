@@ -1259,18 +1259,6 @@ HWND SettingsWindow::FindControl(WindowData* wd, SettingsControlId id)
 
 static void UpdateInputOptions(SettingsWindow::WindowData* wd)
 {
-    const bool smart = wd->snapshot.preselectCandidate == 2;
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_SMART_BUFFER)) EnableWindow(h, smart);
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_MAKE_PHRASE))
-    {
-        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
-        EnableWindow(h, !smart);
-    }
-    if (HWND h = SettingsWindow::FindControl(wd, CTRL_AUTO_COMPOSE))
-    {
-        SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.autoCompose ? BST_CHECKED : BST_UNCHECKED, 0);
-        EnableWindow(h, !smart);
-    }
     // 自建輸入法的「滿碼自動上字」提示會隨組字區最大長度改變。
     if (wd->currentMode == IME_MODE::IME_MODE_GENERIC && wd->hContentArea)
         InvalidateRect(wd->hContentArea, nullptr, FALSE);
@@ -2852,17 +2840,12 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.clearOnBeep ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_MAKE_PHRASE)))
         SendMessage(h, BM_SETCHECK, s.makePhrase ? BST_CHECKED : BST_UNCHECKED, 0);
-    if ((h = FindControl(wd, CTRL_SMART_BUFFER)))
-    {
-        const wchar_t* lengths[] = { L"8 字", L"16 字", L"32 字", L"64 字" };
-        ComboAddAndSelect(h, lengths, 4, s.smartBufferMode);
-    }
     if ((h = FindControl(wd, CTRL_PHONETIC_PUNCTUATION)))
         SendMessage(h, BM_SETCHECK, s.phoneticPunctuation ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_PRESELECT_CANDIDATE)))
     {
-        const wchar_t* modes[] = { L"手動選字", L"聯想預選", L"智慧選字" };
-        ComboAddAndSelect(h, modes, 3, s.preselectCandidate);
+        const wchar_t* modes[] = { L"手動選字", L"聯想預選" };
+        ComboAddAndSelect(h, modes, 2, s.preselectCandidate);
     }
     if ((h = FindControl(wd, CTRL_HORIZONTAL_CANDIDATE)))
         SendMessage(h, BM_SETCHECK, s.horizontalCandidate ? BST_CHECKED : BST_UNCHECKED, 0);

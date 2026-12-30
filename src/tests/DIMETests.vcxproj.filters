@@ -233,6 +233,9 @@
     <ClCompile Include="CMemoryFileIntegrationTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
+    <ClCompile Include="SelectionCompatibilityTest.cpp">
+      <Filter>Source Files\Unit Tests</Filter>
+    </ClCompile>
     <ClCompile Include="CLIIntegrationTest.cpp">
       <Filter>Source Files\Unit Tests</Filter>
     </ClCompile>

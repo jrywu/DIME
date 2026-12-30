@@ -370,6 +370,7 @@
     <ClCompile Include="UIPresenterIntegrationTest.cpp" />
     <ClCompile Include="CLIParserTest.cpp" />
     <ClCompile Include="CLIIntegrationTest.cpp" />
+    <ClCompile Include="SelectionCompatibilityTest.cpp" />
     <ClCompile Include="TestProfile.cpp" />
     <ClCompile Include="DpiScalingTest.cpp" />
     <ClCompile Include="SettingsControllerTest.cpp" />

@@ -73,7 +73,7 @@ Before this commit, DIME consumed these keys and cancelled the list in `OnKeyDow
 
 ### Key handling in `31cbac5`
 
-In this build, `_IsKeyEaten` sets `CATEGORY_CANDIDATE` and `FUNCTION_CANCEL` for keys that it passes through in phrase mode, except Shift. This replaces the initial category for Enter and Space when no phrase is selected. `OnTestKeyDown` then calls `_InvokeKeyHandler`. `_InvokeKeyHandler` requests an edit session with `TF_ES_ASYNCDONTCARE | TF_ES_READWRITE`. If the session runs and the original state remains active, `_CancelSmartKey` calls `_HandleCancel` to close the list.
+In this build, `_IsKeyEaten` sets `CATEGORY_CANDIDATE` and `FUNCTION_CANCEL` for keys that it passes through in phrase mode, except Shift. This replaces the initial category for Enter and Space when no phrase is selected. `OnTestKeyDown` then calls `_InvokeKeyHandler`. `_InvokeKeyHandler` requests an edit session with `TF_ES_ASYNCDONTCARE | TF_ES_READWRITE`. If the session runs and the original state remains active, `_HandleCancel` closes the list.
 
 `OnKeyDown` has no branch for a key that DIME does not consume with `CATEGORY_CANDIDATE` and `FUNCTION_CANCEL`.
 

@@ -185,11 +185,10 @@ public:
     {
         FILE* nul = OpenNullOut();
         RunCLI(L"--mode phonetic --reset", nul);
-        int setResult = RunCLI(L"--mode phonetic --set PreselectCandidate 2 --set SmartBufferMode 3 --set PhoneticPunctuation 0", nul);
+        int setResult = RunCLI(L"--mode phonetic --set PreselectCandidate 1 --set PhoneticPunctuation 0", nul);
         fclose(nul);
         Assert::AreEqual(0, setResult);
-        Assert::AreEqual(std::wstring(L"2"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"PreselectCandidate"));
-        Assert::AreEqual(std::wstring(L"3"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"SmartBufferMode"));
+        Assert::AreEqual(std::wstring(L"1"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"PreselectCandidate"));
         Assert::AreEqual(std::wstring(L"0"), ReadIniKey(IME_MODE::IME_MODE_PHONETIC, L"PhoneticPunctuation"));
 
         WCHAR tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
@@ -202,10 +201,8 @@ public:
         fclose(out); DeleteFileW(outPath.c_str());
 
         Assert::AreEqual(0, rc);
-        Assert::IsNotNull(wcsstr(buf, L"PreselectCandidate=2"));
-        Assert::IsNotNull(wcsstr(buf, L"SmartBufferMode=3"));
+        Assert::IsNotNull(wcsstr(buf, L"PreselectCandidate=1"));
         Assert::IsNotNull(wcsstr(buf, L"PhoneticPunctuation=0"));
-        Assert::IsNull(wcsstr(buf, L"SmartLearn"));
         // PhoneticKeyboardLayout is phonetic-only
         Assert::IsNotNull(wcsstr(buf, L"PhoneticKeyboardLayout"));
         // ArrayScope must NOT appear
@@ -216,10 +213,7 @@ public:
     {
         FILE* nul = OpenNullOut();
         RunCLI(L"--mode array --reset", nul);
-        int setBuffer = RunCLI(L"--mode array --set SmartBufferMode 1", nul);
         fclose(nul);
-        Assert::AreEqual(0,setBuffer);
-        Assert::AreEqual(std::wstring(L"1"),ReadIniKey(IME_MODE::IME_MODE_ARRAY,L"SmartBufferMode"));
 
         WCHAR tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
         std::wstring outPath = std::wstring(tmp) + L"cli_getall_array_test.txt";
@@ -232,7 +226,6 @@ public:
 
         Assert::AreEqual(0, rc);
         Assert::IsNotNull(wcsstr(buf, L"ArrayScope"));
-        Assert::IsNotNull(wcsstr(buf, L"SmartBufferMode=1"));
         // Big5Filter must NOT appear for array mode
         Assert::IsNull(wcsstr(buf, L"Big5Filter"));
     }
@@ -373,8 +366,7 @@ public:
         FILE* nul = OpenNullOut();
         // Write a non-default value
         RunCLI(L"--mode generic --reset", nul);
-        RunCLI(L"--mode generic --set FontSize 30 --set SmartBufferMode 0", nul);
-        Assert::AreEqual(std::wstring(L"0"),ReadIniKey(IME_MODE::IME_MODE_GENERIC,L"SmartBufferMode"));
+        RunCLI(L"--mode generic --set FontSize 30", nul);
         // Verify it was set
         std::wstring before = ReadIniKey(IME_MODE::IME_MODE_GENERIC, L"FontSize");
         Assert::AreEqual(std::wstring(L"30"), before);
@@ -452,7 +444,6 @@ public:
 
         Assert::AreEqual(0, rc);
         Assert::IsNotNull(wcsstr(buf, L"ArrayScope"));
-        Assert::IsNotNull(wcsstr(buf, L"SmartBufferMode"));
         Assert::IsNull(wcsstr(buf, L"PhoneticKeyboardLayout"));
     }
 };

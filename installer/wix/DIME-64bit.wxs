@@ -568,15 +568,15 @@
           <File Id="FileDIMESettings"
                 Source="$(var.InstallerSourceDir)\DIMESettings.exe"
                 KeyPath="yes" />
+          <RemoveFile Id="RemoveLegacyPhraseDb" Name="Phrase.db" On="install" />
+          <RemoveFile Id="RemoveLegacyPhraseLicense" Name="Phrase-LICENSE.txt" On="install" />
+        </Component>
+
+        <Component Id="CmpCopyrightNotice" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\..\LICENSE.md" KeyPath="yes" />
         </Component>
 
         <!-- .cin input method table files -->
-        <Component Id="CmpPhraseDb" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Phrase.db" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpPhraseLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
-        </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
         </Component>
@@ -661,8 +661,7 @@
       <ComponentRef Id="CmpDIMEArm64" />
       <ComponentRef Id="CmpDIMEx86" />
       <ComponentRef Id="CmpDIMESettings" />
-      <ComponentRef Id="CmpPhraseDb" />
-      <ComponentRef Id="CmpPhraseLicense" />
+      <ComponentRef Id="CmpCopyrightNotice" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

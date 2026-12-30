@@ -39,7 +39,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
-#include "SmartSelection.h"
 #include <InputScope.h>
 
 //////////////////////////////////////////////////////////////////////
@@ -100,10 +99,7 @@ HRESULT CDIME::_HandleComplete(TfEditCookie ec, _In_ ITfContext *pContext)
 
 void CDIME::_ClearFailedCode(TfEditCookie ec, ITfContext* context)
 {
-    if (!CConfig::GetClearOnBeep()) return;
-    // 錯碼只影響目前的字根。保留尚未上字的文字、選字結果和游標。
-    if (!_smart.empty()) _RestoreSmart(ec, context);
-    else _HandleCancel(ec, context);
+    if (CConfig::GetClearOnBeep()) _HandleCancel(ec, context);
 }
 
 //+---------------------------------------------------------------------------
@@ -193,13 +189,7 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
 	if (_pUIPresenter 
 		&& _candidateMode != CANDIDATE_MODE::CANDIDATE_INCREMENTAL &&_candidateMode != CANDIDATE_MODE::CANDIDATE_NONE )
     {
-        if (!_smart.empty() && pCompositionProcessorEngine->IsPhoneticPunctuation(wch))
-        {
-            HRESULT result = _HandleCandidateFinalize(ec,pContext,true);
-            if (result != S_OK) return result;
-        }
-        else if (_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE) _DismissPhraseList(ec, pContext);
-        else if (!_smart.empty()) _DeleteCandidateList(TRUE,pContext);
+        if (_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE) _DismissPhraseList(ec, pContext);
         else _HandleCompositionFinalize(ec, pContext, TRUE);
     }
 
@@ -315,12 +305,6 @@ bool CDIME::_ShouldAutoConvert(_In_ CCompositionProcessorEngine* engine, bool ad
         added && CConfig::FullCodeMode(Global::imeMode) && engine->IsFullCode());
 }
 
-// 智慧選字下，自建輸入法的滿碼自動查字和空白鍵一樣把字加入組字。行列的四碼自動查字維持直接上字。
-bool CDIME::_KeepsAutomaticSmartUnit()
-{
-    return CConfig::FullCodeMode(Global::imeMode);
-}
-
 //+---------------------------------------------------------------------------
 //
 // _HandleCompositionInputWorker
@@ -329,7 +313,7 @@ bool CDIME::_KeepsAutomaticSmartUnit()
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added, bool refresh)
+HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added)
 {
 	debugPrint(L"CDIME::_HandleCompositionInputWorker()");
     HRESULT hr = S_OK;
@@ -343,7 +327,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
     pCompositionProcessorEngine->GetReadingString(&readingString, &isWildcardIncluded);
 
    
-	hr = _smart.empty() ? _AddComposingAndChar(ec, pContext, &readingString) : _RenderSmart(ec,pContext,&readingString);
+	hr = _AddComposingAndChar(ec, pContext, &readingString);
 		
     if (FAILED(hr))
     {
@@ -352,47 +336,16 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
     //
     // Get candidate string from composition processor engine
     //
-    if (refresh && hr == S_OK && _IsComposing() && _pCompositionProcessorEngine == pCompositionProcessorEngine)
-        return _HandleCompositionConvert(ec,pContext,isWildcardIncluded,FALSE,false,true);
     if (_ShouldAutoConvert(pCompositionProcessorEngine, added, isWildcardIncluded != FALSE))
         return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
 
     if (pCompositionProcessorEngine->HasPhoneticPunctuation()) return hr;
-    const bool smartRow = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
-        pCompositionProcessorEngine->GetVirtualKeyLength() && pCompositionProcessorEngine->IsArrayShortCode() && !isWildcardIncluded &&
-        !pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
-    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
-    {
-        _arrayInput = {};
-        if (!smartRow && _pUIPresenter)
-        {
-            _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
-            _pUIPresenter->_EndCandidateList();
-        }
-    }
-	if (smartRow || (CConfig::GetAutoCompose() && CConfig::GetPreselectCandidate() != 2))
+	if (CConfig::GetAutoCompose())
 	{
 		CDIMEArray<CCandidateListItem> candidateList;
 	    pCompositionProcessorEngine->GetCandidateList(&candidateList, TRUE, isWildcardIncluded);
 		
 		UINT nCount = candidateList.Count();
-        if (smartRow)
-        {
-            bool available = false;
-            for (UINT i = 0; i < nCount; ++i)
-            {
-                const auto& value = candidateList.GetAt(i)->_ItemString;
-                if (value.Get() && value.GetLength() && !(value.GetLength() == 1 && *value.Get() == 0x2394))
-                    available = true;
-            }
-            if (!available)
-            {
-                _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
-                if (_pUIPresenter) _pUIPresenter->_EndCandidateList();
-                return hr;
-            }
-            if (_pUIPresenter) _pUIPresenter->SetInlinePreview(false);
-        }
 
 		if (nCount)
 		{
@@ -406,7 +359,6 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                 
 				_candidateMode = CANDIDATE_MODE::CANDIDATE_INCREMENTAL;
                 _isCandidateWithWildcard = FALSE;
-                if (smartRow) _SetSmartArrayInput(candidateList, Smart::ArrayInput::ShortCode);
                 const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
                     Global::imeMode == IME_MODE::IME_MODE_GENERIC ||
                     (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
@@ -414,8 +366,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                     !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
                     CCompositionProcessorEngine::HasExactDuplicates(candidateList, pCompositionProcessorEngine->GetCandidatePageSize()))
                 {
-                    Smart::Unit unit;
-                    const UINT index = _Preselect(ec, pContext, candidateList, unit, true);
+                    const UINT index = _Preselect(ec, pContext, candidateList, true);
                     if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, true);
                 }
 			}
@@ -459,7 +410,6 @@ HRESULT CDIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pCon
 	debugPrint(L"CDIME::_HandleCompositionFinalize()");
     HRESULT hr = S_OK;
 
-    if (!_smart.empty()) return _CommitSmart(ec,pContext);
     if (isCandidateList && _pUIPresenter)
     {
         // Finalize selected candidate string from UIPresenter
@@ -495,18 +445,6 @@ HRESULT CDIME::_HandleCompositionFinalize(TfEditCookie ec, _In_ ITfContext *pCon
     
 
     return S_OK;}
-
-bool CDIME::_SmartLearningAllowed(TfEditCookie ec, ITfContext* context)
-{
-    if (_smart.learningBlocked || !_pComposition) return false;
-    ITfRange* range = nullptr;
-    auto composition = _pComposition;
-    bool allowed = SUCCEEDED(composition->GetRange(&range)) && range && _PreselectionAllowed(ec,context,range);
-    if (range) range->Release();
-    if (_pComposition != composition) return false;
-    if (!allowed) _smart.learningBlocked = true;
-    return allowed;
-}
 
 bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange* range)
 {
@@ -572,7 +510,7 @@ void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStri
     wmemcpy(_previousCommit.text, end - units, units);
 }
 
-UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, Smart::Unit& unit, bool incremental)
+UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, bool incremental)
 {
     const auto prefixCommit = _compositionPrefix;
     // 同一次組字可能多次更新即時清單。保留前文到正式轉換或下一次組字。
@@ -581,9 +519,8 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     ITfRange* range = nullptr;
     if (FAILED(_pComposition->GetRange(&range)) || !range) return 0;
     if (!_PreselectionAllowed(ec, context, range)) { range->Release(); return 0; }
-    const bool smart = CConfig::GetPreselectCandidate() == 2;
-    WCHAR previous[17] = {};
-    const LONG capacity = smart ? 16 : 2;
+    constexpr LONG capacity = 2;
+    WCHAR previous[capacity] = {};
     LONG moved = 0;
     ULONG read = 0;
     const bool shifted = SUCCEEDED(range->Collapse(ec, TF_ANCHOR_START)) &&
@@ -591,76 +528,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     const bool ok = shifted && moved < 0 &&
         SUCCEEDED(range->GetText(ec, 0, previous, capacity, &read)) && read == ULONG(-moved);
     range->Release();
-    if (smart)
-    {
-        if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC)
-        {
-            try
-            {
-                _smart.phonetic = true;
-                for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
-                    unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
-                unit.readingScores.reserve(candidates.Count());
-                for (UINT i = 0; i < candidates.Count(); ++i)
-                    unit.readingScores.push_back(log10(_pCompositionProcessorEngine->PhoneticReadingShare(*candidates.GetAt(i))));
-            }
-            catch (...) { unit.readingScores.clear(); }
-        }
-        else if (_pCompositionProcessorEngine->GetVirtualKeyLength())
-        {
-            // 各輸入法的字碼分開儲存，避免同一組按鍵與注音讀音混用。
-            unit.key = Global::imeMode == IME_MODE::IME_MODE_DAYI ? L"#d/" :
-                Global::imeMode == IME_MODE::IME_MODE_ARRAY ? L"#a/" : L"#g/";
-            for (DWORD_PTR i=0; i<_pCompositionProcessorEngine->GetVirtualKeyLength(); ++i)
-                unit.key.push_back(towlower(_pCompositionProcessorEngine->GetVirtualKey(i)));
-        }
-        if (_smart.cursor+1 < _smart.units.size()) return 0;
-        if (_smart.empty())
-        {
-            _smart.before = ok && read <= ULONG(capacity) ? Smart::tail(Smart::Text(previous,read)) : L"";
-        }
-        const auto prefix = Smart::tail(_smart.before + _smart.text());
-        if (prefix.empty())
-        {
-            if (!unit.key.empty())
-            {
-                try
-                {
-                    Smart::Words words;
-                    for (UINT i=0; i<candidates.Count(); ++i)
-                    {
-                        const auto& value = candidates.GetAt(i)->_ItemString;
-                        if (!value.Get()) return 0;
-                        words.emplace_back(value.Get(),value.GetLength());
-                    }
-                    if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-                    auto& model = *_smart.model;
-                    if (model.beginRead())
-                    {
-                        Smart::Model::Read readScope{model};
-                        return Smart::revise(model,_smart,words,unit.readingScores,unit.key);
-                    }
-                }
-                catch (...) { return 0; }
-            }
-            if (!_smart.empty()) return 0;
-            if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-            auto& model = *_smart.model;
-            int best = 0;
-            UINT selected = 0;
-            for (UINT i = 0; i < candidates.Count(); ++i)
-            {
-                const auto& item = candidates.GetAt(i)->_ItemString;
-                if (!item.Get() || !item.GetLength()) continue;
-                const int uses = model.lookup(L"",Smart::Text(item.Get(),item.GetLength())).uses;
-                if (uses > best) { best = uses; selected = i; }
-            }
-            return selected;
-        }
-        read = ULONG(prefix.size());
-        wmemcpy(previous,prefix.data(),read);
-    }
-    else if (shifted && moved == 0 && prefixCommit.length && prefixCommit.context == context &&
+    if (shifted && moved == 0 && prefixCommit.length && prefixCommit.context == context &&
         prefixCommit.focus == GetFocus() && prefixCommit.mode == Global::imeMode)
     {
         read = prefixCommit.length;
@@ -679,35 +547,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     key.Set(previous + read - len, len);
     CDIMEArray<CCandidateListItem> phrases;
     _pCompositionProcessorEngine->GetCandidateStringInConverted(key, &phrases, true);
-    if (smart)
-    {
-        try
-        {
-            Smart::Text prefix = Smart::tail(Smart::Text(previous,read));
-            if (prefix.empty()) return 0;
-            if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-            auto& model = *_smart.model;
-            Smart::Words words;
-            words.reserve(candidates.Count());
-            for (UINT i = 0; i < candidates.Count(); ++i)
-            {
-                const auto& value = candidates.GetAt(i)->_ItemString;
-                words.emplace_back(value.Get() ? value.Get() : L"", value.Get() ? value.GetLength() : 0);
-            }
-            const auto head = Smart::tail(prefix,1);
-            if (model && Smart::syncPhrases(model,head,phrases,_pCompositionProcessorEngine->HasCustomPhrases()) && model.beginRead())
-            {
-                Smart::Model::Read readScope{model};
-                auto index = Smart::revise(model,_smart,words,unit.readingScores,unit.key);
-                if (model)
-                {
-                    return index;
-                }
-            }
-        }
-        catch (...) {}
-    }
-    return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, smart ? candidates.Count() : _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
+    return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, _pCompositionProcessorEngine->GetCandidatePageSize(), incremental);
 }
 
 //+---------------------------------------------------------------------------
@@ -716,7 +556,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
 //
 //----------------------------------------------------------------------------
 
-HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding, bool automatic, bool refresh)
+HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pContext, BOOL isWildcardSearch, BOOL isArrayPhraseEnding, bool automatic)
 {
     debugPrint(L"CDIME::_HandleCompositionConvert() isWildcardSearch = %d, isArrayPhraseEnding =%d. ", isWildcardSearch, isArrayPhraseEnding);
     HRESULT hr = S_OK;
@@ -733,18 +573,9 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
     const UINT nCount = candidateList.Count();
     if (nCount)
     {
-        const bool hadShortCode = _arrayInput.arrayInput == Smart::ArrayInput::ShortCode;
-        _arrayInput = {};
-        const bool symbols = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
-            Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
-            pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
-        const bool preview = CConfig::GetPreselectCandidate() == 2 && !symbols;
-        if (hadShortCode && preview && _pUIPresenter) _pUIPresenter->Show(FALSE);
-        if (_pUIPresenter) _pUIPresenter->SetInlinePreview(preview);
         hr = _isGameMode ? _GameStartCandidateList(ec, pContext) : _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
         if (hr != S_OK || !_pUIPresenter)
         {
-            if (_pUIPresenter) _pUIPresenter->SetInlinePreview(false);
             return S_FALSE;
         }
         _candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
@@ -752,65 +583,16 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
         _pUIPresenter->_ClearCandidateList();
         _pUIPresenter->_SetCandidateText(&candidateList, pCompositionProcessorEngine->GetCandidateListIndexRange(),
             TRUE, pCompositionProcessorEngine->GetCandidateWindowWidth());
-        if (symbols)
-        {
-            _SetSmartArrayInput(candidateList, Smart::ArrayInput::Symbol);
-            return S_OK;
-        }
-        Smart::Unit unit;
-        unit.punctuation = pCompositionProcessorEngine->HasPhoneticPunctuation();
-        if (preview && !_isGameMode && _pComposition) _SmartLearningAllowed(ec,pContext);
-        if (!unit.punctuation && (nCount > 1 || preview) && CConfig::GetPreselectCandidate() && !_isGameMode &&
+        if (!pCompositionProcessorEngine->HasPhoneticPunctuation() &&
+            nCount > 1 && CConfig::GetPreselectCandidate() && !_isGameMode &&
             !isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput())
         {
-            UINT index = _Preselect(ec, pContext, candidateList, unit);
-            if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, !preview);
-        }
-        if (preview && !_isGameMode && _pComposition && !_IsSecureMode() &&
-            (!_smart.empty() || (!isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput() &&
-            !(Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayForceSP()) &&
-            (!automatic || _KeepsAutomaticSmartUnit()))))
-        {
-            if (unit.punctuation && _smart.empty())
-            {
-                _smart.phonetic = true;
-            }
-            for (UINT i = 0; i < nCount; ++i)
-            {
-                const auto& value = candidateList.GetAt(i)->_ItemString;
-                if (!value.Get() || !value.GetLength()) return _HandleCancel(ec,pContext);
-                unit.words.emplace_back(value.Get(), value.GetLength());
-            }
-            const int selected = _pUIPresenter->_GetCandidateSelection();
-            unit.initial = unit.selected = selected >= 0 && UINT(selected) < nCount ? UINT(selected) : 0;
-            if (!_smart.phonetic && Smart::tail(unit.value(),1) != unit.value()) unit.key.clear();
-            bool insert = _smart.cursor+1 < _smart.units.size();
-            const bool showSymbols = pCompositionProcessorEngine->OpensSymbolList();
-            _smart.append(std::move(unit));
-            if (showSymbols) return _RestoreSmart(ec,pContext,true);
-            if (insert)
-            {
-                if (!_IsSecureMode()) Smart::reconsider(_smart);
-                return _RestoreSmart(ec,pContext);
-            }
-            return _RenderSmart(ec,pContext);
-        }
-        if (preview && (nCount > 1 || refresh))
-        {
-            const WCHAR* text = nullptr;
-            const auto length = _pUIPresenter->_GetSelectedCandidateString(&text);
-            CStringRange selected;
-            if (text && length)
-            {
-                selected.Set(text, length);
-                if (_AddComposingAndChar(ec, pContext, &selected) == S_OK) return S_OK;
-            }
-            _pUIPresenter->RevealCandidates();
+            const UINT index = _Preselect(ec, pContext, candidateList);
+            if (index) _pUIPresenter->_SetCandidateSelection(index, FALSE, true);
         }
     }
     else
     {
-        if (refresh) return S_OK;
         if (automatic && _pUIPresenter)
         {
             _pUIPresenter->_ClearCandidateList();
@@ -842,12 +624,6 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
 
 HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (!_smart.empty() && _candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL)
-    {
-        _smart.erase();
-        if (!_IsSecureMode()) Smart::reconsider(_smart);
-        return _smart.empty() ? _HandleCancel(ec,pContext) : _RestoreSmart(ec,pContext);
-    }
     if (!_IsComposing()) return S_FALSE;
 
     // 遊戲模式沒有 TSF 組字範圍。兩種模式都要依縮短後的字碼更新預覽。
@@ -878,28 +654,16 @@ HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pCo
     if (vKeyLen)
     {
 		BOOL symbolMode = pCompositionProcessorEngine->IsEscapeInput();
-        const bool refresh = _smart.empty() && _candidateMode == CANDIDATE_MODE::CANDIDATE_ORIGINAL &&
-            _pUIPresenter && _pUIPresenter->InlinePreview() && Global::imeMode != IME_MODE::IME_MODE_PHONETIC;
         pCompositionProcessorEngine->RemoveVirtualKey(vKeyLen - 1);
-        if (refresh)
-        {
-            // 保留縮短的字碼，先清除舊候選，再依剩下的字碼查表。
-            _candidateMode = CANDIDATE_MODE::CANDIDATE_NONE;
-            _isCandidateWithWildcard = FALSE;
-            _pUIPresenter->_EndCandidateList();
-            if (gameMode != _isGameMode || !_IsComposing() ||
-                pCompositionProcessorEngine != _pCompositionProcessorEngine) return S_OK;
-        }
 
 		if ((pCompositionProcessorEngine->GetVirtualKeyLength() && !symbolMode) &&
 			!(Global::imeMode == IME_MODE::IME_MODE_PHONETIC && _candidateMode != CANDIDATE_MODE::CANDIDATE_NONE))
         {
-            _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, false, refresh);
+            _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, false);
         }
         else
         {
-            if (!_smart.empty()) _RestoreSmart(ec,pContext);
-            else _HandleCancel(ec, pContext);
+            _HandleCancel(ec, pContext);
         }
     }
 
@@ -916,15 +680,6 @@ HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pCo
 
 HRESULT CDIME::_HandleCompositionArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, KEYSTROKE_FUNCTION keyFunction)
 {
-    if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN && CConfig::GetPreselectCandidate() == 2)
-    {
-        CStringRange reading;
-        BOOL wildcard = FALSE;
-        _pCompositionProcessorEngine->GetReadingString(&reading, &wildcard);
-        HRESULT result = _HandleCompositionConvert(ec, pContext, wildcard);
-        if (_pUIPresenter && _pUIPresenter->InlinePreview()) _pUIPresenter->RevealCandidates();
-        return result;
-    }
     ITfRange* pRangeComposition = nullptr;
     TF_SELECTION tfSelection = {};
     ULONG fetched = 0;
@@ -1098,7 +853,6 @@ HRESULT CDIME::_HandleCompositionAddressChar(TfEditCookie ec, _In_ ITfContext *p
 	if (pCompositionProcessorEngine == nullptr) return S_FALSE;
 
 	WCHAR addressChar = pCompositionProcessorEngine->GetDayiAddressChar(wch);
-	if (!_smart.empty()) return _CommitSmart(ec, pContext, addressChar);
 	if (_IsComposing())  _HandleCancel(ec, pContext);
 
     CStringRange addressCharString;

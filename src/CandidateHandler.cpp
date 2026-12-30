@@ -36,7 +36,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
-#include "SmartSelection.h"
 
 
 //+---------------------------------------------------------------------------
@@ -46,259 +45,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //----------------------------------------------------------------------------
 
 // 僅更新目前的 TSF 組字範圍，不移動範圍起點，也不替換已上字的內容。
-HRESULT CDIME::_RenderSmart(TfEditCookie ec, ITfContext* context, const CStringRange* reading)
-{
-    if (!_pComposition || !context || _smart.empty()) return S_FALSE;
-    auto display = _smart.text();
-    const size_t caret = _smart.caretOffset();
-    const LONG trailing = _SmartCaretTrailingLength();
-    if (reading && reading->Get()) display.insert(caret, reading->Get(), reading->GetLength());
-    auto composition = _pComposition;
-    ITfRange* range = nullptr;
-    if (FAILED(composition->GetRange(&range)) || !range) return S_FALSE;
-    if (_pComposition != composition || _smart.empty())
-    {
-        range->Release();
-        return S_FALSE;
-    }
-    CStringRange replacement;
-    replacement.Set(display.c_str(),display.size());
-    HRESULT hr = _SetInputString(ec,context,range,&replacement,TRUE,trailing);
-    range->Release();
-    if (SUCCEEDED(hr) && _pComposition == composition && !_smart.empty())
-    {
-        _smartDisplay = std::move(display);
-        lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
-        if (!reading)
-        {
-            ITfRange* target = nullptr;
-            ITfProperty* property = nullptr;
-            LONG left = LONG(_smart.text(_smart.first()).size());
-            LONG right = LONG(_smart.text(_smart.last()+1).size()) - LONG(_smartDisplay.size());
-            LONG moved = 0;
-            if (SUCCEEDED(_pComposition->GetRange(&target)) && target &&
-                SUCCEEDED(target->ShiftStart(ec,left,&moved,nullptr)) && moved==left &&
-                SUCCEEDED(target->ShiftEnd(ec,right,&moved,nullptr)) && moved==right &&
-                SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE,&property)) && property)
-            {
-                VARIANT value = {};
-                value.vt = VT_I4;
-                value.lVal = _gaDisplayAttributeConverted;
-                property->SetValue(ec,target,&value);
-            }
-            if (property) property->Release();
-            if (target) target->Release();
-        }
-    }
-    return hr;
-}
-
-HRESULT CDIME::_RestoreSmart(TfEditCookie ec, ITfContext* context, bool reveal)
-{
-    if (!_pUIPresenter || _smart.empty()) return S_FALSE;
-    _arrayInput = {};
-    auto composition = _pComposition;
-    _pCompositionProcessorEngine->PurgeVirtualKey();
-    _pUIPresenter->Show(FALSE);
-    if (!composition || composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
-    _pUIPresenter->SetInlinePreview(true);
-    if (_CreateAndStartCandidate(_pCompositionProcessorEngine,ec,context) != S_OK)
-    {
-        if (_pUIPresenter) _pUIPresenter->SetInlinePreview(false);
-        if (composition != _pComposition) return S_FALSE;
-        return _HandleCancel(ec,context);
-    }
-    if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
-    _candidateMode = CANDIDATE_MODE::CANDIDATE_ORIGINAL;
-    CDIMEArray<CCandidateListItem> list;
-    _pUIPresenter->_ClearCandidateList();
-    if (composition != _pComposition || _smart.empty()) return S_FALSE;
-    _smart.menu.clear();
-    if (reveal && !_IsSecureMode())
-    {
-        try
-        {
-            if (!_smart.current().punctuation)
-            {
-                if (!_smart.model || !*_smart.model) _smart.model = std::make_shared<Smart::Model>();
-                auto& model = *_smart.model;
-                if (model.beginRead())
-                {
-                    Smart::Model::Read transaction{model};
-                    Smart::options(_smart,model);
-                }
-            }
-        }
-        catch (...) { _smart.menu.clear(); }
-    }
-    size_t count = _smart.menu.empty() ? _smart.current().words.size() : _smart.menu.size();
-    for (size_t i=0; i<count; ++i)
-    {
-        const auto& word = _smart.menu.empty() ? _smart.current().words[i] : _smart.menu[i].word;
-        auto item = list.Append();
-        if (!item) return E_OUTOFMEMORY;
-        item->_ItemString.Set(word.c_str(),word.size());
-    }
-    _pUIPresenter->_SetCandidateText(&list,_pCompositionProcessorEngine->GetCandidateListIndexRange(),
-        FALSE,_pCompositionProcessorEngine->GetCandidateWindowWidth());
-    if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
-    _pUIPresenter->_SetCandidateSelection(_smart.menuSelection(),FALSE);
-    if (composition != _pComposition || !_pUIPresenter || _smart.empty()) return S_FALSE;
-    if (reveal) _pUIPresenter->RevealCandidates();
-    return _RenderSmart(ec,context);
-}
-
-HRESULT CDIME::_CancelSmartKey(TfEditCookie ec, ITfContext* context)
-{
-    if (_smart.marked())
-    {
-        _smart.unmark();
-        return _RestoreSmart(ec,context);
-    }
-    if (!_smart.empty() && _pUIPresenter && !_pUIPresenter->InlinePreview())
-        return _RestoreSmart(ec,context);
-    return _HandleCancel(ec,context);
-}
-
-HRESULT CDIME::_CommitSmart(TfEditCookie ec, ITfContext* context, WCHAR suffix)
-{
-    if (_smart.empty() || !_pComposition) return S_FALSE;
-    auto text = _smart.text();
-    if (suffix) text.push_back(suffix);
-    if (text.size() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
-    CStringRange original, converted;
-    original.Set(text.c_str(),text.size());
-    converted = original;
-    if (CConfig::GetDoHanConvert()) _pCompositionProcessorEngine->GetSCFromTC(&original,&converted);
-    if (!converted.Get() || converted.GetLength() >= MAX_COMMIT_LENGTH) return E_INVALIDARG;
-    StringCchCopyN(_commitString,MAX_COMMIT_LENGTH,converted.Get(),converted.GetLength());
-    const bool replace = _smartDisplay != Smart::Text(converted.Get(),converted.GetLength());
-    if (replace || _smart.cursor + 1 < _smart.units.size())
-    {
-        ITfRange* range = nullptr;
-        if (FAILED(_pComposition->GetRange(&range)) || !range) return S_FALSE;
-        HRESULT hr = replace ? _SetInputString(ec,context,range,&converted,TRUE)
-                             : _PlaceCompositionCaret(ec,context,range,0);
-        range->Release();
-        if (FAILED(hr)) return hr;
-    }
-    Smart::Words choices;
-    Smart::Pairs pairs;
-    if (_SmartLearningAllowed(ec,context))
-    {
-        choices = Smart::corrections(_smart);
-        pairs = Smart::contextChoices(_smart);
-    }
-    _DeleteCandidateList(TRUE,context);
-    HRESULT result = _HandleComplete(ec,context);
-    if (result == S_OK && (!choices.empty() || !pairs.empty()))
-    {
-        try { Smart::remember(std::move(choices),std::move(pairs)); }
-        catch (...) {}
-    }
-    return result;
-}
-
-bool CDIME::_ShiftSmart(TfEditCookie ec, ITfContext* context)
-{
-    if (!_pComposition || CConfig::GetDoHanConvert() || _IsSecureMode()) return false;
-    size_t count = Smart::firstSegment(_smart);
-    if (!count || count >= _smart.units.size()) return false;
-    auto composition = _pComposition;
-    const size_t size = _smart.units.size();
-    const bool learn = _SmartLearningAllowed(ec,context);
-    if (composition != _pComposition || size != _smart.units.size()) return false;
-    Smart::Buffer prefix = _smart;
-    prefix.units.resize(count);
-    const auto released = prefix.text();
-    ITfRange* rest = nullptr;
-    if (FAILED(_pComposition->GetRange(&rest)) || !rest) return false;
-    LONG moved = 0;
-    ITfRange* done = nullptr;
-    bool ok = SUCCEEDED(rest->Clone(&done)) && done &&
-        SUCCEEDED(rest->ShiftStart(ec,LONG(released.size()),&moved,nullptr)) && moved==LONG(released.size()) &&
-        SUCCEEDED(done->ShiftEndToRange(ec,rest,TF_ANCHOR_START)) && _pComposition == composition && composition->ShiftStart(ec,rest)==S_OK;
-    rest->Release();
-    if (ok)
-    {
-        ITfProperty* attr = nullptr;
-        if (SUCCEEDED(context->GetProperty(GUID_PROP_ATTRIBUTE,&attr)) && attr)
-        {
-            attr->Clear(ec,done);
-            attr->Release();
-        }
-    }
-    if (done) done->Release();
-    if (!ok || composition != _pComposition || size != _smart.units.size()) return false;
-    _smart.menu.clear();
-    _smart.unmark();
-    _smart.before = Smart::tail(_smart.before+released);
-    _smart.units.erase(_smart.units.begin(),_smart.units.begin()+count);
-    _smart.cursor = _smart.cursor >= count ? _smart.cursor-count : 0;
-    _smart.graph.reset();
-    _smartDisplay = _smart.text();
-    lastReadingString.Set(_smartDisplay.c_str(),_smartDisplay.size());
-    if (learn && !_smart.learningBlocked && !_IsSecureMode())
-    {
-        try
-        {
-            auto pairs = Smart::contextChoices(prefix);
-            auto words = Smart::corrections(prefix);
-            if (!pairs.empty() || !words.empty()) Smart::remember(std::move(words),std::move(pairs));
-        }
-        catch (...) {}
-    }
-    return true;
-}
-
-void CDIME::_SetSmartArrayInput(CDIMEArray<CCandidateListItem>& list, Smart::ArrayInput kind)
-{
-    _arrayInput = {};
-    _arrayInput.arrayInput = kind;
-    for (UINT i = 0; i < list.Count(); ++i)
-    {
-        const auto& value = list.GetAt(i)->_ItemString;
-        _arrayInput.words.emplace_back(value.Get() ? value.Get() : L"", value.Get() ? value.GetLength() : 0);
-    }
-}
-
-HRESULT CDIME::_SelectSmartArrayInput(TfEditCookie ec, ITfContext* context)
-{
-    if (!_pUIPresenter || !_pComposition || !_pCompositionProcessorEngine) return S_FALSE;
-    auto composition = _pComposition;
-    const int slot = _pUIPresenter->_GetCandidateSelection();
-    if (slot < 0 || !_arrayInput.selectArraySlot(static_cast<unsigned>(slot)))
-    {
-        _ClearFailedCode(ec,context);
-        DoBeep(BEEP_TYPE::BEEP_COMPOSITION_ERROR);
-        return S_OK;
-    }
-    Smart::Unit choice = std::move(_arrayInput);
-    _arrayInput = {};
-    _SmartLearningAllowed(ec,context);
-    if (composition != _pComposition || !_pUIPresenter) return S_FALSE;
-    _smart.append(std::move(choice));
-    if (!_IsSecureMode()) Smart::reconsider(_smart);
-    return _RestoreSmart(ec,context);
-}
-
 HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pContext, bool continuing)
 {
-    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
-        return _SelectSmartArrayInput(ec,pContext);
-    if (!_smart.empty())
-    {
-        _smart.unmark();
-        if (_pUIPresenter && !_pUIPresenter->InlinePreview())
-        {
-            _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
-            if (!_IsSecureMode()) Smart::reconsider(_smart);
-        }
-        if (!continuing || _smart.text().size() >= MAX_COMMIT_LENGTH/2 || (_smart.units.size() >= CConfig::SmartBufferLimit() && !_ShiftSmart(ec,pContext)))
-            return _CommitSmart(ec,pContext);
-        _DeleteCandidateList(TRUE,pContext);
-        return S_OK;
-    }
     if (continuing) _ForgetPreviousCommit();
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
 	return _HandleCandidateWorker(ec, pContext);
@@ -312,22 +60,6 @@ HRESULT CDIME::_HandleCandidateFinalize(TfEditCookie ec, _In_ ITfContext *pConte
 
 HRESULT CDIME::_HandleCandidateConvert(TfEditCookie ec, _In_ ITfContext *pContext)
 {
-    if (_arrayInput.arrayInput != Smart::ArrayInput::None)
-        return _SelectSmartArrayInput(ec,pContext);
-    if (!_smart.empty() && _pUIPresenter)
-    {
-        if (_pUIPresenter->InlinePreview() && _smart.marked())
-        {
-            if (_SmartLearningAllowed(ec,pContext) && _smart.model && _smart.model->addPhrase(_smart))
-                return _RestoreSmart(ec,pContext);
-            DoBeep(BEEP_TYPE::BEEP_WARNING);
-            return S_OK;
-        }
-        if (_pUIPresenter->InlinePreview()) return _CommitSmart(ec,pContext);
-        _smart.choose(UINT(_pUIPresenter->_GetCandidateSelection()));
-        if (!_IsSecureMode()) Smart::reconsider(_smart);
-        return _RestoreSmart(ec,pContext);
-    }
 	debugPrint(L"CDIME::_HandleCandidateFinalize()");
     return _HandleCandidateWorker(ec, pContext);
 	
@@ -485,7 +217,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.
-	if (CConfig::GetPreselectCandidate() != 2 && CConfig::GetMakePhrase() && !isCMDShell())
+	if (CConfig::GetMakePhrase() && !isCMDShell())
 	{
 		_pCompositionProcessorEngine->GetCandidateStringInConverted(lastChar, &candidatePhraseList);
 
@@ -548,44 +280,6 @@ HRESULT CDIME::_HandleCandidateArrowKey(TfEditCookie ec, _In_ ITfContext *pConte
     ec;
     pContext;
 
-    if (_pUIPresenter->InlinePreview())
-    {
-        if ((Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) &&
-            (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT ||
-             keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT))
-        {
-            if (_smart.mark(keyFunction==KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT))
-                return _RestoreSmart(ec,pContext);
-            return S_OK;
-        }
-        if (_smart.marked())
-        {
-            _smart.unmark();
-            return _RestoreSmart(ec,pContext);
-        }
-        if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN)
-        {
-            if (!_smart.empty()) return _RestoreSmart(ec,pContext,true);
-            _pUIPresenter->RevealCandidates();
-        }
-        else if (!_smart.empty() && (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ||
-                 keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM))
-        {
-            _smart.cursor = keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP ? 0 : _smart.units.size()-1;
-            return _RestoreSmart(ec,pContext);
-        }
-        else if (!_smart.empty() && keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_LEFT && _smart.cursor)
-        {
-            --_smart.cursor;
-            return _RestoreSmart(ec,pContext);
-        }
-        else if (!_smart.empty() && keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_RIGHT && _smart.cursor+1 < _smart.units.size())
-        {
-            ++_smart.cursor;
-            return _RestoreSmart(ec,pContext);
-        }
-        return S_OK;
-    }
     _pUIPresenter->AdviseUIChangedByArrowKey(keyFunction);
 
     return S_OK;
@@ -751,7 +445,6 @@ HRESULT CDIME::_CreateAndStartCandidate(_In_ CCompositionProcessorEngine *pCompo
 
 VOID CDIME::_DeleteCandidateList(BOOL isForce, _In_opt_ ITfContext *pContext)
 {
-    _arrayInput = {};
 	pContext;
 	debugPrint(L"CDIME::_DeleteCandidateList()\n");
 	if(_pCompositionProcessorEngine) 
