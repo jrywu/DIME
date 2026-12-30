@@ -350,6 +350,13 @@ def test(root, exe, seed, old_table=None):
         check(f"a restore and a backup report {wanted}", all(d[0] == 2 and d[1]["result"] == wanted for d in done)
               and text in done[0][1]["message"] and b.files() == state and not (root / "busy.limedb").exists(), done)
         names.append("database-update.lock")
+    # A program that shares nothing stops the safety backup. The restore must stop, keep all data, and tell the user the cause.
+    held = kernel.CreateFileW(str(b.local / "lime.db"), 0xC0000000, 0, None, 3, 0, None)
+    done = b.json("--restore", package)
+    kernel.CloseHandle(ctypes.c_void_p(held))
+    check("a restore without a safety backup stops, names the cause, and changes nothing",
+          done[0] == 2 and [pathlib.Path(n) for n in items(done[1], "safety-backup", "failed")] == [b.local]
+          and "無法建立這份備份" in done[1]["message"] and b.files() == state, done)
     done = b.json("--backup", root / "busy.limedb")
     check("the backup is successful after the update", done[0] == 0, done)
 
