@@ -225,3 +225,15 @@ Manual verification still required because the failed behavior depends on the fu
 | `src/KeyProcesser.cpp` | Do not treat bare `VK_SHIFT` as generic phrase-cancel input. |
 | `src/KeyHandler.cpp` | Preserve shifted printable symbols when shifted-English input is entered from phrase candidate dismissal. |
 | `src/tests/TSFCoreLogicIntegrationTest.cpp` | Add focused regression coverage for phrase Esc and bare Shift routing. |
+
+## Checks in a virtual machine
+
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
+
+- Backspace and Esc close the 聯想字 list. The text stays, and the application does not get the key. This was checked in Notepad and in a 32-bit application.
+- Shift+/ types `?` while the list is open.
+- The complete test assembly passed, 743 of 743.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `ac171f65e8e2f69d5ba9bccc45a0da5733db8e6bd62eff0451258d2f9fa81476` |
