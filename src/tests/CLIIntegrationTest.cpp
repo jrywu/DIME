@@ -980,6 +980,31 @@ public:
         DeleteFileW(src.c_str());
     }
 
+    TEST_METHOD(LoadMain_TableWithoutCodes_KeepsTheOldTable)
+    {
+        const std::wstring good = MakeTempCIN(L"loadmain_good", "%chardef begin\na 0x4E00\n%chardef end\n");
+        const std::wstring empty = MakeTempCIN(L"loadmain_empty", "%chardef begin\n# comment\n%chardef end\n");
+        const std::wstring dest = GetDimeFilePath(L"Dayi.cin");
+        CreateDirectoryW(dest.substr(0, dest.find_last_of(L'\\')).c_str(), nullptr);
+        FILE* nul = OpenNullOut();
+        WCHAR cmd[512];
+        StringCchPrintfW(cmd, 512, L"--mode dayi --load-main %s", good.c_str());
+        Assert::AreEqual(0, RunCLI(cmd, nul));
+        const auto readFile = [](const std::wstring& path) {
+            std::ifstream input(path, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        };
+        const std::string before = readFile(dest);
+        StringCchPrintfW(cmd, 512, L"--mode dayi --load-main %s", empty.c_str());
+        const int rc = RunCLI(cmd, nul);
+        const std::string after = readFile(dest);
+        fclose(nul);
+        DeleteFileW(good.c_str());
+        DeleteFileW(empty.c_str());
+        Assert::AreEqual(2, rc, L"A table with no code entries must be rejected");
+        Assert::AreEqual(before, after, L"The existing main table must remain unchanged");
+    }
+
     TEST_METHOD(LoadMain_LockedFile_ReturnsExitCode2)
     {
         std::wstring src = MakeTempCIN(L"loadmain_locked", "a 0x4E00\n");
