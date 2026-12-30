@@ -242,6 +242,26 @@
          DLL Registration — AMD64
          [System64Folder]regsvr32.exe = native 64-bit regsvr32
          ================================================================ -->
+    <SetProperty Id="CapturePriorNativeRegistration"
+                 Value="64|DIME_PRIOR_NATIVE_REGISTERED|RollbackRestoreNativeDll|[System64Folder]regsvr32.exe"
+                 Before="CapturePriorNativeRegistration"
+                 Sequence="execute" />
+    <CustomAction Id="CapturePriorNativeRegistration"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="CapturePriorNativeRegistration"
+                  Execute="immediate"
+                  Return="check" />
+
+    <SetProperty Id="CapturePriorX86Registration"
+                 Value="32|DIME_PRIOR_X86_REGISTERED|RollbackRestoreX86Dll|[SystemFolder]regsvr32.exe"
+                 Before="CapturePriorX86Registration"
+                 Sequence="execute" />
+    <CustomAction Id="CapturePriorX86Registration"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="CapturePriorX86Registration"
+                  Execute="immediate"
+                  Return="check" />
+
     <SetProperty Id="RegisterAmd64Dll"
                  Value="&quot;[System64Folder]regsvr32.exe&quot; /s &quot;[INSTALLDIR]amd64\DIME.dll&quot;"
                  Before="RegisterAmd64Dll"
@@ -258,6 +278,13 @@
                  Before="RollbackRegisterAmd64Dll"
                  Sequence="execute" />
     <CustomAction Id="RollbackRegisterAmd64Dll"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec64"
+                  Execute="rollback"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <CustomAction Id="RollbackRestoreNativeDll"
                   BinaryRef="Wix4UtilCA_X64"
                   DllEntry="WixQuietExec64"
                   Execute="rollback"
@@ -339,6 +366,13 @@
                   Return="ignore"
                   Impersonate="no" />
 
+    <CustomAction Id="RollbackRestoreX86Dll"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec64"
+                  Execute="rollback"
+                  Return="ignore"
+                  Impersonate="no" />
+
     <SetProperty Id="UnregisterX86Dll"
                  Value="&quot;[SystemFolder]regsvr32.exe&quot; /u /s &quot;[INSTALLDIR]x86\DIME.dll&quot;"
                  Before="UnregisterX86Dll"
@@ -397,6 +431,12 @@
       <Custom Action="ConfirmAndRemoveNsisInstall" Before="InstallInitialize"
               Condition="NOT Installed AND NOT UPGRADINGPRODUCTCODE AND NOT WIX_UPGRADE_DETECTED" />
 
+      <!-- Capture both registry views before legacy removal, file changes, or registration. -->
+      <Custom Action="CapturePriorNativeRegistration" Before="ConfirmAndRemoveNsisInstall"
+              Condition="(NOT REMOVE AND NOT WIX_UPGRADE_DETECTED) OR (REMOVE AND NOT UPGRADINGPRODUCTCODE)" />
+      <Custom Action="CapturePriorX86Registration" After="CapturePriorNativeRegistration"
+              Condition="(NOT REMOVE AND NOT WIX_UPGRADE_DETECTED) OR (REMOVE AND NOT UPGRADINGPRODUCTCODE)" />
+
       <!-- EarlyRenameForValidate: rename DIME.dll → bak + copy back fresh inode
            BEFORE InstallValidate's file-in-use detection runs.
            Without this, InstallValidate detects locked DIME.dll and sends
@@ -442,6 +482,12 @@
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
       <Custom Action="RegisterX86Dll" After="RollbackRegisterX86Dll"
               Condition="NOT REMOVE AND NOT WIX_UPGRADE_DETECTED" />
+
+      <!-- Record first so rollback restores registration after files and locked-DLL actions. -->
+      <Custom Action="RollbackRestoreNativeDll" After="InstallInitialize"
+              Condition="((NOT REMOVE AND NOT WIX_UPGRADE_DETECTED) OR (REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND DIME_PRIOR_NATIVE_REGISTERED = 1" />
+      <Custom Action="RollbackRestoreX86Dll" After="InstallInitialize"
+              Condition="((NOT REMOVE AND NOT WIX_UPGRADE_DETECTED) OR (REMOVE AND NOT UPGRADINGPRODUCTCODE)) AND DIME_PRIOR_X86_REGISTERED = 1" />
 
       <Custom Action="RenamePhoneticProfile" Before="CleanupDimeDllBakInstall"
               Condition="NOT REMOVE AND WIX_UPGRADE_DETECTED" />

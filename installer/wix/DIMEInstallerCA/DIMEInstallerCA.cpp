@@ -356,6 +356,98 @@ UINT __stdcall SelfElevate(MSIHANDLE hInstall)
 static void CaBurnLog(const wchar_t* line);
 static void ScrubPendingFileRenameOperation(const wchar_t* targetPath);
 
+static bool SplitRegistrationCaptureData(wchar_t* data, wchar_t* fields[4])
+{
+    wchar_t* cursor = data;
+    for (int i = 0; i < 3; ++i)
+    {
+        fields[i] = cursor;
+        wchar_t* separator = wcschr(cursor, L'|');
+        if (!separator) return false;
+        *separator = L'\0';
+        cursor = separator + 1;
+    }
+    fields[3] = cursor;
+    return fields[0][0] && fields[1][0] && fields[2][0] && fields[3][0];
+}
+
+static UINT CapturePriorDimeRegistration(MSIHANDLE hInstall, const wchar_t* captureProperty)
+{
+    wchar_t data[MAX_PATH * 4 + 256] = {};
+    DWORD cch = ARRAYSIZE(data);
+    if (MsiGetPropertyW(hInstall, captureProperty, data, &cch) != ERROR_SUCCESS || !data[0])
+        return ERROR_INSTALL_FAILURE;
+
+    wchar_t* fields[4] = {};
+    if (!SplitRegistrationCaptureData(data, fields))
+        return ERROR_INSTALL_FAILURE;
+    if (wcslen(fields[1]) >= 64 || wcslen(fields[2]) >= 64 ||
+        wcslen(fields[3]) >= MAX_PATH)
+        return ERROR_INSTALL_FAILURE;
+
+    REGSAM view = 0;
+    if (lstrcmpiW(fields[0], L"32") == 0) view = KEY_WOW64_32KEY;
+    else if (lstrcmpiW(fields[0], L"64") == 0) view = KEY_WOW64_64KEY;
+    else return ERROR_INSTALL_FAILURE;
+
+    static const wchar_t* clsidKey =
+        L"SOFTWARE\\Classes\\CLSID\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}\\InProcServer32";
+    HKEY key = nullptr;
+    LONG result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, clsidKey, 0, KEY_QUERY_VALUE | view, &key);
+    bool wasRegistered = result == ERROR_SUCCESS;
+    wchar_t oldDllPath[MAX_PATH] = {};
+    if (wasRegistered)
+    {
+        DWORD type = 0;
+        DWORD bytes = sizeof(oldDllPath);
+        result = RegQueryValueExW(key, nullptr, nullptr, &type, reinterpret_cast<BYTE*>(oldDllPath), &bytes);
+        RegCloseKey(key);
+        key = nullptr;
+        oldDllPath[ARRAYSIZE(oldDllPath) - 1] = L'\0';
+        if (result == ERROR_FILE_NOT_FOUND)
+        {
+            wasRegistered = false;
+        }
+        else if (result != ERROR_SUCCESS ||
+            (type != REG_SZ && type != REG_EXPAND_SZ) || bytes < sizeof(WCHAR) ||
+            oldDllPath[0] == L'\0')
+        {
+            // A damaged registration must not stop a repair or an uninstallation.
+            wasRegistered = false;
+        }
+        else if (type == REG_EXPAND_SZ)
+        {
+            wchar_t expanded[MAX_PATH] = {};
+            DWORD expandedLength = ExpandEnvironmentStringsW(oldDllPath, expanded, ARRAYSIZE(expanded));
+            if (!expandedLength || expandedLength > ARRAYSIZE(expanded))
+                wasRegistered = false;
+            else
+                lstrcpynW(oldDllPath, expanded, ARRAYSIZE(oldDllPath));
+        }
+    }
+
+    if (MsiSetPropertyW(hInstall, fields[1], wasRegistered ? L"1" : L"0") != ERROR_SUCCESS)
+        return ERROR_INSTALL_FAILURE;
+    if (!wasRegistered) return ERROR_SUCCESS;
+
+    wchar_t command[MAX_PATH * 2 + 80] = {};
+    wsprintfW(command, L"\"%s\" /s \"%s\"", fields[3], oldDllPath);
+    return MsiSetPropertyW(hInstall, fields[2], command) == ERROR_SUCCESS
+        ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CapturePriorX86Registration(MSIHANDLE hInstall)
+{
+    return CapturePriorDimeRegistration(hInstall, L"CapturePriorX86Registration");
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CapturePriorNativeRegistration(MSIHANDLE hInstall)
+{
+    return CapturePriorDimeRegistration(hInstall, L"CapturePriorNativeRegistration");
+}
+
 // ============================================================================
 // UnregisterDimeDll  Execute="deferred"  Impersonate="no" (SYSTEM)
 //
