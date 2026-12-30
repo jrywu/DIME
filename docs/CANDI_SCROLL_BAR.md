@@ -1,4 +1,4 @@
-# Candidate Window Scrollbar Redesign
+﻿# Candidate Window Scrollbar Redesign
 
 **Status:** Implemented (Phases 1-5 complete, flicker mitigation in progress)
 **Date:** 2026-03-25
@@ -471,7 +471,7 @@ Fix: added `_SetSelectionHighlight(RECT, cornerRadius, color)` to `CScrollBarWin
 
 | File | Changes |
 |------|---------|
-| `BaseWindow.h` / `.cpp` | `_InitPopupWindowClass` (no `CS_IME`, drop-shadow flag removed); `SetWindowRgn` for rounded corners; `_cornerRadiusBase` member |
+| `BaseWindow.h` / `.cpp` | `_InitPopupWindowClass` (drop-shadow flag removed; `CS_IME` is set again since issue #139); `SetWindowRgn` for rounded corners; `_cornerRadiusBase` member |
 | `Globals.cpp` | Candidate + Notify windows registered via `_InitPopupWindowClass` |
 | `CandidateWindow.cpp` | `WS_EX_NOACTIVATE` (no `WS_EX_LAYERED`/`WS_EX_TOOLWINDOW`); `NO_WINDOW_SHADOW`; rounded selection highlight; page indicator removed |
 | `NotifyWindow.cpp` | Same extended style changes; `NO_WINDOW_SHADOW` |
