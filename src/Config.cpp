@@ -681,8 +681,9 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 //
 //----------------------------------------------------------------------------
 
-BOOL CConfig::LoadConfig(IME_MODE imeMode)
+BOOL CConfig::LoadConfig(IME_MODE imeMode, bool* loaded)
 {
+	if (loaded) *loaded = false;
 	debugPrint(L"CConfig::loadConfig() \n");
 	SetIMEMode (imeMode);
 	BOOL readSucceeded = (_configIMEMode == imeMode);
@@ -800,6 +801,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 	}
 	else
 	{
+		readSucceeded = FALSE;
 		// Config file doesn't exist - set IME-specific defaults
 		SetIMEModeDefaults(imeMode);
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
@@ -810,6 +812,14 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 		if (imeMode != IME_MODE::IME_MODE_NONE)
 			WriteConfig(imeMode, FALSE); // config.ini is not there. create one.
+		HANDLE created = CreateFileW(_pwszINIFileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+			nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (created != INVALID_HANDLE_VALUE)
+		{
+			LARGE_INTEGER size = {};
+			readSucceeded = GetFileSizeEx(created, &size) && size.QuadPart >= sizeof(WCHAR);
+			CloseHandle(created);
+		}
 	}
 
 
@@ -821,6 +831,7 @@ ErrorExit:
 		LocalFree(pNewDACL);
 	if (pSD != NULL)
 		LocalFree(pSD);
+	if (loaded) *loaded = readSucceeded != FALSE;
 	return bRET;  // return TRUE if the config file updated
 }
 

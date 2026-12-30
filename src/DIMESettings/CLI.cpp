@@ -661,9 +661,41 @@ static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 // Command: --set
 // ---------------------------------------------------------------------------
+class CLIConfigLock
+{
+public:
+    CLIConfigLock()
+    {
+        _mutex = CreateMutexW(nullptr, FALSE, L"Local\\DIME-SettingsCLI-Config");
+        if (_mutex) {
+            const DWORD result = WaitForSingleObject(_mutex, 2000);
+            _owned = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
+        }
+    }
+    ~CLIConfigLock()
+    {
+        if (_owned) ReleaseMutex(_mutex);
+        if (_mutex) CloseHandle(_mutex);
+    }
+    bool Owned() const { return _owned; }
+private:
+    HANDLE _mutex = nullptr;
+    bool _owned = false;
+};
+
 static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    CLIConfigLock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: another Settings CLI process is updating settings. Try again.\n");
+        return 2;
+    }
+    bool loaded = false;
+    CConfig::LoadConfig(args.mode, &loaded);
+    if (!loaded) {
+        fwprintf_s(err, L"Error: cannot read the settings file. No settings were changed.\n");
+        return 2;
+    }
 
     // Validate all pairs first, then apply, so we don't partially update on error.
     for (int i = 0; i < args.setCount; i++)
@@ -704,7 +736,17 @@ static int HandleReset(const CLIArgs& args, FILE* out, FILE* err)
     // The file may be read into in-memory state here, but ResetAllDefaults()
     // immediately overwrites every field with its initial default value, so
     // any previously loaded values (e.g. FontSize=30) are discarded.
-    CConfig::LoadConfig(args.mode);
+    CLIConfigLock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: another Settings CLI process is updating settings. Try again.\n");
+        return 2;
+    }
+    bool loaded = false;
+    CConfig::LoadConfig(args.mode, &loaded);
+    if (!loaded) {
+        fwprintf_s(err, L"Error: cannot read the settings file. No settings were changed.\n");
+        return 2;
+    }
     CConfig::ResetAllDefaults(args.mode);
     CConfig::WriteConfig(args.mode, FALSE);
     return 0;
