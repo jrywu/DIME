@@ -2000,7 +2000,7 @@ namespace DIMEIntegratedTests
         TEST_METHOD(Issue142_PhraseEditingKeys_ReachApplication)
         {
             CCompositionProcessorEngine engine(nullptr);
-            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+            const UINT keys[] = { VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
                 VK_PRIOR, VK_NEXT, VK_HOME, VK_END };
             for (UINT key : keys)
             {
@@ -2010,6 +2010,23 @@ namespace DIMEIntegratedTests
                     CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state) != FALSE);
                 Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
             }
+        }
+
+        TEST_METHOD(Issue142_PhraseBackspace_IsEatenAsCandidateCancel)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            _KEYSTROKE_STATE state = {};
+            WCHAR wch = L'\b';
+
+            BOOL eaten = engine.IsVirtualKeyNeed(VK_BACK, &wch, FALSE,
+                CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state);
+
+            Assert::IsTrue(eaten == TRUE,
+                L"Backspace must be eaten while an associated phrase candidate is active.");
+            Assert::IsTrue(state.Category == KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE,
+                L"Backspace in phrase mode must route to candidate cancel.");
+            Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL,
+                L"Backspace in phrase mode must cancel the phrase candidate.");
         }
 
         TEST_METHOD(Issue160_ExpandedPhraseGridKeepsNavigationKeys)

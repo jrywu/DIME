@@ -625,6 +625,15 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 				return TRUE;
 			}
 			case VK_BACK:
+				if (candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE)
+				{
+					if (pKeyState)
+					{
+						pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE;
+						pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_CANCEL;
+					}
+					return TRUE;
+				}
 			case VK_INSERT:
 			case VK_DELETE:
 				if ((uCode == VK_BACK || uCode == VK_DELETE) && inlinePreview && pKeyState)

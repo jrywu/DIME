@@ -1,13 +1,21 @@
-# Issue #142 - Associated phrase candidate leaks Esc and loses shifted symbols
+﻿# Issue #142 - Associated phrase candidate leaks Esc and loses shifted symbols
 
 - **Repository:** jrywu/DIME
 - **Area:** Associated phrase candidate (`CANDIDATE_PHRASE`) key routing
 - **Severity:** Medium (UX correctness - candidate cleanup leaks host shortcuts; shifted punctuation can be inserted as the base key)
-- **Status:** Root cause revised after the first narrow patch failed. The real failure crosses `OnTestKeyDown`, `OnKeyDown`, and shifted-English output handling.
+- **Status:** The Esc and shifted-symbol fixes remain in place. Question mark and asterisk handling is closed. This change restores Backspace dismissal for an open associated phrase list.
 
 ## Problem Statement
 
-This issue tracks two user-visible failures while the associated phrase candidate window is visible.
+### Backspace closes the list and deletes the committed character
+
+When an associated phrase list is open after a character is committed, `Backspace` must close the list and keep that character. When no list is open, `Backspace` must keep its normal behavior. `Esc` closes the list. `Shift+1` through `Shift+0` keep their phrase-selection behavior.
+
+The source cause was the `CANDIDATE_PHRASE` path in `IsVirtualKeyNeed`. It set candidate cancel for `VK_BACK` but returned `FALSE`. The host therefore received Backspace and deleted the committed character. The fix returns `TRUE` for Backspace in phrase mode and routes it to candidate cancel. The composing-mode Backspace path remains unchanged.
+
+The automated test `Issue142_PhraseBackspace_IsEatenAsCandidateCancel` passes with this change and fails without it. The behavior in an application still needs a check in a virtual machine.
+
+The original report tracks two user-visible failures while the associated phrase candidate window is visible.
 
 ### 1. Esc closes the phrase candidate but is also delivered to the app
 
