@@ -28,6 +28,11 @@
 #include "../SmartSelection.h"
 #include "../TableDictionaryEngine.h"
 #include <functional>
+#ifdef DEBUG_PRINT
+#include <Aclapi.h>
+#include <fstream>
+#include <sstream>
+#endif
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -1560,6 +1565,247 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(watching && stillWatching && released);
         }
 
+        // ====================================================================
+        // Issue #161: 自建輸入法的滿碼自動上字
+        // 測試碼表：abc 只有「甲」，abd 有「乙、丙」，abe 沒有字。
+        // 三個測試分別對應三種重碼選字方式。
+        // ====================================================================
+        struct FullCodeFixture
+        {
+            IME_MODE savedMode = Global::imeMode;
+            BOOL savedFullCode = CConfig::GetFullCodeAutoCommit();
+            BOOL savedArrayCommit = CConfig::GetArrayAutoCommit();
+            ARRAY_SCOPE savedScope = CConfig::GetArrayScope();
+            int savedSelection = CConfig::GetPreselectCandidate();
+            int savedCharset = CConfig::GetCharsetScope();
+            BOOL savedPhrase = Global::hasPhraseSection, savedCinPhrase = Global::hasCINPhraseSection;
+            std::wstring folder, tablePath, phrasePath;
+            CFile tableFile, phraseFile;
+            std::unique_ptr<CTableDictionaryEngine> table, phrase;
+            CCompositionProcessorEngine engine{ nullptr };
+            const UINT slot = static_cast<UINT>(IME_MODE::IME_MODE_GENERIC);
+
+            static void Write(const std::wstring& path, const std::wstring& content)
+            {
+                HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+                const BYTE bom[2] = { 0xFF, 0xFE };
+                DWORD written = 0;
+                WriteFile(file, bom, 2, &written, nullptr);
+                WriteFile(file, content.c_str(), static_cast<DWORD>(content.length() * sizeof(WCHAR)), &written, nullptr);
+                CloseHandle(file);
+            }
+
+            explicit FullCodeFixture(int selection)
+            {
+                WCHAR temp[MAX_PATH];
+                GetTempPathW(MAX_PATH, temp);
+                folder = std::wstring(temp) + L"DIMETests_Issue161\\";
+                CreateDirectoryW(folder.c_str(), nullptr);
+                tablePath = folder + L"threecode.cin";
+                phrasePath = folder + L"phrase.cin";
+                Write(tablePath,
+                    L"%gen_inp\r\n%ename TestDict\r\n%selkey 1234567890\r\n"
+                    L"%keyname begin\r\na\t日\r\nb\t月\r\nc\t金\r\nd\t木\r\ne\t水\r\n%keyname end\r\n"
+                    L"%chardef begin\r\nab\t短\r\nabc\t甲\r\nabd\t乙\r\nabd\t丙\r\n%chardef end\r\n");
+                // 聯想詞：「前」後面可以接「丙」。「後」沒有聯想詞。
+                Write(phrasePath, L"%chardef begin\r\n\"前\"\t\"丙\"\r\n%chardef end\r\n");
+                Assert::IsTrue(!!tableFile.CreateFile(tablePath.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+                Assert::IsTrue(!!phraseFile.CreateFile(phrasePath.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+                Global::imeMode = IME_MODE::IME_MODE_GENERIC;
+                CConfig::SetBig5Filter(FALSE);
+                CConfig::SetPreselectCandidate(selection);
+                CConfig::SetFullCodeAutoCommit(FALSE);
+                table = std::make_unique<CTableDictionaryEngine>(0x0404, &tableFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+                phrase = std::make_unique<CTableDictionaryEngine>(0x0404, &phraseFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+                table->ParseConfig(IME_MODE::IME_MODE_GENERIC);
+                phrase->ParseConfig(IME_MODE::IME_MODE_GENERIC);
+                Global::hasPhraseSection = Global::hasCINPhraseSection = FALSE;
+                engine.SetImeMode(IME_MODE::IME_MODE_GENERIC);
+                engine._pTableDictionaryEngine[slot] = table.get();
+                engine._pPhraseTableDictionaryEngine = phrase.get();
+            }
+
+            ~FullCodeFixture()
+            {
+                engine._pTableDictionaryEngine[slot] = nullptr;
+                engine._pPhraseTableDictionaryEngine = nullptr;
+                Global::imeMode = savedMode;
+                Global::hasPhraseSection = savedPhrase;
+                Global::hasCINPhraseSection = savedCinPhrase;
+                CConfig::SetFullCodeAutoCommit(savedFullCode);
+                CConfig::SetArrayAutoCommit(savedArrayCommit);
+                CConfig::SetArrayScope(savedScope);
+                CConfig::SetPreselectCandidate(savedSelection);
+                CConfig::SetCharsetScope(savedCharset);
+                DeleteFileW(tablePath.c_str());
+                DeleteFileW(phrasePath.c_str());
+                RemoveDirectoryW(folder.c_str());
+            }
+
+            // 模擬加入最後一個字根後的自動查字判斷。
+            bool Converts(const wchar_t* keys, bool added = true)
+            {
+                engine._keystrokeBuffer.Set(keys, wcslen(keys));
+                bool wildcard = false;
+                for (const wchar_t* key = keys; *key; ++key) wildcard |= engine.IsWildcardChar(*key) != FALSE;
+                return CDIME::_ShouldAutoConvert(&engine, added, wildcard);
+            }
+
+            // 回傳完全符合字碼的候選字，以空白分隔。
+            std::wstring Candidates(const wchar_t* keys, CDIMEArray<CCandidateListItem>* list = nullptr)
+            {
+                CDIMEArray<CCandidateListItem> local;
+                if (!list) list = &local;
+                engine._keystrokeBuffer.Set(keys, wcslen(keys));
+                engine.GetCandidateList(list, FALSE, FALSE);
+                std::wstring text;
+                for (UINT i = 0; i < list->Count(); ++i)
+                {
+                    if (i) text += L' ';
+                    text.append(list->GetAt(i)->_ItemString.Get(), list->GetAt(i)->_ItemString.GetLength());
+                }
+                return text;
+            }
+
+            // 聯想預選的規則：第一頁內第一個能和前一個字組成詞的候選字，沒有時為第一個字。
+            UINT Preselected(const wchar_t* previous, UINT pageSize)
+            {
+                CDIMEArray<CCandidateListItem> candidates, phrases;
+                Candidates(L"abd", &candidates);
+                CStringRange key;
+                key.Set(previous, wcslen(previous));
+                engine.GetCandidateStringInConverted(key, &phrases, true);
+                return CCompositionProcessorEngine::FirstPhraseMatch(candidates, phrases, pageSize);
+            }
+
+            // 自動上字後的第一次空白鍵。
+            static bool SkipsFirstSpace()
+            {
+                StubTfContext context;
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                ime->_isChinese = TRUE;
+                ime->_commitMouseSequence = CDIME::_mouseSequence;
+                ime->_autoSpaceContext = &context;
+                const bool first = ime->_SkipAutoSpace(&context, VK_SPACE, 0, false);
+                const bool second = ime->_SkipAutoSpace(&context, VK_SPACE, 0, false);
+                return first && !second;
+            }
+        };
+
+        // 情況一：手動選字。重碼時預設選取第一個候選字。
+        TEST_METHOD(Issue161_FullCode_Case1_ManualSelection)
+        {
+            FullCodeFixture f(0);
+
+            // 關閉滿碼自動上字（預設）：唯一、重碼和查無字碼都不自動查字。
+            Assert::IsFalse(CConfig::FullCodeMode(Global::imeMode));
+            const bool offUnique = f.Converts(L"abc"), offDuplicate = f.Converts(L"abd"), offNone = f.Converts(L"abe");
+            const bool offSpace = FullCodeFixture::SkipsFirstSpace();
+            Assert::IsTrue(!offUnique && !offDuplicate && !offNone && !offSpace);
+
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            // 未滿碼不查字。
+            Assert::IsFalse(f.Converts(L"a"));
+            Assert::IsFalse(f.Converts(L"ab"));
+            // 唯一：自動查字，只有「甲」，直接上字。之後的第一次空白鍵只略過一次。
+            Assert::IsTrue(f.Converts(L"abc"));
+            Assert::AreEqual(std::wstring(L"甲"), f.Candidates(L"abc"));
+            Assert::IsTrue(FullCodeFixture::SkipsFirstSpace());
+            // 重碼：自動查字，列出「乙、丙」。手動選字不預選，預設是碼表的第一個字「乙」。
+            Assert::IsTrue(f.Converts(L"abd"));
+            Assert::AreEqual(std::wstring(L"乙 丙"), f.Candidates(L"abd"));
+            Assert::AreEqual(0, CConfig::GetPreselectCandidate());
+            // 查無：自動查字，沒有候選字，由查字流程提示錯誤組字。
+            Assert::IsTrue(f.Converts(L"abe"));
+            Assert::AreEqual(std::wstring(), f.Candidates(L"abe"));
+            // 退格後回到滿碼不查字。萬用字元不查字。
+            Assert::IsFalse(f.Converts(L"abc", false));
+            Assert::IsFalse(f.Converts(L"a?c"));
+            Assert::IsFalse(f.Converts(L"ab*"));
+
+            // 行列的四碼自動上字不受影響。
+            CConfig::SetArrayAutoCommit(TRUE);
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY40_BIG5);
+            Assert::IsFalse(CDIME::_ShouldConvertFourthCode(true, 4, false, false));
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            const bool arrayFourth = CDIME::_ShouldConvertFourthCode(true, 4, false, false, true);
+            const bool arrayThird = CDIME::_ShouldConvertFourthCode(true, 3, false, false, true);
+            const bool arrayFull = f.engine.IsFullCode();
+            CConfig::SetArrayAutoCommit(FALSE);
+            const bool arrayOff = CDIME::_ShouldConvertFourthCode(true, 4, false, false, true);
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            const bool dayi = CDIME::_ShouldConvertFourthCode(true, 3, false, false, true);
+            Global::imeMode = IME_MODE::IME_MODE_GENERIC;
+            Assert::IsTrue(arrayFourth && !arrayThird && !arrayFull && !arrayOff && !dayi);
+        }
+
+        // 情況二：聯想預選。重碼時預選第一頁內第一個能和前一個字組成詞的候選字。
+        TEST_METHOD(Issue161_FullCode_Case2_AssociationPreselect)
+        {
+            FullCodeFixture f(1);
+
+            // 關閉滿碼自動上字：不自動查字。
+            Assert::IsTrue(!f.Converts(L"abc") && !f.Converts(L"abd") && !f.Converts(L"abe"));
+
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            // 唯一：直接上字。查無：沒有候選字。
+            Assert::IsTrue(f.Converts(L"abc"));
+            Assert::AreEqual(std::wstring(L"甲"), f.Candidates(L"abc"));
+            Assert::IsTrue(f.Converts(L"abe"));
+            Assert::AreEqual(std::wstring(), f.Candidates(L"abe"));
+            // 重碼：列出「乙、丙」。
+            Assert::IsTrue(f.Converts(L"abd"));
+            Assert::AreEqual(std::wstring(L"乙 丙"), f.Candidates(L"abd"));
+            // 前一個字是「前」：「前丙」是詞，預選「丙」。
+            Assert::AreEqual(1u, f.Preselected(L"前", 10));
+            // 前一個字是「後」：沒有能組成詞的候選字，選第一個字「乙」。
+            Assert::AreEqual(0u, f.Preselected(L"後", 10));
+            // 能組成詞的候選字不在第一頁：選第一個字「乙」。
+            Assert::AreEqual(0u, f.Preselected(L"前", 1));
+            // 智慧選字的規則不套用到聯想預選。
+            Assert::AreEqual(1, CConfig::GetPreselectCandidate());
+        }
+
+        // 情況三：智慧選字。滿碼的字加入智慧選字的組字，由智慧選字決定選字。
+        TEST_METHOD(Issue161_FullCode_Case3_SmartSelection)
+        {
+            FullCodeFixture f(2);
+
+            // 關閉滿碼自動上字：不自動查字，也不改變智慧選字的規則。
+            Assert::IsTrue(!f.Converts(L"abc") && !f.Converts(L"abd") && !f.Converts(L"abe"));
+            Assert::IsFalse(CDIME::_KeepsAutomaticSmartUnit());
+
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            // 唯一、重碼和查無都在滿碼時查字。
+            Assert::IsTrue(f.Converts(L"abc") && f.Converts(L"abd") && f.Converts(L"abe"));
+            Assert::AreEqual(std::wstring(L"甲"), f.Candidates(L"abc"));
+            Assert::AreEqual(std::wstring(L"乙 丙"), f.Candidates(L"abd"));
+            Assert::AreEqual(std::wstring(), f.Candidates(L"abe"));
+            // 自建輸入法的滿碼查字和空白鍵一樣把字加入組字，不立即送出。
+            Assert::IsTrue(CDIME::_KeepsAutomaticSmartUnit());
+
+            // 兩個滿碼的字依序加入組字後，仍可以改選第二個字的候選字。
+            Smart::Buffer smart;
+            Smart::Unit first, second;
+            first.words = { L"甲" };
+            second.words = { L"乙", L"丙" };
+            smart.append(std::move(first));
+            smart.append(std::move(second));
+            Assert::AreEqual(std::wstring(L"甲乙"), std::wstring(smart.text()));
+            smart.choose(1);
+            Assert::AreEqual(std::wstring(L"甲丙"), std::wstring(smart.text()));
+
+            // 行列的四碼自動查字在智慧選字下維持原有行為。
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+            CConfig::SetArrayAutoCommit(TRUE);
+            CConfig::SetArrayScope(ARRAY_SCOPE::ARRAY40_BIG5);
+            const bool arrayKeeps = CDIME::_KeepsAutomaticSmartUnit();
+            Global::imeMode = IME_MODE::IME_MODE_GENERIC;
+            Assert::IsFalse(arrayKeeps);
+        }
+
         TEST_METHOD(Issue128_ArrayPhraseKey)
         {
             const auto mode = Global::imeMode;
@@ -1677,6 +1923,55 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(0UL, unanchored);
             Assert::AreEqual(0UL, selected);
             Assert::AreEqual(0UL, password);
+        }
+
+        TEST_METHOD(Issue139_PreselectionUsesReloadedSelectionMode)
+        {
+            // 預選判斷只在重碼選字方式不是手動選字時查詢選取範圍。記錄查詢當時的設定值。
+            class Probe : public StubTfContext
+            {
+            public:
+                STDMETHODIMP RequestEditSession(TfClientId, ITfEditSession*, DWORD, HRESULT* result) override
+                {
+                    *result = TF_E_READONLY;
+                    return S_OK;
+                }
+                STDMETHODIMP GetSelection(TfEditCookie, ULONG, ULONG, TF_SELECTION*, ULONG*) override
+                {
+                    ++queries;
+                    mode = CConfig::GetPreselectCandidate();
+                    return E_NOTIMPL;
+                }
+                int queries = 0;
+                int mode = -1;
+            } context;
+
+            // 第一次呼叫會在設定檔不存在時建立設定檔。第二次呼叫才會讀取設定檔。
+            auto load = [](IME_MODE mode) { CConfig::LoadConfig(mode); CConfig::LoadConfig(mode); };
+            const auto previous = Global::imeMode;
+            load(IME_MODE::IME_MODE_ARRAY);
+            load(IME_MODE::IME_MODE_DAYI);
+            // 切換輸入法會強制讀取設定檔。測試不修改使用者的設定檔。
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+            const int saved = CConfig::GetPreselectCandidate();
+            CConfig::LoadConfig(IME_MODE::IME_MODE_DAYI);
+            // 模擬設定程式已儲存新值，輸入法的記憶體仍保留舊值。
+            CConfig::SetPreselectCandidate(saved ? 0 : 1);
+            Global::imeMode = IME_MODE::IME_MODE_ARRAY;
+
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CCompositionProcessorEngine engine(ime);
+            ime->_pCompositionProcessorEngine = &engine;
+            const HRESULT result = ime->_HandleCompositionInput(1, &context, L'a');
+            ime->_pCompositionProcessorEngine = nullptr;
+            const int loaded = CConfig::GetPreselectCandidate();
+            Global::imeMode = previous;
+
+            Assert::AreEqual(S_FALSE, result);
+            Assert::AreEqual(saved, loaded);
+            Assert::AreEqual(saved ? 1 : 0, context.queries);
+            if (saved) Assert::AreEqual(saved, context.mode);
         }
 
         TEST_METHOD(Issue129_DismissPhraseWithoutCancellingCommit)
@@ -1801,7 +2096,7 @@ namespace DIMEIntegratedTests
             ime->_pUIPresenter = ui;
             auto keys = engine.GetCandidateListIndexRange();
             keys->Append()->CandIndex = L'1';
-            const UINT passed[] = {VK_BACK,VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
+            const UINT passed[] = {VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
                 VK_LEFT,VK_RIGHT,VK_UP,VK_DOWN,VK_HOME,VK_END,VK_PRIOR,VK_NEXT};
             for (bool test : {true,false})
             {
@@ -1842,6 +2137,31 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(eaten != FALSE);
             }
             Assert::AreEqual(0,context.requests);
+
+            // Backspace 與 Esc 只關閉聯想清單，不傳給應用程式。
+            // 測試呼叫保留清單；實際呼叫在應用程式拒絕編輯要求時仍關閉清單。
+            for (UINT key : {VK_BACK,VK_ESCAPE})
+            {
+                ui->open(keys);
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+                const int requests = context.requests;
+                UINT count = 0;
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnTestKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE);
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE);
+                ui->GetCount(&count);
+                Assert::AreEqual(1u,count);
+                Assert::AreEqual(requests,context.requests);
+
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE,L"The application must not receive the key");
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE,L"The phrase list stayed open");
+                ui->GetCount(&count);
+                Assert::AreEqual(0u,count);
+                Assert::AreEqual(requests + 1,context.requests);
+            }
         }
 
         TEST_METHOD(PhraseListClosesForPassedKeyWithoutEditSession)
@@ -2000,7 +2320,7 @@ namespace DIMEIntegratedTests
         TEST_METHOD(Issue142_PhraseEditingKeys_ReachApplication)
         {
             CCompositionProcessorEngine engine(nullptr);
-            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+            const UINT keys[] = { VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
                 VK_PRIOR, VK_NEXT, VK_HOME, VK_END };
             for (UINT key : keys)
             {
@@ -2010,6 +2330,23 @@ namespace DIMEIntegratedTests
                     CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state) != FALSE);
                 Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
             }
+        }
+
+        TEST_METHOD(Issue142_PhraseBackspace_IsEatenAsCandidateCancel)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            _KEYSTROKE_STATE state = {};
+            WCHAR wch = L'\b';
+
+            BOOL eaten = engine.IsVirtualKeyNeed(VK_BACK, &wch, FALSE,
+                CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state);
+
+            Assert::IsTrue(eaten == TRUE,
+                L"Backspace must be eaten while an associated phrase candidate is active.");
+            Assert::IsTrue(state.Category == KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE,
+                L"Backspace in phrase mode must route to candidate cancel.");
+            Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL,
+                L"Backspace in phrase mode must cancel the phrase candidate.");
         }
 
         TEST_METHOD(Issue160_ExpandedPhraseGridKeepsNavigationKeys)
@@ -2466,5 +2803,60 @@ namespace DIMEIntegratedTests
 
             Logger::WriteMessage("SUCCESS: Multiple context independence verified\n");
         }
+
+#ifdef DEBUG_PRINT
+        // #175: 診斷紀錄不可含使用者輸入與路徑，且只有使用者與 SYSTEM 可以存取。
+        static std::wstring Issue175_LogPath()
+        {
+            WCHAR appData[MAX_PATH] = {}, exe[MAX_PATH] = {}, path[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
+            GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            WCHAR* name = PathFindFileNameW(exe);
+            PathRemoveExtensionW(name);
+            StringCchPrintfW(path, MAX_PATH, L"%s\\DIME\\debug-%s-%lu.txt", appData, name, GetCurrentProcessId());
+            return path;
+        }
+
+        TEST_METHOD(Issue175_DiagnosticLog_HasNoTypedKeysOrPaths)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            engine.ValidateCompositionKeyCharFull(L'q');
+            CFile file;
+            file.CreateFile(L"C:\\Issue175PrivateName\\table.cin", GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+            CDIME* dime = new CDIME();
+            dime->AddRef();
+            ITfContext* context = new StubTfContext();
+            BOOL eaten = FALSE;
+            dime->OnTestKeyDown(context, 'Q', 0, &eaten);
+            context->Release();
+            dime->Release();
+
+            std::ifstream stream(Issue175_LogPath(), std::ios::binary);
+            std::ostringstream bytes;
+            bytes << stream.rdbuf();
+            const std::string log = bytes.str();
+            Assert::IsTrue(log.find("ValidateCompositionKeyCharFull") != std::string::npos, L"The log must exist.");
+            Assert::IsTrue(log.find("char = Q") == std::string::npos, L"Typed character in the log.");
+            Assert::IsTrue(log.find("vk=0x51") == std::string::npos, L"Typed key code in the log.");
+            Assert::IsTrue(log.find("Issue175PrivateName") == std::string::npos, L"File path in the log.");
+        }
+
+        TEST_METHOD(Issue175_DiagnosticLog_AllowsOnlyUserAndSystem)
+        {
+            debugPrint(L"Issue175 access test");
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            Assert::AreEqual((DWORD)ERROR_SUCCESS, GetNamedSecurityInfoW(Issue175_LogPath().c_str(), SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor));
+            SECURITY_DESCRIPTOR_CONTROL control = 0;
+            DWORD revision = 0;
+            GetSecurityDescriptorControl(descriptor, &control, &revision);
+            const bool isProtected = (control & SE_DACL_PROTECTED) != 0;
+            const DWORD count = dacl ? dacl->AceCount : 0;
+            LocalFree(descriptor);
+            Assert::IsTrue(isProtected, L"The log must not inherit access.");
+            Assert::AreEqual(2u, (UINT)count);
+        }
+#endif
     };
 }

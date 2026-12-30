@@ -356,6 +356,98 @@ UINT __stdcall SelfElevate(MSIHANDLE hInstall)
 static void CaBurnLog(const wchar_t* line);
 static void ScrubPendingFileRenameOperation(const wchar_t* targetPath);
 
+static bool SplitRegistrationCaptureData(wchar_t* data, wchar_t* fields[4])
+{
+    wchar_t* cursor = data;
+    for (int i = 0; i < 3; ++i)
+    {
+        fields[i] = cursor;
+        wchar_t* separator = wcschr(cursor, L'|');
+        if (!separator) return false;
+        *separator = L'\0';
+        cursor = separator + 1;
+    }
+    fields[3] = cursor;
+    return fields[0][0] && fields[1][0] && fields[2][0] && fields[3][0];
+}
+
+static UINT CapturePriorDimeRegistration(MSIHANDLE hInstall, const wchar_t* captureProperty)
+{
+    wchar_t data[MAX_PATH * 4 + 256] = {};
+    DWORD cch = ARRAYSIZE(data);
+    if (MsiGetPropertyW(hInstall, captureProperty, data, &cch) != ERROR_SUCCESS || !data[0])
+        return ERROR_INSTALL_FAILURE;
+
+    wchar_t* fields[4] = {};
+    if (!SplitRegistrationCaptureData(data, fields))
+        return ERROR_INSTALL_FAILURE;
+    if (wcslen(fields[1]) >= 64 || wcslen(fields[2]) >= 64 ||
+        wcslen(fields[3]) >= MAX_PATH)
+        return ERROR_INSTALL_FAILURE;
+
+    REGSAM view = 0;
+    if (lstrcmpiW(fields[0], L"32") == 0) view = KEY_WOW64_32KEY;
+    else if (lstrcmpiW(fields[0], L"64") == 0) view = KEY_WOW64_64KEY;
+    else return ERROR_INSTALL_FAILURE;
+
+    static const wchar_t* clsidKey =
+        L"SOFTWARE\\Classes\\CLSID\\{1DE68A87-FF3B-46A0-8F80-46730B2491B1}\\InProcServer32";
+    HKEY key = nullptr;
+    LONG result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, clsidKey, 0, KEY_QUERY_VALUE | view, &key);
+    bool wasRegistered = result == ERROR_SUCCESS;
+    wchar_t oldDllPath[MAX_PATH] = {};
+    if (wasRegistered)
+    {
+        DWORD type = 0;
+        DWORD bytes = sizeof(oldDllPath);
+        result = RegQueryValueExW(key, nullptr, nullptr, &type, reinterpret_cast<BYTE*>(oldDllPath), &bytes);
+        RegCloseKey(key);
+        key = nullptr;
+        oldDllPath[ARRAYSIZE(oldDllPath) - 1] = L'\0';
+        if (result == ERROR_FILE_NOT_FOUND)
+        {
+            wasRegistered = false;
+        }
+        else if (result != ERROR_SUCCESS ||
+            (type != REG_SZ && type != REG_EXPAND_SZ) || bytes < sizeof(WCHAR) ||
+            oldDllPath[0] == L'\0')
+        {
+            // A damaged registration must not stop a repair or an uninstallation.
+            wasRegistered = false;
+        }
+        else if (type == REG_EXPAND_SZ)
+        {
+            wchar_t expanded[MAX_PATH] = {};
+            DWORD expandedLength = ExpandEnvironmentStringsW(oldDllPath, expanded, ARRAYSIZE(expanded));
+            if (!expandedLength || expandedLength > ARRAYSIZE(expanded))
+                wasRegistered = false;
+            else
+                lstrcpynW(oldDllPath, expanded, ARRAYSIZE(oldDllPath));
+        }
+    }
+
+    if (MsiSetPropertyW(hInstall, fields[1], wasRegistered ? L"1" : L"0") != ERROR_SUCCESS)
+        return ERROR_INSTALL_FAILURE;
+    if (!wasRegistered) return ERROR_SUCCESS;
+
+    wchar_t command[MAX_PATH * 2 + 80] = {};
+    wsprintfW(command, L"\"%s\" /s \"%s\"", fields[3], oldDllPath);
+    return MsiSetPropertyW(hInstall, fields[2], command) == ERROR_SUCCESS
+        ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CapturePriorX86Registration(MSIHANDLE hInstall)
+{
+    return CapturePriorDimeRegistration(hInstall, L"CapturePriorX86Registration");
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CapturePriorNativeRegistration(MSIHANDLE hInstall)
+{
+    return CapturePriorDimeRegistration(hInstall, L"CapturePriorNativeRegistration");
+}
+
 // ============================================================================
 // UnregisterDimeDll  Execute="deferred"  Impersonate="no" (SYSTEM)
 //
@@ -703,7 +795,6 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
 
     const wchar_t* ver = tokens[0];
     int wixIdx = 0;
-    int cinIdx = 0;
 
     // Promote "early_bak_N" InstallerState entries written by EarlyRenameForValidate
     // (immediate CA, Before="InstallValidate") to "wix_bak_K" so that
@@ -810,103 +901,6 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
                     // Old Windows: cannot replace a file held open without
                     // FILE_SHARE_DELETE.  InstallFiles will queue PFRO → 3010.
                 }
-            }
-        }
-    }
-
-    // Extend the same scrub + rename + copy-back pattern to all .cin files in
-    // INSTALLDIR.  INSTALLDIR is derived from the first DLL token by stripping
-    // two path components (arch subdir + filename).  .cin files live directly
-    // in INSTALLDIR, not in a subdirectory.
-    if (n >= 2 && tokens[1] && tokens[1][0])
-    {
-        wchar_t installDir[MAX_PATH] = {};
-        lstrcpynW(installDir, tokens[1], MAX_PATH);
-        // Strip filename (DIME.dll)
-        wchar_t* p = installDir + lstrlenW(installDir);
-        while (p > installDir && *p != L'\\') --p;
-        if (*p == L'\\') *p = L'\0';
-        // Strip arch subdirectory (amd64 / arm64 / x86)
-        p = installDir + lstrlenW(installDir);
-        while (p > installDir && *p != L'\\') --p;
-        if (*p == L'\\') *p = L'\0';
-
-        if (installDir[0])
-        {
-            wchar_t cinPattern[MAX_PATH + 8] = {};
-            lstrcpynW(cinPattern, installDir, MAX_PATH);
-            lstrcatW(cinPattern, L"\\*.cin");
-
-            WIN32_FIND_DATAW fd = {};
-            HANDLE hFind = FindFirstFileW(cinPattern, &fd);
-            if (hFind != INVALID_HANDLE_VALUE)
-            {
-                do
-                {
-                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-
-                    wchar_t cinPath[MAX_PATH] = {};
-                    lstrcpynW(cinPath, installDir, MAX_PATH);
-                    lstrcatW(cinPath, L"\\");
-                    lstrcatW(cinPath, fd.cFileName);
-
-                    wchar_t cinBak[MAX_PATH + 64] = {};
-                    BuildUniqueBakName(cinPath, ver, cinBak, MAX_PATH + 64);
-
-                    ScrubPendingFileRenameOperation(cinPath);
-
-                    if (MoveFileExW(cinPath, cinBak, 0))
-                    {
-                        wsprintfW(logBuf, L"[MoveLockedDimeDll] cin renamed: %s -> %s",
-                                  cinPath, cinBak);
-                        CaBurnLog(logBuf);
-
-                        wchar_t valName[16] = L"cin_bak_";
-                        valName[8] = L'0' + (wchar_t)cinIdx++;
-                        valName[9] = L'\0';
-                        WriteInstallerStateEntry(valName, cinPath, cinBak);
-
-                        // Copy-back: fresh unlocked inode at original path.
-                        // RemoveExistingProducts can now delete/overwrite the .cin
-                        // without hitting a sharing violation or triggering reboot-pending.
-                        if (CopyFileW(cinBak, cinPath, FALSE))
-                            wsprintfW(logBuf, L"[MoveLockedDimeDll] cin copy-back OK: %s", cinPath);
-                        else
-                            wsprintfW(logBuf, L"[MoveLockedDimeDll] cin copy-back FAILED err=%u: %s",
-                                      GetLastError(), cinPath);
-                        CaBurnLog(logBuf);
-                    }
-                    else
-                    {
-                        DWORD err = GetLastError();
-                        wsprintfW(logBuf, L"[MoveLockedDimeDll] cin MoveFileExW FAILED err=%u: %s",
-                                  err, cinPath);
-                        CaBurnLog(logBuf);
-                        // Fallback: POSIX copy-replace (Win10 1809+).
-                        // Same mechanism as for DLL: copy cinPath → cinBak then
-                        // POSIX-rename cinBak → cinPath, bypassing FILE_SHARE_DELETE
-                        // requirement on the target.  No InstallerState entry needed.
-                        if (err == ERROR_SHARING_VIOLATION)
-                        {
-                            if (CopyAndPosixReplace(cinPath, cinBak))
-                            {
-                                wsprintfW(logBuf,
-                                    L"[MoveLockedDimeDll] cin POSIX fallback OK: %s", cinPath);
-                                CaBurnLog(logBuf);
-                            }
-                            else
-                            {
-                                wsprintfW(logBuf,
-                                    L"[MoveLockedDimeDll] cin POSIX fallback failed (old OS or err): %s",
-                                    cinPath);
-                                CaBurnLog(logBuf);
-                                // Old Windows: InstallFiles will queue PFRO → 3010.
-                            }
-                        }
-                    }
-                }
-                while (FindNextFileW(hFind, &fd));
-                FindClose(hFind);
             }
         }
     }
@@ -2012,37 +2006,6 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
         lstrcpynW(dimeDir, pf, MAX_PATH);
         lstrcatW(dimeDir, L"\\DIME");
         CleanupCinBaksInDir(dimeDir);
-
-        // Scrub PendingFileRenameOperations for every live .cin file in the DIME dir.
-        // When a .cin is locked without FILE_SHARE_DELETE during an upgrade,
-        // MoveLockedDimeDll cannot rename it, so RemoveExistingProducts falls back to
-        // MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT) — MSI then exits 3010, which is
-        // unavoidable (the exit code is decided before commit CAs run).  Scrubbing
-        // here ensures the newly-installed .cin files are NOT deleted on the next
-        // reboot, preventing a silent post-reboot corruption of the installation.
-        {
-            wchar_t cinPattern2[MAX_PATH + 8] = {};
-            lstrcpynW(cinPattern2, dimeDir, MAX_PATH);
-            lstrcatW(cinPattern2, L"\\*.cin");
-            WIN32_FIND_DATAW cfd = {};
-            HANDLE hCinFind = FindFirstFileW(cinPattern2, &cfd);
-            if (hCinFind != INVALID_HANDLE_VALUE)
-            {
-                do
-                {
-                    if (cfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-                    // Skip bak files — live .cin files have no dot-suffix after ".cin"
-                    if (wcsstr(cfd.cFileName, L".cin.")) continue;
-                    wchar_t cinFull[MAX_PATH + 16] = {};
-                    lstrcpynW(cinFull, dimeDir, MAX_PATH);
-                    lstrcatW(cinFull, L"\\");
-                    lstrcatW(cinFull, cfd.cFileName);
-                    ScrubPendingFileRenameOperation(cinFull);
-                }
-                while (FindNextFileW(hCinFind, &cfd));
-                FindClose(hCinFind);
-            }
-        }
 
         RemoveDirectoryW(dimeDir);
     }

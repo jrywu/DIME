@@ -7,6 +7,9 @@
 #include "pch.h"
 #include <shlwapi.h>
 #include "../DIMESettings/CLI.h"
+#include <fstream>
+#include <sstream>
+#include <thread>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -1311,6 +1314,108 @@ public:
         WCHAR txt[MAX_PATH], cin_[MAX_PATH];
         GetCustomTablePaths(txt, cin_, MAX_PATH);
         Assert::IsTrue(PathFileExistsW(txt) == TRUE, L"DAYI-Custom.txt should be written with --no-validate");
+    }
+};
+
+// ---------------------------------------------------------------------------
+// #164: 兩個同時寫入設定的程式
+// ---------------------------------------------------------------------------
+TEST_CLASS(CLIConcurrentWriteTests)
+{
+    static std::wstring ReadText(const std::wstring& path)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        std::ostringstream bytes;
+        bytes << stream.rdbuf();
+        const std::string data = bytes.str();
+        return std::wstring(reinterpret_cast<const wchar_t*>(data.data()), data.size() / sizeof(wchar_t));
+    }
+
+    // 讓下一個指令重新讀取大易設定檔。行列設定檔第一次只建立，第二次才會載入。
+    static void LoadAnotherMode(FILE* out)
+    {
+        RunCLI(L"--mode array --get FontSize", out);
+        RunCLI(L"--mode array --get FontSize", out);
+    }
+
+public:
+    TEST_METHOD_INITIALIZE(Setup)
+    {
+        DeleteConfigFile(IME_MODE::IME_MODE_DAYI);
+    }
+    TEST_METHOD_CLEANUP(Teardown)
+    {
+        DeleteConfigFile(IME_MODE::IME_MODE_DAYI);
+    }
+
+    TEST_METHOD(Issue164_Set_KeepsTheChangeOfAnotherWriter)
+    {
+        FILE* nul = OpenNullOut();
+        RunCLI(L"--mode dayi --reset", nul);
+        LoadAnotherMode(nul);
+        const std::wstring path = GetConfigFilePath(IME_MODE::IME_MODE_DAYI);
+        HANDLE started = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+
+        // 另一個寫入者：先取得鎖並讀檔，稍後寫回它改過的內容。
+        std::thread other([&]()
+        {
+            HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\DIME-SettingsCLI-Config");
+            WaitForSingleObject(mutex, INFINITE);
+            std::wstring text = ReadText(path);
+            SetEvent(started);
+            Sleep(500);
+            const size_t at = text.find(L"ColorMode = ");
+            if (at != std::wstring::npos) text[at + 12] = L'2';
+            std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+            stream.write(reinterpret_cast<const char*>(text.data()), text.size() * sizeof(wchar_t));
+            stream.close();
+            ReleaseMutex(mutex);
+            CloseHandle(mutex);
+        });
+
+        WaitForSingleObject(started, INFINITE);
+        const int rc = RunCLI(L"--mode dayi --set FontSize 17", nul);
+        other.join();
+        CloseHandle(started);
+        fclose(nul);
+
+        Assert::AreEqual(0, rc);
+        Assert::AreEqual(std::wstring(L"2"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"ColorMode"));
+        Assert::AreEqual(std::wstring(L"17"), ReadIniKey(IME_MODE::IME_MODE_DAYI, L"FontSize"));
+    }
+
+    TEST_METHOD(Issue164_SetAndReset_FailedReadChangesNothing)
+    {
+        FILE* nul = OpenNullOut();
+        RunCLI(L"--mode dayi --reset", nul);
+        RunCLI(L"--mode dayi --set FontSize 33", nul);
+        LoadAnotherMode(nul);
+        const std::wstring path = GetConfigFilePath(IME_MODE::IME_MODE_DAYI);
+        const std::wstring before = ReadText(path);
+        // 另一個程式開著檔案，只允許寫入，所以讀取會失敗。
+        HANDLE holder = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_WRITE, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        Assert::IsTrue(holder != INVALID_HANDLE_VALUE);
+
+        const int set = RunCLI(L"--mode dayi --set FontSize 17", nul);
+        const int reset = RunCLI(L"--mode dayi --reset", nul);
+        CloseHandle(holder);
+        FILE* nulAgain = nul;
+
+        Assert::AreEqual(2, set);
+        Assert::AreEqual(2, reset);
+        Assert::IsTrue(before == ReadText(path), L"A failed read must not change the settings file.");
+
+        // 用其他編碼存的檔案也讀不出內容。
+        {
+            std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+            stream << "[Config]\nFontSize = 33\n";
+        }
+        const std::wstring other = ReadText(path);
+        LoadAnotherMode(nulAgain);
+        Assert::AreEqual(2, RunCLI(L"--mode dayi --set FontSize 17", nulAgain));
+        Assert::IsTrue(other == ReadText(path), L"A file that cannot be read must not be replaced.");
+        fclose(nulAgain);
     }
 };
 

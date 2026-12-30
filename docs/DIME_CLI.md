@@ -95,7 +95,7 @@ Multiple `--set` pairs may appear in one invocation:
 DIMESettings.exe --mode array --set ColorMode 2 --set FontSize 16 --set FontItalic 0
 ```
 
-Exit 0 on success, exit 1 on invalid key/value, exit 2 on write failure.
+Exit 0 on success, exit 1 on invalid key/value. Exit 2 when the settings file cannot be read or written, or when another `--set` or `--reset` command holds it for more than 2 seconds.
 
 ---
 
@@ -226,6 +226,7 @@ DIMESettings.exe --reset-ui --mode array
 | `ArrayNotifySP` | 特別碼提示 | 0 | array |
 | `ArrayAutoCommit` | 打滿四碼自動上字（僅限 ArrayScope 為 4 或 5，啟用時暫停單引號查詞） | 0 | array |
 | `ArraySingleQuoteCustomPhrase` | 以'鍵查詢自建詞庫 | 0 | array |
+| `FullCodeAutoCommit` | 滿碼自動上字（滿碼長度取自載入的碼表） | 0 | generic |
 
 ### Integer / enum keys
 

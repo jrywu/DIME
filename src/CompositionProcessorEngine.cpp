@@ -148,14 +148,13 @@ CCompositionProcessorEngine::~CCompositionProcessorEngine()
 BOOL CCompositionProcessorEngine::ValidateCompositionKeyCharFull(WCHAR ch)
 {
     WCHAR c = towupper(ch);
-    debugPrint(L"CCompositionProcessorEngine::ValidateCompositionKeyCharFull() char = %c", c);
+    debugPrint(L"CCompositionProcessorEngine::ValidateCompositionKeyCharFull() validating a key character");
     if (c < 32 || c >= 32 + MAX_RADICAL)
         return FALSE;
     if ((c - 32) < 0 || (UINT)(c - 32) >= _KeystrokeComposition.Count())
         return FALSE;
     const _KEYSTROKE& ks = *_KeystrokeComposition.GetAt(c - 32);
-    debugPrint(L"KeystrokeComposition entry: Index=%d, Printable=%c, CandIndex=%c, VirtualKey=0x%02X, Modifiers=0x%02X, Function=%d",
-        ks.Index, ks.Printable, ks.CandIndex, ks.VirtualKey, ks.Modifiers, ks.Function);
+    debugPrint(L"KeystrokeComposition entry: Function=%d", ks.Function);
     return ks.Function == KEYSTROKE_FUNCTION::FUNCTION_INPUT ? TRUE : FALSE;
 }
 
@@ -448,9 +447,6 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 	else if (isWildcardSearch)
 	{
 
-		//Prepare for sorting candidate list with TC frequency table
-		if (_isWildCardWordFreqSort && _pTCFreqTableDictionaryEngine == nullptr) SetupTCFreqTable();
-
 		//Phonetic anytone
 		BOOL phoneticAnyTone = FALSE;
 		CStringRange noToneKeyStroke;
@@ -472,20 +468,17 @@ void CCompositionProcessorEngine::GetCandidateList(_Inout_ CDIMEArray<CCandidate
 
 		//Search IM table
 		if (pMainEngine && phoneticAnyTone)
-			pMainEngine->CollectWordForWildcard(&noToneKeyStroke, pCandidateList, _pTCFreqTableDictionaryEngine);
+			pMainEngine->CollectWordForWildcard(&noToneKeyStroke, pCandidateList);
 
 		//Search Main table
 		pMainEngine->SetSearchSection(SEARCH_SECTION::SEARCH_SECTION_TEXT);
 		if (Global::imeMode != IME_MODE::IME_MODE_ARRAY || (Global::imeMode == IME_MODE::IME_MODE_ARRAY && !isArrayPhraseEnding))
-			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList, _pTCFreqTableDictionaryEngine);
+			pMainEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 		else if (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5
 				&& _pArrayPhraseTableDictionaryEngine && isArrayPhraseEnding)
 			_pArrayPhraseTableDictionaryEngine->CollectWordForWildcard(&_keystrokeBuffer, pCandidateList);
 
-		//Sort candidate list with TC frequency table
-		if (pMainEngine &&
-			_isWildCardWordFreqSort && _pTCFreqTableDictionaryEngine && !isArrayPhraseEnding)
-			pMainEngine->SortListItemByWordFrequency(pCandidateList);
+		// Wildcard results keep the source table order.
 		
 
 

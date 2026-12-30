@@ -9,6 +9,8 @@
 #include "..\DIMESettings\SettingsPageLayout.h"
 #include "..\DIMESettings\CLI.h"
 #include <cmath>
+#include <shlobj.h>
+#include <strsafe.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -458,6 +460,88 @@ namespace DIMEUnitTests
             Assert::AreEqual(6, count);
         }
 
+        // ================================================================
+        // Issue #161: 滿碼自動上字只在自建輸入法顯示
+        // ================================================================
+        TEST_METHOD(Issue161_FullCodeRowOnlyInGeneric)
+        {
+            int layoutCount = 0;
+            const LayoutCard* cards = GetIMEPageLayout(&layoutCount);
+            int found = 0;
+            for (int ci = 0; ci < layoutCount; ci++) {
+                for (int ri = 0; ri < cards[ci].rowCount; ri++) {
+                    const LayoutRow& row = cards[ci].rows[ri];
+                    if (row.id == CTRL_FULL_CODE_AUTO_COMMIT) {
+                        ++found;
+                        Assert::IsTrue(row.type == RowType::Toggle && row.action == RowAction::ToggleValue);
+                        Assert::IsNotNull(row.description);
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_DAYI));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_ARRAY));
+                        Assert::IsFalse(IsRowVisible(row, SM_MODE_PHONETIC));
+                    }
+                    // 行列的四碼自動上字和重碼選字方式維持原有的顯示範圍。
+                    if (row.id == CTRL_ARRAY_AUTO_COMMIT)
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_ARRAY) && !IsRowVisible(row, SM_MODE_GENERIC));
+                    if (row.id == CTRL_PRESELECT_CANDIDATE)
+                        Assert::IsTrue(IsRowVisible(row, SM_MODE_GENERIC) && IsRowVisible(row, SM_MODE_ARRAY));
+                }
+            }
+            Assert::AreEqual(1, found);
+        }
+
+        TEST_METHOD(Issue161_FullCodeSnapshotAndToggle)
+        {
+            const BOOL saved = CConfig::GetFullCodeAutoCommit();
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            auto snap = SettingsModel::LoadFromConfig();
+            Assert::AreEqual((BOOL)TRUE, snap.fullCodeAutoCommit);
+            SettingsModel::SyncToggleToSnapshot(snap, CTRL_FULL_CODE_AUTO_COMMIT, false);
+            Assert::AreEqual((BOOL)FALSE, snap.fullCodeAutoCommit);
+            SettingsModel::ApplyToConfig(snap);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            SettingsModel::SyncToggleToSnapshot(snap, CTRL_FULL_CODE_AUTO_COMMIT, true);
+            SettingsModel::ApplyToConfig(snap);
+            Assert::IsTrue(CConfig::GetFullCodeAutoCommit());
+            CConfig::SetFullCodeAutoCommit(saved);
+        }
+
+        TEST_METHOD(Issue161_FullCodeHintWhenMaxCodesIsTooSmall)
+        {
+            WCHAR hint[64] = L"x";
+            // 組字區最大長度足夠時不顯示提示。
+            Assert::IsFalse(SettingsModel::FullCodeHint(4, 3, hint, _countof(hint)));
+            Assert::AreEqual(L'\0', hint[0]);
+            Assert::IsFalse(SettingsModel::FullCodeHint(3, 3, hint, _countof(hint)));
+            // 找不到碼表或碼表沒有字碼時不顯示提示。
+            Assert::IsFalse(SettingsModel::FullCodeHint(1, 0, hint, _countof(hint)));
+            // 組字區最大長度小於碼表的最長字碼時顯示提示，並寫出碼表的最長字碼。
+            Assert::IsTrue(SettingsModel::FullCodeHint(2, 3, hint, _countof(hint)));
+            Assert::IsNotNull(wcsstr(hint, L"3 碼"));
+            Assert::IsNotNull(wcsstr(hint, L"組字區最大長度"));
+            Assert::IsFalse(SettingsModel::FullCodeHint(2, 3, nullptr, 0));
+        }
+
+        TEST_METHOD(Issue161_TableMaxCodeLengthFromFile)
+        {
+            WCHAR tmp[MAX_PATH];
+            GetTempPathW(MAX_PATH, tmp);
+            const std::wstring path = std::wstring(tmp) + L"dime_issue161_maxcode.cin";
+            // 轉換後的自建碼表是 UTF-16LE，字碼有引號。
+            const wchar_t content[] = L"\xFEFF%gen_inp\r\n%chardef begin\r\n\"ab\"\t\"短\"\r\n\"abc\"\t\"甲\"\r\n%chardef end\r\n";
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(h != INVALID_HANDLE_VALUE);
+            DWORD written = 0;
+            WriteFile(h, content, (DWORD)(wcslen(content) * sizeof(WCHAR)), &written, nullptr);
+            CloseHandle(h);
+            const UINT length = SettingsModel::TableMaxCodeLength(path.c_str());
+            DeleteFileW(path.c_str());
+            Assert::AreEqual(3u, length);
+            // 找不到碼表時回傳 0。
+            Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(path.c_str()));
+            Assert::AreEqual(0u, SettingsModel::TableMaxCodeLength(nullptr));
+        }
+
         TEST_METHOD(GetModeBitmask_ReturnsCorrectValues)
         {
             Assert::AreEqual(SM_MODE_DAYI, SettingsModel::GetModeBitmask(IME_MODE::IME_MODE_DAYI));
@@ -632,6 +716,22 @@ namespace DIMEUnitTests
             Assert::IsTrue(outLen >= 2);
             Assert::AreEqual(L'a', result[0]);
             Assert::AreEqual(L' ', result[1]);
+            delete[] result;
+        }
+        TEST_METHOD(UT_LT_05_LoadTextFile_Utf16BE_BOM)
+        {
+            BYTE bytes[] = { 0xFE,0xFF, 0x00,0x72, 0x00,0x6F, 0x00,0x63 };
+            std::wstring path = WriteTempBinaryFile(L"lt05", bytes, sizeof(bytes));
+
+            size_t outLen = 0;
+            LPWSTR result = SettingsModel::LoadTextFileAsUtf16(path.c_str(), &outLen);
+            DeleteFileW(path.c_str());
+
+            Assert::IsNotNull(result);
+            Assert::AreEqual((size_t)3, outLen);
+            Assert::AreEqual(L'r', result[0]);
+            Assert::AreEqual(L'o', result[1]);
+            Assert::AreEqual(L'c', result[2]);
             delete[] result;
         }
     };
@@ -821,6 +921,58 @@ namespace DIMEUnitTests
                 L"The CIN file must be created");
             DeleteFileW(txt.c_str());
             DeleteFileW(cin.c_str());
+        }
+        TEST_METHOD(WriteCustomTableExport_RetainsDestinationWhenReplaceFails)
+        {
+            const std::wstring destination = TempPath(L"export.txt");
+            const std::vector<BYTE> original = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(destination, original);
+            HANDLE lock = CreateFileW(destination.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(lock != INVALID_HANDLE_VALUE, L"Could not lock the export file");
+
+            const BOOL saved = SettingsModel::WriteCustomTableExport(destination.c_str(), L"new", 3);
+            CloseHandle(lock);
+
+            Assert::IsFalse(saved, L"The locked destination must make export fail");
+            Assert::IsTrue(ReadBytes(destination) == original, L"A failed export must retain the old destination");
+            DeleteFileW(destination.c_str());
+        }
+
+        TEST_METHOD(CopyCustomTableExport_PreservesReplaceError)
+        {
+            WCHAR appData[MAX_PATH] = {};
+            WCHAR source[MAX_PATH] = {};
+            Assert::IsTrue(SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE),
+                L"Could not get the test APPDATA folder");
+            StringCchPrintfW(source, _countof(source), L"%s\\DIME\\DAYI-Custom.txt", appData);
+            WCHAR dimeFolder[MAX_PATH] = {};
+            StringCchPrintfW(dimeFolder, _countof(dimeFolder), L"%s\\DIME", appData);
+            if (!CreateDirectoryW(dimeFolder, nullptr))
+                Assert::AreEqual((DWORD)ERROR_ALREADY_EXISTS, GetLastError(), L"Could not create DIME test folder");
+            WriteBytes(source, { 0xFF, 0xFE, 'n', 0, 'e', 0, 'w', 0 });
+
+            const std::wstring destination = TempPath(L"copy-export.txt");
+            const std::vector<BYTE> original = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(destination, original);
+            HANDLE lock = CreateFileW(destination.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(lock != INVALID_HANDLE_VALUE, L"Could not lock the export file");
+
+            const BOOL saved = SettingsModel::CopyCustomTableExport(IME_MODE::IME_MODE_DAYI,
+                destination.c_str());
+            const DWORD error = GetLastError();
+            CloseHandle(lock);
+
+            Assert::IsFalse(saved, L"The locked destination must make export fail");
+            Assert::AreNotEqual((DWORD)ERROR_SUCCESS, error,
+                L"The copy export must preserve the replacement error");
+            Assert::IsTrue(ReadBytes(destination) == original,
+                L"A failed copy export must retain the old destination");
+            DeleteFileW(source);
+            DeleteFileW(destination.c_str());
         }
     };
 }

@@ -1045,6 +1045,38 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(18L, ui.GetCompRangeHeight());
         }
 
+        TEST_METHOD(Issue141_StartCandidateUsesSavedExtentWhenCurrentExtentFails)
+        {
+            struct Candidate : CCandidateWindow
+            {
+                Candidate() : CCandidateWindow(nullptr, nullptr, nullptr, FALSE) {}
+                BOOL visible = FALSE;
+                int moves = 0;
+                void _Show(BOOL show) override { visible = show; }
+                BOOL _IsWindowVisible() override { return visible; }
+                BOOL _GetClientRect(LPRECT rect) override { return SetRect(rect, 0, 0, 80, 60); }
+                void _Move(int, int) override { ++moves; }
+            };
+
+            CellLayoutContext context;
+            context.result = TF_E_NOLOCK;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            CUIPresenter ui(ime, nullptr);
+            auto candidate = std::make_unique<Candidate>();
+            Candidate* observed = candidate.get();
+            ui._pCandidateWnd = std::move(candidate);
+            ui._rectCompRange = { 450, 375, 500, 413 };
+
+            HRESULT result = ui._StartCandidateList(0, nullptr,
+                static_cast<ITfContext*>(&context), context.validCookie,
+                static_cast<ITfRange*>(&context), 10);
+
+            Assert::AreEqual(S_OK, result);
+            Assert::IsTrue(observed->visible != FALSE);
+            Assert::AreEqual(1, observed->moves, L"Saved layout did not position the candidate window");
+        }
+
         // IT-06-01: UIPresenter Construction and Initialization
 
         TEST_METHOD(IT06_01_ConstructorInitialization)

@@ -14,6 +14,7 @@
 #include "..\Config.h"
 #include "..\resource.h"
 #include "..\CompositionProcessorEngine.h"
+#include "..\TableDictionaryEngine.h"
 #include "SettingsController.h"
 #include "SettingsPageLayout.h"
 
@@ -137,6 +138,7 @@ SettingsSnapshot SettingsModel::LoadFromConfig()
     snap.arrayForceSP            = CConfig::GetArrayForceSP();
     snap.arraySingleQuoteCustomPhrase = CConfig::GetArraySingleQuoteCustomPhrase();
     snap.arrayAutoCommit = CConfig::GetArrayAutoCommit();
+    snap.fullCodeAutoCommit = CConfig::GetFullCodeAutoCommit();
     snap.dayiArticleMode         = CConfig::getDayiArticleMode();
     snap.doHanConvert            = CConfig::GetDoHanConvert();
     snap.activatedKeyboardMode   = CConfig::GetActivatedKeyboardMode();
@@ -187,6 +189,7 @@ void SettingsModel::ApplyToConfig(const SettingsSnapshot& snap)
     CConfig::SetArrayForceSP(snap.arrayForceSP);
     CConfig::SetArraySingleQuoteCustomPhrase(snap.arraySingleQuoteCustomPhrase);
     CConfig::SetArrayAutoCommit(snap.arrayAutoCommit);
+    CConfig::SetFullCodeAutoCommit(snap.fullCodeAutoCommit);
     CConfig::setDayiArticleMode(snap.dayiArticleMode);
     CConfig::SetDoHanConvert(snap.doHanConvert);
     CConfig::SetActivatedKeyboardMode(snap.activatedKeyboardMode);
@@ -224,6 +227,7 @@ void SettingsModel::SyncToggleToSnapshot(SettingsSnapshot& s, SettingsControlId 
     case CTRL_ARRAY_NOTIFY_SP:     s.arrayNotifySP = isOn; break;
     case CTRL_ARRAY_SINGLE_QUOTE:  s.arraySingleQuoteCustomPhrase = isOn; break;
     case CTRL_ARRAY_AUTO_COMMIT:  s.arrayAutoCommit = isOn; break;
+    case CTRL_FULL_CODE_AUTO_COMMIT: s.fullCodeAutoCommit = isOn; break;
     default: break;
     }
 }
@@ -524,6 +528,50 @@ BOOL SettingsModel::SaveCustomTableFiles(LPCWSTR txtPath, LPCWSTR cinPath, const
     return saved ? TRUE : FALSE;
 }
 
+BOOL SettingsModel::WriteCustomTableExport(LPCWSTR path, const WCHAR* text, size_t length)
+{
+    if (!path || !text) return FALSE;
+    WCHAR temp[MAX_PATH] = {}, backup[MAX_PATH] = {};
+    if (!CreateSiblingTempFile(path, temp, _countof(temp)) ||
+        !CreateSiblingTempFile(path, backup, _countof(backup))) {
+        if (*temp) DeleteFileW(temp);
+        if (*backup) DeleteFileW(backup);
+        return FALSE;
+    }
+    DeleteFileW(backup);
+    bool existed = false;
+    const bool saved = WriteCustomTextFile(temp, text, length) && ReplaceCustomFile(path, temp, backup, existed, nullptr, 0);
+    DeleteFileW(temp);
+    if (saved || !existed) DeleteFileW(backup);
+    return saved ? TRUE : FALSE;
+}
+
+BOOL SettingsModel::CopyCustomTableExport(IME_MODE mode, LPCWSTR path)
+{
+    if (!path) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    WCHAR source[MAX_PATH] = {}, temp[MAX_PATH] = {}, backup[MAX_PATH] = {};
+    GetCustomTableTxtPath(mode, source, _countof(source));
+    if (!CreateSiblingTempFile(path, temp, _countof(temp)) ||
+        !CreateSiblingTempFile(path, backup, _countof(backup))) {
+        const DWORD error = GetLastError();
+        if (*temp) DeleteFileW(temp);
+        if (*backup) DeleteFileW(backup);
+        SetLastError(error);
+        return FALSE;
+    }
+    DeleteFileW(backup);
+    bool existed = false;
+    const bool saved = CopyFileW(source, temp, FALSE) && ReplaceCustomFile(path, temp, backup, existed, nullptr, 0);
+    const DWORD error = saved ? ERROR_SUCCESS : GetLastError();
+    DeleteFileW(temp);
+    if (saved || !existed) DeleteFileW(backup);
+    SetLastError(error);
+    return saved ? TRUE : FALSE;
+}
+
 // ============================================================================
 // Encoding-aware text loader (issue #130)
 // ============================================================================
@@ -585,8 +633,6 @@ LPWSTR SettingsModel::LoadTextFileAsUtf16(LPCWSTR path, size_t* outLen)
             BYTE hi = raw[2 + i * 2];
             BYTE lo = raw[2 + i * 2 + 1];
             out[i] = (WCHAR)((hi << 8) | lo);
-            // swap to LE
-            out[i] = (WCHAR)(((out[i] & 0xFF) << 8) | ((out[i] >> 8) & 0xFF));
         }
         out[wlen] = 0;
         delete[] raw;
@@ -692,6 +738,15 @@ bool SettingsModel::ParseMaxCodes(const wchar_t* text, UINT& outVal)
     return false;
 }
 
+// 程式填入欄位時也會收到 EN_CHANGE。值沒有改變就不存檔。
+bool SettingsModel::ApplyMaxCodesText(const wchar_t* text, SettingsSnapshot& snapshot)
+{
+    UINT val = 0;
+    if (!ParseMaxCodes(text, val) || val == snapshot.maxCodes) return false;
+    snapshot.maxCodes = val;
+    return true;
+}
+
 // ============================================================================
 // Load table control ID → CIN file suffix
 // ============================================================================
@@ -713,4 +768,54 @@ const wchar_t* SettingsModel::GetLoadTableSuffix(SettingsControlId id)
     case CTRL_LOAD_ARRAY_PHRASE:   return L"\\DIME\\Array-Phrase.cin";
     default: return nullptr;
     }
+}
+
+// ============================================================================
+// 滿碼自動上字 (issue #161)
+// ============================================================================
+
+UINT SettingsModel::TableMaxCodeLength(LPCWSTR path)
+{
+    size_t length = 0;
+    LPWSTR text = LoadTextFileAsUtf16(path, &length);
+    if (!text) return 0;
+    const UINT maxCodeLength = CTableDictionaryEngine::MaxCodeLength(text, length);
+    delete[] text;
+    return maxCodeLength;
+}
+
+UINT SettingsModel::GenericTableMaxCodeLength()
+{
+    static FILETIME cachedTime = {};
+    static DWORD cachedSize = 0;
+    static UINT cachedLength = 0;
+    static bool cached = false;
+
+    WCHAR appData[MAX_PATH] = {}, path[MAX_PATH] = {};
+    SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
+    StringCchPrintfW(path, _countof(path), L"%s%s", appData, GetLoadTableSuffix(CTRL_LOAD_GENERIC_MAIN));
+
+    WIN32_FILE_ATTRIBUTE_DATA info = {};
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &info))
+    {
+        cached = false;
+        return 0;
+    }
+    // 設定頁面每次重繪都會查詢。碼表檔沒有變更時不重新讀檔。
+    if (cached && CompareFileTime(&cachedTime, &info.ftLastWriteTime) == 0 && cachedSize == info.nFileSizeLow)
+        return cachedLength;
+    cachedLength = TableMaxCodeLength(path);
+    cachedTime = info.ftLastWriteTime;
+    cachedSize = info.nFileSizeLow;
+    cached = true;
+    return cachedLength;
+}
+
+bool SettingsModel::FullCodeHint(UINT maxCodes, UINT tableMaxCodeLength, _Out_writes_(count) wchar_t* text, size_t count)
+{
+    if (!text || !count) return false;
+    text[0] = L'\0';
+    if (tableMaxCodeLength == 0 || maxCodes >= tableMaxCodeLength) return false;
+    return SUCCEEDED(StringCchPrintfW(text, count,
+        L"組字區最大長度小於碼表的最長字碼（%u 碼），無法自動上字。", tableMaxCodeLength));
 }

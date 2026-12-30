@@ -89,6 +89,7 @@ BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
 BOOL CConfig::_horizontalCandidate = TRUE;
 BOOL CConfig::_arrayAutoCommit = FALSE;
+BOOL CConfig::_fullCodeAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
 BOOL CConfig::_showNotifyDesktop = TRUE;
 BOOL CConfig::_dayiArticleMode = FALSE;  // Article mode: input full-shaped symbols with address keys
@@ -367,6 +368,27 @@ void CConfig::ApplyIMEColorSet(CUIPresenter* pPresenter, bool isPhraseMode)
 #endif // !DIMESettings
 
 //+---------------------------------------------------------------------------
+// 覆寫 DIME 讀不出的設定檔之前，在同一資料夾保留原檔（.bak、.bak2…），使用者的設定不會無聲消失。
+// 傳回 FALSE 表示無法保留原檔，呼叫端不可覆寫。
+static BOOL KeepUnreadableFile(_In_ LPCWSTR path)
+{
+	if (!PathFileExists(path)) return TRUE;
+	{
+		// 判斷方式與 LoadConfig 相同：讀得出內容才算可讀。
+		CFile file;
+		if (!file.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE)) return FALSE;
+		if (file.GetReadBufferPointer()) return TRUE;
+	}
+	std::wstring backup = std::wstring(path) + L".bak";
+	for (int number = 2; number <= 100; ++number)
+	{
+		if (CopyFileW(path, backup.c_str(), TRUE)) return TRUE;
+		if (GetLastError() != ERROR_FILE_EXISTS) break;
+		backup = std::wstring(path) + L".bak" + std::to_wstring(number);
+	}
+	return FALSE;
+}
+
 //
 // writeConfig
 //
@@ -391,8 +413,9 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 	}
 	if(!confirmUpdated || failed || !updated)
 	{
-		FILE* fp;
-		_wfopen_s(&fp, _pwszINIFileName, L"w, ccs=UTF-16LE"); // overwrite the file
+		FILE* fp = nullptr;
+		if (KeepUnreadableFile(_pwszINIFileName))
+			_wfopen_s(&fp, _pwszINIFileName, L"w, ccs=UTF-16LE"); // overwrite the file
 		if (fp)
 		{
 			fwprintf_s(fp, L"[Config]\n");
@@ -472,6 +495,11 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 				fwprintf_s(fp, L"ArrayForceSP = %d\n", _arrayForceSP ? 1 : 0);
 				fwprintf_s(fp, L"ArrayNotifySP = %d\n", _arrayNotifySP ? 1 : 0);
 				fwprintf_s(fp, L"ArraySingleQuoteCustomPhrase = %d\n", _arraySingleQuoteCustomPhrase ? 1 : 0);
+			}
+
+			if (imeMode == IME_MODE::IME_MODE_GENERIC)
+			{
+				fwprintf_s(fp, L"FullCodeAutoCommit = %d\n", _fullCodeAutoCommit ? 1 : 0);
 			}
 
 			if (imeMode == IME_MODE::IME_MODE_PHONETIC)
@@ -566,6 +594,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 	_smartBufferMode = 2;
 	_horizontalCandidate = TRUE;
 	_arrayAutoCommit = FALSE;
+	_fullCodeAutoCommit = FALSE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;
 	if (imeMode == IME_MODE::IME_MODE_ARRAY)
 	{
@@ -681,10 +710,12 @@ void CConfig::ResetAllDefaults(IME_MODE imeMode)
 //
 //----------------------------------------------------------------------------
 
-BOOL CConfig::LoadConfig(IME_MODE imeMode)
+BOOL CConfig::LoadConfig(IME_MODE imeMode, bool* loaded)
 {
+	if (loaded) *loaded = false;
 	debugPrint(L"CConfig::loadConfig() \n");
 	SetIMEMode (imeMode);
+	BOOL readSucceeded = (_configIMEMode == imeMode);
 
 	PACL pOldDACL = NULL, pNewDACL = NULL;
 	PSECURITY_DESCRIPTOR pSD = NULL;
@@ -692,7 +723,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 	if (PathFileExists(_pwszINIFileName))
 	{
-		debugPrint(L"CConfig::loadConfig() config file = %s exists\n", _pwszINIFileName);
+		debugPrint(L"CConfig::loadConfig() config file exists\n");
 		struct _stat initTimeStamp;
 		BOOL failed = _wstat(_pwszINIFileName, &initTimeStamp) != 0;  //error for retrieving timestamp
 		BOOL updated = FALSE;
@@ -702,6 +733,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 		debugPrint(L"CConfig::loadConfig() wstat failed = %d, config file updated = %d\n", failed, updated);
 		if (failed || updated || _configIMEMode!=imeMode)
 		{
+			readSucceeded = FALSE;
 			bRET = TRUE;
 
 			// Set IME-specific defaults before parsing
@@ -720,6 +752,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 					_colorModeKeyFound = false; // reset before parse so absence of key is detectable
 					_colorMode = IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM;
 					iniTableDictionaryEngine->ParseConfig(imeMode); //parse config first.
+					readSucceeded = iniDictionaryFile->HasReadBuffer() != FALSE;
 					debugPrint(L"CConfig::loadConfig() parsed. _loadTableMode = %d\n", _loadTableMode);
 
 					// Backward compat: old INI has no ColorMode key but may have the
@@ -745,17 +778,21 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 				}
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed
 				delete iniDictionaryFile;
-				SetDefaultTextFont();
-				_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
-				_configIMEMode = imeMode;
+				if (readSucceeded)
+				{
+					SetDefaultTextFont();
+					_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
+					_configIMEMode = imeMode;
+				}
+				else _configIMEMode = IME_MODE::IME_MODE_NONE;
 			}
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
 			// Here, the read right is granted once to "ALL APPLICATION PACKAGES" when loaded in desktop mode, so as all metro apps can at least read the user settings in config.ini.
 #ifdef DIMESettings
-			if (!_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (readSucceeded && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #else
-			if (!CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (readSucceeded && !CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #endif
 			{
 				EXPLICIT_ACCESS ea;
@@ -777,19 +814,26 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 				{
 					ea.Trustee.TrusteeForm = TRUSTEE_IS_NAME;
 					ea.Trustee.ptstrName = (LPWCH) L"ALL APPLICATION PACKAGES";
-					dwRes = SetEntriesInAcl(1, &ea, pNewDACL, &pNewDACL);
+					PACL pPreviousDACL = pNewDACL;
+					pNewDACL = NULL;
+					dwRes = SetEntriesInAcl(1, &ea, pPreviousDACL, &pNewDACL);
+					LocalFree(pPreviousDACL);
 					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
 				}
 				if (pNewDACL)
-					SetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, pNewDACL, NULL);
+				{
+					dwRes = SetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, pNewDACL, NULL);
+					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
+				}
 
+				// Permission maintenance must not rewrite the user's settings file.
 				_appPermissionSet = TRUE;
-				WriteConfig(imeMode, FALSE);
 			}
 		}
 	}
 	else
 	{
+		readSucceeded = FALSE;
 		// Config file doesn't exist - set IME-specific defaults
 		SetIMEModeDefaults(imeMode);
 		// Use SYSTEM only on Win10 1809+; fall back to LIGHT on older Windows
@@ -800,6 +844,14 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 		if (imeMode != IME_MODE::IME_MODE_NONE)
 			WriteConfig(imeMode, FALSE); // config.ini is not there. create one.
+		HANDLE created = CreateFileW(_pwszINIFileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+			nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (created != INVALID_HANDLE_VALUE)
+		{
+			LARGE_INTEGER size = {};
+			readSucceeded = GetFileSizeEx(created, &size) && size.QuadPart >= sizeof(WCHAR);
+			CloseHandle(created);
+		}
 	}
 
 
@@ -811,6 +863,7 @@ ErrorExit:
 		LocalFree(pNewDACL);
 	if (pSD != NULL)
 		LocalFree(pSD);
+	if (loaded) *loaded = readSucceeded != FALSE;
 	return bRET;  // return TRUE if the config file updated
 }
 
@@ -981,6 +1034,20 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 					if (!doEscape)
 						fwprintf_s(fpw, L"%s", line);
 					continue;
+				}
+				if (customTableMode)
+				{
+					// The editor accepts leading and trailing row whitespace. Remove it from
+					// the key so the runtime table uses the same key that validation checked.
+					size_t keyStart = 0;
+					size_t keyEnd = wcslen(key);
+					while (keyStart < keyEnd && iswspace(key[keyStart])) ++keyStart;
+					while (keyEnd > keyStart && iswspace(key[keyEnd - 1])) --keyEnd;
+					if (keyStart || keyEnd < wcslen(key))
+					{
+						memmove(key, key + keyStart, (keyEnd - keyStart) * sizeof(WCHAR));
+						key[keyEnd - keyStart] = L'\0';
+					}
 				}
 				if ((CompareString(1028, NORM_IGNORECASE, key, (int)wcslen(key), L"%keyname", 8) == CSTR_EQUAL
 					&& CompareString(1028, NORM_IGNORECASE, value, (int)wcslen(value), L"begin", 5) == CSTR_EQUAL) ||

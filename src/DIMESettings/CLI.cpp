@@ -45,6 +45,7 @@ static const KeyInfo g_keyRegistry[] =
     { L"ArrayNotifySP",                BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArraySingleQuoteCustomPhrase", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
     { L"ArrayAutoCommit", BOOL_T,   0,   1,   CLI_MASK_ARRAY     },
+    { L"FullCodeAutoCommit",           BOOL_T,   0,   1,   CLI_MASK_GENERIC   },
     { L"Big5Filter",                   INT_T,    0,   3,   CLI_MASK_NOT_ARRAY },
     // Integer / enum keys
     { L"MaxCodes",                     INT_T,    1,  20,   CLI_MASK_ALL       },
@@ -225,6 +226,8 @@ static bool GetKeyValue(const KeyInfo* ki, WCHAR* outBuf, int bufLen)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArraySingleQuoteCustomPhrase() ? 1 : 0);
     else if (_wcsicmp(n, L"ArrayAutoCommit") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetArrayAutoCommit() ? 1 : 0);
+    else if (_wcsicmp(n, L"FullCodeAutoCommit") == 0)
+        StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::GetFullCodeAutoCommit() ? 1 : 0);
     else if (_wcsicmp(n, L"Big5Filter") == 0)
         StringCchPrintfW(outBuf, bufLen, L"%d", CConfig::StoredCharsetScope(CConfig::GetIMEMode()));
     // --- Integer / enum ---
@@ -374,6 +377,7 @@ static int ApplyKeyValue(const KeyInfo* ki, const wchar_t* valueStr, FILE* err)
         else if (_wcsicmp(n, L"ArrayNotifySP") == 0)            CConfig::SetArrayNotifySP((BOOL)v);
         else if (_wcsicmp(n, L"ArraySingleQuoteCustomPhrase") == 0) CConfig::SetArraySingleQuoteCustomPhrase((BOOL)v);
         else if (_wcsicmp(n, L"ArrayAutoCommit") == 0) CConfig::SetArrayAutoCommit((BOOL)v);
+        else if (_wcsicmp(n, L"FullCodeAutoCommit") == 0)       CConfig::SetFullCodeAutoCommit((BOOL)v);
         else if (_wcsicmp(n, L"Big5Filter") == 0)               CConfig::LoadCharsetScope(CConfig::GetIMEMode(), (int)v);
         else if (_wcsicmp(n, L"MaxCodes") == 0)                 CConfig::SetMaxCodes((UINT)v);
         else if (_wcsicmp(n, L"FontSize") == 0)                 CConfig::SetFontSize((UINT)v);
@@ -661,9 +665,41 @@ static int HandleGetAll(const CLIArgs& args, FILE* out, FILE* err)
 // ---------------------------------------------------------------------------
 // Command: --set
 // ---------------------------------------------------------------------------
+class CLIConfigLock
+{
+public:
+    CLIConfigLock()
+    {
+        _mutex = CreateMutexW(nullptr, FALSE, L"Local\\DIME-SettingsCLI-Config");
+        if (_mutex) {
+            const DWORD result = WaitForSingleObject(_mutex, 2000);
+            _owned = result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
+        }
+    }
+    ~CLIConfigLock()
+    {
+        if (_owned) ReleaseMutex(_mutex);
+        if (_mutex) CloseHandle(_mutex);
+    }
+    bool Owned() const { return _owned; }
+private:
+    HANDLE _mutex = nullptr;
+    bool _owned = false;
+};
+
 static int HandleSet(const CLIArgs& args, FILE* out, FILE* err)
 {
-    CConfig::LoadConfig(args.mode);
+    CLIConfigLock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: another Settings CLI process is updating settings. Try again.\n");
+        return 2;
+    }
+    bool loaded = false;
+    CConfig::LoadConfig(args.mode, &loaded);
+    if (!loaded) {
+        fwprintf_s(err, L"Error: cannot read the settings file. No settings were changed.\n");
+        return 2;
+    }
 
     // Validate all pairs first, then apply, so we don't partially update on error.
     for (int i = 0; i < args.setCount; i++)
@@ -704,7 +740,17 @@ static int HandleReset(const CLIArgs& args, FILE* out, FILE* err)
     // The file may be read into in-memory state here, but ResetAllDefaults()
     // immediately overwrites every field with its initial default value, so
     // any previously loaded values (e.g. FontSize=30) are discarded.
-    CConfig::LoadConfig(args.mode);
+    CLIConfigLock lock;
+    if (!lock.Owned()) {
+        fwprintf_s(err, L"Error: another Settings CLI process is updating settings. Try again.\n");
+        return 2;
+    }
+    bool loaded = false;
+    CConfig::LoadConfig(args.mode, &loaded);
+    if (!loaded) {
+        fwprintf_s(err, L"Error: cannot read the settings file. No settings were changed.\n");
+        return 2;
+    }
     CConfig::ResetAllDefaults(args.mode);
     CConfig::WriteConfig(args.mode, FALSE);
     return 0;
@@ -835,7 +881,7 @@ static int HandleExportCustom(const CLIArgs& args, FILE* out, FILE* err)
         fwprintf_s(err, L"Error: no custom table found for mode '%s'.\n", ModeName(args.mode));
         return 2;
     }
-    if (!CopyFileW(srcPath, args.filePath, FALSE))
+    if (!SettingsModel::CopyCustomTableExport(args.mode, args.filePath))
     {
         fwprintf_s(err, L"Error: could not write to %s (error %lu)\n",
             args.filePath, GetLastError());

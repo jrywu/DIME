@@ -298,6 +298,46 @@ void CTableDictionaryEngine::BuildDayiShortcuts()
         [](const DayiShortcut& a, const DayiShortcut& b) { return wmemcmp(a.key, b.key, 3) < 0; });
 }
 
+// 掃描 CIN 文字的 %chardef 區段，回傳最長的字碼長度。滿碼自動上字用這個長度判斷滿碼。
+UINT CTableDictionaryEngine::MaxCodeLength(_In_reads_opt_(count) const WCHAR* text, size_t count)
+{
+    UINT maxCodeLength = 0;
+    const WCHAR* cursor = text;
+    if (!cursor) return 0;
+    const WCHAR* end = cursor + count;
+    bool inChardef = false;
+    while (cursor < end)
+    {
+        const WCHAR* line = cursor;
+        while (cursor < end && *cursor != L'\n') ++cursor;
+        size_t length = cursor - line;
+        if (cursor < end) ++cursor;
+        if (length && line[length - 1] == L'\r') --length;
+        if (length >= 8 && _wcsnicmp(line, L"%chardef", 8) == 0)
+        {
+            size_t i = 8;
+            while (i < length && (line[i] == L' ' || line[i] == L'\t')) ++i;
+            inChardef = length - i >= 5 && _wcsnicmp(line + i, L"begin", 5) == 0;
+            continue;
+        }
+        if (!inChardef || !length) continue;
+
+        UINT codeLength = 0;
+        if (line[0] == L'"')
+        {
+            // 轉換後的自建碼表以引號包住字碼，引號和反斜線前面有跳脫字元。
+            for (size_t i = 1; i < length && line[i] != L'"'; ++i, ++codeLength)
+                if (line[i] == L'\\' && i + 1 < length) ++i;
+        }
+        else
+        {
+            while (codeLength < length && line[codeLength] != L' ' && line[codeLength] != L'\t') ++codeLength;
+        }
+        if (codeLength > maxCodeLength) maxCodeLength = codeLength;
+    }
+    return maxCodeLength;
+}
+
 void CTableDictionaryEngine::AppendDayiShortcuts(const CStringRange& code,
     CDIMEArray<CCandidateListItem>* items, UINT firstMain)
 {
@@ -356,6 +396,13 @@ VOID CTableDictionaryEngine::ParseConfig(IME_MODE imeMode)
     _dayiShortcuts.clear();
     if (imeMode == IME_MODE::IME_MODE_DAYI && _dictionaryType == DICTIONARY_TYPE::TTS_DICTIONARY)
         BuildDayiShortcuts();
+    _maxCodeLength = 0;
+    if (imeMode == IME_MODE::IME_MODE_GENERIC && _dictionaryType == DICTIONARY_TYPE::CIN_DICTIONARY)
+    {
+        // 先取得緩衝區，檔案大小才是這個緩衝區的大小。
+        const WCHAR* text = _pDictionaryFile->GetReadBufferPointer();
+        _maxCodeLength = MaxCodeLength(text, _pDictionaryFile->GetFileSize() / sizeof(WCHAR));
+    }
 	
 
 }

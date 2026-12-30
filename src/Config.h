@@ -178,6 +178,13 @@ public:
 	{
 		return mode == IME_MODE::IME_MODE_ARRAY && _arrayAutoCommit && IsArrayBig5(_arrayScope);
 	}
+	static BOOL GetFullCodeAutoCommit() { return _fullCodeAutoCommit; }
+	static void SetFullCodeAutoCommit(BOOL enabled) { _fullCodeAutoCommit = enabled; }
+	// 自建輸入法的滿碼自動上字。滿碼長度取自載入的碼表，行列的四碼模式另由 FourCodeMode 判斷。
+	static bool FullCodeMode(IME_MODE mode)
+	{
+		return mode == IME_MODE::IME_MODE_GENERIC && _fullCodeAutoCommit;
+	}
 	static void SetShowNotifyDesktop(BOOL showNotifyDesktop) { _showNotifyDesktop = showNotifyDesktop;}
 	static BOOL GetShowNotifyDesktop() {return _showNotifyDesktop ;}
 	static void SetFontFaceName(WCHAR *pFontFaceName) {StringCchCopy(_pFontFaceName, LF_FACESIZE,pFontFaceName);}
@@ -314,7 +321,7 @@ public:
 	static PHONETIC_KEYBOARD_LAYOUT getPhoneticKeyboardLayout() { return _phoneticKeyboardLayout; }
 
 	static VOID WriteConfig(IME_MODE imeMode, BOOL silent = FALSE);
-	static BOOL LoadConfig(IME_MODE imeMode);
+	static BOOL LoadConfig(IME_MODE imeMode, bool* loaded = nullptr);
 	static struct _stat GetInitTimeStamp() { return _initTimeStamp; }
 	static BOOL parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode = FALSE, _In_ BOOL suppressUI = FALSE);
 	static void SetIMEModeDefaults(IME_MODE imeMode);
@@ -362,6 +369,7 @@ private:
 	static int _preselectCandidate;
 	static BOOL _horizontalCandidate;
 	static BOOL _arrayAutoCommit;
+	static BOOL _fullCodeAutoCommit;
     static UINT _fontSize;
 	static UINT _fontWeight;
 	static BOOL _fontItalic;

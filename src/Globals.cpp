@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <strsafe.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <Aclapi.h>
 
 #define DEBUG_PRINT_IMPLEMENTATION
 #include "Globals.h"
@@ -52,6 +53,31 @@ static SRWLOCK debugLogLock = SRWLOCK_INIT;
 // 之後整個程序的寫入全部失效（日誌檔只剩 3 bytes 的 BOM），
 // 而且程序活著時外部讀不到內容，無法即時診斷遊戲內的問題。
 static WCHAR debugLogPath[MAX_PATH] = {};
+
+static bool RestrictDebugLogAccess(LPCWSTR path)
+{
+    WCHAR userName[256] = {};
+    DWORD userNameLength = _countof(userName);
+    if (!GetUserNameW(userName, &userNameLength)) return false;
+    EXPLICIT_ACCESSW access[2] = {};
+    access[0].grfAccessPermissions = FILE_ALL_ACCESS;
+    access[0].grfAccessMode = SET_ACCESS;
+    access[0].grfInheritance = NO_INHERITANCE;
+    BuildTrusteeWithNameW(&access[0].Trustee, userName);
+    access[0].Trustee.TrusteeType = TRUSTEE_IS_USER;
+    access[1].grfAccessPermissions = FILE_ALL_ACCESS;
+    access[1].grfAccessMode = SET_ACCESS;
+    access[1].grfInheritance = NO_INHERITANCE;
+    BuildTrusteeWithNameW(&access[1].Trustee, const_cast<LPWSTR>(L"SYSTEM"));
+    access[1].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    PACL dacl = nullptr;
+    if (SetEntriesInAclW(_countof(access), access, nullptr, &dacl) != ERROR_SUCCESS) return false;
+    const DWORD result = SetNamedSecurityInfoW(const_cast<LPWSTR>(path), SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, dacl, nullptr);
+    LocalFree(dacl);
+    return result == ERROR_SUCCESS;
+}
 
 void debugPrint(const WCHAR* format, ...)
 {
@@ -91,8 +117,13 @@ void debugPrint(const WCHAR* format, ...)
         StringCchCopyW(debugLogPath, ARRAYSIZE(debugLogPath), logPath);
     }
 
+    HANDLE logFile = debugLogPath[0] != L'\0'
+        ? CreateFileW(debugLogPath, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr)
+        : INVALID_HANDLE_VALUE;
+    if (logFile != INVALID_HANDLE_VALUE) CloseHandle(logFile);
     FILE* debugLogFile = nullptr;
-    if (debugLogPath[0] != L'\0' &&
+    if (logFile != INVALID_HANDLE_VALUE && RestrictDebugLogAccess(debugLogPath) &&
         _wfopen_s(&debugLogFile, debugLogPath, L"a, ccs=UTF-8") == 0 &&
         debugLogFile != nullptr)
     {
@@ -282,7 +313,7 @@ ATOM AtomNotifyShadowWindow;
 
 BOOL RegisterWindowClass()
 {
-    // Candidate and Notify use popup class (no CS_IME, with CS_DROPSHADOW) for DWM shadow
+    // Candidate and Notify use the popup class. CShadowWindow draws their shadow.
     if (!CBaseWindow::_InitPopupWindowClass(CandidateClassName, &AtomCandidateWindow))
     {
         return FALSE;

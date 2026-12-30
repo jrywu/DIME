@@ -562,7 +562,7 @@ static LRESULT CALLBACK CustomTable_SubclassWndProc(HWND hwnd, UINT uMsg, WPARAM
 		{
 			LOGFONT lf = {};
 			if (GetObject(hF, sizeof(lf), &lf) && lf.lfHeight != 0)
-				debugPrint(L"RichEdit WM_SETFONT: %s lfHeight=%d redraw=%d", lf.lfFaceName, lf.lfHeight, (int)lParam);
+				debugPrint(L"RichEdit WM_SETFONT: lfHeight=%d redraw=%d", lf.lfHeight, (int)lParam);
 			else
 				debugPrint(L"RichEdit WM_SETFONT: hFont=%p GetObject failed or lfHeight=0", (void*)hF);
 		}
@@ -615,7 +615,7 @@ static LRESULT CALLBACK CustomTable_SubclassWndProc(HWND hwnd, UINT uMsg, WPARAM
 		CHARFORMAT2W cfNew = {};
 		cfNew.cbSize = sizeof(cfNew);
 		SendMessageW(hwnd, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cfNew);
-		debugPrint(L"WM_CHAR 0x%x: face=%s charset=%d yHeight=%d", (UINT)wParam, cfNew.szFaceName, cfNew.bCharSet, cfNew.yHeight);
+		debugPrint(L"WM_CHAR: charset=%d yHeight=%d", cfNew.bCharSet, cfNew.yHeight);
 		return r;
 	}
 	else if (uMsg == WM_NCDESTROY)
@@ -782,7 +782,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 						cf.crTextColor = errorChar;  // CYAN / cyan-blue
 						SendMessageW(hEdit, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
 
-						debugPrint(L"Line %d: Invalid char '%c' (0x%04X) at pos %zu (Level 3)", li, c, c, i);
+						debugPrint(L"Line %d: invalid key character at position %zu (Level 3)", li, i);
 					}
 				}
 			}
@@ -800,7 +800,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 
 				if (allAsciiLetters) {
 					valid = TRUE;
-					debugPrint(L"Line %d quick accept: all ASCII letters, key = %s", li, key.c_str());
+					debugPrint(L"Line %d quick accept: key contains ASCII letters", li);
 				}
 				else
 				{
@@ -814,16 +814,16 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 						{
 							// Normal build: use engine's full validation logic
 							ok = pEngine->ValidateCompositionKeyCharFull(c) ? TRUE : FALSE;
-							debugPrint(L"Line %d engine validation: char '%c' (0x%04X) is %s",
-									  li, c, c, ok ? L"valid" : L"invalid");
+							debugPrint(L"Line %d engine validation: key character is %s",
+								li, ok ? L"valid" : L"invalid");
 						}
 						else
 						{
 							// fallback: basic range check same as inline ValidateCompositionKeyChar
 							WCHAR cu = towupper(c);
 							ok = (cu >= 32 && cu <= 32 + MAX_RADICAL) ? TRUE : FALSE;
-							debugPrint(L"Line %d fallback validation: char '%c' (0x%04X) is %s",
-									  li, c, c, ok ? L"valid" : L"invalid");
+							debugPrint(L"Line %d fallback validation: key character is %s",
+								li, ok ? L"valid" : L"invalid");
 						}
 
 						if (!ok)
@@ -841,8 +841,7 @@ BOOL CConfig::ValidateCustomTableLines(HWND hDlg, IME_MODE imeMode, CComposition
 							cf.crTextColor = errorChar;  // CYAN / cyan-blue
 							SendMessageW(hEdit, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
 
-							debugPrint(L"Line %d: Invalid char '%c' (0x%04X) at pos %zu (Level 3)",
-									  li, c, c, i);
+							debugPrint(L"Line %d: invalid key character at position %zu (Level 3)", li, i);
 						}
 					}
 				}
@@ -1896,7 +1895,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 			else if (openFileType != EXPORT_CUSTOM_TABLE  && _GetOpenFileName && (_GetOpenFileName)(&ofn) != 0)
 			{
 				//PropSheet_Changed(GetParent(hDlg), hDlg);
-				debugPrint(L"file name: %s selected", pathToLoad);
+				debugPrint(L"custom dictionary file selected");
 
 				StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, targetName);
 
@@ -2026,8 +2025,8 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 						gotLF = true;
 					}
 				}
-				debugPrint(L"WM_APP+1 font sync: gotLF=%d face=%s lfHeight=%d",
-					(int)gotLF, lf.lfFaceName, (int)lf.lfHeight);
+				debugPrint(L"WM_APP+1 font sync: gotLF=%d lfHeight=%d",
+					(int)gotLF, (int)lf.lfHeight);
 				if (gotLF)
 				{
 					HDC hdc = GetDC(hEditSync);
@@ -2041,7 +2040,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 					cf.wWeight = (WORD)lf.lfWeight;
 					if (lf.lfItalic) cf.dwEffects |= CFE_ITALIC;
 					cf.bCharSet = lf.lfCharSet; // match loaded text charset so SCF_DEFAULT and loaded runs agree
-					debugPrint(L"WM_APP+1 applying: %s %d twips charset=%d at %d dpi", cf.szFaceName, cf.yHeight, cf.bCharSet, dpi);
+					debugPrint(L"WM_APP+1 applying font: %d twips charset=%d at %d dpi", cf.yHeight, cf.bCharSet, dpi);
 					// Set default format for newly typed characters
 					SendMessageW(hEditSync, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
 					// Apply to all existing text (select-all covers final paragraph mark)
@@ -2062,7 +2061,7 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 					SendMessageW(hEditSync, EM_EXSETSEL, 0, (LPARAM)&crRead);
 					SendMessageW(hEditSync, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&cfRead);
 					SendMessageW(hEditSync, EM_EXSETSEL, 0, (LPARAM)&crOld);
-					debugPrint(L"WM_APP+1 readback pos0: face=%s yHeight=%d charset=%d", cfRead.szFaceName, cfRead.yHeight, cfRead.bCharSet);
+					debugPrint(L"WM_APP+1 readback pos0: yHeight=%d charset=%d", cfRead.yHeight, cfRead.bCharSet);
 				}
 			}
 			ret = TRUE;
@@ -2429,7 +2428,7 @@ void CConfig::ParseConfig(HWND hDlg, IME_MODE imeMode, BOOL initDiag)
 
 BOOL CConfig::importCustomTableFile(_In_ HWND hDlg, _In_ LPCWSTR pathToLoad)
 {
-	debugPrint(L"CConfig::importCustomTableFile() pathToLoad = %s\n", pathToLoad);
+	debugPrint(L"CConfig::importCustomTableFile() started\n");
 	BOOL success = FALSE;
 
 	if (PathFileExists(pathToLoad)) //failed back to try preload Dayi.cin in program files.
@@ -2498,7 +2497,7 @@ BOOL CConfig::importCustomTableFile(_In_ HWND hDlg, _In_ LPCWSTR pathToLoad)
 					cfPre.wWeight = (WORD)lfPre.lfWeight;
 					if (lfPre.lfItalic) cfPre.dwEffects |= CFE_ITALIC;
 					cfPre.bCharSet = lfPre.lfCharSet; // match loaded text charset
-					debugPrint(L"importCustomTable pre-load SCF_DEFAULT: %s %d twips", cfPre.szFaceName, cfPre.yHeight);
+					debugPrint(L"importCustomTable pre-load font: %d twips", cfPre.yHeight);
 					SendMessageW(hEditPre, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cfPre);
 				}
 			}

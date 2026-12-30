@@ -10,6 +10,8 @@
 ; and DIMEInstallerCA_x86.dll; specifying LIBRARY would cause LNK4070.
 
 EXPORTS
+    CapturePriorNativeRegistration
+    CapturePriorX86Registration
     CleanupBurnARPEarly
     CleanupBurnRegistration
     CleanupDimeDllBak

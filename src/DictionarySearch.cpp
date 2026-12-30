@@ -392,6 +392,8 @@ ReadValue:
 					CConfig::SetArraySingleQuoteCustomPhrase((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"ArrayAutoCommit", 15)) == CSTR_EQUAL)
 					CConfig::SetArrayAutoCommit((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
+				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"FullCodeAutoCommit", 18)) == CSTR_EQUAL)
+					CConfig::SetFullCodeAutoCommit((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"DayiArticleMode", 15)) == CSTR_EQUAL)
 					CConfig::setDayiArticleMode((CStringRange::Compare(_locale, valueStrings.GetAt(0), &value.Set(L"1", 1)) == CSTR_EQUAL));
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"SpaceAsPageDown", 15)) == CSTR_EQUAL)
@@ -594,7 +596,7 @@ ReadValue:
 					size_t selkeylen= valueStrings.GetAt(0)->GetLength();
 					assert(selkeylen <= MAX_CAND_SELKEY);
 					StringCchCopyN(pSelkey, MAX_CAND_SELKEY, valueStrings.GetAt(0)->Get(), selkeylen);
-					debugPrint(L"selkey  = %s, len = %d", pSelkey, selkeylen);
+					debugPrint(L"selection key loaded, len = %d", selkeylen);
 
 				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"%endkey", 7)) == CSTR_EQUAL)
@@ -602,7 +604,7 @@ ReadValue:
 					size_t endkeylen = valueStrings.GetAt(0)->GetLength();
 					assert(endkeylen <= MAX_CAND_SELKEY);
 					StringCchCopyN(pEndkey, MAX_CAND_SELKEY, valueStrings.GetAt(0)->Get(), endkeylen);
-					debugPrint(L"endkey  = %s, len = %d", pEndkey, endkeylen);
+					debugPrint(L"end key loaded, len = %d", endkeylen);
 				}
 				else if (CStringRange::Compare(_locale, &keyword, &testKey.Set(L"%sorted", 7)) == CSTR_EQUAL)
 				{

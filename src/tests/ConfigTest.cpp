@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include "Config.h"
+#include "..\DIMESettings\SettingsController.h"
 #include "Globals.h"
 #include <thread>
 #include <vector>
@@ -200,6 +201,57 @@ namespace DIMEUnitTests
                 Assert::IsTrue(CConfig::FourCodeMode(array) == (i == 4 || i == 5));
                 Assert::IsFalse(CConfig::FourCodeMode(IME_MODE::IME_MODE_DAYI));
             }
+            CConfig::ResetAllDefaults(array);
+        }
+
+        TEST_METHOD(Issue161_FullCodeAutoCommitSetting)
+        {
+            const auto generic = IME_MODE::IME_MODE_GENERIC;
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            // 預設關閉。現有使用者的自建輸入法行為不變。
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            CConfig::SetIMEModeDefaults(generic);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            Assert::IsFalse(CConfig::FullCodeMode(generic));
+
+            // 自建輸入法的設定檔保存這項設定。
+            CConfig::SetIMEMode(generic);
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            CConfig::WriteConfig(generic, FALSE);
+            CConfig::SetIMEModeDefaults(generic);
+            CConfig::LoadConfig(generic);
+            Assert::IsTrue(CConfig::GetFullCodeAutoCommit());
+            Assert::IsTrue(CConfig::FullCodeMode(generic));
+            // 這項設定只適用於自建輸入法。
+            for (auto mode : { array, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC })
+                Assert::IsFalse(CConfig::FullCodeMode(mode));
+
+            // 其他輸入法的設定檔沒有這個鍵值。讀取沒有鍵值的設定檔後，設定為關閉。
+            CConfig::SetIMEMode(array);
+            CConfig::WriteConfig(array, FALSE);
+            size_t length = 0;
+            LPWSTR text = nullptr;
+            {
+                std::wstring path = GetConfigFilePath(array);
+                HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+                const DWORD size = GetFileSize(file, nullptr);
+                length = size / sizeof(WCHAR);
+                text = new WCHAR[length + 1]();
+                DWORD read = 0;
+                ReadFile(file, text, size, &read, nullptr);
+                CloseHandle(file);
+            }
+            const bool written = wcsstr(text, L"FullCodeAutoCommit") != nullptr;
+            const bool arrayKey = wcsstr(text, L"ArrayAutoCommit") != nullptr;
+            delete[] text;
+            Assert::IsTrue(arrayKey && !written);
+            CConfig::LoadConfig(array);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+
+            CConfig::ResetAllDefaults(generic);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
             CConfig::ResetAllDefaults(array);
         }
 
@@ -1419,6 +1471,151 @@ namespace DIMEUnitTests
             CConfig::SetSelectedBGColor(CANDWND_SELECTED_BK_COLOR);
         }
 
+        // #171: 啟動時的權限設定不可改寫使用者的設定檔。
+        static std::wstring Issue171_Prepare()
+        {
+            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+            std::wstring path = CConfig::_pwszINIFileName;
+            DeleteFileW(path.c_str());
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            // 設定檔只有使用者改過的一個值，其他值都沒有。
+            const WCHAR content[] = L"\xFEFF[Config]\nFontSize = 33\n";
+            DWORD written = 0;
+            Assert::IsTrue(WriteFile(file, content, sizeof(content) - sizeof(WCHAR), &written, nullptr) != FALSE);
+            CloseHandle(file);
+            // 前一個測試留下的值不可影響結果。
+            CConfig::SetFontSize(12);
+            CConfig::SetAppPermissionSet(FALSE);
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            return path;
+        }
+
+        static std::string Issue171_Read(const std::wstring& path)
+        {
+            std::ifstream stream(path, std::ios::binary);
+            std::ostringstream bytes;
+            bytes << stream.rdbuf();
+            return bytes.str();
+        }
+
+        TEST_METHOD(Issue171_StartupLoad_KeepsFileThatLacksValues)
+        {
+            const std::wstring path = Issue171_Prepare();
+            const std::string before = Issue171_Read(path);
+
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+
+            Assert::AreEqual(33u, CConfig::GetFontSize());
+            Assert::IsTrue(before == Issue171_Read(path), L"The startup load must not rewrite the settings file.");
+        }
+
+        TEST_METHOD(Issue171_StartupLoad_KeepsFileThatCannotBeRead)
+        {
+            const std::wstring path = Issue171_Prepare();
+            // 使用者用其他編碼存檔，DIME 讀不出內容。
+            {
+                std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                stream << "[Config]\nFontSize = 33\n";
+            }
+            const std::string before = Issue171_Read(path);
+
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+
+            Assert::IsTrue(before == Issue171_Read(path), L"A file that cannot be read must stay as it is.");
+        }
+
+        // 把設定檔改成 DIME 讀不出的 UTF-8 內容，並讓下一次載入重新讀檔。
+        static std::wstring Issue171_PrepareUnreadable(IME_MODE mode)
+        {
+            CConfig::SetIMEMode(mode);
+            const std::wstring path = CConfig::_pwszINIFileName;
+            DeleteFileW((path + L".bak").c_str());
+            DeleteFileW((path + L".bak2").c_str());
+            {
+                std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                stream << "[Config]\nFontSize = 20\n";
+            }
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            return path;
+        }
+
+        static constexpr IME_MODE Issue171_Modes[] = { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
+            IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC };
+
+        TEST_METHOD(Issue171_SettingsStart_WritesNothing)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                const std::wstring path = Issue171_PrepareUnreadable(mode);
+                const std::string before = Issue171_Read(path);
+
+                // 設定程式開啟頁面時的步驟：載入、建立快照、填入欄位後收到 EN_CHANGE。
+                CConfig::LoadConfig(mode);
+                SettingsSnapshot snapshot = SettingsModel::LoadFromConfig();
+                if (SettingsModel::ApplyMaxCodesText(std::to_wstring(snapshot.maxCodes).c_str(), snapshot))
+                {
+                    SettingsModel::ApplyToConfig(snapshot);
+                    CConfig::WriteConfig(mode);
+                }
+
+                Assert::IsTrue(before == Issue171_Read(path), L"Opening the settings must not write the file.");
+                Assert::IsFalse(PathFileExistsW((path + L".bak").c_str()) != FALSE);
+                Assert::IsTrue(SettingsModel::ApplyMaxCodesText(L"7", snapshot) || snapshot.maxCodes == 7);
+                DeleteFileW(path.c_str());
+            }
+        }
+
+        TEST_METHOD(Issue171_SaveAfterFailedRead_KeepsTheFile)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                const std::wstring path = Issue171_PrepareUnreadable(mode);
+                const std::string before = Issue171_Read(path);
+                CConfig::LoadConfig(mode);
+
+                CConfig::SetFontSize(14);
+                CConfig::WriteConfig(mode);
+
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"), L"The unreadable file must be kept.");
+                Assert::IsTrue(before != Issue171_Read(path), L"The save must still work.");
+
+                // 第二次存檔時設定檔已可讀，不再產生備份。
+                CConfig::WriteConfig(mode);
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"));
+                Assert::IsFalse(PathFileExistsW((path + L".bak2").c_str()) != FALSE);
+
+                // 之後再遇到讀不出的檔案，不可覆蓋先前的備份。
+                {
+                    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                    stream << "[Config]\nFontSize = 21\n";
+                }
+                CConfig::WriteConfig(mode);
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"));
+                Assert::IsTrue(Issue171_Read(path + L".bak2") == "[Config]\nFontSize = 21\n");
+
+                DeleteFileW(path.c_str());
+                DeleteFileW((path + L".bak").c_str());
+                DeleteFileW((path + L".bak2").c_str());
+            }
+        }
+
+        TEST_METHOD(Issue171_FirstStart_MakesTheFile)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                CConfig::SetIMEMode(mode);
+                const std::wstring path = CConfig::_pwszINIFileName;
+                DeleteFileW(path.c_str());
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+
+                CConfig::LoadConfig(mode);
+
+                Assert::IsTrue(PathFileExistsW(path.c_str()) != FALSE);
+                Assert::IsFalse(PathFileExistsW((path + L".bak").c_str()) != FALSE);
+                DeleteFileW(path.c_str());
+            }
+        }
     };
 
     // ====================================================================
