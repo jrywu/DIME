@@ -173,6 +173,11 @@
     <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)obj\$(ProjectName)\$(Platform)\$(Configuration)\</IntDir>
   </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <ForcedIncludeFiles>$(ProjectDir)TestProfile.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -365,6 +370,7 @@
     <ClCompile Include="UIPresenterIntegrationTest.cpp" />
     <ClCompile Include="CLIParserTest.cpp" />
     <ClCompile Include="CLIIntegrationTest.cpp" />
+    <ClCompile Include="TestProfile.cpp" />
     <ClCompile Include="DpiScalingTest.cpp" />
     <ClCompile Include="SettingsControllerTest.cpp" />
     <ClCompile Include="RichEditViewportTest.cpp" />
