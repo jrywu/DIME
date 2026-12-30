@@ -12,7 +12,13 @@ When DIME reads its settings for the first time in a program, it can update the 
 
 No automated test counts these allocations.
 
-## Open checks
+## Checks in a virtual machine
 
-- The settings folder has the same access rights before and after this change.
-- Count the allocated and released lists in a virtual machine.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
+
+- On master, one of the two access control lists was not released.
+- With this change, both lists are released, and the access rights of the settings folder are the same as on master.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `87430b67e510b1f31f7ad6d9566b82d7857241fe27c6a9d2c3a8717a6c0f90ea` |
