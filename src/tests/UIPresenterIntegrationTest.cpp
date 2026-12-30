@@ -578,6 +578,136 @@ namespace DIMEIntegratedTests
         }
 
 
+        void CheckPhoneticListNavigation(UINT key, bool wrap = false, bool preselect = false,
+            bool appDrawn = false)
+        {
+            struct Restore
+            {
+                IME_MODE mode = Global::imeMode;
+                PHONETIC_KEYBOARD_LAYOUT layout = CConfig::getPhoneticKeyboardLayout();
+                BOOL autoCompose = CConfig::GetAutoCompose();
+                int preselect = CConfig::GetPreselectCandidate();
+                BOOL spaceAsPageDown = CConfig::GetSpaceAsPageDown();
+                UINT modifiers = Global::ModifiersValue;
+
+                ~Restore()
+                {
+                    Global::imeMode = mode;
+                    CConfig::setPhoneticKeyboardLayout(layout);
+                    CConfig::SetAutoCompose(autoCompose);
+                    CConfig::SetPreselectCandidate(preselect);
+                    CConfig::SetSpaceAsPageDown(spaceAsPageDown);
+                    Global::ModifiersValue = modifiers;
+                }
+            } restore;
+
+            Global::imeMode = IME_MODE::IME_MODE_PHONETIC;
+            CConfig::setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT);
+            CConfig::SetAutoCompose(TRUE);
+            CConfig::SetPreselectCandidate(preselect ? 1 : 0);
+            CConfig::SetSpaceAsPageDown(TRUE);
+            Global::ModifiersValue = 0;
+
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetImeMode(IME_MODE::IME_MODE_PHONETIC);
+            Assert::IsTrue(!!engine.AddVirtualKey(L's'));
+            Assert::IsTrue(!!engine.AddVirtualKey(L'u'));
+            auto* keys = engine.GetCandidateListIndexRange();
+            for (WCHAR digit : { L'1', L'2' })
+            {
+                auto* entry = keys->Append();
+                Assert::IsNotNull(entry);
+                entry->Printable = digit;
+                entry->Index = digit - L'0';
+                entry->Modifiers = 0;
+            }
+
+            CUIPresenter ui(nullptr, &engine);
+            ui._isShowMode = !appDrawn;
+            if (key == VK_DOWN)
+                ui._pCandidateWnd = std::make_unique<CCandidateWindow>(nullptr, nullptr, keys, FALSE);
+            else
+                ui._pCandidateWnd = std::make_unique<CHorizontalCandidateWindow>(nullptr, nullptr, keys, FALSE);
+            CDIMEArray<CCandidateListItem> items;
+            for (auto text : { L"A", L"B", L"C", L"D" })
+                items.Append()->_ItemString.Set(text, 1);
+            auto refill = [&] {
+                ui._ClearCandidateList();
+                ui.AddCandidateToUI(&items, FALSE);
+                ui.SetPageIndexWithScrollInfo(&items);
+            };
+            refill();
+
+            auto route = [&](UINT code, WCHAR printable) {
+                _KEYSTROKE_STATE state = {};
+                Assert::IsTrue(!!engine.IsVirtualKeyNeed(code, &printable, TRUE,
+                    CANDIDATE_MODE::CANDIDATE_INCREMENTAL, FALSE, items.Count(),
+                    ui._GetCandidateSelection(), &state, ui.IsCandidateGridExpanded(),
+                    ui.HasUserNavigatedCandidates()));
+                return state;
+            };
+            if (preselect)
+            {
+                Assert::IsTrue(!!ui._SetCandidateSelection(1, FALSE, true));
+                Assert::AreEqual(1, ui._GetCandidateSelection());
+                Assert::IsTrue(route(L'2', L'2').Function == KEYSTROKE_FUNCTION::FUNCTION_INPUT);
+                return;
+            }
+
+            auto navigate = [&] {
+                const auto move = route(key, key == VK_SPACE ? L' ' : WCHAR{});
+                Assert::IsTrue(move.Function == (key == VK_DOWN ? KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN :
+                    KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_DOWN));
+                ui.AdviseUIChangedByArrowKey(move.Function);
+            };
+            navigate();
+            Assert::AreEqual(key == VK_DOWN ? 1 : 2, ui._GetCandidateSelection());
+            if (wrap)
+            {
+                navigate();
+                Assert::AreEqual(0, ui._GetCandidateSelection());
+            }
+            const auto digit = route(L'2', L'2');
+            Assert::IsTrue(digit.Function == KEYSTROKE_FUNCTION::FUNCTION_SELECT_BY_NUMBER,
+                L"The digit must select a candidate after navigation.");
+            Assert::IsTrue(!!ui._SetCandidateSelectionInPage(1));
+            const int expectedIndex = wrap || key == VK_DOWN ? 1 : 3;
+            Assert::AreEqual(expectedIndex, ui._GetCandidateSelection());
+
+            if (appDrawn)
+            {
+                Assert::IsTrue(!!engine.AddVirtualKey(L'j'));
+                refill();
+                Assert::IsTrue(route(L'2', L'2').Function == KEYSTROKE_FUNCTION::FUNCTION_INPUT,
+                    L"The digit must type its symbol in the new composition.");
+            }
+        }
+
+        TEST_METHOD(Issue212_FirstToneSpaceSelectsFromNextPage)
+        {
+            CheckPhoneticListNavigation(VK_SPACE);
+        }
+
+        TEST_METHOD(Issue212_FirstToneWrapStillSelects)
+        {
+            CheckPhoneticListNavigation(VK_SPACE, true);
+        }
+
+        TEST_METHOD(Issue212_FirstTonePreselectionStillTypes)
+        {
+            CheckPhoneticListNavigation(VK_SPACE, false, true);
+        }
+
+        TEST_METHOD(Issue212_FirstToneVerticalArrowSelects)
+        {
+            CheckPhoneticListNavigation(VK_DOWN);
+        }
+
+        TEST_METHOD(Issue212_FirstToneAppDrawnListResetsOnNewComposition)
+        {
+            CheckPhoneticListNavigation(VK_SPACE, false, false, true);
+        }
+
         TEST_METHOD(Issue129_PageOffsetAfterAutomaticAndManualSelection)
         {
             CCandidateRange keys;

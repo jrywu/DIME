@@ -132,7 +132,7 @@ public:
     BOOL _SetCandidateSelectionInPage(int nPos) { return _pCandidateWnd ? _pCandidateWnd->_SetSelectionInPage(nPos) : FALSE; }
 
     BOOL _MoveCandidateSelection(_In_ int offSet);
-	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE, bool preselected = false);
+	BOOL _SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify = TRUE, bool preselected = false, bool userNavigation = false);
 	INT	 _GetCandidateSelection();
     BOOL _MoveCandidatePage(_In_ int offSet);
 
@@ -149,6 +149,8 @@ public:
 
     void RemoveSpecificCandidateFromList(_In_ LCID Locale, _Inout_ CDIMEArray<CCandidateListItem> &candidateList, _In_ CStringRange &srgCandidateString);
     bool CollapseCandidateGrid() { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_HandleGridKey(VK_ESCAPE); }
+    bool HasUserNavigatedCandidates() const { return _pCandidateWnd && _pCandidateWnd->_HasUserNavigated(); }
+    void ResetCandidateNavigation() { if (_pCandidateWnd) _pCandidateWnd->_ResetUserNavigation(); }
     bool IsCandidateGridExpanded() const { return _isShowMode && _pCandidateWnd && _pCandidateWnd->_IsGridExpanded(); }
     void AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey);
 

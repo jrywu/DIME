@@ -533,7 +533,17 @@ BOOL CCompositionProcessorEngine::IsDoubleSingleByte(WCHAR wch)
 //     If engine need this virtual key code, returns true. Otherwise returns false.
 //----------------------------------------------------------------------------
 
-BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool gridExpanded)
+BOOL CCompositionProcessorEngine::IsPhoneticDigitOfUnfinishedSyllable(WCHAR key)
+{
+	if (Global::imeMode != IME_MODE::IME_MODE_PHONETIC || key < L'0' || key > L'9' ||
+		IsEscapeInputLeading() || (phoneticSyllable & vpToneMask)) return FALSE;
+	WCHAR c = key;
+	if (CConfig::getPhoneticKeyboardLayout() == PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT)
+		c = vpEtenKeyToStandardKeyTable[c - 32];
+	return c ? vpStandardKeyTable[c - 32] != 0 : FALSE;
+}
+
+BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool gridExpanded, bool candidateListNavigated)
 {
 	hasCandidateWithWildcard;
 	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyNeed() uCode = %d, pwch = %c, pKeyState = %d, fComposing = %d, candidateMode = %d, hasCandidateWithWildcard = %d, candiCount = %d", uCode, *pwch, pKeyState, fComposing, candidateMode, hasCandidateWithWildcard, candiCount);
@@ -871,6 +881,17 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 					return TRUE;
 				}
 					
+			}
+			if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::GetAutoCompose() && !gridExpanded && !candidateListNavigated &&
+				!(Global::ModifiersValue & (TF_MOD_SHIFT | TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_CONTROL | TF_MOD_ALT)) &&
+				uCode >= L'0' && uCode <= L'9' && IsPhoneticDigitOfUnfinishedSyllable(*pwch))
+			{
+				if (pKeyState)
+				{
+					pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
+					pKeyState->Function = KEYSTROKE_FUNCTION::FUNCTION_INPUT;
+				}
+				return TRUE;
 			}
 			// Check if the key is valid cand selkeys and set corersponding pKeystate category&function.
 			if (IsKeystrokeRange(uCode, pwch, pKeyState, candidateMode))

@@ -902,11 +902,11 @@ BOOL CUIPresenter::_MoveCandidateSelection(_In_ int offSet)
 //
 //----------------------------------------------------------------------------
 
-BOOL CUIPresenter::_SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify, bool preselected)
+BOOL CUIPresenter::_SetCandidateSelection(_In_ int selectedIndex, _In_opt_ BOOL isNotify, bool preselected, bool userNavigation)
 {
 	debugPrint(L"CUIPresenter::_SetCandidateSelection(), selectedIndex = %d, isNotify = %d", selectedIndex, isNotify);
 	if(_pCandidateWnd == nullptr) return FALSE;
-    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify, preselected);
+    BOOL ret = _pCandidateWnd->_SetSelection(selectedIndex, isNotify, preselected, userNavigation);
     if (ret)
     {
         if (_isShowMode)
@@ -1472,12 +1472,12 @@ void CUIPresenter::AdviseUIChangedByArrowKey(_In_ KEYSTROKE_FUNCTION arrowKey)
         }
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_TOP:
         {
-            _SetCandidateSelection(MOVETO_TOP);
+            _SetCandidateSelection(MOVETO_TOP, TRUE, false, true);
             break;
         }
     case KEYSTROKE_FUNCTION::FUNCTION_MOVE_PAGE_BOTTOM:
         {
-            _SetCandidateSelection(MOVETO_BOTTOM);
+            _SetCandidateSelection(MOVETO_BOTTOM, TRUE, false, true);
             break;
         }
     default:

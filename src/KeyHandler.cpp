@@ -316,6 +316,7 @@ bool CDIME::_ShouldAutoConvert(_In_ CCompositionProcessorEngine* engine, bool ad
 HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *pCompositionProcessorEngine, TfEditCookie ec, _In_ ITfContext *pContext, bool added)
 {
 	debugPrint(L"CDIME::_HandleCompositionInputWorker()");
+    if (_pUIPresenter) _pUIPresenter->ResetCandidateNavigation();
     HRESULT hr = S_OK;
     
 	CStringRange readingString;
