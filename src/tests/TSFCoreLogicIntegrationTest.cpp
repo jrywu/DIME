@@ -1801,7 +1801,7 @@ namespace DIMEIntegratedTests
             ime->_pUIPresenter = ui;
             auto keys = engine.GetCandidateListIndexRange();
             keys->Append()->CandIndex = L'1';
-            const UINT passed[] = {VK_BACK,VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
+            const UINT passed[] = {VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
                 VK_LEFT,VK_RIGHT,VK_UP,VK_DOWN,VK_HOME,VK_END,VK_PRIOR,VK_NEXT};
             for (bool test : {true,false})
             {
@@ -1842,6 +1842,31 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(eaten != FALSE);
             }
             Assert::AreEqual(0,context.requests);
+
+            // Backspace 與 Esc 只關閉聯想清單，不傳給應用程式。
+            // 測試呼叫保留清單；實際呼叫在應用程式拒絕編輯要求時仍關閉清單。
+            for (UINT key : {VK_BACK,VK_ESCAPE})
+            {
+                ui->open(keys);
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+                const int requests = context.requests;
+                UINT count = 0;
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnTestKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE);
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE);
+                ui->GetCount(&count);
+                Assert::AreEqual(1u,count);
+                Assert::AreEqual(requests,context.requests);
+
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE,L"The application must not receive the key");
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE,L"The phrase list stayed open");
+                ui->GetCount(&count);
+                Assert::AreEqual(0u,count);
+                Assert::AreEqual(requests + 1,context.requests);
+            }
         }
 
         TEST_METHOD(PhraseListClosesForPassedKeyWithoutEditSession)
