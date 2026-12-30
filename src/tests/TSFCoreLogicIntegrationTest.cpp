@@ -1733,6 +1733,112 @@ namespace DIMEIntegratedTests
             Assert::IsTrue(*candidates.GetAt(0)->_ItemString.Get() == L'產');
         }
 
+        TEST_METHOD(Issue212_PhoneticDigitRoutingUsesActiveLayoutAndSyllableState)
+        {
+            struct Restore
+            {
+                IME_MODE mode = Global::imeMode;
+                PHONETIC_KEYBOARD_LAYOUT layout = CConfig::getPhoneticKeyboardLayout();
+                BOOL autoCompose = CConfig::GetAutoCompose();
+                int preselect = CConfig::GetPreselectCandidate();
+                NUMERIC_PAD numericPad = CConfig::GetNumericPad();
+            UINT modifiers = Global::ModifiersValue;
+                ~Restore()
+                {
+                    Global::imeMode = mode;
+                    CConfig::setPhoneticKeyboardLayout(layout);
+                    CConfig::SetAutoCompose(autoCompose);
+                    CConfig::SetPreselectCandidate(preselect);
+                    CConfig::SetNumericPad(numericPad);
+                    Global::ModifiersValue = modifiers;
+                }
+            } restore;
+
+            Global::imeMode = IME_MODE::IME_MODE_PHONETIC;
+            CConfig::setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT);
+            CConfig::SetAutoCompose(TRUE);
+            CConfig::SetPreselectCandidate(0);
+            CConfig::SetNumericPad(NUMERIC_PAD::NUMERIC_PAD_NUMERIC);
+            Global::ModifiersValue = 0;
+
+            CCompositionProcessorEngine engine(nullptr);
+            engine.SetImeMode(IME_MODE::IME_MODE_PHONETIC);
+
+            auto addSelection = [&](WCHAR printable, UINT index, UINT modifiers = 0) {
+                auto key = engine.GetCandidateListIndexRange()->Append();
+                Assert::IsNotNull(key);
+                key->Printable = printable;
+                key->Index = index;
+                key->Modifiers = modifiers;
+            };
+            for (WCHAR key : { L'1', L'3', L'5', L'8' }) addSelection(key, key - L'0');
+            addSelection(L'!', 5, TF_MOD_SHIFT);
+
+            auto check = [&](UINT virtualKey, WCHAR printable, KEYSTROKE_CATEGORY category,
+                KEYSTROKE_FUNCTION function, UINT modifiers = 0, bool gridExpanded = false) {
+                Global::ModifiersValue = modifiers;
+                _KEYSTROKE_STATE state = {};
+                BOOL eaten = engine.IsVirtualKeyNeed(virtualKey, &printable, TRUE,
+                    CANDIDATE_MODE::CANDIDATE_INCREMENTAL, FALSE, 9, -1, &state, gridExpanded);
+                Assert::IsTrue(eaten, L"The key must be handled by the expected path.");
+                if (state.Category != category)
+                {
+                    const auto message = L"Route category " + std::to_wstring(static_cast<int>(state.Category)) +
+                        L", expected " + std::to_wstring(static_cast<int>(category)) + L", key " + printable;
+                    Logger::WriteMessage(message.c_str());
+                }
+                Assert::IsTrue(state.Category == category, L"The key must use the expected category.");
+                if (function == KEYSTROKE_FUNCTION::FUNCTION_NONE)
+                    Assert::IsTrue(state.Function != KEYSTROKE_FUNCTION::FUNCTION_NONE,
+                        L"Composition input must select a composition function.");
+                else
+                    Assert::IsTrue(state.Function == function, L"The key must use the expected function.");
+            };
+            auto seed = [&](std::initializer_list<WCHAR> keys) {
+                engine.PurgeVirtualKey();
+                for (WCHAR key : keys) Assert::IsTrue(engine.AddVirtualKey(key));
+            };
+            auto composing = [&](UINT keyCode, WCHAR key) {
+                check(keyCode, key, KEYSTROKE_CATEGORY::CATEGORY_COMPOSING,
+                    KEYSTROKE_FUNCTION::FUNCTION_NONE);
+            };
+            auto selecting = [&](UINT keyCode, WCHAR key, UINT modifiers = 0, bool gridExpanded = false) {
+                check(keyCode, key, KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE,
+                    KEYSTROKE_FUNCTION::FUNCTION_SELECT_BY_NUMBER, modifiers, gridExpanded);
+            };
+
+            seed({ L'1' });
+            selecting(L'8', L'8', 0, true); // Incremental mode stays active after Down opens the list.
+            seed({ L'1' });
+            composing(L'8', L'8');
+            composing(L'3', L'3');
+            composing(L'5', L'5');
+            composing(L'1', L'1');
+
+            seed({ L'1', L'8', L'3' });
+            selecting(L'5', L'5');
+            selecting(L'1', L'1');
+
+            CConfig::SetPreselectCandidate(1);
+            seed({ L'1' });
+            composing(L'8', L'8');
+
+            CConfig::SetPreselectCandidate(0);
+            CConfig::setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT::PHONETIC_ETEN_KEYBOARD_LAYOUT);
+            seed({});
+            selecting(L'5', L'5');
+            composing(L'8', L'8');
+
+            CConfig::setPhoneticKeyboardLayout(PHONETIC_KEYBOARD_LAYOUT::PHONETIC_STANDARD_KEYBOARD_LAYOUT);
+            seed({ L'1' });
+            selecting(VK_NUMPAD8, L'8');
+            selecting(L'5', L'!', TF_MOD_SHIFT);
+
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            engine.SetImeMode(IME_MODE::IME_MODE_DAYI);
+            selecting(L'8', L'8');
+        }
+
         TEST_METHOD(Issue142_PhraseEscape_IsEatenAsCandidateCancel)
         {
             CCompositionProcessorEngine engine(nullptr);
