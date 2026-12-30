@@ -971,43 +971,6 @@ UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE /*hInstall*/)
 }
 
 // ============================================================================
-// HeartbeatThread — background thread spawned by EarlyRenameForValidate.
-//
-// Sends INSTALLMESSAGE_PROGRESS every 500 ms for up to `durationMs`
-// milliseconds.  This keeps the Burn bootstrapper's "not responding" timer
-// from firing while InstallValidate blocks on the Restart Manager's 60-second
-// WM_QUERYENDSESSION timeout (caused by sandboxed processes such as
-// msedgewebview2 that hold DIME.dll open).  After `durationMs`, the thread
-// exits on its own; no explicit cancellation is needed.
-//
-// NOTE: hInstall is the MSI session handle, which remains valid until
-// InstallFinalize ends — well past the 90 s window we use here.
-// ============================================================================
-struct HeartbeatCtx { MSIHANDLE hInstall; DWORD durationMs; };
-
-static DWORD WINAPI HeartbeatThread(LPVOID param)
-{
-    HeartbeatCtx* ctx = reinterpret_cast<HeartbeatCtx*>(param);
-    MSIHANDLE     h   = ctx->hInstall;
-    DWORD         end = GetTickCount() + ctx->durationMs;
-    delete ctx;
-
-    while (static_cast<long>(end - GetTickCount()) > 0)
-    {
-        Sleep(500);
-        MSIHANDLE hRec = MsiCreateRecord(2);
-        if (hRec)
-        {
-            MsiRecordSetInteger(hRec, 1, 2);  // field[1]=2: progress tick
-            MsiRecordSetInteger(hRec, 2, 0);  // field[2]=0: add 0 ticks
-            MsiProcessMessage(h, INSTALLMESSAGE_PROGRESS, hRec);
-            MsiCloseHandle(hRec);
-        }
-    }
-    return 0;
-}
-
-// ============================================================================
 // EarlyRenameForValidate  Execute="immediate" (server-side, elevated)
 //
 // Scheduled Before="InstallValidate" in InstallExecuteSequence.
@@ -1243,20 +1206,7 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
         }
     }
 
-    // Spawn a background heartbeat thread so Burn's "not responding" timer does
-    // not fire during InstallValidate's Restart Manager wait.  The RM API can
-    // block up to ~60 s per file set while waiting for WM_QUERYENDSESSION
-    // responses from sandboxed processes (msedgewebview2).  Our thread sends
-    // INSTALLMESSAGE_PROGRESS every 500 ms for 90 s, which is longer than the
-    // worst-case RM timeout and harmlessly overlaps with UnregisterDimeDll
-    // (which also heartbeats).  The thread exits automatically — no join needed.
-    {
-        HeartbeatCtx* ctx = new HeartbeatCtx{ hInstall, 90000u };
-        HANDLE hThread = CreateThread(nullptr, 0, HeartbeatThread, ctx, 0, nullptr);
-        if (hThread) { CloseHandle(hThread); }
-        else         { delete ctx; }  // CreateThread failed; proceed without heartbeat
-        CaBurnLog(L"[EarlyRenameForValidate] heartbeat thread spawned for 90 s");
-    }
+    // Windows Installer unloads this DLL when the action returns.
 
     wsprintfW(logBuf, L"[EarlyRenameForValidate] done, early baks written: %d", earlyIdx);
     CaBurnLog(logBuf);
