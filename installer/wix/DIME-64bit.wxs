@@ -569,7 +569,6 @@
                 Source="$(var.InstallerSourceDir)\DIMESettings.exe"
                 KeyPath="yes" />
           <RemoveFile Id="RemoveLegacyPhraseDb" Name="Phrase.db" On="install" />
-          <RemoveFile Id="RemoveLegacyPhraseLicense" Name="Phrase-LICENSE.txt" On="install" />
         </Component>
 
         <Component Id="CmpCopyrightNotice" Guid="*">
@@ -588,6 +587,12 @@
         </Component>
         <Component Id="CmpCin_TCSC" Guid="*">
           <File Source="$(var.InstallerSourceDir)\TCSC.cin" KeyPath="yes" />
+        </Component>
+        <Component Id="CmpCin_Phrase" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\Phrase.cin" KeyPath="yes" />
+        </Component>
+        <Component Id="CmpPhraseLicense" Guid="*">
+          <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="CmpOpenCCLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
@@ -670,6 +675,8 @@
       <ComponentRef Id="CmpCin_TCFreq" />
       <ComponentRef Id="CmpCin_TCSC" />
       <ComponentRef Id="CmpOpenCCLicense" />
+      <ComponentRef Id="CmpCin_Phrase" />
+      <ComponentRef Id="CmpPhraseLicense" />
       <ComponentRef Id="CmpCin_ArrayPhrase" />
       <ComponentRef Id="CmpCin_ArrayExtB" />
       <ComponentRef Id="CmpCin_ArrayExtCD" />

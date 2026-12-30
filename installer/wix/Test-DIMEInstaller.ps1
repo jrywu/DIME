@@ -280,7 +280,7 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
 
     # 13. All .cin table files present
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'TCFreq.cin', 'TCSC.cin',
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'TCFreq.cin', 'TCSC.cin', 'Phrase.cin',
         'Array-Phrase.cin', 'Array-Ext-B.cin', 'Array-Ext-CD.cin', 'Array-Ext-EF.cin',
         'Array.cin', 'Array40.cin', 'Array-shortcode.cin', 'Array-special.cin'
     )) {
@@ -291,7 +291,8 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     Assert-FileExists "$base\DIMESettings.exe" $ctx
     Assert-FileExists "$base\LICENSE.md" $ctx
     Assert-FileAbsent "$base\Phrase.db" $ctx
-    Assert-FileAbsent "$base\Phrase-LICENSE.txt" $ctx
+    Assert-FileExists "$base\Phrase-LICENSE.txt" $ctx
+    Assert-FileExists "$base\OpenCC-LICENSE.txt" $ctx
 
     # 15. Start Menu shortcut present and points to DIMESettings.exe
     #     The file name contains Chinese characters (DIME設定.lnk); verifying

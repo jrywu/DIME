@@ -8,6 +8,8 @@
 #include "../SuppliedTable.h"
 #include "../TableDictionaryEngine.h"
 #include <filesystem>
+#include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <vector>
 #include <string>
@@ -470,6 +472,62 @@ namespace DIMEUnitTests
             Assert::AreEqual(static_cast<int>(SuppliedTableSource::Profile),
                 static_cast<int>(SelectConversionTableSource(profile.c_str(), installed.c_str())));
             Assert::IsTrue(changed == ReadBytes(profile), L"The changed profile copy changed during source selection.");
+        }
+
+        TEST_METHOD(PhraseSourceOrderAndDamagedProgramFallback)
+        {
+            const std::wstring user = testDir + L"phrase-user.cin";
+            const std::wstring program = testDir + L"phrase-program.cin";
+            const auto choose = [&](bool windowsExists) {
+                return static_cast<int>(SelectPhraseTableSource(user.c_str(), program.c_str(), windowsExists));
+            };
+            CreateUTF16LECINFile(program, L"%chardef begin\r\n\u7532\t\u4e59\r\n%chardef end\r\n");
+            Assert::AreEqual(static_cast<int>(PhraseTableSource::Program), choose(true));
+            CreateUTF16LECINFile(user, L"%chardef begin\r\n\u7532\t\u4e19\r\n%chardef end\r\n");
+            Assert::AreEqual(static_cast<int>(PhraseTableSource::User), choose(true));
+            Assert::IsTrue(DeleteFileW(user.c_str()) != FALSE);
+            CreateUTF16LECINFile(program, L"%chardef begin\r\n# comment\r\n%chardef end\r\n");
+            Assert::AreEqual(static_cast<int>(PhraseTableSource::Windows), choose(true));
+            Assert::AreEqual(static_cast<int>(PhraseTableSource::None), choose(false));
+        }
+
+        TEST_METHOD(PhraseFileCheckUsesCachedResultUntilMetadataChanges)
+        {
+            const std::wstring path = testDir + L"phrase-cache.cin";
+            CreateUTF16LECINFile(path, L"first");
+            static unsigned checks;
+            checks = 0;
+            const auto validate = [](LPCWSTR) { ++checks; return true; };
+            SuppliedFileCheck cache;
+            Assert::IsTrue(cache.Check(path.c_str(), validate));
+            Assert::IsTrue(cache.Check(path.c_str(), validate));
+            Assert::AreEqual(1u, checks);
+            CreateUTF16LECINFile(path, L"second version");
+            Assert::IsTrue(cache.Check(path.c_str(), validate));
+            Assert::AreEqual(2u, checks);
+        }
+
+        TEST_METHOD(SuppliedPhraseTableLoadTime)
+        {
+            const auto path = FindInstallerFile(L"Phrase.cin");
+            Assert::IsFalse(path.empty(), L"installer/Phrase.cin was not found.");
+            const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+            long long timings[10] = {};
+            for (auto& time : timings)
+            {
+                const auto start = std::chrono::steady_clock::now();
+                CFile file;
+                Assert::IsTrue(file.CreateFile(path.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+                CTableDictionaryEngine table(locale, &file, DICTIONARY_TYPE::CIN_DICTIONARY);
+                table.ParseConfig(IME_MODE::IME_MODE_PHONETIC);
+                time = std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now() - start).count();
+            }
+            std::sort(std::begin(timings), std::end(timings));
+            const auto message = L"Phrase.cin open and parse (10 runs, microseconds): min=" +
+                std::to_wstring(timings[0]) + L" median=" + std::to_wstring((timings[4] + timings[5]) / 2) +
+                L" max=" + std::to_wstring(timings[9]);
+            Logger::WriteMessage(message.c_str());
         }
     };
 }
