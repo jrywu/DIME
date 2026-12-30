@@ -15,6 +15,7 @@ EXPORTS
     CleanupBurnARPEarly
     CleanupBurnRegistration
     CleanupDimeDllBak
+    CleanupDimeDllBakUninstall
     ConfirmAndRemoveNsisInstall
     ConfirmDowngrade
     EarlyRenameForValidate

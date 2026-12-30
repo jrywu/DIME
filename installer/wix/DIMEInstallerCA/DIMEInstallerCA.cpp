@@ -2046,6 +2046,66 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
     return ERROR_SUCCESS;
 }
 
+// Delete remaining DIME DLL and CIN backups after full removal.
+// MSI has already calculated the reboot status before this commit action runs.
+static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part)
+{
+    wchar_t path[MAX_PATH + 280] = {};
+    lstrcpynW(path, dir, MAX_PATH);
+    lstrcatW(path, L"\\");
+    const int start = lstrlenW(path);
+    lstrcatW(path, pattern);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW(path, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do
+    {
+        // FindFirstFile also returns the live file for patterns with a suffix.
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcsstr(fd.cFileName, part)) continue;
+        lstrcpynW(path + start, fd.cFileName, MAX_PATH);
+        if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
+        found = true;
+        CaBurnLog(L"[CleanupDimeDllBakUninstall] scheduled backup removal:");
+        CaBurnLog(path);
+    }
+    while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+    return found;
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CleanupDimeDllBakUninstall(MSIHANDLE hInstall)
+{
+    CleanupDimeDllBak(hInstall);
+
+    wchar_t root[MAX_PATH + 8] = {};
+    if (!GetEnvironmentVariableW(L"ProgramFiles", root, MAX_PATH)) return ERROR_SUCCESS;
+    lstrcatW(root, L"\\DIME");
+    bool found = false;
+    const wchar_t* subDirs[] = { L"amd64", L"arm64", L"x86" };
+    for (int i = 0; i < 3; ++i)
+    {
+        wchar_t dir[MAX_PATH + 32] = {};
+        lstrcpynW(dir, root, MAX_PATH);
+        lstrcatW(dir, L"\\");
+        lstrcatW(dir, subDirs[i]);
+        if (!DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.")) continue;
+        MoveFileExW(dir, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        found = true;
+    }
+    wchar_t tables[MAX_PATH + 16] = {};
+    lstrcpynW(tables, root, MAX_PATH);
+    lstrcatW(tables, L"\\Tables");
+    if (DeleteFilesAtRestart(tables, L"*.cin.*", L".cin."))
+    {
+        MoveFileExW(tables, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        found = true;
+    }
+    if (DeleteFilesAtRestart(root, L"*.cin.*", L".cin.")) found = true;
+    if (found) MoveFileExW(root, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    return ERROR_SUCCESS;
+}
 #endif // !BUILDING_DOWNGRADE_CHECK
 
 // ============================================================================
