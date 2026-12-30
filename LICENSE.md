@@ -42,6 +42,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 | 注音標點符號 | 注音標點碼表取自 [McBopomofo 標點符號表](https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFPunctuations.txt)。DIME 將標點對應至大千鍵碼，並合併重複項目。適用下列 MIT 授權。 |
 | 繁轉簡碼表（`TCSC.cin`） | 取自 [OpenCC 1.4.2](https://github.com/BYVoid/OpenCC/tree/025f371dc76b598d77384fbdab90c937471844d8)。DIME 將資料轉為 UTF-16LE CIN，每個繁體字只保留一個簡體字對應，省略詞組及原字不變的項目，並套用單字對應修正。適用 Apache License 2.0，全文見隨附的 `OpenCC-LICENSE.txt`。 |
 | 共用聯想詞表（`Phrase.cin`） | DIME 從語言模型選取詞彙並依分數排序。適用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。文字來源與各項授權見隨附的 `Phrase-LICENSE.txt`。 |
+| 常用字頻率表（`TCFreq.cin`） | DIME 將語言模型的字頻換算為整數分數。適用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。文字來源與各項授權見隨附的 `Phrase-LICENSE.txt`。 |
 
 ## 注音標點符號授權
 
