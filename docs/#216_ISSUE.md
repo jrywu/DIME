@@ -55,3 +55,24 @@ Each row uses the same 3,630 transitions. Windows DaYi and Array have the same r
 - [Commercial districts](https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/2ce3b272-4142-42cd-be9d-54af2e995e22)
 - [Arts history](https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/9ebf71ea-7537-44a5-9f27-631613e12a48)
 - [Rooftop solar power](https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/00d92110-3049-44ee-9382-6988a4b2436d)
+
+## Check in a virtual machine
+
+31 Dec 2026, Windows 11 x64, with a private test build of master and all fifteen open DIME 1.3 changes, this one included.
+
+- The lists of 大易, 行列 and 注音 show the supplied phrases. After 台 come 灣, 北 and 中.
+- An own `Phrase.cin` comes first and keeps its SHA-256. With a damaged supplied file, the list of Windows shows.
+- 20 switches between the input methods with the list open: no crash.
+- 聯想預選 works in 大易, 行列, 注音 and 自建.
+- An upgrade from 1.3.730 returns 0 without a restart. `Phrase.db` in the program folder is gone, and the personal files are unchanged. Removal leaves no supplied file.
+- The complete test assembly passed, 747 of 747.
+
+Not checked, or a known limit:
+
+- The order of some lists is new. The first word after 大 is now 家. It was 陸 in the list of Windows.
+- ARM64 and 32-bit Windows.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-Universal.exe, bundle | `5c59f715cbd2177607ef785a914df0c57b35ca64e53c5a7050387a88338fe5ff` |
+| DIME-64bit.msi | `a0171e664bc12c81bbb38cceee01994a1b34f7b6ab2f75b64f0ca6cd9c8a94f8` |
