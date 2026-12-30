@@ -393,6 +393,17 @@ public:
         Assert::IsTrue (CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
     }
 
+    TEST_METHOD(FullCodeAutoCommit_Applicable_OnlyToGeneric)
+    {
+        const KeyInfo* ki = CLI_FindKey(L"FullCodeAutoCommit");
+        Assert::IsNotNull(ki);
+        Assert::AreEqual((int)BOOL_T, (int)ki->type);
+        Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_DAYI));
+        Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_ARRAY));
+        Assert::IsFalse(CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_PHONETIC));
+        Assert::IsTrue (CLI_KeyApplicableToMode(ki, IME_MODE::IME_MODE_GENERIC));
+    }
+
     TEST_METHOD(Big5Filter_NotApplicable_ToArray)
     {
         const KeyInfo* ki = CLI_FindKey(L"Big5Filter");

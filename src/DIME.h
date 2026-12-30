@@ -479,7 +479,9 @@ private:
     static LONG _CaretPosition(ITfContext* context, TfEditCookie ec);
     bool _SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM flags, bool test);
     bool _DismissPhraseForPassedKey(ITfContext* context, BOOL eaten, const _KEYSTROKE_STATE& state);
-    static bool _ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape);
+    static bool _ShouldConvertFourthCode(bool added, DWORD_PTR length, bool wildcard, bool escape, bool fullCode = false);
+    static bool _ShouldAutoConvert(_In_ CCompositionProcessorEngine* engine, bool added, bool wildcard);
+    static bool _KeepsAutomaticSmartUnit();
     UINT _Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandidateListItem>& candidates, Smart::Unit& unit, bool incremental = false);
 	// 遊戲降级模式旗標：_isGameMode = host 是空 text store（遊戲／舊式 non-TSF app）；
 	// _isGameComposing = 此模式下已緩衝字根（沒有真正的 ITfComposition，故另設旗標）。

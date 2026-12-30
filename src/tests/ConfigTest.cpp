@@ -203,6 +203,57 @@ namespace DIMEUnitTests
             CConfig::ResetAllDefaults(array);
         }
 
+        TEST_METHOD(Issue161_FullCodeAutoCommitSetting)
+        {
+            const auto generic = IME_MODE::IME_MODE_GENERIC;
+            const auto array = IME_MODE::IME_MODE_ARRAY;
+            // 預設關閉。現有使用者的自建輸入法行為不變。
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            CConfig::SetIMEModeDefaults(generic);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            Assert::IsFalse(CConfig::FullCodeMode(generic));
+
+            // 自建輸入法的設定檔保存這項設定。
+            CConfig::SetIMEMode(generic);
+            CConfig::SetFullCodeAutoCommit(TRUE);
+            CConfig::WriteConfig(generic, FALSE);
+            CConfig::SetIMEModeDefaults(generic);
+            CConfig::LoadConfig(generic);
+            Assert::IsTrue(CConfig::GetFullCodeAutoCommit());
+            Assert::IsTrue(CConfig::FullCodeMode(generic));
+            // 這項設定只適用於自建輸入法。
+            for (auto mode : { array, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC })
+                Assert::IsFalse(CConfig::FullCodeMode(mode));
+
+            // 其他輸入法的設定檔沒有這個鍵值。讀取沒有鍵值的設定檔後，設定為關閉。
+            CConfig::SetIMEMode(array);
+            CConfig::WriteConfig(array, FALSE);
+            size_t length = 0;
+            LPWSTR text = nullptr;
+            {
+                std::wstring path = GetConfigFilePath(array);
+                HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+                const DWORD size = GetFileSize(file, nullptr);
+                length = size / sizeof(WCHAR);
+                text = new WCHAR[length + 1]();
+                DWORD read = 0;
+                ReadFile(file, text, size, &read, nullptr);
+                CloseHandle(file);
+            }
+            const bool written = wcsstr(text, L"FullCodeAutoCommit") != nullptr;
+            const bool arrayKey = wcsstr(text, L"ArrayAutoCommit") != nullptr;
+            delete[] text;
+            Assert::IsTrue(arrayKey && !written);
+            CConfig::LoadConfig(array);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+
+            CConfig::ResetAllDefaults(generic);
+            Assert::IsFalse(CConfig::GetFullCodeAutoCommit());
+            CConfig::ResetAllDefaults(array);
+        }
+
         TEST_METHOD(Issue146_PunctuationCapsLock)
         {
             using Mode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE;

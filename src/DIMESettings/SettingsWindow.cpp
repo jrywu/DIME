@@ -1269,6 +1269,9 @@ static void UpdateInputOptions(SettingsWindow::WindowData* wd)
         SendMessage(h, BM_SETCHECK, !smart && wd->snapshot.autoCompose ? BST_CHECKED : BST_UNCHECKED, 0);
         EnableWindow(h, !smart);
     }
+    // 自建輸入法的「滿碼自動上字」提示會隨組字區最大長度改變。
+    if (wd->currentMode == IME_MODE::IME_MODE_GENERIC && wd->hContentArea)
+        InvalidateRect(wd->hContentArea, nullptr, FALSE);
     if (wd->currentMode != IME_MODE::IME_MODE_ARRAY) return;
     const bool big5 = CConfig::IsArrayBig5(static_cast<ARRAY_SCOPE>(wd->snapshot.arrayScope));
     if (HWND h = SettingsWindow::FindControl(wd, CTRL_ARRAY_AUTO_COMMIT))
@@ -1769,7 +1772,11 @@ void SettingsWindow::PaintRow(HDC hdc, WindowData* wd,
             SelectObject(hdc, wd->hFontDesc);
             SetTextColor(hdc, tc.textSecondary);
             RECT rcD = { labelLeft, curY + thisH / 2 - ScaleForDpi(g_geo.rowLabelMidOff, dpi), rcL.right, curY + thisH - ScaleForDpi(g_geo.rowDescBotOff, dpi) };
-            DrawTextW(hdc, lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
+            // 組字區最大長度小於碼表的最長字碼時，滿碼自動上字不會觸發。改顯示提示文字。
+            WCHAR hint[64] = {};
+            const bool showHint = lr.id == CTRL_FULL_CODE_AUTO_COMMIT && SettingsModel::FullCodeHint(
+                wd->snapshot.maxCodes, SettingsModel::GenericTableMaxCodeLength(), hint, _countof(hint));
+            DrawTextW(hdc, showHint ? hint : lr.description, -1, &rcD, DT_SINGLELINE | DT_LEFT | DT_VCENTER);
         }
     }
 
@@ -2869,6 +2876,8 @@ void SettingsWindow::PopulateControls(WindowData* wd)
         SendMessage(h, BM_SETCHECK, s.arraySingleQuoteCustomPhrase ? BST_CHECKED : BST_UNCHECKED, 0);
     if ((h = FindControl(wd, CTRL_ARRAY_AUTO_COMMIT)))
         SendMessage(h, BM_SETCHECK, s.arrayAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
+    if ((h = FindControl(wd, CTRL_FULL_CODE_AUTO_COMMIT)))
+        SendMessage(h, BM_SETCHECK, s.fullCodeAutoCommit ? BST_CHECKED : BST_UNCHECKED, 0);
     UpdateInputOptions(wd);
 }
 

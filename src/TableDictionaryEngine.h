@@ -81,11 +81,16 @@ public:
 
 	PWCH GetSelkey() { return _pSelkey; };
 	PWCH GetEndkey() { return _pEndkey; };
+    // 碼表 %chardef 區段內最長的字碼長度。只有自建輸入法的 CIN 碼表會計算，其他碼表回傳 0。
+    UINT GetMaxCodeLength() const { return _maxCodeLength; }
+    // 掃描 CIN 文字的 %chardef 區段，回傳最長的字碼長度。沒有 %chardef 區段時回傳 0。
+    static UINT MaxCodeLength(_In_reads_opt_(count) const WCHAR* text, size_t count);
 
 private:
     struct DayiShortcut { WCHAR key[3]; WCHAR value; };
     std::vector<DayiShortcut> _dayiShortcuts;
     void BuildDayiShortcuts();
+    UINT _maxCodeLength = 0;
 
 	CFile* _pDictionaryFile;
     LCID _locale;

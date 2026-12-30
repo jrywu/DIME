@@ -457,7 +457,7 @@ bool CDIME::_SkipAutoSpace(ITfContext* context, WPARAM key, LPARAM, bool test)
 {
     if (!_autoSpaceContext) return false;
     const bool skip = key == VK_SPACE && context == _autoSpaceContext && _commitMouseSequence == _mouseSequence &&
-        CConfig::FourCodeMode(Global::imeMode) && _isChinese &&
+        (CConfig::FourCodeMode(Global::imeMode) || CConfig::FullCodeMode(Global::imeMode)) && _isChinese &&
         !((GetKeyState(VK_SHIFT) | GetKeyState(VK_CONTROL) | GetKeyState(VK_MENU) |
            GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000);
     if (!test || !skip) _ClearAutoSpace();
