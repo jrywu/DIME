@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -89,9 +89,6 @@ BOOL IsWindowsVersionOrGreater(DWORD major, DWORD minor, DWORD build)
 
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID pvReserved)
 {
-    // Mark pvReserved as unreferenced to suppress the warning
-    (void)pvReserved;
-
     switch (dwReason)
     {
     case DLL_PROCESS_ATTACH:
@@ -162,6 +159,9 @@ BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID pvReserved)
         __try
         {
             debugPrint(L"DllMain() DLL_PROCESS_DETACH");
+
+            // FreeLibrary only. At the end of the process, Windows removes the classes.
+            if (!pvReserved) Global::UnregisterWindowClass();
 
             if (Global::hShcore)
             {
