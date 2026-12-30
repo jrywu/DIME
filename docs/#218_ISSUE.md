@@ -17,3 +17,15 @@ The new number can be smaller than the one of an earlier build, for example 2636
 ## Tests
 
 `scripts/test_build_version.ps1` passed with dates from 2026 to 2065, with three dates that must stop the build, and with the released version 1.3.644.60508.
+
+## Checks in a virtual machine
+
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and twenty corrections, this one included.
+
+- The complete installer builds with the date 2027-01-01 as version 1.3.755.27001.
+- An upgrade from an earlier 1.3 test build and from 1.3.644 returns 0 without a restart.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-64bit.msi | `7dd4ba02791b93739e1e7393f4d13840c9587aa4b39c2bf065d0cc1fa7d5c2ad` |
+| DIME-Universal.exe, bundle | `5047512cd1d12d329549ee0eea19b17a1a2f69557e7bceb0964b6491a9bd8b0a` |
