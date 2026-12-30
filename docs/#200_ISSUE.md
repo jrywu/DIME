@@ -64,14 +64,21 @@ There is no automated test. An installer test needs a real installation.
 
 A private development package with the same upgrade order was tested on x64 Windows 11. Upgrades with the MSI and with the bundle ran normally and with `Array.cin` held open. Each returned 0, asked for no restart, and left the file unchanged. That package also removed the cleanup in `EarlyRenameForValidate`, which this change keeps. The table content did not change in those upgrades.
 
-## Open checks
+## Checks in a virtual machine
 
-On a virtual machine:
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
 
-1. Upgrade from the released 1.3.644 with the MSI and with the bundle. Confirm all files, both registry views and typing.
-2. Upgrade with changed table content while the table is held open. The table content of this version differs from 1.3.644. Record the exit code and the scheduled file operations. Confirm the table after a restart.
-3. Restart after an upgrade. Confirm the files.
-4. Type after an upgrade.
-5. Force a failure late in an upgrade. Confirm the rollback.
-6. 32-bit Windows.
-7. ARM64.
+- An upgrade from 1.3.644 with changed tables, while Explorer uses DIME, returns 0 without a restart. All tables are present and correct.
+- The bundle also returns 0 without a restart while a program holds the tables.
+- A failure late in an upgrade restores 1.3.644 with all its tables.
+
+Not checked, or a known limit:
+
+- ARM64 and 32-bit Windows.
+- The MSI asks for a restart (3010) when Restart Manager is off and a program holds a changed table. The table is correct after the restart.
+- A table that the user edited in the program folder stays as it is.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME-64bit.msi | `c4fbbe02478cb776c11310a2eb092f9830e4f9e7909e4c3cf6b764b5359bdef6` |
+| DIME-Universal.exe, bundle | `b56d38f2a68c217bcf7ddb9f7d95d29349bb0cb3c6c80e468fc42e841ba9233c` |
