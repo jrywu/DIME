@@ -559,7 +559,7 @@ void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _
         }
         else if ((dwFlags[i] & RECT_OVER_RIGHT) != 0)
         {
-			ppt->x = prcTextExtent->left - (prcWindow->right - prcWindow->left);
+			ppt->x = max(prcWorkArea->left, prcTextExtent->left - (prcWindow->right - prcWindow->left));
             ppt->y = rcTargetWindow[i].top;
 			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] over right and ppt.x= %d, ppt.y=%d ", i, ppt->x, ppt->y);
             return;
@@ -588,7 +588,7 @@ void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _
     }
     else if ((dwFlags[0] & RECT_OVER_RIGHT) != 0)
     {
-		ppt->x = prcTextExtent->left - (prcWindow->right - prcWindow->left);
+		ppt->x = max(prcWorkArea->left, prcTextExtent->left - (prcWindow->right - prcWindow->left));
 		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over right and ppt.x= %d ", ppt->x);
     }
     else
