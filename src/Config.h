@@ -321,7 +321,7 @@ public:
 	static PHONETIC_KEYBOARD_LAYOUT getPhoneticKeyboardLayout() { return _phoneticKeyboardLayout; }
 
 	static VOID WriteConfig(IME_MODE imeMode, BOOL silent = FALSE);
-	static BOOL LoadConfig(IME_MODE imeMode);
+	static BOOL LoadConfig(IME_MODE imeMode, bool* loaded = nullptr);
 	static struct _stat GetInitTimeStamp() { return _initTimeStamp; }
 	static BOOL parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode = FALSE, _In_ BOOL suppressUI = FALSE);
 	static void SetIMEModeDefaults(IME_MODE imeMode);

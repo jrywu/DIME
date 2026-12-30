@@ -95,7 +95,7 @@ Multiple `--set` pairs may appear in one invocation:
 DIMESettings.exe --mode array --set ColorMode 2 --set FontSize 16 --set FontItalic 0
 ```
 
-Exit 0 on success, exit 1 on invalid key/value, exit 2 on write failure.
+Exit 0 on success, exit 1 on invalid key/value. Exit 2 when the settings file cannot be read or written, or when another `--set` or `--reset` command holds it for more than 2 seconds.
 
 ---
 
