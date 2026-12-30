@@ -520,6 +520,15 @@ UINT __stdcall UnregisterDimeDll(MSIHANDLE hInstall)
     return ERROR_SUCCESS;
 }
 
+static void WriteMsiLog(MSIHANDLE hInstall, const wchar_t* text)
+{
+    MSIHANDLE record = MsiCreateRecord(1);
+    if (!record) return;
+    MsiRecordSetStringW(record, 0, text);
+    MsiProcessMessage(hInstall, INSTALLMESSAGE_INFO, record);
+    MsiCloseHandle(record);
+}
+
 // ============================================================================
 // ConfirmAndRemoveNsisInstall  Execute="immediate"  Impersonate="yes" (user)
 //
@@ -580,11 +589,16 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
         WriteInstallerStateEntry(valName, dll, bak);
     }
 
-    // Launch NSIS uninstaller silently
-    wchar_t cmdLine[MAX_PATH + 16] = {};
+    // Launch NSIS uninstaller silently. Without "_?=", it starts a copy of itself and exits at once.
+    // The copy then deletes the new files of this install. "_?=" must be the last parameter, without quotes.
+    wchar_t dir[MAX_PATH] = {};
+    lstrcpynW(dir, uninstPath, MAX_PATH);
+    if (wchar_t* slash = wcsrchr(dir, L'\\')) *slash = L'\0';
+    wchar_t cmdLine[2 * MAX_PATH + 16] = {};
     lstrcatW(cmdLine, L"\"");
     lstrcatW(cmdLine, uninstPath);
-    lstrcatW(cmdLine, L"\" /S");
+    lstrcatW(cmdLine, L"\" /S _?=");
+    lstrcatW(cmdLine, dir);
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
@@ -592,7 +606,15 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
     if (CreateProcessW(nullptr, cmdLine, nullptr, nullptr,
                        FALSE, 0, nullptr, nullptr, &si, &pi))
     {
-        WaitForSingleObject(pi.hProcess, 120000);
+        // The uninstaller cannot delete its own file. It deletes the registry key as its last step.
+        // If it stopped early, keep its entry and this file for now: the user needs them if this installation fails.
+        wchar_t key[MAX_PATH] = {};
+        if (WaitForSingleObject(pi.hProcess, 120000) != WAIT_OBJECT_0)
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller still runs after 2 minutes. The installation continues. The old uninstaller can still delete files of this version.");
+        else if (GetNsisUninstallString(key, MAX_PATH))
+            WriteMsiLog(hInstall, L"DIME: the old uninstaller did not finish. This installation removes its entry at the end.");
+        else
+            DeleteFileW(uninstPath);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }
@@ -1954,9 +1976,70 @@ UINT __stdcall ConfirmDowngrade(MSIHANDLE hInstall)
     return (result == IDYES) ? ERROR_SUCCESS : ERROR_INSTALL_USEREXIT;
 }
 
-extern "C" __declspec(dllexport)
-UINT __stdcall CleanupDimeDllBak(MSIHANDLE /*hInstall*/)
+static bool RemoveOldFile(const wchar_t* path)
 {
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return true;
+    MarkFileForDeletion(path);
+    if (GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return true;
+    MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    return false;
+}
+
+static void RemoveOldUninstaller(MSIHANDLE hInstall)
+{
+    static const wchar_t kNsisKey[] = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DIME";
+    const wchar_t* variables[] = { L"ProgramFiles", L"ProgramFiles(x86)" };
+    bool removed = false;
+    for (int i = 0; i < 2; ++i)
+    {
+        wchar_t file[MAX_PATH + 32] = {};
+        const DWORD length = GetEnvironmentVariableW(variables[i], file, MAX_PATH);
+        if (!length || length >= MAX_PATH) continue;
+        lstrcatW(file, L"\\DIME\\uninst.exe");
+
+        // This version has no uninst.exe. An old uninstaller that ended late deletes its key but not its file.
+        if (!RemoveOldFile(file))
+            WriteMsiLog(hInstall, L"DIME: the file uninst.exe of the old version is in use. Windows deletes it at the next restart.");
+
+        const DWORD views[][2] = { { RRF_SUBKEY_WOW6464KEY, KEY_WOW64_64KEY }, { RRF_SUBKEY_WOW6432KEY, KEY_WOW64_32KEY } };
+        for (int v = 0; v < 2; ++v)
+        {
+            wchar_t command[MAX_PATH + 32] = {};
+            DWORD size = sizeof(command);
+            if (RegGetValueW(HKEY_LOCAL_MACHINE, kNsisKey, L"UninstallString", RRF_RT_REG_SZ | views[v][0],
+                             nullptr, command, &size) != ERROR_SUCCESS || lstrcmpiW(command, file)) continue;
+            if (RegDeleteKeyExW(HKEY_LOCAL_MACHINE, kNsisKey, views[v][1], 0) == ERROR_SUCCESS)
+                removed = true;
+            else
+                WriteMsiLog(hInstall, L"DIME: the entry of the old version stays in the list of programs, because its registry key cannot be deleted.");
+        }
+    }
+    if (!removed) return;
+    WriteMsiLog(hInstall, L"DIME: the entry of the old version is removed from the list of programs.");
+
+    wchar_t path[MAX_PATH + 32] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_COMMON_PROGRAMS, nullptr, SHGFP_TYPE_CURRENT, path)))
+    {
+        lstrcatW(path, L"\\DIME\\Uninstall.lnk");
+        DeleteFileW(path);
+    }
+    // This version has no DLL in these folders.
+    if (GetSystemDirectoryW(path, MAX_PATH))
+    {
+        lstrcatW(path, L"\\DIME.dll");
+        RemoveOldFile(path);
+    }
+    if (GetSystemWow64DirectoryW(path, MAX_PATH))
+    {
+        lstrcatW(path, L"\\DIME.dll");
+        RemoveOldFile(path);
+    }
+}
+
+extern "C" __declspec(dllexport)
+UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
+{
+    RemoveOldUninstaller(hInstall);
     // Process recorded bak paths.  Each entry is "src|bak"; delete only the bak.
     BakEntry entries[16] = {};
     int n = ReadAllInstallerState(entries, 16);
