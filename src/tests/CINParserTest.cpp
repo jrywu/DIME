@@ -322,6 +322,55 @@ namespace DIMEUnitTests
             Assert::IsTrue(output.empty(), L"Empty input should produce empty output");
         }
 
+        TEST_METHOD(ParseCIN_MainTableWithoutCodes_KeepsDestination)
+        {
+            const std::wstring input = testDir + L"main_without_codes.cin";
+            const std::wstring output = testDir + L"main_without_codes_out.cin";
+            const std::wstring oldTable = L"%chardef begin\n\"a\"\t\"\x4E00\"\n%chardef end\n";
+            CreateUTF16LECINFile(output, oldTable);
+
+            const char* inputs[] = {
+                "",
+                "%keyname begin\na\ttest\n%keyname end\n",
+                "%chardef  begin\n# comment\n  # indented comment\n"
+                "%encoding UTF-8\nno_value\n%chardef end\n"
+            };
+            for (const auto* content : inputs)
+            {
+                CreateUTF8CINFile(input, content);
+                const BOOL loaded = CConfig::parseCINFile(input.c_str(), output.c_str(), FALSE, TRUE, TRUE);
+                const std::wstring actual = ReadOutputFile(output);
+                Assert::IsFalse(loaded != FALSE, L"A main table without code entries must fail to load");
+                Assert::AreEqual(oldTable, actual, L"The old main table must stay in place");
+            }
+        }
+
+        TEST_METHOD(ParseCIN_MainTableWithCodes_AcceptsTabsSpacesAndUTF16)
+        {
+            const std::wstring input = testDir + L"main_with_codes.cin";
+            const std::wstring output = testDir + L"main_with_codes_out.cin";
+            createdFiles.push_back(output);
+
+            CreateUTF8CINFile(input, "%chardef\tbegin\nb\tvalue\n%chardef\tend\n");
+            Assert::IsTrue(CConfig::parseCINFile(input.c_str(), output.c_str(), FALSE, TRUE, TRUE) != FALSE);
+            Assert::IsTrue(ReadOutputFile(output).find(L"\"b\"\t\"value\"") != std::wstring::npos);
+
+            CreateUTF16LECINFile(input, L"%chardef  begin\r\na\t\x4E00\r\n%chardef  end\r\n");
+            Assert::IsTrue(CConfig::parseCINFile(input.c_str(), output.c_str(), FALSE, TRUE, TRUE) != FALSE);
+            Assert::IsTrue(ReadOutputFile(output).find(L"\"a\"\t\"\x4E00\"") != std::wstring::npos);
+        }
+
+        TEST_METHOD(ParseCIN_CustomTableMode_AllowsEmptyDictionary)
+        {
+            const std::wstring input = testDir + L"empty_custom.txt";
+            const std::wstring output = testDir + L"empty_custom_out.cin";
+            createdFiles.push_back(output);
+            CreateUTF16LECINFile(input, L"");
+
+            Assert::IsTrue(CConfig::parseCINFile(input.c_str(), output.c_str(), TRUE, TRUE) != FALSE);
+            Assert::AreEqual(std::wstring(L"%chardef begin\n%chardef end\n"), ReadOutputFile(output));
+        }
+
         // UT-07-11: Already-quoted entries should not be double-escaped
         TEST_METHOD(ParseCIN_AlreadyEscaped_NoDoubleEscape)
         {

@@ -916,7 +916,7 @@ static int HandleLoadMain(const CLIArgs& args, FILE* out, FILE* err)
         return 1;
     }
 
-    if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE))
+    if (!CConfig::parseCINFile(args.filePath, destPath, FALSE, TRUE, TRUE))
     {
         fwprintf_s(err, L"Error: failed to load main table from %s\n", args.filePath);
         return 2;

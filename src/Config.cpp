@@ -989,7 +989,35 @@ void CConfig::SetReverseConversionSelection(UINT sel)
 }
 
 
-BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode, _In_ BOOL suppressUI)
+static bool ParseCINRow(LPCWSTR line, WCHAR (&key)[MAX_KEY_LENGTH], WCHAR (&sep)[MAX_KEY_LENGTH],
+	WCHAR (&value)[MAX_VALUE_LENGTH], WCHAR (&others)[MAX_COMMIT_LENGTH])
+{
+	return swscanf_s(line, L"%[^\t\r\n]%[ \t\r\n]%[^ \t\r\n]%s", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value), others, (int)_countof(others)) == 3
+		|| swscanf_s(line, L"%[^ \t\r\n]%[ \t\r\n]%[^ \t\r\n]%s", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value), others, (int)_countof(others)) == 3
+		|| swscanf_s(line, L"%[^ \t\r\n]%[ \t\r\n]%[^\t\r\n]", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value)) == 3;
+}
+
+static bool HasCINCodeEntries(FILE* file)
+{
+	WCHAR line[MAX_TABLE_LINE_LENGTH], key[MAX_KEY_LENGTH], sep[MAX_KEY_LENGTH],
+		value[MAX_VALUE_LENGTH], others[MAX_COMMIT_LENGTH];
+	bool inChardef = false;
+
+	while (fgetws(line, _countof(line), file))
+	{
+		const WCHAR* content = line + wcsspn(line, L" \t");
+		if (*content == L'#' || !ParseCINRow(line, key, sep, value, others))
+			continue;
+
+		if (_wcsicmp(key, L"%chardef") == 0)
+			inChardef = _wcsicmp(value, L"begin") == 0;
+		else if (inChardef && *content != L'%' && wcscmp(key, L"\"\"") != 0 && wcscmp(value, L"\"\"") != 0)
+			return true;
+	}
+	return false;
+}
+
+BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _In_ BOOL customTableMode, _In_ BOOL suppressUI, _In_ BOOL requireCodeEntries)
 {
 	FILE *fpr, *fpw;
 	errno_t ret;
@@ -1003,6 +1031,16 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 	}
 	else
 	{
+		// Check the source before opening the destination for writing.
+		// Save the position after the byte order mark so the parser skips it.
+		fpos_t sourceStart;
+		if (requireCodeEntries && !customTableMode &&
+			(fgetpos(fpr, &sourceStart) != 0 || !HasCINCodeEntries(fpr) || fsetpos(fpr, &sourceStart) != 0))
+		{
+			fclose(fpr);
+			return FALSE;
+		}
+
 		if (_wfopen_s(&fpw, pathToWrite, L"w+, ccs=UTF-16LE") == 0)
 		{
 			WCHAR line[MAX_COMMIT_LENGTH] = { 0 }, key[MAX_KEY_LENGTH] = { 0 }, value[MAX_VALUE_LENGTH] = { 0 }, escapedKey[MAX_KEY_LENGTH] = { 0 },
@@ -1016,13 +1054,7 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 
 			while (fgetws(line, MAX_TABLE_LINE_LENGTH, fpr) != NULL)
 			{
-				// Try parsing key-value pair with 3 format patterns:
-				// 1) key (with spaces, delimited by tab/newline) + whitespace sep + value (no spaces)
-				// 2) key (no spaces) + whitespace sep + value (no spaces)
-				// 3) key (no spaces) + whitespace sep + value (with spaces)
-				if (swscanf_s(line, L"%[^\t\r\n]%[ \t\r\n]%[^ \t\r\n]%s", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value), others, (int)_countof(others)) != 3
-					&& swscanf_s(line, L"%[^ \t\r\n]%[ \t\r\n]%[^ \t\r\n]%s", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value), others, (int)_countof(others)) != 3
-					&& swscanf_s(line, L"%[^ \t\r\n]%[ \t\r\n]%[^\t\r\n]", key, (int)_countof(key), sep, (int)_countof(sep), value, (int)_countof(value)) != 3)
+				if (!ParseCINRow(line, key, sep, value, others))
 				{
 					// All 3 patterns failed to parse a key-value pair, so treat the line as unparsable.
 					// Write unparsable lines as-is only outside of escape sections;

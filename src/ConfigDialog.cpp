@@ -1905,7 +1905,8 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 				}
 				else
 				{
-					if (parseCINFile(pathToLoad, pathToWrite))
+					const BOOL isMainTable = LOWORD(wParam) == IDC_BUTTON_LOAD_MAIN;
+					if (parseCINFile(pathToLoad, pathToWrite, FALSE, FALSE, isMainTable))
 						MessageBox(GetFocus(), L"自訂碼表載入完成。", L"DIME 自訂碼表", MB_ICONINFORMATION);
 					else
 						MessageBox(GetFocus(), L"自訂碼表載入發生錯誤 !!", L"DIME 自訂碼表", MB_ICONERROR);
