@@ -34,9 +34,13 @@ The first test checks the composition key check, a file open and one key press. 
 
 Win32 Release Settings build: passed.
 
-## Open checks
+## Checks in a virtual machine
 
-On a virtual machine with a diagnostic build:
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
 
-1. Type, select candidates and use a custom dictionary. Confirm that the logs hold no typed text and no user path.
-2. Confirm that another standard user cannot read a log.
+- The log of a diagnostic build has no typed text, no candidate and no user path after typing, selection and use of 自建詞庫.
+- Only the user and SYSTEM have access to the log. Another standard user could not open it.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64, diagnostic build | `59ad0e831f34b8e2417e72f10b2ec4f8085b75cccab1684ff3b9584e5a6db70f` |
