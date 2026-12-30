@@ -1,6 +1,8 @@
 ﻿# Place: DIME; DIME model
 file	SHA-256	filters	reason
+Tables/array-common-table.tsv	e91e673b2664e206799463c99d095c07a2cda0d9ca9ee2e88599145472413fbf		the output of scripts/add_input_tables.py for LIME. It has each row.
 Tables/cangjie-more-codes.tsv	654a9ae179011451a3e4157e13af1b4cb65fb9063fcb6d97e357d1e47cea78ca		the codes that C-04 keeps, and the two codes viyuz and yzylm
+Tables/phonetic-common-table.tsv	a83eccfd5b81536306cde1f03a9524c161e3ab39307d1250ccf95157105491c4		the output of scripts/add_input_tables.py for LIME. It has each row.
 installer/Array-Ext-B.cin	f630d4231d69e4f7fc2cd67003f67cd5aebfb24eb11361e7e6aa0bd54decfaf0		an input table. The script copies each row.
 installer/Array-Ext-CD.cin	7dbdb27d323d76d3316966d7e2b6aa225e95293cbad2e8bf50090233c5a586ca		an input table. The script copies each row.
 installer/Array-Ext-EF.cin	faae2c70ab9ffc89ab54fc5d666e23dd026499e838e6729828d28e40ca05f9e6		an input table. The script copies each row.
@@ -13,7 +15,7 @@ installer/TCFreq.cin	46877ec92f6d82920fbfa77482db5d7a703e7f3f6789734d75cb94678a3
 installer/TCSC.cin	ac16a0f4d201469fc92f006adf2d006dd10c24821767ab98d9c2115152473a8d		the list of M-09
 installer/bpmf-ext.cin	b3bee066c5e7d4f946ef33eb91812f4bf24df2873ea689628574c68f0602e780		an input table. The script copies each row.
 installer/bpmf-punctuations.cin	a4818a7d3691aa51bb204cc227daddc0efcd256676d9828c51897196f5cfbed3		an input table. The script copies each row.
-scripts/add_input_tables.py	12a368cdcc2b999f85388374ae5097b980473baacf16e0edb221e96fc0c29827		it copies each row of the input tables
+scripts/add_input_tables.py	8db8141cc3a23779f65bebde440eef0fdaf65132924d5beb516882c7f582b6a9		it copies each row of the input tables and gives array, array40 and phonetic the values of the language model
 scripts/build_lime_db.py	a06379e87a112557b9e1bfc662a13d9a2dd119ff808dc8925d893520e069f2c8		a row that is also in cj.tsv gives only one row
 scripts/build_model_source_variants.py	69f4c7eda0714fa6869091ffc8fa6f5413861c6fa7bdb34d94055df76451bb11		it makes models for tests
 scripts/build_phrase_db.py	fa422f3be3bf32b8ad1e701d435fd05a290ddcabd3a86ae409a7dd9ac922a29c	M-02, M-03, M-05, M-07, M-08, M-10, M-11, M-12, M-13, M-14, M-15	M-04 and M-06 are removed
@@ -51,5 +53,6 @@ scripts/simulate_next_word_learning.py	-		it checks, measures, or draws. It make
 scripts/test_backup_commands.py	-		it checks, measures, or draws. It makes no supplied data.
 scripts/test_cangjie_codes.py	-		it checks, measures, or draws. It makes no supplied data.
 scripts/test_common_database.py	-		it checks, measures, or draws. It makes no supplied data.
+scripts/test_table_scores.py	-		it checks the tables and the lists. It makes no supplied data.
 scripts/verify_rust_baseline.py	-		it checks, measures, or draws. It makes no supplied data.
 txt/cangjie-codes-not-selected.tsv	6cac111c7e0856a7116a7328d0a0b2c88faeac9ff5cc8eecabf7d98c5ba8865e		the codes that C-04 leaves out

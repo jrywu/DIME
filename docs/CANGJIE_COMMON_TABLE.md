@@ -212,10 +212,10 @@ A SHA-256 value shows that DIME and LIME have the same rows in the same order. T
 | Table | Rows | Code and word | Code, word, and `basescore` |
 |---|---:|---|---|
 | `cj` | 119,089 | `da025d4397c34a2cd4b00479734e0f52d285487bdca4ef7edcd0f004ff0654fc` | `0200d3b465a07563f56d55b0c7465743d3718c95e01854b2a46e7b69761e277b` |
-| `array` | 32,851 | `2f8b3c1e0509c29e4b65fd2316dc35134685f8acde25b63ee39da2147cb16571` | `6221f5d39d9ac6b360b7ea4423042b1fa3d21eb7d689ab234a2ce014fbd0709c` |
-| `phonetic` | 97,925 | `c8bfdd1fa22f7b4452f2a0d83cb0c09a686237b333992308691a04d2939f705d` | `fdc0095498bdcecf03dbb263681918577506ca9950224d21bed699fbfba45d2c` |
+| `array` | 32,851 | `2f8b3c1e0509c29e4b65fd2316dc35134685f8acde25b63ee39da2147cb16571` | `e91e673b2664e206799463c99d095c07a2cda0d9ca9ee2e88599145472413fbf` |
+| `phonetic` | 97,925 | `c8bfdd1fa22f7b4452f2a0d83cb0c09a686237b333992308691a04d2939f705d` | `a83eccfd5b81536306cde1f03a9524c161e3ab39307d1250ccf95157105491c4` |
 
-`Tables/cangjie-common-table.tsv` has all rows of `cj` with the `basescore`. The file has no byte order mark, so its SHA-256 value is the second value of `cj`. The scores of `cj` follow the language model. With another model, the second value of `cj` changes. For `array` and `phonetic`, `basescore` keeps the order of the source `.cin` file: the first row has the number of rows, and the last row has 1.
+The folder `Tables` has all rows with the `basescore`: `cangjie-common-table.tsv` has the rows of `cj`, `array-common-table.tsv` has the rows of `array`, and `phonetic-common-table.tsv` has the rows of `phonetic`. The files have no byte order mark, so the SHA-256 value of a file is the second value of its table. `scripts/add_input_tables.py` writes the files of `array` and `phonetic`. The scores follow the language model. With another model, the second values change.
 
 ## Make the table again
 

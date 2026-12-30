@@ -169,6 +169,16 @@ class SuppliedFiles(unittest.TestCase):
         document = (seed.ROOT / 'docs' / 'CANGJIE_COMMON_TABLE.md').read_text('utf-8-sig')
         self.assertIn(hashlib.sha256(content).hexdigest(), document)
 
+    def test_lists_of_the_other_tables_for_lime(self):
+        document = (seed.ROOT / 'docs' / 'CANGJIE_COMMON_TABLE.md').read_text('utf-8-sig')
+        path = seed.ROOT / 'installer' / 'lime.db'
+        for table in ('array', 'phonetic'):
+            with contextlib.closing(sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True)) as db:
+                rows = db.execute(f'SELECT code,word,basescore FROM {table} ORDER BY _id').fetchall()
+            content = ''.join(f'{code}\t{word}\t{base}\n' for code, word, base in rows).encode()
+            self.assertEqual((seed.ROOT / 'Tables' / f'{table}-common-table.tsv').read_bytes().replace(b'\r\n', b'\n'), content)
+            self.assertIn(hashlib.sha256(content).hexdigest(), document)
+
     def test_list_of_the_removed_codes(self):
         table = [(code, word, base) for code, word, _, base in self.rows]
         rows = removal.removed(removal.read(removal.LEFT_OUT)[1:], table)

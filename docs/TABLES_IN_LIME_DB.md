@@ -55,12 +55,24 @@ The growth is a measurement with an index on `word`. The final file has no such 
 
 **Order**
 
-- The order of a LIME table is `basescore`, the largest value first, and then `_id`. The seed script gives the first row of a file the largest `basescore`.
+- DIME lists the rows of each table in the order of `_id`. This is the order of the file.
+- LIME sorts by `basescore`, the largest value first, and then by `_id`. Inside a code, this is also the order of the file.
 - The order of the other tables is `position`. It starts at 1 for each code.
-- All rows of a code are together in all ten files. So `_id` also gives the order of the file.
+- All rows of a code are together in all ten files. In `array`, `array40`, and `phonetic`, the rows of different codes alternate in the order of `basescore`.
 - A selection of the user moves no row of 行列 or 注音. The search does not read `score`.
 - `array40` keeps its 8 repeated rows.
 - `array_shortcode` keeps its 5,969 empty places as rows with `⎔`.
+
+<a id="the-scores"></a>**The scores.** The `basescore` of `array`, `array40`, and `phonetic` comes from the language model in `lime.db`. `src/rust/scripts/lime_values.py` has the rule, which is also the rule of `cj`.
+
+- The amount of a character is the sum of the probabilities of all words of the model that contain it. No word is left out.
+- The most common character, 的, has 310,665 in `array` and `array40`. The value of another character is 20 plus a part in proportion to its amount.
+- In `phonetic`, a character with several readings has a value for each reading.
+- A character without an amount in the language model has 0. 0 is the value of 24,652 rows of `array`, 6,790 rows of `array40`, and 84,996 rows of `phonetic`.
+- **The order of the rows wins.** If a later row of a code has a higher value than a row before it, these rows get a common value. So a list for one complete code does not change.
+- LIME has no file of 行列40. Its values have the same rule, so all tables have one scale.
+
+The scores are for LIME, which joins the characters of several codes in one list and sorts them by the score. DIME does not use them: its lists keep the order of the table. The test `ScoresChangeNoList` and `scripts/test_table_scores.py` check this.
 
 **The test.** `scripts/add_input_tables.py` reads the finished database again. For each code of each file, it compares the words and their order with the `.cin` file. One difference stops the script. `scripts/compare_table_lists.py` compares the lists of DIME before and after this work.
 
@@ -88,7 +100,7 @@ The `.cin` files stay in the repository and in the installer.
 - `state` tells if a table has all its rows. A table of another supplier, such as the 行列 table of a LIME backup, does not count.
 - The filters stay in C++: the characters of 字集查詢範圍, and the smaller set for 打滿四碼自動上字. `CMemoryFile` and `CPhoneticFile` have one function for each filter. The database and the files use the same function.
 - The rules around the list stay in C++: 自建詞優先, the removal of repeated words, the options for 特別碼, and the hints.
-- `ReadingShare` for 智慧選字 calculates the share of a reading from the rows of the word.
+- `ReadingShare` for 智慧選字 calculates the share of a reading from the place of the word in each code. It reads all rows in the order of `_id`, because the rows of a code must be together.
 
 **No index on `word`.** A reverse lookup without an index needs 1.5 ms in `array` and 7.2 ms in `phonetic` on the development PC.
 
