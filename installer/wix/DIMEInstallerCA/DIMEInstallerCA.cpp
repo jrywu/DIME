@@ -636,16 +636,22 @@ UINT __stdcall ConfirmAndRemoveNsisInstall(MSIHANDLE hInstall)
 // would delete the freshly installed DLL on the next reboot.  Scrubbing here
 // prevents that.
 // ============================================================================
-static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
+static const wchar_t* PendingPath(const wchar_t* entry)
+{
+    if (*entry == L'*')
+    {
+        ++entry;
+        while (*entry >= L'0' && *entry <= L'9') ++entry;
+    }
+    return *entry == L'!' ? entry + 1 : entry;  // "!" lets the move replace a file.
+}
+
+template <class Drop>
+static void FilterPendingOperations(Drop drop)
 {
     static const wchar_t kKey[] =
         L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
     static const wchar_t kVal[] = L"PendingFileRenameOperations";
-
-    // Build the \??\ prefix form of the target path
-    wchar_t ntPath[MAX_PATH + 8] = L"\\??\\";
-    lstrcatW(ntPath, targetPath);
-    int ntLen = lstrlenW(ntPath);
 
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE,
@@ -670,13 +676,13 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         return;
     }
 
-    // Walk pairs (src, dst) and copy non-matching pairs to out[]
+    // Walk pairs (src, dst) and copy the pairs that stay to out[]
+    const wchar_t* end = buf + nWchars;
     wchar_t* out = new wchar_t[nWchars + 2]{};
     DWORD outLen = 0;
     bool changed = false;
 
     const wchar_t* p = buf;
-    const wchar_t* end = buf + nWchars;
     while (p < end && *p)
     {
         const wchar_t* src = p;
@@ -687,11 +693,7 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
         int dstLen = lstrlenW(dst);
         if (p < end) p += dstLen + 1;
 
-        // Case-insensitive comparison of source against our target
-        bool match = (srcLen == ntLen
-                      && CompareStringW(LOCALE_INVARIANT, NORM_IGNORECASE,
-                                        src, srcLen, ntPath, ntLen) == CSTR_EQUAL);
-        if (match)
+        if (drop(src, dst))
         {
             changed = true;
             continue;  // drop this pair
@@ -713,6 +715,21 @@ static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
     delete[] buf;
     delete[] out;
     RegCloseKey(hKey);
+}
+
+static void ScrubPendingFileRenameOperation(const wchar_t* targetPath)
+{
+    // Build the \??\ prefix form of the target path
+    wchar_t ntPath[MAX_PATH + 8] = L"\\??\\";
+    lstrcatW(ntPath, targetPath);
+    const auto isTarget = [&](const wchar_t* entry) {
+        return CompareStringOrdinal(PendingPath(entry), -1, ntPath, -1, TRUE) == CSTR_EQUAL;
+    };
+    bool moved = false;
+    FilterPendingOperations([&](const wchar_t*, const wchar_t* dst) { moved = moved || isTarget(dst); return false; });
+    if (moved) return;
+    // An empty destination is a deletion.
+    FilterPendingOperations([&](const wchar_t* src, const wchar_t* dst) { return !*dst && isTarget(src); });
 }
 
 // ============================================================================
