@@ -226,6 +226,8 @@ public:
 
     // --- CTRL_MAX_CODES text → snapshot ---
     static bool ParseMaxCodes(const wchar_t* text, UINT& outVal);
+    // Returns true only when the text gives a new value, which the caller must save.
+    static bool ApplyMaxCodesText(const wchar_t* text, SettingsSnapshot& snapshot);
 
     // --- Load table control ID → CIN file suffix ---
     static const wchar_t* GetLoadTableSuffix(SettingsControlId id);

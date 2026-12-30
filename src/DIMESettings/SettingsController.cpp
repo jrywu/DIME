@@ -578,6 +578,15 @@ bool SettingsModel::ParseMaxCodes(const wchar_t* text, UINT& outVal)
     return false;
 }
 
+// 程式填入欄位時也會收到 EN_CHANGE。值沒有改變就不存檔。
+bool SettingsModel::ApplyMaxCodesText(const wchar_t* text, SettingsSnapshot& snapshot)
+{
+    UINT val = 0;
+    if (!ParseMaxCodes(text, val) || val == snapshot.maxCodes) return false;
+    snapshot.maxCodes = val;
+    return true;
+}
+
 // ============================================================================
 // Load table control ID → CIN file suffix
 // ============================================================================
