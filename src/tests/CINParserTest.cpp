@@ -268,6 +268,22 @@ namespace DIMEUnitTests
                 L"Custom table mode should add %chardef end");
         }
 
+        TEST_METHOD(ParseCIN_CustomTableMode_TrimsAcceptedLeadingWhitespace)
+        {
+            std::wstring inputFile = testDir + L"custom_leading_space.txt";
+            std::wstring outputFile = testDir + L"custom_leading_space_out.cin";
+            createdFiles.push_back(outputFile);
+
+            CreateUTF16LECINFile(inputFile, L"  a\t\x4E2D\r\n");
+
+            BOOL result = CConfig::parseCINFile(inputFile.c_str(), outputFile.c_str(), TRUE);
+            Assert::IsTrue(result, L"parseCINFile should return TRUE");
+
+            std::wstring output = ReadOutputFile(outputFile);
+            Assert::IsTrue(output.find(L"\"a\"\t\"\x4E2D\"") != std::wstring::npos,
+                L"Accepted leading whitespace must not change the runtime key");
+        }
+
         // UT-07-09: Pattern 3 - value with spaces parsed correctly
         TEST_METHOD(ParseCIN_ValueWithSpaces_Pattern3)
         {
