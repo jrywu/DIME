@@ -3963,11 +3963,8 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
             else if ((SettingsControlId)settingsId == CTRL_MAX_CODES) {
                 WCHAR buf[16] = {};
                 GetWindowTextW((HWND)lParam, buf, 16);
-                UINT val;
-                if (SettingsModel::ParseMaxCodes(buf, val)) {
-                    wd->snapshot.maxCodes = val;
+                if (SettingsModel::ApplyMaxCodesText(buf, wd->snapshot))
                     ApplyAndSave(wd);
-                }
             }
         }
 

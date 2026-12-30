@@ -367,6 +367,27 @@ void CConfig::ApplyIMEColorSet(CUIPresenter* pPresenter, bool isPhraseMode)
 #endif // !DIMESettings
 
 //+---------------------------------------------------------------------------
+// 覆寫 DIME 讀不出的設定檔之前，在同一資料夾保留原檔（.bak、.bak2…），使用者的設定不會無聲消失。
+// 傳回 FALSE 表示無法保留原檔，呼叫端不可覆寫。
+static BOOL KeepUnreadableFile(_In_ LPCWSTR path)
+{
+	if (!PathFileExists(path)) return TRUE;
+	{
+		// 判斷方式與 LoadConfig 相同：讀得出內容才算可讀。
+		CFile file;
+		if (!file.CreateFile(path, GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ | FILE_SHARE_WRITE)) return FALSE;
+		if (file.GetReadBufferPointer()) return TRUE;
+	}
+	std::wstring backup = std::wstring(path) + L".bak";
+	for (int number = 2; number <= 100; ++number)
+	{
+		if (CopyFileW(path, backup.c_str(), TRUE)) return TRUE;
+		if (GetLastError() != ERROR_FILE_EXISTS) break;
+		backup = std::wstring(path) + L".bak" + std::to_wstring(number);
+	}
+	return FALSE;
+}
+
 //
 // writeConfig
 //
@@ -391,8 +412,9 @@ VOID CConfig::WriteConfig(IME_MODE imeMode, BOOL confirmUpdated)
 	}
 	if(!confirmUpdated || failed || !updated)
 	{
-		FILE* fp;
-		_wfopen_s(&fp, _pwszINIFileName, L"w, ccs=UTF-16LE"); // overwrite the file
+		FILE* fp = nullptr;
+		if (KeepUnreadableFile(_pwszINIFileName))
+			_wfopen_s(&fp, _pwszINIFileName, L"w, ccs=UTF-16LE"); // overwrite the file
 		if (fp)
 		{
 			fwprintf_s(fp, L"[Config]\n");

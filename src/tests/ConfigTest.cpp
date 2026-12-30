@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include "Config.h"
+#include "..\DIMESettings\SettingsController.h"
 #include "Globals.h"
 #include <thread>
 #include <vector>
@@ -1471,6 +1472,98 @@ namespace DIMEUnitTests
             CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
 
             Assert::IsTrue(before == Issue171_Read(path), L"A file that cannot be read must stay as it is.");
+        }
+
+        // 把設定檔改成 DIME 讀不出的 UTF-8 內容，並讓下一次載入重新讀檔。
+        static std::wstring Issue171_PrepareUnreadable(IME_MODE mode)
+        {
+            CConfig::SetIMEMode(mode);
+            const std::wstring path = CConfig::_pwszINIFileName;
+            DeleteFileW((path + L".bak").c_str());
+            DeleteFileW((path + L".bak2").c_str());
+            {
+                std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                stream << "[Config]\nFontSize = 20\n";
+            }
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            return path;
+        }
+
+        static constexpr IME_MODE Issue171_Modes[] = { IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_ARRAY,
+            IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC };
+
+        TEST_METHOD(Issue171_SettingsStart_WritesNothing)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                const std::wstring path = Issue171_PrepareUnreadable(mode);
+                const std::string before = Issue171_Read(path);
+
+                // 設定程式開啟頁面時的步驟：載入、建立快照、填入欄位後收到 EN_CHANGE。
+                CConfig::LoadConfig(mode);
+                SettingsSnapshot snapshot = SettingsModel::LoadFromConfig();
+                if (SettingsModel::ApplyMaxCodesText(std::to_wstring(snapshot.maxCodes).c_str(), snapshot))
+                {
+                    SettingsModel::ApplyToConfig(snapshot);
+                    CConfig::WriteConfig(mode);
+                }
+
+                Assert::IsTrue(before == Issue171_Read(path), L"Opening the settings must not write the file.");
+                Assert::IsFalse(PathFileExistsW((path + L".bak").c_str()) != FALSE);
+                Assert::IsTrue(SettingsModel::ApplyMaxCodesText(L"7", snapshot) || snapshot.maxCodes == 7);
+                DeleteFileW(path.c_str());
+            }
+        }
+
+        TEST_METHOD(Issue171_SaveAfterFailedRead_KeepsTheFile)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                const std::wstring path = Issue171_PrepareUnreadable(mode);
+                const std::string before = Issue171_Read(path);
+                CConfig::LoadConfig(mode);
+
+                CConfig::SetFontSize(14);
+                CConfig::WriteConfig(mode);
+
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"), L"The unreadable file must be kept.");
+                Assert::IsTrue(before != Issue171_Read(path), L"The save must still work.");
+
+                // 第二次存檔時設定檔已可讀，不再產生備份。
+                CConfig::WriteConfig(mode);
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"));
+                Assert::IsFalse(PathFileExistsW((path + L".bak2").c_str()) != FALSE);
+
+                // 之後再遇到讀不出的檔案，不可覆蓋先前的備份。
+                {
+                    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                    stream << "[Config]\nFontSize = 21\n";
+                }
+                CConfig::WriteConfig(mode);
+                Assert::IsTrue(before == Issue171_Read(path + L".bak"));
+                Assert::IsTrue(Issue171_Read(path + L".bak2") == "[Config]\nFontSize = 21\n");
+
+                DeleteFileW(path.c_str());
+                DeleteFileW((path + L".bak").c_str());
+                DeleteFileW((path + L".bak2").c_str());
+            }
+        }
+
+        TEST_METHOD(Issue171_FirstStart_MakesTheFile)
+        {
+            for (IME_MODE mode : Issue171_Modes)
+            {
+                CConfig::SetIMEMode(mode);
+                const std::wstring path = CConfig::_pwszINIFileName;
+                DeleteFileW(path.c_str());
+                CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+
+                CConfig::LoadConfig(mode);
+
+                Assert::IsTrue(PathFileExistsW(path.c_str()) != FALSE);
+                Assert::IsFalse(PathFileExistsW((path + L".bak").c_str()) != FALSE);
+                DeleteFileW(path.c_str());
+            }
         }
     };
 
