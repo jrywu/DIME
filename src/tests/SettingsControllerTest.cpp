@@ -9,6 +9,8 @@
 #include "..\DIMESettings\SettingsPageLayout.h"
 #include "..\DIMESettings\CLI.h"
 #include <cmath>
+#include <shlobj.h>
+#include <strsafe.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -919,6 +921,58 @@ namespace DIMEUnitTests
                 L"The CIN file must be created");
             DeleteFileW(txt.c_str());
             DeleteFileW(cin.c_str());
+        }
+        TEST_METHOD(WriteCustomTableExport_RetainsDestinationWhenReplaceFails)
+        {
+            const std::wstring destination = TempPath(L"export.txt");
+            const std::vector<BYTE> original = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(destination, original);
+            HANDLE lock = CreateFileW(destination.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(lock != INVALID_HANDLE_VALUE, L"Could not lock the export file");
+
+            const BOOL saved = SettingsModel::WriteCustomTableExport(destination.c_str(), L"new", 3);
+            CloseHandle(lock);
+
+            Assert::IsFalse(saved, L"The locked destination must make export fail");
+            Assert::IsTrue(ReadBytes(destination) == original, L"A failed export must retain the old destination");
+            DeleteFileW(destination.c_str());
+        }
+
+        TEST_METHOD(CopyCustomTableExport_PreservesReplaceError)
+        {
+            WCHAR appData[MAX_PATH] = {};
+            WCHAR source[MAX_PATH] = {};
+            Assert::IsTrue(SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE),
+                L"Could not get the test APPDATA folder");
+            StringCchPrintfW(source, _countof(source), L"%s\\DIME\\DAYI-Custom.txt", appData);
+            WCHAR dimeFolder[MAX_PATH] = {};
+            StringCchPrintfW(dimeFolder, _countof(dimeFolder), L"%s\\DIME", appData);
+            if (!CreateDirectoryW(dimeFolder, nullptr))
+                Assert::AreEqual((DWORD)ERROR_ALREADY_EXISTS, GetLastError(), L"Could not create DIME test folder");
+            WriteBytes(source, { 0xFF, 0xFE, 'n', 0, 'e', 0, 'w', 0 });
+
+            const std::wstring destination = TempPath(L"copy-export.txt");
+            const std::vector<BYTE> original = { 0xFF, 0xFE, 'o', 0, 'l', 0, 'd', 0 };
+            WriteBytes(destination, original);
+            HANDLE lock = CreateFileW(destination.c_str(), GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(lock != INVALID_HANDLE_VALUE, L"Could not lock the export file");
+
+            const BOOL saved = SettingsModel::CopyCustomTableExport(IME_MODE::IME_MODE_DAYI,
+                destination.c_str());
+            const DWORD error = GetLastError();
+            CloseHandle(lock);
+
+            Assert::IsFalse(saved, L"The locked destination must make export fail");
+            Assert::AreNotEqual((DWORD)ERROR_SUCCESS, error,
+                L"The copy export must preserve the replacement error");
+            Assert::IsTrue(ReadBytes(destination) == original,
+                L"A failed copy export must retain the old destination");
+            DeleteFileW(source);
+            DeleteFileW(destination.c_str());
         }
     };
 }

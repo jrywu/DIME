@@ -211,6 +211,8 @@ public:
         LPWSTR recoveryPath = nullptr, DWORD recoveryPathCch = 0);
     static BOOL SaveCustomTableFiles(LPCWSTR txtPath, LPCWSTR cinPath, const WCHAR* text, size_t length,
         LPWSTR recoveryPath = nullptr, DWORD recoveryPathCch = 0);
+    static BOOL WriteCustomTableExport(LPCWSTR path, const WCHAR* text, size_t length);
+    static BOOL CopyCustomTableExport(IME_MODE mode, LPCWSTR path);
 
     // --- Encoding-aware text loader (issue #130) ---
     // Reads a text file from disk and decodes it to UTF-16LE in a freshly
