@@ -26,6 +26,13 @@ x64 Release test build. Test `Issue177_WildcardSearch_KeepsTableOrder` loads a t
 | Without the correction | Failed: the order differed from the table |
 | With the correction | Passed |
 
-## Open checks
+## Checks in a virtual machine
 
-A wildcard search in a virtual machine with the installed package.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
+
+- On master, a 大易 search with `*` did not have the order of the table.
+- With this change, a wildcard search in 大易, 行列, 注音 and 自建 has the order of the table.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `87430b67e510b1f31f7ad6d9566b82d7857241fe27c6a9d2c3a8717a6c0f90ea` |
