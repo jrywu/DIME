@@ -759,6 +759,50 @@ namespace DIMEUnitTests
             delete dictFile;
         }
 
+        TEST_METHOD(TableEngine_WildcardSearch_KeepsDistinctLocaleEqualCharacters)
+        {
+            const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+            CStringRange firstCharacter, secondCharacter;
+            firstCharacter.Set(L"\u9F9C", 1);
+            secondCharacter.Set(L"\uF907", 1);
+            Assert::AreEqual(CSTR_EQUAL, CStringRange::Compare(locale, &firstCharacter, &secondCharacter),
+                L"The test characters must compare equal under locale collation");
+
+            std::wstring cinContent =
+                L"%gen_inp\n"
+                L"%ename TestDict\n"
+                L"%selkey 1234567890\n"
+                L"%keyname begin\n"
+                L"%keyname end\n"
+                L"%chardef begin\n"
+                L"\"a\"\t\"\u9F9C\"\n"
+                L"\"ab\"\t\"\uF907\"\n"
+                L"%chardef end\n";
+            CreateTestCINFile(L"wildcard_locale_equal.cin", cinContent);
+            CFile* dictFile = new CFile();
+            const std::wstring fullPath = testDir + L"wildcard_locale_equal.cin";
+            Assert::IsTrue(dictFile->CreateFile(fullPath.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            CTableDictionaryEngine* engine = new CTableDictionaryEngine(locale, dictFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            engine->ParseConfig(IME_MODE::IME_MODE_ARRAY);
+
+            CStringRange keyCode;
+            keyCode.Set(L"a*", 2);
+            CDIMEArray<CCandidateListItem> results;
+            engine->CollectWordForWildcard(&keyCode, &results, nullptr);
+
+            Assert::AreEqual(2U, results.Count(), L"Distinct characters must remain separate results");
+            BOOL hasFirst = FALSE, hasSecond = FALSE;
+            for (UINT i = 0; i < results.Count(); ++i)
+            {
+                const auto& item = results.GetAt(i)->_ItemString;
+                hasFirst = hasFirst || (item.GetLength() == 1 && item.Get()[0] == static_cast<WCHAR>(0x9F9C));
+                hasSecond = hasSecond || (item.GetLength() == 1 && item.Get()[0] == static_cast<WCHAR>(0xF907));
+            }
+            Assert::IsTrue(hasFirst && hasSecond, L"Both distinct characters must remain in the result list");
+            delete engine;
+            delete dictFile;
+        }
+
         TEST_METHOD(TableEngine_WildcardSearch_WithWordFrequency)
         {
             Logger::WriteMessage("Test: TableEngine_WildcardSearch_WithWordFrequency\n");
