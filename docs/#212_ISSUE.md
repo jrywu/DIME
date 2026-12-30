@@ -26,4 +26,4 @@ DIME sent the eighth character of the list. It must type ㄚ.
 - `Issue212_PhoneticDigitRoutingUsesActiveLayoutAndSyllableState` fails without the correction and passes with it. All 20 selected tests pass.
 - For the first tone, press `s`, `u`, Space, then `2`. DIME must select the second candidate on the new page.
 - DIME Release builds for x64 and Win32.
-- The check in a virtual machine is open.
+- Checked in a virtual machine on 31 December 2026 with the public DIME 1.3.841 and the two corrected `DIME.dll` files: both keyboard layouts, all tones, 手動選字, 聯想預選, a 32-bit program, and one word each in 大易, 行列 and 自建. All passed.
