@@ -2,7 +2,7 @@
 
 - **Repository** [jrywu/DIME](https://github.com/jrywu/DIME/issues/139)
 - **Reported with** DIME v1.3.644 and v1.3.728
-- **Status** The reporter confirmed on 2026-12-24 that v1.3.736 solves both problems below. This change brings the same correction to `master`.
+- **Status** The reporter confirmed on 2026-12-24 that v1.3.736 solves problem 1 in Word with Copilot. Problem 2 was found in the code. This change brings the same correction to `master`.
 
 ## Problem 1: The chat box receives English text
 
@@ -22,6 +22,8 @@ Windows examines each top-level window that a thread destroys. If the window cla
 ## Problem 2: A new candidate selection mode starts late
 
 `_HandleCompositionInput` prepared the preselection before `_StartComposition` reloaded the settings. The first composition after a change used the old mode. It now reloads the settings first.
+
+The list that the reporter described for this problem was 提示聯想字詞. It works as designed.
 
 ## Tests
 
