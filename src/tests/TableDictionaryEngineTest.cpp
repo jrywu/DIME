@@ -842,6 +842,51 @@ namespace DIMEUnitTests
             delete freqFile;
         }
 
+        // #177: a wildcard search keeps the order of the table.
+        TEST_METHOD(Issue177_WildcardSearch_KeepsTableOrder)
+        {
+            // 表格順序是一、二、三、四；詞頻有相同值，也有不同值。
+            CreateTestCINFile(L"issue177_main.cin",
+                L"%gen_inp\n%selkey 1234567890\n%keyname begin\na\tA\n%keyname end\n"
+                L"%chardef begin\naa\t\u4E00\nab\t\u4E8C\nac\t\u4E09\nad\t\u56DB\n%chardef end\n");
+            CreateTestCINFile(L"issue177_freq.cin",
+                L"%chardef begin\n\u4E00\t1\n\u4E8C\t100\n\u4E09\t100\n\u56DB\t1000\n%chardef end\n");
+            CFile mainFile, freqFile;
+            Assert::IsTrue(mainFile.CreateFile((testDir + L"issue177_main.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            Assert::IsTrue(freqFile.CreateFile((testDir + L"issue177_freq.cin").c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ));
+            const LCID locale = MAKELCID(MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL), SORT_DEFAULT);
+            CTableDictionaryEngine mainEngine(locale, &mainFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            CTableDictionaryEngine freqEngine(locale, &freqFile, DICTIONARY_TYPE::CIN_DICTIONARY);
+            mainEngine.ParseConfig(IME_MODE::IME_MODE_DAYI);
+
+            const IME_MODE savedMode = Global::imeMode;
+            const BOOL savedBig5 = CConfig::GetBig5Filter();
+            Global::imeMode = IME_MODE::IME_MODE_DAYI;
+            CConfig::SetBig5Filter(FALSE);
+
+            std::wstring order;
+            {
+                CCompositionProcessorEngine engine(nullptr);
+                engine._pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_DAYI] = &mainEngine;
+                engine._pTCFreqTableDictionaryEngine = &freqEngine;
+                engine.AddVirtualKey(L'a');
+                engine.AddVirtualKey(L'*');
+
+                CDIMEArray<CCandidateListItem> results;
+                engine.GetCandidateList(&results, FALSE, TRUE);
+                for (UINT i = 0; i < results.Count(); i++)
+                    order.append(results.GetAt(i)->_ItemString.Get(), results.GetAt(i)->_ItemString.GetLength());
+
+                // 這兩個字典由測試持有，不讓引擎釋放。
+                engine._pTableDictionaryEngine[(UINT)IME_MODE::IME_MODE_DAYI] = nullptr;
+                engine._pTCFreqTableDictionaryEngine = nullptr;
+            }
+            Global::imeMode = savedMode;
+            CConfig::SetBig5Filter(savedBig5);
+
+            Assert::AreEqual(L"\u4E00\u4E8C\u4E09\u56DB", order.c_str());
+        }
+
         TEST_METHOD(TableEngine_WildcardSearch_EmptyResults)
         {
             Logger::WriteMessage("Test: TableEngine_WildcardSearch_EmptyResults\n");

@@ -813,7 +813,7 @@ c	3v
 | `Phrase-LICENSE.txt` | 詞庫的資料來源與授權條款 |
 | `bpmf-ext.cin` | 注音主碼表 |
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單 |
-| `TCFreq.cin` | 常用字頻率表（用於候選字排序） |
+| `TCFreq.cin` | 常用字頻率表 |
 | `TCSC.cin` | 繁簡轉換對照表 |
 | `uninst.exe` | 移除程式 |
 
@@ -923,7 +923,7 @@ DIME 會在使用者的漫遊設定檔資料夾建立 `DIME` 目錄，存放個�
 
 | 檔案 | 說明 |
 |------|------|
-| `TCFreq.cin` | 常用字頻率表 (使用萬用字元時以詞頻作排序) |
+| `TCFreq.cin` | 常用字頻率表 |
 | `TCSC.cin` | 繁簡轉換表 |
 
 
