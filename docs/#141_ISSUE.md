@@ -30,10 +30,17 @@ It is not confirmed that this change corrects the candidate window in Oracle SQL
 
 x64 Release. `Issue141_StartCandidateUsesSavedExtentWhenCurrentExtentFails` opens no window. It failed without the correction and passed with it. The Win32 Release Settings project built.
 
-## Open checks
+## Checks in a virtual machine
 
-On a virtual machine:
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
 
-1. In Oracle SQL Developer 4.2, type and confirm that the candidate window appears near the cursor.
-2. Repeat directly after the application starts, when no position is saved.
-3. Confirm the position in Notepad and in an office application.
+- In a Java 21 Swing window, the candidate window appears near the cursor at the first use.
+- The position in Notepad does not change.
+
+Not checked, or a known limit:
+
+- Oracle SQL Developer and an office application. The reporter gets a development build for the check in SQL Developer.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `ac171f65e8e2f69d5ba9bccc45a0da5733db8e6bd62eff0451258d2f9fa81476` |
