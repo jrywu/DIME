@@ -1,4 +1,4 @@
-# #168 Settings can decode UTF-16BE custom dictionaries twice
+﻿# #168 Settings can decode UTF-16BE custom dictionaries twice
 
 ## Reproduction
 
@@ -16,7 +16,16 @@ The loader now converts each UTF-16BE code unit once.
 
 The x64 Release DIMETests build passed. UT_LT_05_LoadTextFile_Utf16BE_BOM passed.
 
-## Open checks
+## Checks in a virtual machine
 
-- The new test without the correction.
-- Import in a virtual machine.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
+
+- On master, a UTF-16BE file gave unreadable text after the import.
+- With this change, the import and the save are correct, and typing a code gives its text.
+
+The new test failed on master without the correction.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `87430b67e510b1f31f7ad6d9566b82d7857241fe27c6a9d2c3a8717a6c0f90ea` |
+| DIMESettings.exe | `3d6a6ce5c8f7df06b45ef4a4a7f6b6429a327afb097ac2161d67d611e51a882e` |
