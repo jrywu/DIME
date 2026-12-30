@@ -38,6 +38,17 @@ A second check ran two `DIMESettings.exe --set` processes at the same time, 200 
 
 Win32 Release Settings build: passed.
 
-## Open checks
+## Checks in a virtual machine
 
-None for the command line.
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
+
+- No change was lost in 200 rounds with two `--set` commands at the same time.
+- `--set` and `--reset` on an unreadable file return 2, and the file stays unchanged. 1.3.644 returned 0 and changed the file.
+
+Not checked, or a known limit:
+
+- The lost change did not occur with 1.3.644 in this run. The automated test shows it.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIMESettings.exe | `334cb70abdf6a15e26e81d8ea977ccbafbc0a34233c5b44b01a3e0b0744e9869` |
