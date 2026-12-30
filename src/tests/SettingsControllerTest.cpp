@@ -634,6 +634,22 @@ namespace DIMEUnitTests
             Assert::AreEqual(L' ', result[1]);
             delete[] result;
         }
+        TEST_METHOD(UT_LT_05_LoadTextFile_Utf16BE_BOM)
+        {
+            BYTE bytes[] = { 0xFE,0xFF, 0x00,0x72, 0x00,0x6F, 0x00,0x63 };
+            std::wstring path = WriteTempBinaryFile(L"lt05", bytes, sizeof(bytes));
+
+            size_t outLen = 0;
+            LPWSTR result = SettingsModel::LoadTextFileAsUtf16(path.c_str(), &outLen);
+            DeleteFileW(path.c_str());
+
+            Assert::IsNotNull(result);
+            Assert::AreEqual((size_t)3, outLen);
+            Assert::AreEqual(L'r', result[0]);
+            Assert::AreEqual(L'o', result[1]);
+            Assert::AreEqual(L'c', result[2]);
+            delete[] result;
+        }
     };
 
     // ============================================================================
