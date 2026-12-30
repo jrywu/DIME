@@ -270,7 +270,7 @@
                   BinaryRef="Wix4UtilCA_X64"
                   DllEntry="WixQuietExec64"
                   Execute="deferred"
-                  Return="ignore"
+                  Return="check"
                   Impersonate="no" />
 
     <SetProperty Id="RollbackRegisterAmd64Dll"
@@ -314,7 +314,7 @@
                   BinaryRef="Wix4UtilCA_X64"
                   DllEntry="WixQuietExec64"
                   Execute="deferred"
-                  Return="ignore"
+                  Return="check"
                   Impersonate="no" />
 
     <SetProperty Id="RollbackRegisterArm64Dll"
@@ -352,7 +352,7 @@
                   BinaryRef="Wix4UtilCA_X64"
                   DllEntry="WixQuietExec64"
                   Execute="deferred"
-                  Return="ignore"
+                  Return="check"
                   Impersonate="no" />
 
     <SetProperty Id="RollbackRegisterX86Dll"
