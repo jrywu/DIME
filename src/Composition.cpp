@@ -204,7 +204,7 @@ HRESULT CDIME::_AddComposingAndChar(TfEditCookie ec, _In_ ITfContext *pContext, 
 	{
 		return S_FALSE;
 	}
-	debugPrint(L"CDIME::_AddComposingAndChar() reading string = %s", pstrAddString->Get());
+	debugPrint(L"CDIME::_AddComposingAndChar() reading length = %d", pstrAddString->GetLength());
     HRESULT hr = S_OK;
 
     // 遊戲降级模式分支：完全不做 text store 操作（空 context 上 GetSelection 會失敗），
@@ -373,8 +373,7 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 				{
 					if (lastReadingString.GetLength() > 0) // The last reading string is null when composing is just started and the range should be empty.
 					{
-						debugPrint(L"CDIME::_FindComposingRange() text in range = %s with %d character, last reading string = %s with %d characters",
-							rangeText, fetched, lastReadingString.Get(), lastReadingString.GetLength());
+						debugPrint(L"CDIME::_FindComposingRange() text length = %d, reading length = %d", fetched, lastReadingString.GetLength());
 						UINT cmpCount = (int)lastReadingString.GetLength();
 						BOOL rangeMatchReadingString = FALSE;
 						if (fetched > 0 && fetched > cmpCount)
@@ -386,7 +385,7 @@ BOOL CDIME::_FindComposingRange(TfEditCookie ec, _In_ ITfContext *pContext, _In_
 							rangeText[0] = NULL;
 							hr = (*ppRange)->GetText(ec, 0, rangeText, 4096, &fetched);
 							if (SUCCEEDED(hr))
-								debugPrint(L"CDIME::_FindComposingRange() text in range with shited anchor = %s with %d character", rangeText, fetched);
+								debugPrint(L"CDIME::_FindComposingRange() shifted text length = %d", fetched);
 						}
 						// The range we are composing should always matched with the last reading string.
 						rangeMatchReadingString = CompareString(GetLocale(), 0, rangeText, cmpCount, lastReadingString.Get(), cmpCount) == CSTR_EQUAL;
@@ -534,7 +533,7 @@ HRESULT CDIME::_InsertAtSelection(TfEditCookie ec, _In_ ITfContext *pContext, _I
 	ULONG fetched = 0;
 	hr = rangeInsert->GetText(ec, 0, rangeText, 256, &fetched);
 	if (SUCCEEDED(hr) && rangeText)
-		debugPrint(L"CDIME::_InsertAtSelection() text in range = %s", rangeText);
+		debugPrint(L"CDIME::_InsertAtSelection() text length = %d", fetched);
     *ppCompRange = rangeInsert;
     pias->Release();
     hr = S_OK;

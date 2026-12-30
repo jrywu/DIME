@@ -28,6 +28,11 @@
 #include "../SmartSelection.h"
 #include "../TableDictionaryEngine.h"
 #include <functional>
+#ifdef DEBUG_PRINT
+#include <Aclapi.h>
+#include <fstream>
+#include <sstream>
+#endif
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -2707,5 +2712,60 @@ namespace DIMEIntegratedTests
 
             Logger::WriteMessage("SUCCESS: Multiple context independence verified\n");
         }
+
+#ifdef DEBUG_PRINT
+        // #175: 診斷紀錄不可含使用者輸入與路徑，且只有使用者與 SYSTEM 可以存取。
+        static std::wstring Issue175_LogPath()
+        {
+            WCHAR appData[MAX_PATH] = {}, exe[MAX_PATH] = {}, path[MAX_PATH] = {};
+            SHGetSpecialFolderPathW(nullptr, appData, CSIDL_APPDATA, TRUE);
+            GetModuleFileNameW(nullptr, exe, MAX_PATH);
+            WCHAR* name = PathFindFileNameW(exe);
+            PathRemoveExtensionW(name);
+            StringCchPrintfW(path, MAX_PATH, L"%s\\DIME\\debug-%s-%lu.txt", appData, name, GetCurrentProcessId());
+            return path;
+        }
+
+        TEST_METHOD(Issue175_DiagnosticLog_HasNoTypedKeysOrPaths)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            engine.ValidateCompositionKeyCharFull(L'q');
+            CFile file;
+            file.CreateFile(L"C:\\Issue175PrivateName\\table.cin", GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ);
+            CDIME* dime = new CDIME();
+            dime->AddRef();
+            ITfContext* context = new StubTfContext();
+            BOOL eaten = FALSE;
+            dime->OnTestKeyDown(context, 'Q', 0, &eaten);
+            context->Release();
+            dime->Release();
+
+            std::ifstream stream(Issue175_LogPath(), std::ios::binary);
+            std::ostringstream bytes;
+            bytes << stream.rdbuf();
+            const std::string log = bytes.str();
+            Assert::IsTrue(log.find("ValidateCompositionKeyCharFull") != std::string::npos, L"The log must exist.");
+            Assert::IsTrue(log.find("char = Q") == std::string::npos, L"Typed character in the log.");
+            Assert::IsTrue(log.find("vk=0x51") == std::string::npos, L"Typed key code in the log.");
+            Assert::IsTrue(log.find("Issue175PrivateName") == std::string::npos, L"File path in the log.");
+        }
+
+        TEST_METHOD(Issue175_DiagnosticLog_AllowsOnlyUserAndSystem)
+        {
+            debugPrint(L"Issue175 access test");
+            PACL dacl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            Assert::AreEqual((DWORD)ERROR_SUCCESS, GetNamedSecurityInfoW(Issue175_LogPath().c_str(), SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor));
+            SECURITY_DESCRIPTOR_CONTROL control = 0;
+            DWORD revision = 0;
+            GetSecurityDescriptorControl(descriptor, &control, &revision);
+            const bool isProtected = (control & SE_DACL_PROTECTED) != 0;
+            const DWORD count = dacl ? dacl->AceCount : 0;
+            LocalFree(descriptor);
+            Assert::IsTrue(isProtected, L"The log must not inherit access.");
+            Assert::AreEqual(2u, (UINT)count);
+        }
+#endif
     };
 }

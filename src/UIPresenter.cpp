@@ -504,7 +504,7 @@ STDAPI CUIPresenter::GetSelectionStyle(_Out_ TfIntegratableCandidateListSelectio
 
 STDAPI CUIPresenter::OnKeyDown(_In_ WPARAM wParam, _In_ LPARAM lParam, _Out_ BOOL *pIsEaten)
 {
-	debugPrint(L"CUIPresenter::OnKeyDown() wParam=%x, lpwaram=%x", wParam, lParam);
+	debugPrint(L"CUIPresenter::OnKeyDown()");
     wParam;
     lParam;
 
@@ -710,10 +710,7 @@ void CUIPresenter::_SetCandidateText(_In_ CDIMEArray<CCandidateListItem> *pCandi
 	{
 		for (UINT i = 0; i < pCandidateList->Count(); i++)
 		{
-			WCHAR key[255], value[255];
-			StringCchCopyNW(key, 255, pCandidateList->GetAt(i)->_ItemString.Get(), pCandidateList->GetAt(i)->_ItemString.GetLength());
-			StringCchCopyNW(value, 255, pCandidateList->GetAt(i)->_FindKeyCode.Get(), pCandidateList->GetAt(i)->_FindKeyCode.GetLength());
-			debugPrint(L"Cand item %d:%s:%s", i, key, value);
+			debugPrint(L"Candidate item index=%d", i);
 		}
 	}
 #endif

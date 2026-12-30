@@ -197,7 +197,7 @@ BOOL CDIME::_IsKeyEaten(_In_ ITfContext *pContext, UINT codeIn, _Out_ UINT *pCod
 		if (_isShiftedEnglish && !_IsComposing() && pwch && (*pwch == L'*' || *pwch == L'?') &&
 			(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)) != 0)
 		{
-			debugPrint(L"_IsKeyEaten: wildcard 0x%04X blocked by _isShiftedEnglish=TRUE -> ShiftEnglish output", (UINT)*pwch);
+			debugPrint(L"_IsKeyEaten: wildcard blocked by _isShiftedEnglish=TRUE -> ShiftEnglish output");
 			if (pKeyState)
 			{
 				pKeyState->Category = KEYSTROKE_CATEGORY::CATEGORY_COMPOSING;
@@ -486,7 +486,7 @@ bool CDIME::_DismissPhraseForPassedKey(ITfContext* context, BOOL eaten, const _K
 
 STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
  {
-	debugPrint(L"OnTestKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+	debugPrint(L"OnTestKeyDown: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
     if (_previousCommit.length && (!_previousCommit.anchored || pContext != _previousCommit.context ||
@@ -558,7 +558,7 @@ STDAPI CDIME::OnTestKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, 
 
 STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
-	debugPrint(L"OnKeyDown: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+	debugPrint(L"OnKeyDown: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     _CheckCommitBoundary(wParam);
     Global::UpdateModifiers(wParam, lParam);
     if (_SkipAutoSpace(pContext, wParam, lParam, false))
@@ -631,7 +631,7 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
     else if (code != VK_BACK ||
              !(Global::ModifiersValue & (TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_SHIFT)))
         _isShiftedEnglish = FALSE;
-    debugPrint(L"OnKeyDown end: vk=0x%02X eaten=%d func=%d _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, *pIsEaten, (int)KeystrokeState.Function, _isShiftedEnglish, _pendingWildcardInput);
+    debugPrint(L"OnKeyDown end: eaten=%d func=%d _isShiftedEnglish=%d _pendingWildcard=%d", *pIsEaten, (int)KeystrokeState.Function, _isShiftedEnglish, _pendingWildcardInput);
 
     // Track pending wildcard: set when wildcard FUNCTION_INPUT queued with Shift held,
     // persist while Shift is held (non-radical keys are ignored, not Shift English),
@@ -695,7 +695,7 @@ STDAPI CDIME::OnTestKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BO
 
 STDAPI CDIME::OnKeyUp(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL *pIsEaten)
 {
-	debugPrint(L"OnKeyUp: vk=0x%02X _isShiftedEnglish=%d _pendingWildcard=%d", (UINT)wParam, _isShiftedEnglish, _pendingWildcardInput);
+	debugPrint(L"OnKeyUp: _isShiftedEnglish=%d _pendingWildcard=%d", _isShiftedEnglish, _pendingWildcardInput);
     Global::UpdateModifiers(wParam, lParam);
 
     // Defense in depth: clear flags when Shift key-up is received.

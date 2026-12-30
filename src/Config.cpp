@@ -699,7 +699,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 
 	if (PathFileExists(_pwszINIFileName))
 	{
-		debugPrint(L"CConfig::loadConfig() config file = %s exists\n", _pwszINIFileName);
+		debugPrint(L"CConfig::loadConfig() config file exists\n");
 		struct _stat initTimeStamp;
 		BOOL failed = _wstat(_pwszINIFileName, &initTimeStamp) != 0;  //error for retrieving timestamp
 		BOOL updated = FALSE;
