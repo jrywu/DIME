@@ -1,4 +1,4 @@
-# #167 Custom dictionary import can drop an accepted row with leading whitespace
+﻿# #167 Custom dictionary import can drop an accepted row with leading whitespace
 
 ## Reproduction
 
@@ -16,7 +16,16 @@ Custom-table parsing trims accepted key whitespace before it writes the CIN row.
 
 The x64 Release DIMETests build passed. ParseCIN_CustomTableMode_TrimsAcceptedLeadingWhitespace passed.
 
-## Open checks
+## Checks in a virtual machine
 
-- The new test without the correction.
-- Import and typing in a virtual machine.
+30 Dec 2026, with a private test build of master `af2526b` and ten open corrections, this one included.
+
+- On master, a row with spaces before the code was accepted, but typing the code did not find the text.
+- With this change, the same row works after the save in the settings.
+
+The new test failed on master without the correction.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `87430b67e510b1f31f7ad6d9566b82d7857241fe27c6a9d2c3a8717a6c0f90ea` |
+| DIMESettings.exe | `3d6a6ce5c8f7df06b45ef4a4a7f6b6429a327afb097ac2161d67d611e51a882e` |
