@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -182,6 +182,7 @@ extern ATOM AtomNotifyWindow;
 extern ATOM AtomNotifyShadowWindow;
 
 BOOL RegisterWindowClass();
+void UnregisterWindowClass();
 
 extern LONG dllRefCount;
 

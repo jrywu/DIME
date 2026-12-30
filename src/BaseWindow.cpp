@@ -84,6 +84,20 @@ CBaseWindow::~CBaseWindow()
     _SetThis(_wndHandle, nullptr);
 }
 
+// A class with this name can already exist: an earlier DIME.dll at the same address could not remove it, because a window still
+// used it. This class must not stop the load of the DLL. Use it only if it calls the code of this DLL.
+static ATOM RegisterOwnClass(const WNDCLASS& wc)
+{
+    ATOM atom = RegisterClass(&wc);
+    if (atom || GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return atom;
+    UnregisterClass(wc.lpszClassName, wc.hInstance);
+    atom = RegisterClass(&wc);
+    if (atom) return atom;
+    WNDCLASSEX old = { sizeof(old) };
+    atom = (ATOM)GetClassInfoEx(wc.hInstance, wc.lpszClassName, &old);
+    return old.lpfnWndProc == wc.lpfnWndProc ? atom : 0;
+}
+
 //+---------------------------------------------------------------------------
 //
 // CBaseWindow::_InitWindowClass
@@ -106,7 +120,7 @@ BOOL CBaseWindow::_InitWindowClass(_In_ LPCWSTR lpwszClassName, _Out_ ATOM *pato
     wc.lpszMenuName  = nullptr;
     wc.lpszClassName = lpwszClassName;
 
-    *patom = RegisterClass(&wc);
+    *patom = RegisterOwnClass(wc);
 
     return (*patom != 0);
 }
@@ -134,7 +148,7 @@ BOOL CBaseWindow::_InitPopupWindowClass(_In_ LPCWSTR lpwszClassName, _Out_ ATOM 
     wc.lpszMenuName  = nullptr;
     wc.lpszClassName = lpwszClassName;
 
-    *patom = RegisterClass(&wc);
+    *patom = RegisterOwnClass(wc);
 
     return (*patom != 0);
 }
