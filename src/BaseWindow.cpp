@@ -117,13 +117,13 @@ BOOL CBaseWindow::_InitPopupWindowClass(_In_ LPCWSTR lpwszClassName, _Out_ ATOM 
     // Popup window class used by CCandidateWindow, CNotifyWindow, and CShadowWindow.
     // CScrollBarWindow is WS_CHILD of the candidate and uses _InitWindowClass instead.
     //
-    // no CS_IME  — marks window as IME-owned; DWM applies restrictions that interfere
-    //              with shadow compositing on popup windows.
+    // CS_IME is required. TSF examines each top-level window that a thread destroys. If the class has
+    // no CS_IME, TSF can take it for the last application window and deactivate DIME on that thread (#139).
     // no CS_DROPSHADOW — renders only on bottom-right, not suppressed by SetWindowRgn;
     //              CShadowWindow provides all-around even shadow instead.
     WNDCLASS wc;
 
-    wc.style         = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
+    wc.style         = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW | CS_IME;
     wc.lpfnWndProc   = CBaseWindow::_WindowProc;
     wc.cbClsExtra    = 0;
     wc.cbWndExtra    = 0;

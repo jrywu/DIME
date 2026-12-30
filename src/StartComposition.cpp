@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -134,10 +134,10 @@ Exit:
 // focus context.
 //----------------------------------------------------------------------------
 
-void CDIME::_StartComposition(_In_ ITfContext *pContext)
+void CDIME::_StartComposition(_In_ ITfContext *pContext, bool reloadConfig)
 {
 	debugPrint(L"CDIME::_StartComposition()\n");
-	_LoadConfig();// update config upon start composition
+	if (reloadConfig) _LoadConfig();// update config upon start composition
     CStartCompositionEditSession* pStartCompositionEditSession = new (std::nothrow) CStartCompositionEditSession(this, pContext);
 
     if (pContext && pStartCompositionEditSession)

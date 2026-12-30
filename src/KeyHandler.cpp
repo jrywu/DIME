@@ -237,8 +237,10 @@ HRESULT CDIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContex
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
+        // 先套用設定檔的變更，預選才會使用新的重碼選字方式。
+        _LoadConfig();
         _PreparePreselection(ec, pContext, justCommitted);
-        _StartComposition(pContext);
+        _StartComposition(pContext, false);
         if (!_pComposition) return S_FALSE;
     }
 
