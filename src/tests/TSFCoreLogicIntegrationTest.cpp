@@ -2096,7 +2096,7 @@ namespace DIMEIntegratedTests
             ime->_pUIPresenter = ui;
             auto keys = engine.GetCandidateListIndexRange();
             keys->Append()->CandIndex = L'1';
-            const UINT passed[] = {VK_BACK,VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
+            const UINT passed[] = {VK_INSERT,VK_DELETE,VK_RETURN,VK_SPACE,'1',
                 VK_LEFT,VK_RIGHT,VK_UP,VK_DOWN,VK_HOME,VK_END,VK_PRIOR,VK_NEXT};
             for (bool test : {true,false})
             {
@@ -2137,6 +2137,31 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(eaten != FALSE);
             }
             Assert::AreEqual(0,context.requests);
+
+            // Backspace 與 Esc 只關閉聯想清單，不傳給應用程式。
+            // 測試呼叫保留清單；實際呼叫在應用程式拒絕編輯要求時仍關閉清單。
+            for (UINT key : {VK_BACK,VK_ESCAPE})
+            {
+                ui->open(keys);
+                ime->_candidateMode = CANDIDATE_MODE::CANDIDATE_PHRASE;
+                const int requests = context.requests;
+                UINT count = 0;
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnTestKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE);
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE);
+                ui->GetCount(&count);
+                Assert::AreEqual(1u,count);
+                Assert::AreEqual(requests,context.requests);
+
+                eaten = FALSE;
+                Assert::AreEqual(S_OK,ime->OnKeyDown(&context,key,0,&eaten));
+                Assert::IsTrue(eaten != FALSE,L"The application must not receive the key");
+                Assert::IsTrue(ime->_candidateMode == CANDIDATE_MODE::CANDIDATE_NONE,L"The phrase list stayed open");
+                ui->GetCount(&count);
+                Assert::AreEqual(0u,count);
+                Assert::AreEqual(requests + 1,context.requests);
+            }
         }
 
         TEST_METHOD(PhraseListClosesForPassedKeyWithoutEditSession)
@@ -2295,7 +2320,7 @@ namespace DIMEIntegratedTests
         TEST_METHOD(Issue142_PhraseEditingKeys_ReachApplication)
         {
             CCompositionProcessorEngine engine(nullptr);
-            const UINT keys[] = { VK_BACK, VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+            const UINT keys[] = { VK_DELETE, VK_INSERT, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
                 VK_PRIOR, VK_NEXT, VK_HOME, VK_END };
             for (UINT key : keys)
             {
@@ -2305,6 +2330,23 @@ namespace DIMEIntegratedTests
                     CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state) != FALSE);
                 Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL);
             }
+        }
+
+        TEST_METHOD(Issue142_PhraseBackspace_IsEatenAsCandidateCancel)
+        {
+            CCompositionProcessorEngine engine(nullptr);
+            _KEYSTROKE_STATE state = {};
+            WCHAR wch = L'\b';
+
+            BOOL eaten = engine.IsVirtualKeyNeed(VK_BACK, &wch, FALSE,
+                CANDIDATE_MODE::CANDIDATE_PHRASE, FALSE, 3, -1, &state);
+
+            Assert::IsTrue(eaten == TRUE,
+                L"Backspace must be eaten while an associated phrase candidate is active.");
+            Assert::IsTrue(state.Category == KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE,
+                L"Backspace in phrase mode must route to candidate cancel.");
+            Assert::IsTrue(state.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL,
+                L"Backspace in phrase mode must cancel the phrase candidate.");
         }
 
         TEST_METHOD(Issue160_ExpandedPhraseGridKeepsNavigationKeys)

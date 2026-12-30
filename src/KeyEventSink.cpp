@@ -607,7 +607,18 @@ STDAPI CDIME::OnKeyDown(ITfContext *pContext, WPARAM wParam, LPARAM lParam, BOOL
         if (needInvokeKeyHandler)
         {
             _InvokeKeyHandler(pContext, code, wch, (DWORD)lParam, KeystrokeState, pIsEaten);
-            if (!*pIsEaten) return S_OK;
+            if (!*pIsEaten)
+            {
+                // 應用程式拒絕編輯工作階段時，仍須關閉上字後的聯想清單並保留按鍵（Esc、Backspace）。
+                // 關閉清單不需要編輯工作階段。
+                if (!(_candidateMode == CANDIDATE_MODE::CANDIDATE_PHRASE &&
+                      KeystrokeState.Category == KEYSTROKE_CATEGORY::CATEGORY_CANDIDATE &&
+                      KeystrokeState.Function == KEYSTROKE_FUNCTION::FUNCTION_CANCEL))
+                    return S_OK;
+                _ResetCommitState();
+                _DeleteCandidateList(TRUE, pContext);
+                *pIsEaten = TRUE;
+            }
         }
     }
     else if (_DismissPhraseForPassedKey(pContext, *pIsEaten, KeystrokeState))

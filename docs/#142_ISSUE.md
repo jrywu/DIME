@@ -1,13 +1,27 @@
-# Issue #142 - Associated phrase candidate leaks Esc and loses shifted symbols
+﻿# Issue #142 - Associated phrase candidate leaks Esc and loses shifted symbols
 
 - **Repository:** jrywu/DIME
 - **Area:** Associated phrase candidate (`CANDIDATE_PHRASE`) key routing
 - **Severity:** Medium (UX correctness - candidate cleanup leaks host shortcuts; shifted punctuation can be inserted as the base key)
-- **Status:** Root cause revised after the first narrow patch failed. The real failure crosses `OnTestKeyDown`, `OnKeyDown`, and shifted-English output handling.
+- **Status:** The Esc and shifted-symbol fixes remain in place. Question mark and asterisk handling is closed. This change restores Backspace dismissal for an open associated phrase list.
 
 ## Problem Statement
 
-This issue tracks two user-visible failures while the associated phrase candidate window is visible.
+### Backspace closes the list and deletes the committed character
+
+When an associated phrase list is open after a character is committed, `Backspace` must close the list and keep that character. When no list is open, `Backspace` must keep its normal behavior. `Esc` closes the list. `Shift+1` through `Shift+0` keep their phrase-selection behavior.
+
+The source cause was the `CANDIDATE_PHRASE` path in `IsVirtualKeyNeed`. It set candidate cancel for `VK_BACK` but returned `FALSE`. The host therefore received Backspace and deleted the committed character. The fix returns `TRUE` for Backspace in phrase mode and routes it to candidate cancel. The composing-mode Backspace path remains unchanged.
+
+The automated test `Issue142_PhraseBackspace_IsEatenAsCandidateCancel` passes with this change and fails without it. The behavior in an application still needs a check in a virtual machine.
+
+### An application can refuse the edit session
+
+`OnTestKeyDown` leaves the list open for `OnKeyDown`. `OnKeyDown` asks the application for an edit session to close the list. An application can refuse this request. Before this change, `OnKeyDown` then gave `Backspace` or `Esc` to the application and left the list open. `OnKeyDown` now closes the list without an edit session and keeps the key. This applies only to a key that cancels the associated phrase list.
+
+The older test `Issue160_PassedKeysClosePhraseListInBothCallbacks` expected that the application receives `Backspace`. `Backspace` is no longer in its list of passed keys. The test now checks `Backspace` and `Esc` through `OnTestKeyDown` and `OnKeyDown` with a context that refuses the request.
+
+The original report tracks two user-visible failures while the associated phrase candidate window is visible.
 
 ### 1. Esc closes the phrase candidate but is also delivered to the app
 
@@ -211,3 +225,15 @@ Manual verification still required because the failed behavior depends on the fu
 | `src/KeyProcesser.cpp` | Do not treat bare `VK_SHIFT` as generic phrase-cancel input. |
 | `src/KeyHandler.cpp` | Preserve shifted printable symbols when shifted-English input is entered from phrase candidate dismissal. |
 | `src/tests/TSFCoreLogicIntegrationTest.cpp` | Add focused regression coverage for phrase Esc and bare Shift routing. |
+
+## Checks in a virtual machine
+
+31 Dec 2026, Windows 11 x64, with a private test build of master `af2526b` and eighteen corrections, this one included.
+
+- Backspace and Esc close the 聯想字 list. The text stays, and the application does not get the key. This was checked in Notepad and in a 32-bit application.
+- Shift+/ types `?` while the list is open.
+- The complete test assembly passed, 743 of 743.
+
+| Tested file | SHA-256 |
+| --- | --- |
+| DIME.dll x64 | `ac171f65e8e2f69d5ba9bccc45a0da5733db8e6bd62eff0451258d2f9fa81476` |
