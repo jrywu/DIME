@@ -658,6 +658,8 @@ HRESULT CUIPresenter::_StartCandidateList(TfClientId tfClientId, _In_ ITfDocumen
     if (pRangeComposition && _GetTextExt(ec, &rcTextExt) == S_OK &&
         rcTextExt.bottom > rcTextExt.top && rcTextExt.right >= rcTextExt.left)
         _LayoutChangeNotification(&rcTextExt);
+    else
+        _LayoutChangeNotification(&_rectCompRange, TRUE);
 
 Exit:
     if (FAILED(hr))
