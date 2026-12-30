@@ -1419,6 +1419,59 @@ namespace DIMEUnitTests
             CConfig::SetSelectedBGColor(CANDWND_SELECTED_BK_COLOR);
         }
 
+        // #171: 啟動時的權限設定不可改寫使用者的設定檔。
+        static std::wstring Issue171_Prepare()
+        {
+            CConfig::SetIMEMode(IME_MODE::IME_MODE_ARRAY);
+            std::wstring path = CConfig::_pwszINIFileName;
+            DeleteFileW(path.c_str());
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            // 設定檔只有使用者改過的一個值，其他值都沒有。
+            const WCHAR content[] = L"\xFEFF[Config]\nFontSize = 33\n";
+            DWORD written = 0;
+            Assert::IsTrue(WriteFile(file, content, sizeof(content) - sizeof(WCHAR), &written, nullptr) != FALSE);
+            CloseHandle(file);
+            // 前一個測試留下的值不可影響結果。
+            CConfig::SetFontSize(12);
+            CConfig::SetAppPermissionSet(FALSE);
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            return path;
+        }
+
+        static std::string Issue171_Read(const std::wstring& path)
+        {
+            std::ifstream stream(path, std::ios::binary);
+            std::ostringstream bytes;
+            bytes << stream.rdbuf();
+            return bytes.str();
+        }
+
+        TEST_METHOD(Issue171_StartupLoad_KeepsFileThatLacksValues)
+        {
+            const std::wstring path = Issue171_Prepare();
+            const std::string before = Issue171_Read(path);
+
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+
+            Assert::AreEqual(33u, CConfig::GetFontSize());
+            Assert::IsTrue(before == Issue171_Read(path), L"The startup load must not rewrite the settings file.");
+        }
+
+        TEST_METHOD(Issue171_StartupLoad_KeepsFileThatCannotBeRead)
+        {
+            const std::wstring path = Issue171_Prepare();
+            // 使用者用其他編碼存檔，DIME 讀不出內容。
+            {
+                std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+                stream << "[Config]\nFontSize = 33\n";
+            }
+            const std::string before = Issue171_Read(path);
+
+            CConfig::LoadConfig(IME_MODE::IME_MODE_ARRAY);
+
+            Assert::IsTrue(before == Issue171_Read(path), L"A file that cannot be read must stay as it is.");
+        }
     };
 
     // ====================================================================

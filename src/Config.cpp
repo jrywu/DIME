@@ -685,6 +685,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 {
 	debugPrint(L"CConfig::loadConfig() \n");
 	SetIMEMode (imeMode);
+	BOOL readSucceeded = (_configIMEMode == imeMode);
 
 	PACL pOldDACL = NULL, pNewDACL = NULL;
 	PSECURITY_DESCRIPTOR pSD = NULL;
@@ -702,6 +703,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 		debugPrint(L"CConfig::loadConfig() wstat failed = %d, config file updated = %d\n", failed, updated);
 		if (failed || updated || _configIMEMode!=imeMode)
 		{
+			readSucceeded = FALSE;
 			bRET = TRUE;
 
 			// Set IME-specific defaults before parsing
@@ -720,6 +722,7 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 					_colorModeKeyFound = false; // reset before parse so absence of key is detectable
 					_colorMode = IME_COLOR_MODE::IME_COLOR_MODE_SYSTEM;
 					iniTableDictionaryEngine->ParseConfig(imeMode); //parse config first.
+					readSucceeded = iniDictionaryFile->HasReadBuffer() != FALSE;
 					debugPrint(L"CConfig::loadConfig() parsed. _loadTableMode = %d\n", _loadTableMode);
 
 					// Backward compat: old INI has no ColorMode key but may have the
@@ -745,17 +748,21 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 				}
 				delete iniTableDictionaryEngine; // delete after config.ini config are parsed
 				delete iniDictionaryFile;
-				SetDefaultTextFont();
-				_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
-				_configIMEMode = imeMode;
+				if (readSucceeded)
+				{
+					SetDefaultTextFont();
+					_initTimeStamp.st_mtime = initTimeStamp.st_mtime;
+					_configIMEMode = imeMode;
+				}
+				else _configIMEMode = IME_MODE::IME_MODE_NONE;
 			}
 
 			// In store app mode, the dll is loaded into app container which does not even have read right for IME profile in APPDATA.
 			// Here, the read right is granted once to "ALL APPLICATION PACKAGES" when loaded in desktop mode, so as all metro apps can at least read the user settings in config.ini.
 #ifdef DIMESettings
-			if (!_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (readSucceeded && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #else
-			if (!CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
+			if (readSucceeded && !CDIME::_IsStoreAppMode() && !_appPermissionSet && imeMode != IME_MODE::IME_MODE_NONE)
 #endif
 			{
 				EXPLICIT_ACCESS ea;
@@ -781,10 +788,13 @@ BOOL CConfig::LoadConfig(IME_MODE imeMode)
 					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
 				}
 				if (pNewDACL)
-					SetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, pNewDACL, NULL);
+				{
+					dwRes = SetNamedSecurityInfo(_pwzsDIMEProfile, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, pNewDACL, NULL);
+					if (ERROR_SUCCESS != dwRes) goto ErrorExit;
+				}
 
+				// Permission maintenance must not rewrite the user's settings file.
 				_appPermissionSet = TRUE;
-				WriteConfig(imeMode, FALSE);
 			}
 		}
 	}

@@ -53,6 +53,7 @@ public:
 	_Ret_maybenull_
 	virtual const WCHAR *GetReadBufferPointer(_Inout_opt_ BOOL *fileReloaded = nullptr);
 	DWORD_PTR GetFileSize() { return _fileSize;}
+	BOOL HasReadBuffer() const { return _pReadBuffer != nullptr; }
 
 	LPCWSTR GetFileName() { return _pFileName;}
 	BOOL IsFileUpdated();
