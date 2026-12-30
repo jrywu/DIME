@@ -1035,7 +1035,7 @@ void CCandidateWindow::_OnVScroll(DWORD dwSB, _In_ DWORD nPos)
         _SetSelection(nPos, FALSE);
         break;
     case SB_THUMBTRACK:
-        _SetSelection(nPos, FALSE);
+        _SetSelection(nPos, FALSE, false, true);
         break;
     }
     // Update scrollbar thumb and repaint only if selection actually changed
@@ -1407,6 +1407,7 @@ void CCandidateWindow::_ClearList()
             }
         }
     }
+    _ResetUserNavigation();
     _firstPagePreselection = -1;
     _dontAdjustOnEmptyItemPage = FALSE;
     _currentSelection = 0;
@@ -1571,6 +1572,7 @@ BOOL CCandidateWindow::_MoveSelection(_In_ int offSet, _In_ BOOL isNotify)
 
     _firstPagePreselection = -1;
     _currentSelection += offSet;
+    if (offSet != 0) _userNavigated = true;
 
     _dontAdjustOnEmptyItemPage = TRUE;
 
@@ -1588,7 +1590,7 @@ BOOL CCandidateWindow::_MoveSelection(_In_ int offSet, _In_ BOOL isNotify)
 //
 //----------------------------------------------------------------------------
 
-BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify, bool preselected)
+BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify, bool preselected, bool userNavigation)
 {
     if (selectedIndex == -2)
     {
@@ -1606,6 +1608,7 @@ BOOL CCandidateWindow::_SetSelection(_In_ int selectedIndex, _In_ BOOL isNotify,
         return FALSE;
     }
 
+    if (userNavigation && selectedIndex != _currentSelection) _userNavigated = true;
     _firstPagePreselection = preselected ? selectedIndex : -1;
     _currentSelection = static_cast<UINT>(selectedIndex);
 
@@ -1654,6 +1657,7 @@ BOOL CCandidateWindow::_MovePage(_In_ int offSet, _In_ BOOL isNotify)
         return FALSE;
     }
 
+    const int previousSelection = _currentSelection;
     BOOL wrapped = FALSE;
     newPage = currentPage + offSet;
     if (newPage < 0)
@@ -1686,6 +1690,8 @@ BOOL CCandidateWindow::_MovePage(_In_ int offSet, _In_ BOOL isNotify)
         selectionOffset = _currentSelection - *_PageIndex.GetAt(currentPage);
     _currentSelection = *_PageIndex.GetAt(newPage) + selectionOffset;
     _currentSelection = _candidateList.Count() > (UINT)_currentSelection ? _currentSelection : _candidateList.Count() - 1;
+
+    if (newPage != currentPage || _currentSelection != previousSelection) _userNavigated = true;
 
     // adjust scrollbar position
     if (_pVScrollBarWnd && isNotify)
@@ -1741,6 +1747,7 @@ BOOL CCandidateWindow::_SetSelectionOffset(_In_ int offSet)
 
     _firstPagePreselection = -1;
     _currentSelection = newOffset;
+    if (offSet != 0) _userNavigated = true;
 
     if (fAdjustPageIndex)
     {

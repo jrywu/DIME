@@ -543,7 +543,7 @@ BOOL CCompositionProcessorEngine::IsPhoneticDigitOfUnfinishedSyllable(WCHAR key)
 	return c ? vpStandardKeyTable[c - 32] != 0 : FALSE;
 }
 
-BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool gridExpanded)
+BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCHAR* pwch, BOOL fComposing, CANDIDATE_MODE candidateMode, BOOL hasCandidateWithWildcard, UINT candiCount, INT candiSelection, _Inout_opt_ _KEYSTROKE_STATE* pKeyState, bool gridExpanded, bool candidateListNavigated)
 {
 	hasCandidateWithWildcard;
 	//debugPrint(L"CCompositionProcessorEngine::IsVirtualKeyNeed() uCode = %d, pwch = %c, pKeyState = %d, fComposing = %d, candidateMode = %d, hasCandidateWithWildcard = %d, candiCount = %d", uCode, *pwch, pKeyState, fComposing, candidateMode, hasCandidateWithWildcard, candiCount);
@@ -882,7 +882,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 				}
 					
 			}
-			if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::GetAutoCompose() && !gridExpanded &&
+			if (Global::imeMode == IME_MODE::IME_MODE_PHONETIC && CConfig::GetAutoCompose() && !gridExpanded && !candidateListNavigated &&
 				!(Global::ModifiersValue & (TF_MOD_SHIFT | TF_MOD_LSHIFT | TF_MOD_RSHIFT | TF_MOD_CONTROL | TF_MOD_ALT)) &&
 				uCode >= L'0' && uCode <= L'9' && IsPhoneticDigitOfUnfinishedSyllable(*pwch))
 			{

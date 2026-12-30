@@ -92,6 +92,8 @@ public:
     void _AddString(_Inout_ CCandidateListItem *pCandidateItem, _In_ BOOL isAddFindKeyCode);
     void _ClearList();
     UINT _GetCount() { return _candidateList.Count(); }
+    bool _HasUserNavigated() const { return _userNavigated; }
+    void _ResetUserNavigation() { _userNavigated = false; }
     INT _GetSelection()  { return _currentSelection;}
     virtual void _SetScrollInfo(_In_ int nMax, _In_ int nPage);
 
@@ -100,7 +102,7 @@ public:
 	DWORD _GetSelectedCandidateKeyCode(_Inout_opt_ const WCHAR **ppwchCandidateString);
 
     BOOL _MoveSelection(_In_ int offSet, _In_ BOOL isNotify);
-    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false);
+    BOOL _SetSelection(_In_ int iPage, _In_ BOOL isNotify, bool preselected = false, bool userNavigation = false);
     void _SetSelection(_In_ int nIndex);
     BOOL _MovePage(_In_ int offSet, _In_ BOOL isNotify);
     BOOL _SetSelectionInPage(int nPos);
@@ -146,6 +148,7 @@ private:
 private:
     INT _currentSelection;
     int _firstPagePreselection = -1;
+    bool _userNavigated = false;
     CDIMEArray<CCandidateListItem> _candidateList;
     CDIMEArray<UINT> _PageIndex;
 
