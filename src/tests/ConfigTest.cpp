@@ -59,6 +59,43 @@ namespace DIMEUnitTests
             DeleteFile(path.c_str());
         }
 
+        static void WriteConfigText(IME_MODE mode, const wchar_t* text)
+        {
+            std::wstring path = GetConfigFilePath(mode);
+#pragma warning(push)
+#pragma warning(disable:4996)
+            FILE* file = _wfopen(path.c_str(), L"w, ccs=UTF-16LE");
+#pragma warning(pop)
+            Assert::IsNotNull(file);
+            fwprintf(file, L"%s", text);
+            fclose(file);
+        }
+
+        static std::wstring ReadConfigText(IME_MODE mode)
+        {
+            std::wstring path = GetConfigFilePath(mode);
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(file != INVALID_HANDLE_VALUE);
+            const DWORD size = GetFileSize(file, nullptr);
+            const size_t length = size / sizeof(WCHAR);
+            std::wstring text(length + 1, L'\0');
+            DWORD read = 0;
+            ReadFile(file, &text[0], size, &read, nullptr);
+            CloseHandle(file);
+            text.resize(length);
+            if (!text.empty() && text[0] == 0xFEFF)
+                text.erase(0, 1);
+            return text;
+        }
+
+        static void ForceLoadConfig(IME_MODE mode)
+        {
+            CConfig::_configIMEMode = IME_MODE::IME_MODE_NONE;
+            CConfig::_initTimeStamp = {};
+            CConfig::LoadConfig(mode);
+        }
+
         // Helper to create test config directory
         static void EnsureConfigDirectory()
         {
@@ -168,18 +205,81 @@ namespace DIMEUnitTests
             const auto mode = IME_MODE::IME_MODE_ARRAY;
             for (auto input : { mode, IME_MODE::IME_MODE_DAYI, IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC })
             {
-                CConfig::SetHorizontalCandidate(FALSE);
+                CConfig::SetHorizontalCandidate(TRUE);
                 CConfig::SetIMEModeDefaults(input);
-                Assert::IsTrue(CConfig::GetHorizontalCandidate());
+                Assert::IsFalse(CConfig::GetHorizontalCandidate());
             }
             CConfig::SetIMEMode(mode);
-            CConfig::SetHorizontalCandidate(FALSE);
+            CConfig::SetHorizontalCandidate(TRUE);
             CConfig::WriteConfig(mode, FALSE);
             CConfig::SetIMEModeDefaults(mode);
-            CConfig::LoadConfig(mode);
-            Assert::IsFalse(CConfig::GetHorizontalCandidate());
-            CConfig::ResetAllDefaults(mode);
+            ForceLoadConfig(mode);
             Assert::IsTrue(CConfig::GetHorizontalCandidate());
+            CConfig::ResetAllDefaults(mode);
+            Assert::IsFalse(CConfig::GetHorizontalCandidate());
+        }
+
+        TEST_METHOD(HorizontalCandidate_MissingKeyUsesVertical)
+        {
+            const IME_MODE modes[] = {
+                IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI,
+                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC
+            };
+
+            WriteConfigText(IME_MODE::IME_MODE_ARRAY, L"[Config]\nHorizontalCandidate = 1\nMaxCodes = 5\n");
+            ForceLoadConfig(IME_MODE::IME_MODE_ARRAY);
+            Assert::IsTrue(CConfig::GetHorizontalCandidate());
+
+            for (auto mode : modes)
+            {
+                WriteConfigText(mode, L"[Config]\nMaxCodes = 4\nAutoCompose = 0\n");
+                ForceLoadConfig(mode);
+                Assert::IsFalse(CConfig::GetHorizontalCandidate());
+                const std::wstring text = ReadConfigText(mode);
+                Assert::IsNull(wcsstr(text.c_str(), L"HorizontalCandidate"));
+            }
+
+            WriteConfigText(IME_MODE::IME_MODE_ARRAY, L"[Config]\nHorizontalCandidate = 1\nMaxCodes = 5\n");
+            WriteConfigText(IME_MODE::IME_MODE_DAYI, L"[Config]\nMaxCodes = 4\n");
+            ForceLoadConfig(IME_MODE::IME_MODE_ARRAY);
+            Assert::IsTrue(CConfig::GetHorizontalCandidate());
+            ForceLoadConfig(IME_MODE::IME_MODE_DAYI);
+            Assert::IsFalse(CConfig::GetHorizontalCandidate());
+            const std::wstring dayiText = ReadConfigText(IME_MODE::IME_MODE_DAYI);
+            Assert::IsNull(wcsstr(dayiText.c_str(), L"HorizontalCandidate"));
+
+            for (auto mode : modes)
+            {
+                CConfig::SetHorizontalCandidate(TRUE);
+                CConfig::ResetAllDefaults(mode);
+                Assert::IsFalse(CConfig::GetHorizontalCandidate());
+            }
+        }
+
+        TEST_METHOD(HorizontalCandidate_SavedValueStays)
+        {
+            const IME_MODE modes[] = {
+                IME_MODE::IME_MODE_ARRAY, IME_MODE::IME_MODE_DAYI,
+                IME_MODE::IME_MODE_PHONETIC, IME_MODE::IME_MODE_GENERIC
+            };
+            for (auto mode : modes)
+            {
+                for (int saved : { 0, 1 })
+                {
+                    wchar_t body[64] = {};
+                    swprintf_s(body, L"[Config]\nHorizontalCandidate = %d\nMaxCodes = 4\n", saved);
+                    WriteConfigText(mode, body);
+                    ForceLoadConfig(mode);
+                    Assert::AreEqual(saved != 0, CConfig::GetHorizontalCandidate() != FALSE);
+                    const std::wstring text = ReadConfigText(mode);
+                    wchar_t expected[40] = {};
+                    swprintf_s(expected, L"HorizontalCandidate = %d", saved);
+                    Assert::IsNotNull(wcsstr(text.c_str(), expected));
+                    const int other = saved ? 0 : 1;
+                    swprintf_s(expected, L"HorizontalCandidate = %d", other);
+                    Assert::IsNull(wcsstr(text.c_str(), expected));
+                }
+            }
         }
 
         TEST_METHOD(Issue128_129_Settings)
