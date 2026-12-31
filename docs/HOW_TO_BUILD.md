@@ -263,7 +263,7 @@ To verify a change, run the [automated tests](BUILD_TEST_ENV.md#4-run-automated-
 
 DIME v1.3 及 2.0 使用 [WiX 封裝指令碼](../installer/deploy-wix-installer.ps1)。v1.2 及更早版本使用 [NSIS](../installer/deploy-installer.ps1)。
 
-Use the [WiX packaging script](../installer/deploy-wix-installer.ps1) for DIME v1.3 and later. The [legacy NSIS script](../installer/deploy-installer.ps1) applies to v1.2 and earlier.
+Use the [WiX packaging script](../installer/deploy-wix-installer.ps1) for DIME v1.3 and later. A source export without Git data needs `-CommitCount <commit count>`, and `-CoreRevision <lime-core commit>` or the file `installer/lime-core-revision.txt`. `-Nightly` marks a nightly build: the product name, the installer windows, and DIME Settings show `(nightly build pre-release) 2.0.<count>.<date>`, and the script does not change the README. `installer/wix/Test-DIMEInstaller.ps1 -StaticOnly -PackageDir <folder>` checks finished packages and installs nothing; add `-Nightly` for a nightly build. The [legacy NSIS script](../installer/deploy-installer.ps1) applies to v1.2 and earlier.
 
 ### 準備安裝程式檔案 / Prepare Installer Files
 

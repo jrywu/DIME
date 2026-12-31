@@ -573,8 +573,13 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
     // Load config file and set imeMode (will filtered out self from reverse conversion list)
     CConfig::LoadConfig(imeMode);
     // Show version on caption of IME settings dialog
+#ifdef DIME_NIGHTLY
+    StringCchPrintf(dialogCaption, MAX_PATH, L"%s (nightly build pre-release) %d.%d.%d.%d", dialogCaption,
+        BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT, BUILD_DATE_1);
+#else
     StringCchPrintf(dialogCaption, MAX_PATH, L"%s v%d.%d.%d.%d", dialogCaption,
         BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT, BUILD_DATE_1);
+#endif
     psh.pszCaption = dialogCaption;
 
     // Load Rich Edit control library (must be loaded before dialog creation)
