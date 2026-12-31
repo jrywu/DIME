@@ -205,7 +205,7 @@ DIMESettings.exe --reset-ui --mode array
 
 | Key | 設定介面 | Default | Modes |
 |-----|---------|---------|-------|
-| `HorizontalCandidate` | 橫向排列候選字（0 為直向，1 為橫向） | 1 | all |
+| `HorizontalCandidate` | 橫向排列候選字（0 為直向，1 為橫向） | 0 | all |
 | `PhoneticPunctuation` | 注音標點符號 | 1 | phonetic |
 | `AutoCompose` | 打字時同步組字 | 0 (1 for Array) | all |
 | `SpaceAsPageDown` | 以空白鍵換頁 | 1 | all |

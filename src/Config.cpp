@@ -86,7 +86,7 @@ BOOL CConfig::_activatedKeyboardMode = TRUE;
 BOOL CConfig::_makePhrase = TRUE;
 BOOL CConfig::_phoneticPunctuation = TRUE;
 int CConfig::_preselectCandidate = 0;
-BOOL CConfig::_horizontalCandidate = TRUE;
+BOOL CConfig::_horizontalCandidate = FALSE;
 BOOL CConfig::_arrayAutoCommit = FALSE;
 BOOL CConfig::_fullCodeAutoCommit = FALSE;
 BOOL CConfig::_doHanConvert = FALSE;
@@ -589,7 +589,7 @@ void CConfig::SetIMEModeDefaults(IME_MODE imeMode)
 {
 	_preselectCandidate = 0;
 	_phoneticPunctuation = TRUE;
-	_horizontalCandidate = TRUE;
+	_horizontalCandidate = FALSE;
 	_arrayAutoCommit = FALSE;
 	_fullCodeAutoCommit = FALSE;
 	_shiftEnglishPunctuationMode = IME_SHIFT_ENGLISH_PUNCTUATION_MODE::CAPS_OFF_BASE;

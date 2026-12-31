@@ -152,6 +152,25 @@ public:
         Assert::IsNotNull(wcsstr(buf, L"FontSize="));
     }
 
+    TEST_METHOD(Get_HorizontalCandidate_DefaultValue)
+    {
+        FILE* nul = OpenNullOut();
+        RunCLI(L"--mode dayi --reset", nul);
+        fclose(nul);
+
+        WCHAR tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
+        std::wstring outPath = std::wstring(tmp) + L"cli_get_horizontal_test.txt";
+        FILE* out = nullptr; _wfopen_s(&out, outPath.c_str(), L"w+, ccs=UTF-16LE");
+
+        int rc = RunCLI(L"--mode dayi --get HorizontalCandidate", out);
+        fflush(out); rewind(out);
+        wchar_t buf[128] = {}; fread(buf, sizeof(wchar_t), 127, out);
+        fclose(out); DeleteFileW(outPath.c_str());
+
+        Assert::AreEqual(0, rc);
+        Assert::IsNotNull(wcsstr(buf, L"HorizontalCandidate=0"));
+    }
+
     TEST_METHOD(Get_UnknownKey_ReturnsExitCode1)
     {
         // Ensure defaults are written so LoadConfig can work
