@@ -3058,7 +3058,12 @@ int SettingsWindow::Run(HINSTANCE hInstance, int nCmdShow, IME_MODE initialMode)
     { HDC hdc = GetDC(nullptr); if (hdc) { dpi = GetDeviceCaps(hdc, LOGPIXELSY); ReleaseDC(nullptr, hdc); } }
 
     WCHAR caption[128];
+#ifdef DIME_NIGHTLY
+    StringCchPrintfW(caption, 128, L"DIME 設定 (nightly build pre-release) %d.%d.%d.%d",
+        BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT, BUILD_DATE_1);
+#else
     StringCchPrintfW(caption, 128, L"DIME 設定 v%d.%d.%d", BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT);
+#endif
 
     HWND hWnd = CreateWindowExW(0, SETTINGS_WND_CLASS, caption,
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,

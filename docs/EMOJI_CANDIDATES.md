@@ -73,4 +73,4 @@ DIME counts no use in these cases:
 
 ## Notice
 
-The data comes from Unicode and emojibase. DIME installs [Emoji-LICENSE.txt](../installer/Emoji-LICENSE.txt) with the notice and both license texts.
+See [版權說明](版權說明.md) for the emoji notice in `Phrase-LICENSE.txt`.
