@@ -310,6 +310,12 @@
     <ClCompile Include="UIPresenter.cpp">
       <Filter>Source Files\UI</Filter>
     </ClCompile>
+    <ClCompile Include="CaretPositionLog.cpp">
+      <Filter>Source Files\UI</Filter>
+    </ClCompile>
+    <ClInclude Include="CaretPositionLog.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClCompile Include="Config.cpp">
       <Filter>Source Files\TextService\Configuration</Filter>
     </ClCompile>

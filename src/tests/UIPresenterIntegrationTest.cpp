@@ -1180,6 +1180,269 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(1, observed->moves, L"Saved layout did not position the candidate window");
         }
 
+        // Records where DIME moves the candidate window. It opens no window.
+        struct Issue141Candidate : CCandidateWindow
+        {
+            Issue141Candidate() : CCandidateWindow(nullptr, nullptr, nullptr, FALSE) {}
+            BOOL visible = FALSE;
+            int moves = 0;
+            POINT at = {};
+            void _Show(BOOL show) override { visible = show; }
+            BOOL _IsWindowVisible() override { return visible; }
+            BOOL _GetClientRect(LPRECT rect) override { return SetRect(rect, 0, 0, 80, 60); }
+            void _Move(int x, int y) override { ++moves; at = { x, y }; }
+        };
+
+        // Replaces the system sources. The result does not depend on the windows of this PC.
+        struct Issue141Presenter : CUIPresenter
+        {
+            RECT caret = {};
+            RECT imm = {};
+            RECT window = { 100, 100, 900, 600 };
+            Issue141Candidate* candidate = nullptr;
+
+            explicit Issue141Presenter(CDIME* ime) : CUIPresenter(ime, nullptr)
+            {
+                auto owned = std::make_unique<Issue141Candidate>();
+                candidate = owned.get();
+                _pCandidateWnd = std::move(owned);
+                ResetCompRange();
+            }
+            void _ReadTextPositionSources(ITfContext*, RECT& caretRect, RECT& immRect, RECT& windowRect) override
+            {
+                caretRect = caret;
+                immRect = imm;
+                windowRect = window;
+            }
+            void Start(CellLayoutContext& context)
+            {
+                Assert::AreEqual(S_OK, _StartCandidateList(0, nullptr,
+                    static_cast<ITfContext*>(&context), context.validCookie,
+                    static_cast<ITfRange*>(&context), 10));
+                Assert::IsTrue(candidate->visible != FALSE);
+            }
+            void AssertAt(LONG x, LONG y)
+            {
+                Assert::AreEqual(x, candidate->at.x);
+                Assert::AreEqual(y, candidate->at.y);
+            }
+            void AssertInsideFocusedWindow()
+            {
+                Assert::IsTrue(candidate->moves > 0, L"The candidate window stayed where it was created");
+                Assert::IsTrue(candidate->at.x >= window.left && candidate->at.x < window.right &&
+                    candidate->at.y >= window.top && candidate->at.y + 60 <= window.bottom,
+                    L"The candidate window is outside the focused window");
+            }
+        };
+
+        TEST_METHOD(Issue141_UnusableTextRectangleIsNotAPosition)
+        {
+            // Empty, a point on the view boundary, and reversed edges.
+            for (const RECT& bounds : { RECT{}, RECT{ 1919, 1040, 1919, 1040 }, RECT{ 300, 200, 200, 220 } })
+            {
+                CellLayoutContext context;
+                context.bounds = bounds;
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                Issue141Presenter ui(ime);
+                ui.Start(context);
+                ui.AssertInsideFocusedWindow();
+            }
+        }
+
+        TEST_METHOD(Issue141_FailedTextPositionWithNoSavedPosition)
+        {
+            for (HRESULT failure : { TS_E_NOLAYOUT, TF_E_NOLOCK, S_FALSE })
+            {
+                CellLayoutContext context;
+                context.result = failure;
+                CComPtr<CDIME> ime;
+                ime.Attach(new CDIME());
+                Issue141Presenter ui(ime);
+                ui.Start(context);
+                ui.AssertInsideFocusedWindow();
+            }
+        }
+
+        TEST_METHOD(Issue141_SystemCaretComesBeforeImmAndWindow)
+        {
+            CellLayoutContext context;
+            context.result = TS_E_NOLAYOUT;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.caret = { 300, 200, 301, 218 };
+            ui.imm = { 500, 300, 500, 316 };
+            ui.Start(context);
+            ui.AssertAt(301, 218 + SHADOW_SPREAD / 2);
+        }
+
+        TEST_METHOD(Issue141_ImmPositionComesBeforeTheWindow)
+        {
+            CellLayoutContext context;
+            context.result = TS_E_NOLAYOUT;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.imm = { 500, 300, 500, 316 };
+            ui.Start(context);
+            ui.AssertAt(500, 316 + SHADOW_SPREAD / 2);
+        }
+
+        TEST_METHOD(Issue141_SavedPositionStaysBeforeTheSystemSources)
+        {
+            CellLayoutContext context;
+            context.result = TF_E_NOLOCK;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui._rectCompRange = { 450, 375, 500, 413 };
+            ui.caret = { 300, 200, 301, 218 };
+            ui.Start(context);
+            ui.AssertAt(500, 413 + SHADOW_SPREAD / 2);
+        }
+
+        TEST_METHOD(Issue141_EstimateIsNotSavedAsATextPosition)
+        {
+            CellLayoutContext context;
+            context.result = TS_E_NOLAYOUT;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.caret = { 300, 200, 301, 218 };
+            ui.Start(context);
+            ui.AssertAt(301, 218 + SHADOW_SPREAD / 2);
+            Assert::AreEqual(0L, ui.GetCompRangeHeight(), L"The estimate became a saved text position");
+
+            ui.caret = { 400, 320, 401, 338 };
+            ui.Start(context);
+            ui.AssertAt(401, 338 + SHADOW_SPREAD / 2);
+        }
+
+        TEST_METHOD(Issue141_StaleSavedPositionOfAnotherDocumentIsNotUsed)
+        {
+            CellLayoutContext first;
+            first.bounds = { 450, 375, 500, 413 };
+            CellLayoutContext second;
+            second.result = TS_E_NOLAYOUT;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(first);
+            ui.AssertAt(500, 413 + SHADOW_SPREAD / 2);
+
+            ui.ResetCompRange(); // CDIME::OnSetFocus calls this for another document.
+            ui.caret = { 300, 200, 301, 218 };
+            ui.Start(second);
+            ui.AssertAt(301, 218 + SHADOW_SPREAD / 2);
+        }
+
+        TEST_METHOD(Issue141_EmptyLayoutKeepsAnEstimatedWindowVisible)
+        {
+            CellLayoutContext context;
+            context.bounds = {};
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            Assert::IsTrue(ui.candidate->visible != FALSE, L"The text store never gave a position");
+            ui.AssertInsideFocusedWindow();
+        }
+
+        TEST_METHOD(Issue141_LaterTextPositionReplacesTheEstimate)
+        {
+            CellLayoutContext context;
+            context.result = TS_E_NOLAYOUT;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            context.result = S_OK;
+            context.bounds = { 450, 375, 500, 413 };
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            ui.AssertAt(500, 413 + SHADOW_SPREAD / 2);
+        }
+
+        // The values of a Java 8 editor in the virtual machine. Java gives its position to IMM
+        // after the first key. TSF then returns that position without height.
+        TEST_METHOD(Issue141_LaterImmPositionReplacesTheEstimate)
+        {
+            CellLayoutContext context;
+            context.bounds = { 1919, 983, 1920, 983 }; // Windows has no position yet.
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            ui.AssertInsideFocusedWindow();
+
+            ui.imm = { 343, 280, 343, 296 };
+            context.bounds = { 343, 296, 343, 296 };
+            ui.OnLayoutChange(&context, TF_LC_CHANGE, &context);
+            ui.AssertAt(343, 296 + SHADOW_SPREAD / 2);
+            Assert::AreEqual(0L, ui.GetCompRangeHeight(), L"The estimate became a saved text position");
+        }
+
+        // Associated phrases and the game mode start a list without a composition range.
+        TEST_METHOD(Issue141_ListWithoutACompositionRangeUsesTheSources)
+        {
+            CellLayoutContext context;
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            Assert::AreEqual(S_OK, ui._StartCandidateList(0, nullptr,
+                static_cast<ITfContext*>(&context), context.validCookie, nullptr, 10));
+            ui.AssertInsideFocusedWindow();
+        }
+
+        // Reads the real sources. It creates no window.
+        TEST_METHOD(Issue141_SystemSourcesAlwaysGiveAnAreaForTheWindow)
+        {
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            RECT caret = { 1, 1, 2, 2 }, imm = { 1, 1, 2, 2 }, window = {};
+            ui.CUIPresenter::_ReadTextPositionSources(nullptr, caret, imm, window);
+            Assert::IsTrue(IsRectEmpty(&caret) != FALSE, L"The test thread has no caret");
+            Assert::IsTrue(IsRectEmpty(&window) == FALSE);
+        }
+
+        TEST_METHOD(Issue141_TextAtTheScreenOriginIsAPosition)
+        {
+            CellLayoutContext context;
+            context.bounds = { 0, 0, 0, 18 };
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            Assert::AreEqual(18L + SHADOW_SPREAD / 2, ui.candidate->at.y);
+            Assert::IsTrue(EqualRect(&context.bounds, &ui._rectCompRange) != FALSE);
+        }
+
+        TEST_METHOD(Issue141_ValidRectangleWithZeroWidthIsAPosition)
+        {
+            CellLayoutContext context;
+            context.bounds = { 120, 240, 120, 262 };
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            ui.AssertAt(120, 262 + SHADOW_SPREAD / 2);
+            Assert::IsTrue(EqualRect(&context.bounds, &ui._rectCompRange) != FALSE);
+        }
+
+        TEST_METHOD(Issue141_NegativeCoordinatesAreAPosition)
+        {
+            CellLayoutContext context;
+            context.bounds = { -240, -120, -240, -98 };
+            CComPtr<CDIME> ime;
+            ime.Attach(new CDIME());
+            Issue141Presenter ui(ime);
+            ui.Start(context);
+            Assert::IsTrue(ui.candidate->moves >= 1);
+            Assert::IsTrue(EqualRect(&context.bounds, &ui._rectCompRange) != FALSE);
+        }
+
         // IT-06-01: UIPresenter Construction and Initialization
 
         TEST_METHOD(IT06_01_ConstructorInitialization)

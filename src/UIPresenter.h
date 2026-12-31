@@ -182,7 +182,17 @@ private:
     };
     WorksheetAnchor _worksheet;
 
-	VOID _LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall);
+    // Move the windows to a rectangle that has a position.
+    VOID _MoveToTextRect(_In_ RECT *lpRect);
+    // Place the candidate window when TSF gives no text position.
+    void _PlaceWithoutTextExtent();
+    virtual void _ReadTextPositionSources(_In_opt_ ITfContext* pContext, _Out_ RECT& caret, _Out_ RECT& imm, _Out_ RECT& window);
+#ifdef DIME_CARET_LOG
+    // Caret position log (issue #141). _caretLogSource names the position of the next placement.
+    const wchar_t* _caretLogSource = L"tsf";
+    void _LogPlacement(_In_z_ const wchar_t* window, _In_z_ const wchar_t* source,
+        _In_opt_ const RECT* used, _In_opt_ const RECT* saved);
+#endif
     virtual HRESULT CALLBACK _CandidateChangeNotification(_In_ enum CANDWND_ACTION action);
 	virtual HRESULT CALLBACK _NotifyChangeNotification(_In_ enum NOTIFY_WND action, _In_ WPARAM wParam, _In_ LPARAM lParam);
 
