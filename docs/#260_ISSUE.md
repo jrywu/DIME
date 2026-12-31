@@ -17,4 +17,4 @@ By default, the linker writes the full path of the PDB file into each DLL and EX
 ## Tests
 
 - The three project files parse as XML.
-- GitHub build and tests: open
+- The GitHub installer build passed. Each link step used the option. A DLL of a local test build holds only the name of its PDB file. Merged into `master` as 9a2fd445 ([#267](https://github.com/jrywu/DIME/pull/267)).

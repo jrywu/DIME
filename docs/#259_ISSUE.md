@@ -19,4 +19,5 @@ DIME set the position of the window to 0 in these cases. 0 is the edge of one sc
 ## Tests
 
 - New unit tests calculate the position for screens left of, right of and above 0, and for a screen at 0.
-- GitHub build and tests: open
+- The five new tests passed on GitHub in x64 and Win32 Release. The installer build passed. Merged into `master` as 3e6bc806 ([#266](https://github.com/jrywu/DIME/pull/266)).
+- Open: a check with two real screens.
