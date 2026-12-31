@@ -9,6 +9,9 @@
 # The definitions of the tables are in src/rust/src/common/schema.sql and desktop.sql. The same input and the same
 # SQLite version give the same file. The version of a table in `im` has a hash of its rows, so DIME replaces the rows in a
 # personal database only if they changed. docs/TABLES_IN_LIME_DB.md explains the tables.
+# The basescore of `array`, `array40`, and `phonetic` comes from the language model in --database, with the rule of
+# `cj`. The rule is in src/rust/scripts/lime_values.py. The order of the file wins, so the basescore never rises inside a code.
+# A change of installer/lime.db also writes Tables/array-common-table.tsv and Tables/phonetic-common-table.tsv for LIME.
 # The emoji come from src/rust/txt/emoji_rows.txt. DIME reads them only from the installed file, see docs/EMOJI_CANDIDATES.md.
 import argparse
 import collections
@@ -23,6 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / 'src' / 'rust' / 'src' / 'common'
 EMOJI = ROOT / 'src' / 'rust' / 'txt' / 'emoji_rows.txt'
+sys.path.append(str(ROOT / 'src' / 'rust' / 'scripts'))
+sys.dont_write_bytecode = True  # The folder belongs to lime-core.
+import lime_values
 # lime-core has the same list in src/emoji/rows.rs.
 GROUPS = ('Smileys & Emotion', 'People & Body', 'Animals & Nature', 'Food & Drink', 'Travel & Places', 'Activities', 'Objects',
           'Symbols', 'Flags')
@@ -43,6 +49,8 @@ TABLES = [
 ]
 # These have the columns of a LIME table. The others have a position.
 LIME = {'array', 'array40', 'phonetic'}
+# LIME gets the rows of these two tables as files.
+FOR_LIME = ('array', 'phonetic')
 TONES = str.maketrans('', '', '3467 ')
 FIELD = re.compile(r'"((?:\\.|[^"\\])*)"|(\S+)')
 
@@ -88,6 +96,31 @@ def grouped(rows):
     return codes
 
 
+def is_private(word):
+    return any(0xE000 <= ord(c) <= 0xF8FF or ord(c) >= 0xF0000 for c in word)
+
+
+def scores(db, table, rows):
+    """The basescore of each row. In `phonetic`, a character has another amount for each reading. A character without an amount in the
+    model gets 0. If a later row of a code has a higher value than a row before it, these rows get a common value."""
+    words = dict(db.execute("SELECT word,basescore FROM ngram WHERE context='' AND basescore IS NOT NULL"))
+    amounts = lime_values.character_amounts(words)
+    highest = amounts[lime_values.MOST_COMMON]
+    if table == 'phonetic':
+        readings = lime_values.model_readings(db.execute("SELECT context,word FROM ngram WHERE context LIKE '@%'"))
+        found = lime_values.reading_amounts(words, readings, rows)
+    else:
+        found = {(code, word): amounts.get(word, 0) for code, word in rows}
+    codes = collections.defaultdict(list)
+    for number, (code, word) in enumerate(rows):
+        codes[code].append((number, None if is_private(word) else lime_values.whole_number(found[code, word], highest, 0)))
+    result = [0] * len(rows)
+    for group in codes.values():
+        for (number, _), value in zip(group, lime_values.with_private([value for _, value in group])):
+            result[number] = value
+    return result
+
+
 def emoji_rows():
     """The rows of emoji_data. lime-core makes its search words from the names and the tags."""
     lines = [line.split('\t') for line in EMOJI.read_text('utf-8-sig').splitlines() if not line.startswith('# ')]
@@ -118,13 +151,16 @@ def add(db, folder):
     for table, file, start, name, source in TABLES:
         rows, values, names = read(folder / file)
         if table in LIME:
-            # The search takes the largest basescore first, so this is the order of the file.
+            # The search for one code takes the largest basescore first, and then the first row. This is the order of the file.
+            values_of_rows = scores(db, table, rows)
             db.executemany(f'INSERT INTO [{table}](code,code3r,word,score,basescore) VALUES(?,?,?,0,?)',
-                           ((code, code.translate(TONES) if table == 'phonetic' else None, word, len(rows) - number)
-                            for number, (code, word) in enumerate(rows)))
+                           ((code, code.translate(TONES) if table == 'phonetic' else None, word, value)
+                            for (code, word), value in zip(rows, values_of_rows)))
         else:
             db.executemany(f'INSERT INTO [{table}](code,position,word) VALUES(?,?,?)', places(rows))
-        content = '\n'.join('\t'.join(row) for row in [*rows, *names, *sorted(values.items())])
+        # New scores need a new version. The other tables keep the version that they had before the scores.
+        scored = [(*row, str(value)) for row, value in zip(rows, values_of_rows)] if table in LIME else rows
+        content = '\n'.join('\t'.join(row) for row in [*scored, *names, *sorted(values.items())])
         info = {'name': name, 'version': start + hashlib.sha256(content.encode()).hexdigest()[:16], 'source': source,
                 'amount': str(len(rows))}
         info.update((title, values[title]) for title in ('selkey', 'endkey') if title in values)
@@ -152,6 +188,8 @@ def check(db, folder):
             raise SystemExit(f'{table}: {len(wrong)} codes are different from {file}, for example {sorted(wrong)[:5]}')
         if [*db.execute(f'SELECT code,word FROM [{table}] ORDER BY _id')] != rows:
             raise SystemExit(f'{table}: the rows have another order than {file}')
+        if table in LIME and [value for value, in db.execute(f'SELECT basescore FROM [{table}] ORDER BY _id')] != scores(db, table, rows):
+            raise SystemExit(f'{table}: a basescore is different from the language model')
         counts[table] = len(rows)
         print(f'  {table}: {len(rows):,} rows, {len(wanted):,} codes, equal to {file}')
     emoji = emoji_rows()
@@ -174,6 +212,15 @@ def update_document(path, counts, amount, digest):
         if count != 1:
             raise SystemExit(f'{path.name}: {count} lines match {pattern}')
     path.write_bytes(text.encode('utf-8'))
+
+
+def write_rows(db, folder):
+    """The rows for LIME: code, word, and basescore in the order of _id, without a byte order mark."""
+    for table in FOR_LIME:
+        content = ''.join('\t'.join(map(str, row)) + '\n' for row in db.execute(f'SELECT code,word,basescore FROM [{table}] ORDER BY _id')).encode()
+        path = folder / f'{table}-common-table.tsv'
+        path.write_bytes(content)
+        print(f'{path.name}: SHA-256 {hashlib.sha256(content).hexdigest()}')
 
 
 def main():
@@ -208,6 +255,8 @@ def main():
         with contextlib.closing(sqlite3.connect(f'{new.resolve().as_uri()}?mode=ro', uri=True)) as db:
             counts = check(db, args.cin)
             amount = db.execute('SELECT count(*) FROM im').fetchone()[0]
+            if not args.output:
+                write_rows(db, ROOT / 'Tables')
         os.replace(new, output)
     finally:
         new.unlink(missing_ok=True)

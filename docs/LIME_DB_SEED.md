@@ -49,7 +49,9 @@ The last rows of `cj` come from `Tables/cangjie-more-codes.tsv`. They have codes
 
 All other tables are empty. The empty tables let DIME keep the data of a LIME user.
 
-The tables of 行列 and 注音 have the rows of the `.cin` files in `installer`, in the same order. `array`, `array40`, and `phonetic` have the columns of LIME, and `basescore` holds the order. The other seven tables have the place of each row in the column `position`. [TABLES_IN_LIME_DB.md](TABLES_IN_LIME_DB.md) describes the tables. The installer also supplies the `.cin` files. DIME reads them only if it cannot read `lime.db`.
+The tables of 行列 and 注音 have the rows of the `.cin` files in `installer`, in the same order. `array`, `array40`, and `phonetic` have the columns of LIME. The other seven tables have the place of each row in the column `position`. [TABLES_IN_LIME_DB.md](TABLES_IN_LIME_DB.md) describes the tables. The installer also supplies the `.cin` files. DIME reads them only if it cannot read `lime.db`.
+
+`scripts/add_input_tables.py` calculates the `basescore` of `array`, `array40`, and `phonetic` from the language model, with the rule of `cj`. LIME sorts by these values, and DIME uses the order of `_id`. [TABLES_IN_LIME_DB.md](TABLES_IN_LIME_DB.md#the-scores) has the rule.
 
 The file has no row of the Windows Dayi table (大易). DIME reads that table from the Windows file on the PC of the user. The seed script stops if a table without a known source has rows. The test `InstalledDatabaseHasTheCommonTables` also checks this rule.
 
@@ -76,7 +78,7 @@ DIME does this only for a table that DIME supplied. The version of such a table 
    python scripts/build_lime_db.py --model <model.db> --keyboards <limeime>\Database\lime.db --cj <cj.tsv>
    ```
 
-   If only a `.cin` file of 行列 or 注音 changed, this command is sufficient. It compares each code with the `.cin` files:
+   If only a `.cin` file of 行列 or 注音 changed, this command is sufficient. After `build_lime_db.py`, this command is also necessary, because it adds the tables of 行列 and 注音 with their scores. It compares each code with the `.cin` files, and it writes `Tables/array-common-table.tsv` and `Tables/phonetic-common-table.tsv` for LIME:
 
    ```powershell
    python scripts/add_input_tables.py
@@ -118,4 +120,4 @@ The present file has these inputs:
 | `cangjie-more-codes.tsv` | SHA-256 `64eb6f6e18af0770a0c2261e183cfa1f4cc1c780451207023fbbdd7afab8244f` |
 | `related.tsv` | SHA-256 `9db2494cfccb2ae1d724f8664dc85505ad1c84dbf713bbf0fa78e460172301e0` |
 | `lime.db` of LIME | SHA-256 `282b19096a705d3f82e9b5b96a0e968e33e0b6bdf6a3ef705cd46e931baa41f5` |
-| Result | SHA-256 `c32a874e2df9baf7d3d49d42b07b4e2facb01d9603e1b89a6825ae32a6cc8ae6` |
+| Result | SHA-256 `dbfd8708bb7bb1df1f30e103cfd2b00061c5b31344a0bc336df3a1807f82a307` |
