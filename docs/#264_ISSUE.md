@@ -48,6 +48,13 @@ The job `Commit the nightly package` runs only with `nightly`, only on `jrywu/di
 - If a branch changes during the run, the job rebases. If the rebase or the push fails, the job stops. It never force-pushes. The commit on `jrywu/dime-2.0` can then be there without the commit on `master`.
 - Each nightly adds about 82 MB to the Git history (the files of 2.0.1127: ZIP 40.6 MB, 64-bit MSI 23.2 MB, 32-bit MSI 18.8 MB). Git cannot compress these files against older ones.
 
+## The nightly run also runs the unit tests
+
+- The job `Unit tests` runs only with `nightly`. It calls `DIME_tests.yml`, so it runs the same jobs as a manual start of that file. `DIME_tests.yml` has the trigger `workflow_call` for this.
+- `Commit the nightly package` does not need this job. A failed unit test does not stop the nightly package. The run then shows a failure.
+- Open a public issue for each failure. Name it in the nightly report.
+- This part has no GitHub run yet.
+
 ## When DIME 2 moves to master
 
 - The links in the script and in `README.md` name `jrywu/dime-2.0`. Change them to `master`.
