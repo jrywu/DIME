@@ -1,6 +1,7 @@
 name: Build DIME 2
 
-# A person starts this workflow. It builds, checks, and uploads DIME 2. It changes nothing in the repository.
+# A person starts this workflow. It builds, checks, and uploads DIME 2.
+# A nightly run on jrywu/dime-2.0 then commits the package there and writes its section into both README files.
 #   gh workflow run build_dime2.yml --ref <branch> -f nightly=true
 # GitHub offers a manual start only when this file is also on the default branch.
 # The run uses the file and the commit of the branch in --ref.
@@ -167,3 +168,94 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: ~/AppData/Local/Temp/DIMETest/logs
+
+  # Commits the bytes of the artifact DIME-nightly. It builds nothing.
+  publish-nightly:
+    name: Commit the nightly package
+    if: inputs.nightly && github.ref == 'refs/heads/jrywu/dime-2.0'
+    needs: [package, installer-test]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: jrywu/dime-2.0
+          fetch-depth: 0
+          path: dime2
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: master
+          fetch-depth: 0
+          path: master
+
+      - name: Get the nightly package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DIME-nightly
+          path: ${{ runner.temp }}/nightly
+
+      - name: Check the SHA-256 of each file
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $in = "$env:RUNNER_TEMP\nightly"
+          $checked = foreach ($line in Get-Content "$in\SHA256SUMS") {
+            $hash, $name = $line -split '\s+', 2
+            if ((Get-FileHash -LiteralPath "$in\$name" -Algorithm SHA256).Hash -ne $hash) { throw "The SHA-256 of $name is not the one in SHA256SUMS." }
+            $name
+          }
+          foreach ($name in 'DIME-Universal.exe', 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi') {
+            if ($checked -notcontains $name) { throw "SHA256SUMS does not name $name." }
+          }
+          $manifest = Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json
+          if ($manifest.dimeCommit -ne $env:GITHUB_SHA) { throw "The package is from $($manifest.dimeCommit), not from $env:GITHUB_SHA." }
+
+      - name: Commit the package and README.md on jrywu/dime-2.0
+        shell: pwsh
+        working-directory: dime2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $in = "$env:RUNNER_TEMP\nightly"
+          $version = (Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json).version
+          foreach ($name in 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi') {
+            Copy-Item -LiteralPath "$in\$name" "installer\$name" -Force
+          }
+          ./scripts/Update-DimeNightlyReadme.ps1 -ReadmePath README.md -Version $version -Date (Get-Date -Format 'yyyy-MM-dd') -ChecksumPath "$in\SHA256SUMS" -Dime2Branch
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add README.md installer/DIME-Universal.zip installer/DIME-64bit.msi installer/DIME-32bit.msi
+          git diff --staged --quiet
+          if ($LASTEXITCODE) {
+            git commit -m "Update DIME 2.0 nightly installer and checksums [bot]"
+            if ($LASTEXITCODE) { throw 'The commit failed.' }
+            git pull --rebase
+            if ($LASTEXITCODE) { throw 'jrywu/dime-2.0 changed during the run, and the rebase failed. Nothing was pushed. Start the workflow again.' }
+            git push origin HEAD:jrywu/dime-2.0
+            if ($LASTEXITCODE) { throw 'The push to jrywu/dime-2.0 failed. Start the workflow again.' }
+          }
+          exit 0
+
+      - name: Commit README.md on master
+        shell: pwsh
+        working-directory: master
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $in = "$env:RUNNER_TEMP\nightly"
+          $version = (Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json).version
+          & "$env:GITHUB_WORKSPACE\dime2\scripts\Update-DimeNightlyReadme.ps1" -ReadmePath README.md -Version $version -Date (Get-Date -Format 'yyyy-MM-dd') -ChecksumPath "$in\SHA256SUMS"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add README.md
+          git diff --staged --quiet
+          if ($LASTEXITCODE) {
+            git commit -m "Update DIME 2.0 nightly download in README [bot]"
+            if ($LASTEXITCODE) { throw 'The commit failed.' }
+            git pull --rebase
+            if ($LASTEXITCODE) { throw 'master changed during the run, and the rebase failed. The package is on jrywu/dime-2.0. README.md on master is not updated.' }
+            git push origin HEAD:master
+            if ($LASTEXITCODE) { throw 'The push to master failed. The package is on jrywu/dime-2.0. README.md on master is not updated.' }
+          }
+          exit 0
