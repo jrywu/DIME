@@ -1,5 +1,8 @@
 param(
-    [string] $OutputDir = ""
+    [string] $OutputDir = "",
+    # Test build for issue #141. The DLLs write only the caret position log, to
+    # %APPDATA%\DIME\caret-position.txt. They do not write the diagnostic debug log.
+    [switch] $CaretPositionLogOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,11 +46,13 @@ try {
             "/p:RunCodeAnalysis=false",
             "/p:Platform=$($build.Platform)"
         )
+        $logging = "none"
         if ($build.Diagnostic) {
-            $arguments += "/p:DiagnosticLogging=true"
+            $logging = if ($CaretPositionLogOnly) { "CaretPositionLog" } else { "DiagnosticLogging" }
+            $arguments += "/p:$logging=true"
         }
 
-        Write-Host "Building Release|$($build.Platform) $($build.Target) (logging=$($build.Diagnostic))..." -ForegroundColor Yellow
+        Write-Host "Building Release|$($build.Platform) $($build.Target) (logging=$logging)..." -ForegroundColor Yellow
         & $msbuildPath @arguments
         if ($LASTEXITCODE -ne 0) {
             throw "Build failed for $($build.Target) Release|$($build.Platform) with exit code $LASTEXITCODE."
@@ -70,8 +75,9 @@ finally {
 }
 
 $standardExe = Join-Path $OutputDir "DIME-Universal.exe"
-$loggingExe = Join-Path $OutputDir "DIME-Universal-logging.exe"
-$loggingZip = Join-Path $OutputDir "DIME-Universal-logging.zip"
+$suffix = if ($CaretPositionLogOnly) { "caret-log-test" } else { "logging" }
+$loggingExe = Join-Path $OutputDir "DIME-Universal-$suffix.exe"
+$loggingZip = Join-Path $OutputDir "DIME-Universal-$suffix.zip"
 if (-not (Test-Path $standardExe)) {
     throw "Expected Burn bundle was not produced: $standardExe"
 }
@@ -80,6 +86,7 @@ Move-Item -Path $standardExe -Destination $loggingExe -Force
 Compress-Archive -Path $loggingExe -DestinationPath $loggingZip -Force
 
 Write-Host "" 
-Write-Host "Diagnostic logging installer built successfully:" -ForegroundColor Green
+$kind = if ($CaretPositionLogOnly) { "Test build with the caret position log" } else { "Diagnostic logging installer" }
+Write-Host "$kind built successfully:" -ForegroundColor Green
 Write-Host "  $loggingExe"
 Write-Host "  $loggingZip"

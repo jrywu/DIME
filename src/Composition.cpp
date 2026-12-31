@@ -39,6 +39,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CompositionProcessorEngine.h"
 #include "UIPresenter.h"
 #include "GetTextExtentEditSession.h"
+#include "CaretPositionLog.h"
 
 //+---------------------------------------------------------------------------
 //
@@ -720,6 +721,7 @@ HRESULT CDIME::_ProbeCompositionRangeNotification(_In_ TfEditCookie ec, _In_ ITf
 		RECT rcExt = {0, 0, 0, 0};
 		BOOL isClipped = TRUE;
 		hr = pContextView->GetTextExt(ec, tfSelection.range, &rcExt, &isClipped);
+		CARET_LOG_TEXTEXT(L"probe", hr, rcExt, isClipped);
 		debugPrint(L"CDIME::_ProbeCompositionRangeNotification() GetTextExt hr=0x%08X top=%d bottom=%d left=%d right=%d",
 			hr, rcExt.top, rcExt.bottom, rcExt.left, rcExt.right);
 		if (SUCCEEDED(hr) && _pUIPresenter && (rcExt.bottom - rcExt.top > 0))  // require non-zero height; LINE returns zero-height junk rects on initial focus

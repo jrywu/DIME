@@ -52,6 +52,7 @@
     <ClInclude Include="BuildInfo.h" />
     <ClInclude Include="ButtonWindow.h" />
     <ClInclude Include="CandidateWindow.h" />
+    <ClInclude Include="CaretPositionLog.h" />
     <ClInclude Include="HorizontalCandidateWindow.h" />
     <ClInclude Include="Compartment.h" />
     <ClInclude Include="CompositionProcessorEngine.h" />
@@ -97,6 +98,7 @@
       <PreprocessorDefinitions Condition="'$(DiagnosticLogging)'=='true'">DEBUG_PRINT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="BaseWindow.cpp" />
+    <ClCompile Include="CaretPositionLog.cpp" />
     <ClCompile Include="ButtonWindow.cpp" />
     <ClCompile Include="CandidateHandler.cpp" />
     <ClCompile Include="CandidateWindow.cpp" />
@@ -521,6 +523,12 @@
     <PreBuildEvent>
       <Command>BuildInfo.cmd</Command>
     </PreBuildEvent>
+  </ItemDefinitionGroup>
+  <!-- Caret position log (issue #141). A normal build does not define DIME_CARET_LOG. -->
+  <ItemDefinitionGroup Condition="'$(DiagnosticLogging)'=='true' or '$(CaretPositionLog)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>DIME_CARET_LOG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

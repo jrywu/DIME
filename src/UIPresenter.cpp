@@ -44,6 +44,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "BaseStructure.h"
 #include <memory>
 #include <wrl/client.h>
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")
+#include "CaretPositionLog.h"
+
+#ifdef DIME_CARET_LOG
+#define CARET_LOG_SOURCE(source) (_caretLogSource = (source))
+#define CARET_LOG(window, source, used, saved) _LogPlacement(window, source, used, saved)
+#define CARET_LOG_NOTIFY_SOURCE(source) (logSource = (source))
+#else
+#define CARET_LOG_SOURCE(source) ((void)0)
+#define CARET_LOG(window, source, used, saved) ((void)0)
+#define CARET_LOG_NOTIFY_SOURCE(source) ((void)0)
+#endif
 
 //////////////////////////////////////////////////////////////////////
 //
@@ -606,6 +619,13 @@ RECT CUIPresenter::WorksheetAnchor::Resolve(const RECT& text)
     return text;
 }
 
+// A text rectangle has a height and ordered edges. Its width can be zero.
+// An empty rectangle and a point are not positions, also when they are not at 0,0.
+static bool HasTextPosition(const RECT& rect)
+{
+    return rect.bottom > rect.top && rect.right >= rect.left;
+}
+
 //+---------------------------------------------------------------------------
 //
 // _StartCandidateList
@@ -657,11 +677,10 @@ HRESULT CUIPresenter::_StartCandidateList(TfClientId tfClientId, _In_ ITfDocumen
 
 
     // Only this edit session owns ec. Later updates request their own read access.
-    if (pRangeComposition && _GetTextExt(ec, &rcTextExt) == S_OK &&
-        rcTextExt.bottom > rcTextExt.top && rcTextExt.right >= rcTextExt.left)
+    if (pRangeComposition && _GetTextExt(ec, &rcTextExt) == S_OK && HasTextPosition(rcTextExt))
         _LayoutChangeNotification(&rcTextExt);
     else
-        _LayoutChangeNotification(&_rectCompRange, TRUE);
+        _PlaceWithoutTextExtent();
 
 Exit:
     if (FAILED(hr))
@@ -973,7 +992,10 @@ void CUIPresenter::_MoveUIWindowsToTextExt()
     if (_HasCompositionRange())
         _RequestLayout();
     else if (_rectCompRange.bottom > _rectCompRange.top)
-        _LayoutChangeNotification(&_rectCompRange, true); // Phrase candidates after commit.
+    {
+        CARET_LOG_SOURCE(L"saved");
+        _MoveToTextRect(&_rectCompRange); // Phrase candidates after commit.
+    }
 
 	
 	
@@ -989,31 +1011,174 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect)
     if (!lpRect) return;
 
     // TSF returns four zeros for text outside the view. Keep the last valid position.
-    if (lpRect->bottom <= lpRect->top || lpRect->right < lpRect->left)
+    // A store that never gave a position cannot say that the text left the view.
+    if (!HasTextPosition(*lpRect))
     {
+        if (!HasTextPosition(_rectCompRange))
+        {
+            // A program can give its position after the first key. Java gives it to IMM,
+            // and TSF then returns it as a rectangle without height.
+            _PlaceWithoutTextExtent();
+            return;
+        }
         if (!lpRect->top && !lpRect->bottom && !lpRect->left && !lpRect->right &&
             _pCandidateWnd && _pCandidateWnd->_IsWindowVisible())
         {
             _candidateHiddenByLayout = true;
             _pCandidateWnd->_Show(FALSE);
         }
+        CARET_LOG(L"candidate", L"tsf-rejected", lpRect, &_rectCompRange);
         return;
     }
-    _LayoutChangeNotification(lpRect, false);
+    _MoveToTextRect(lpRect);
     if (_candidateHiddenByLayout && _pCandidateWnd)
     {
         _candidateHiddenByLayout = false;
         _pCandidateWnd->_Show(TRUE);
     }
 }
-VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
+//+---------------------------------------------------------------------------
+//
+// _ReadTextPositionSources
+//
+// Read the screen rectangles that can locate the text when TSF cannot.
+// An empty rectangle means that the source has nothing.
+//----------------------------------------------------------------------------
+
+void CUIPresenter::_ReadTextPositionSources(_In_opt_ ITfContext* pContext, _Out_ RECT& caret, _Out_ RECT& imm, _Out_ RECT& window)
+{
+    SetRectEmpty(&caret);
+    SetRectEmpty(&imm);
+    SetRectEmpty(&window);
+
+    HWND focus = GetFocus();
+    Microsoft::WRL::ComPtr<ITfContextView> view;
+    if (!focus && pContext && SUCCEEDED(pContext->GetActiveView(&view)) && view)
+        view->GetWnd(&focus);
+    if (!focus)
+        focus = GetForegroundWindow();
+    const LONG line = MulDiv(16, CConfig::GetDpiForHwnd(focus), 96);
+    const HWND root = focus ? GetAncestor(focus, GA_ROOT) : nullptr;
+
+    // The system caret of this thread.
+    GUITHREADINFO info = {};
+    info.cbSize = sizeof(info);
+    if (GetGUIThreadInfo(GetCurrentThreadId(), &info) && info.hwndCaret &&
+        info.rcCaret.bottom > info.rcCaret.top)
+    {
+        caret = info.rcCaret;
+        MapWindowPoints(info.hwndCaret, nullptr, reinterpret_cast<POINT*>(&caret), 2);
+    }
+
+    // The position that the program gave to IMM. Java sets it at the bottom of the text.
+    HIMC himc = focus ? ImmGetContext(focus) : nullptr;
+    if (himc)
+    {
+        CANDIDATEFORM candidate = {};
+        COMPOSITIONFORM composition = {};
+        POINT point = {};
+        LONG above = 0; // Height of the text above the point.
+        bool found = false;
+        // Java sets the candidate position with CFS_POINT.
+        if (ImmGetCandidateWindow(himc, 0, &candidate) &&
+            (candidate.dwStyle == CFS_CANDIDATEPOS || candidate.dwStyle == CFS_EXCLUDE ||
+             candidate.dwStyle == CFS_POINT))
+        {
+            point = candidate.ptCurrentPos;
+            above = line;
+            found = true;
+        }
+        else if (ImmGetCompositionWindow(himc, &composition) &&
+            (composition.dwStyle & (CFS_POINT | CFS_FORCE_POSITION | CFS_RECT)))
+        {
+            point = composition.ptCurrentPos;
+            found = true;
+        }
+        ImmReleaseContext(focus, himc);
+
+        RECT bounds = {};
+        if (found && ClientToScreen(focus, &point) && GetWindowRect(root, &bounds))
+        {
+            InflateRect(&bounds, line, line);
+            // A text position is inside the window of its program.
+            if (PtInRect(&bounds, point))
+                SetRect(&imm, point.x, point.y - above, point.x, point.y - above + line);
+        }
+    }
+
+    // The client area of the focused window. Java gives the focus to a window of one pixel.
+    RECT client = {};
+    HWND area = focus;
+    if (area && GetClientRect(area, &client) && client.bottom - client.top < 3 * line)
+        area = root;
+    if (area && GetClientRect(area, &client) && !IsRectEmpty(&client))
+    {
+        window = client;
+        MapWindowPoints(area, nullptr, reinterpret_cast<POINT*>(&window), 2);
+    }
+    else
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &window, 0);
+}
+
+//+---------------------------------------------------------------------------
+//
+// _PlaceWithoutTextExtent
+//
+// TSF gave no text position. Use the last position in this document, the system caret,
+// the IMM position, or a place at the bottom left of the focused window, in this order.
+//----------------------------------------------------------------------------
+
+void CUIPresenter::_PlaceWithoutTextExtent()
+{
+    if (!_pCandidateWnd)
+        return;
+    if (HasTextPosition(_rectCompRange)) // ResetCompRange clears it for another document.
+    {
+        CARET_LOG_SOURCE(L"saved");
+        _MoveToTextRect(&_rectCompRange);
+        return;
+    }
+
+    RECT caret = {}, imm = {}, window = {};
+    _ReadTextPositionSources(_GetContextDocument(), caret, imm, window);
+    RECT estimate = HasTextPosition(caret) ? caret : imm;
+    CARET_LOG_SOURCE(HasTextPosition(caret) ? L"system-caret" : L"imm");
+    if (!HasTextPosition(estimate))
+    {
+        CARET_LOG_SOURCE(L"window-bottom-left");
+        if (IsRectEmpty(&window))
+        {
+            CARET_LOG(L"candidate", L"none", nullptr, &_rectCompRange);
+            CARET_LOG_SOURCE(L"tsf");
+            return;
+        }
+        RECT size = {};
+        _pCandidateWnd->_GetClientRect(&size);
+        const LONG line = MulDiv(16, CConfig::GetDpiForHwnd(GetFocus()), 96);
+        const LONG height = max(size.bottom - size.top, 3 * line);
+        estimate.left = estimate.right = window.left + line;
+        estimate.bottom = max(window.top + line, window.bottom - height - SHADOW_SPREAD);
+        estimate.top = estimate.bottom - line;
+    }
+
+    // An estimate is not a text position. Do not save it.
+    const RECT saved = _rectCompRange;
+    _MoveToTextRect(&estimate);
+    _rectCompRange = saved;
+}
+
+VOID CUIPresenter::_MoveToTextRect(_In_ RECT *lpRect)
 {
 	// 修正：null 檢查必須寫在 debugPrint 之前——debugPrint 的引數會先解參考 lpRect，
 	// 而只有 DiagnosticLogging 版才會編譯進去（同 GetCurrentPage 的当機模式）。
-	if (lpRect == nullptr) return;
-	debugPrint(L"CUIPresenter::_LayoutChangeNotification(), top = %d, bottom = %d, right = %d, left = %d", lpRect->top, lpRect->bottom, lpRect->right, lpRect->left);
+	if (lpRect == nullptr || !HasTextPosition(*lpRect)) return;
+	debugPrint(L"CUIPresenter::_MoveToTextRect(), top = %d, bottom = %d, right = %d, left = %d", lpRect->top, lpRect->bottom, lpRect->right, lpRect->left);
 
 	RECT compRect = * lpRect;
+#ifdef DIME_CARET_LOG
+	const RECT logUsed = *lpRect;
+	const RECT logSaved = _rectCompRange;
+#endif
     RECT candRect = {0, 0, 0, 0};
 	RECT notifyRect = {0, 0, 0, 0};
     POINT candPt = {0, 0};
@@ -1046,39 +1211,20 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 	if (_pCandidateWnd && lpRect)
 	{
 
-		if (lpRect->bottom - lpRect->top >=0  || lpRect->right - lpRect->left >=0 ) // confirm the extent rect is valid.
-		{
-			_pCandidateWnd->_GetClientRect(&candRect);
-			if (((compRect.right - compRect.left) > (candRect.right - candRect.left)) && caretPt.x < compRect.right && caretPt.x >= compRect.left)
-				compRect.left = caretPt.x;
-
-            // Keep the temporary cell position out of the TSF range cache.
-            if (_worksheet.grid && !_worksheet.MatchesFocus())
-                _worksheet = {};
-            const RECT placement = _worksheet.grid ? _worksheet.Resolve(compRect) : compRect;
-            _pCandidateWnd->_SetGridAnchor(placement);
-            _pCandidateWnd->_GetWindowExtent(&placement, &candRect, &candPt);
-			_pCandidateWnd->_Move(candPt.x, candPt.y);
-			_candLocation.x = candPt.x;
-			_candLocation.y = candPt.y;
-			debugPrint(L"move cand to x = %d, y = %d", candPt.x, candPt.y);
-		}
-		else if (firstCall && parentWndHandle)
-		{
-			_pCandidateWnd->_GetClientRect(&candRect);
+		_pCandidateWnd->_GetClientRect(&candRect);
+		if (((compRect.right - compRect.left) > (candRect.right - candRect.left)) && caretPt.x < compRect.right && caretPt.x >= compRect.left)
 			compRect.left = caretPt.x;
-			compRect.right = caretPt.x;
-			compRect.top = caretPt.y;
-			compRect.bottom = caretPt.y;
 
-			_pCandidateWnd->_SetGridAnchor(compRect);
-			_pCandidateWnd->_GetWindowExtent(&compRect, &candRect, &candPt);
-			_pCandidateWnd->_Move(candPt.x, candPt.y);
-			_candLocation.x = candPt.x;
-			_candLocation.y = candPt.y;
-			debugPrint(L"firstCall and compRect is not valid, force move cand to x = %d, y = %d", candPt.x, candPt.y);
-
-		}
+        // Keep the temporary cell position out of the TSF range cache.
+        if (_worksheet.grid && !_worksheet.MatchesFocus())
+            _worksheet = {};
+        const RECT placement = _worksheet.grid ? _worksheet.Resolve(compRect) : compRect;
+        _pCandidateWnd->_SetGridAnchor(placement);
+        _pCandidateWnd->_GetWindowExtent(&placement, &candRect, &candPt);
+		_pCandidateWnd->_Move(candPt.x, candPt.y);
+		_candLocation.x = candPt.x;
+		_candLocation.y = candPt.y;
+		debugPrint(L"move cand to x = %d, y = %d", candPt.x, candPt.y);
 	}
 	// Find the slot to use as the "anchor" for max-width calc and stack-vs-candidate
 	// positioning. Use the first visible slot (index order) — typically slot 0
@@ -1141,7 +1287,33 @@ VOID CUIPresenter::_LayoutChangeNotification(_In_ RECT *lpRect, BOOL firstCall)
 		}
 	}
 	_rectCompRange = compRect;
+	CARET_LOG(L"candidate", _caretLogSource, &logUsed, &logSaved);
+	CARET_LOG_SOURCE(L"tsf");
 }
+
+#ifdef DIME_CARET_LOG
+// The final rectangles of the windows that this presenter has.
+void CUIPresenter::_LogPlacement(_In_z_ const wchar_t* window, _In_z_ const wchar_t* source,
+	_In_opt_ const RECT* used, _In_opt_ const RECT* saved)
+{
+	RECT candidate = {}, notify = {};
+	const bool hasCandidate = _pCandidateWnd != nullptr;
+	if (hasCandidate)
+		_pCandidateWnd->_GetWindowRect(&candidate);
+	bool hasNotify = false;
+	for (auto& w : _pNotifyWnds)
+	{
+		if (w && w->_IsWindowVisible())
+		{
+			w->_GetWindowRect(&notify);
+			hasNotify = true;
+			break;
+		}
+	}
+	CaretPositionLog::Placement(window, source, used, saved,
+		hasCandidate ? &candidate : nullptr, hasNotify ? &notify : nullptr);
+}
+#endif
 
 void CUIPresenter::GetCandLocation(_Out_ POINT *lpPoint) const
 {
@@ -1819,6 +1991,9 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				// _notifyLocation from a previous typing session at a different screen position.
 				BOOL caretUpdated = FALSE;
 				const bool caretPlaces = refreshLocation || _notifyLocation.x < 0 || _notifyLocation.y < 0;
+#ifdef DIME_CARET_LOG
+				const wchar_t* logSource = L"previous-notify-location";
+#endif
 				if(haveInfo && parentWndHandle)
 				{   //for ancient non TSF aware apps with a floating composition window.  The caret position we can get is always the caret in the floating composition window.
                     POINT pt = { info.rcCaret.left, info.rcCaret.bottom };
@@ -1826,6 +2001,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
                         ClientToScreen(parentWndHandle, &pt))
                     {
                         if (caretPlaces) _notifyLocation = pt;
+						if (caretPlaces) CARET_LOG_NOTIFY_SOURCE(L"system-caret");
 						caretUpdated = TRUE;
 					}
 				}
@@ -1839,6 +2015,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 					debugPrint(L"current caret position from GetCaretPos, x = %d, y = %d", caretPt.x, caretPt.y);
 					if (validCaretPosAlt) {
 						if (caretPlaces) _notifyLocation = caretPt;
+						if (caretPlaces) CARET_LOG_NOTIFY_SOURCE(L"getcaretpos");
 						caretUpdated = TRUE;
 					}
 				}
@@ -1854,6 +2031,7 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 				           _rectCompRange.left, _rectCompRange.top, _rectCompRange.right, _rectCompRange.bottom);
 				if (!caretUpdated && _notifyLocation.x < 0 && _candLocation.x >= 0)
 				{
+					CARET_LOG_NOTIFY_SOURCE(L"candidate-location");
 					_notifyLocation.x = _candLocation.x;
 					// If the candidate was flipped above the caret (candLocation.y < compRange.top),
 					// _notifyLocation.y is used directly as slot TOP in the no-candidate restack path,
@@ -1912,6 +2090,10 @@ void CUIPresenter::ShowNotifyText(_In_ CStringRange* pNotifyText, _In_opt_ UINT 
 					_RestackVisibleSlots(growUp);
 				}
 				}
+#ifdef DIME_CARET_LOG
+				const RECT logAnchor = { _notifyLocation.x, _notifyLocation.y, _notifyLocation.x, _notifyLocation.y };
+				CARET_LOG(L"notify", logSource, &logAnchor, &_rectCompRange);
+#endif
 				//means TextLayoutSink is not working. We need to ProbeComposition to start layout.
 				// Issue #127: also probe for compositional-hint slots and BEEP so they
 				// track the caret when ShowNotifyDesktop pref is OFF.

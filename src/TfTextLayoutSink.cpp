@@ -36,6 +36,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "TfTextLayoutSink.h"
 #include "DIME.h"
 #include "GetTextExtentEditSession.h"
+#include "CaretPositionLog.h"
 
 CTfTextLayoutSink::CTfTextLayoutSink(_In_ CDIME *pTextService)
 {
@@ -267,6 +268,7 @@ HRESULT CTfTextLayoutSink::_GetTextExt(TfEditCookie ec, _Out_ RECT *lpRect)
     {
         BOOL clipped = FALSE;
         hr = view->GetTextExt(ec, range, lpRect, &clipped);
+        CARET_LOG_TEXTEXT(L"layout", hr, *lpRect, clipped);
         // Some text stores return a point on the view boundary for hidden text.
         if (hr == S_OK && clipped && lpRect->top == lpRect->bottom)
             SetRectEmpty(lpRect);
