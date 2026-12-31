@@ -213,11 +213,16 @@ In the virtual machine, with the test package, Chinese characters and English wo
 Build command:
 
 ```powershell
-$env:_LINK_ = '/PDBALTPATH:%_PDB%'
 installer\build-logging-installer.ps1 -CaretPositionLogOnly -OutputDir <folder outside the checkout>
 ```
 
-The linker option keeps only the name of the `.pdb` file in each program file. Without it, `DIME.dll` and `DIMESettings.exe` have the full local path of the `.pdb` file. The script does not set this option.
+The linker option `/PDBALTPATH:%_PDB%` keeps only the name of the `.pdb` file in each program file. Without it, the program files have the full local path of the `.pdb` file. The script sets this option in `_LINK_` for its build only. At the end, it restores the earlier value. The script links the DIME program files again, so that the option applies to files that exist.
+
+The script stops with an error if a DIME DLL or EXE contains the user folder or the source folder. It does this check before the packaging and after the packaging.
+
+The package in the table is older than this change. For that package, `_LINK_` was set by hand.
+
+`installer/deploy-wix-installer.ps1` does not set the option and does not do this check. A package that this script makes from a local build has local paths. The published 1.3.841 MSI files come from the GitHub build. Their `.pdb` paths start with `D:\a\`, which is a folder of the build server.
 
 No DIME program file in the package has a local user path. The WiX programs in the bundle have paths of the WiX build server.
 
