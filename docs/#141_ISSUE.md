@@ -153,7 +153,7 @@ When TSF gives no position, DIME uses the first of these sources:
 
 The first source is the same as in 1.3.841. Programs that give TSF a position do not move.
 
-Until TSF gives a position in the document, DIME reads these sources again at each layout result without a height. The IMM position of Java arrives after the first key, and it then replaces the estimate. In the log sample, 32 ms passed between the estimate and the IMM position.
+Until TSF gives a position in the document, DIME reads these sources again at each layout result without a height. The IMM position of Java arrives after the first key, and it then replaces the estimate.
 
 DIME does not save a position from sources 2 to 4.
 
@@ -204,7 +204,62 @@ To read the file:
 
 ### Check
 
-In the virtual machine, test words were typed with Array and with English in a `JTextField` and in Notepad. The log had 172 lines. A search found no typed word, document text, window title, account name or path. The file had ASCII characters only.
+In the virtual machine, with the test package, Chinese characters and English words were typed in a `JTextField` and in Notepad. The log had 407 lines from 64-bit and 32-bit programs. Every line had all the values above. A search found no typed word, document text, window title, account name or path. The file had ASCII characters only.
+
+## Test package for the reporter
+
+31 Dec 2026, commit `606095e`, version 1.3.852.26365. This commit also has the #249 correction: new settings show the vertical candidate window.
+
+Build command:
+
+```powershell
+$env:_LINK_ = '/PDBALTPATH:%_PDB%'
+installer\build-logging-installer.ps1 -CaretPositionLogOnly -OutputDir <folder outside the checkout>
+```
+
+The linker option keeps only the name of the `.pdb` file in each program file. Without it, `DIME.dll` and `DIMESettings.exe` have the full local path of the `.pdb` file. The script does not set this option.
+
+No DIME program file in the package has a local user path. The WiX programs in the bundle have paths of the WiX build server.
+
+| File | SHA-256 |
+| --- | --- |
+| DIME-Universal-caret-log-test.exe | `99784ab8f85edc3c1980e9dae1d89d898cb392564fb8f0d13c0805d427bd2fcc` |
+| DIME-Universal-caret-log-test.zip | `a78562e3385dc6b56c49a3e0052c4ec2587a1a8e30ce98b7070263370f7729be` |
+| DIME-64bit.msi | `3c56ef3fa1b8615c775ae1e66fc146add6e32d928e263b105087428510fb6fcf` |
+| DIME-32bit.msi | `1f2b38aaf562327aaa9ada53aba2143123b00f05351546ff8a75509783ff6590` |
+| DIME.dll x64 | `dd3d33f6ceb5b325582640c96ddd3baad938c3b0274a8f74a78b5ec7cace3bab` |
+| DIME.dll x86 | `c81d22ea84f9a9786c79f24deaad0c446b59761e684772f8520107ac76dabcc5` |
+| DIME.dll ARM64EC | `5dbb687251e4d8ca4c14ea0bdcff1fe8888763837525800057566c5eea2f9ec6` |
+| DIMESettings.exe | `62719f17bb2d52b40b00d28943b698e92b0b00f791748f303bb3a79fafecae2f` |
+
+### Check of the package in a virtual machine
+
+31 Dec 2026, Windows 11 x64, Java programs on Temurin 1.8.0_312.
+
+| Step | Result |
+| --- | --- |
+| Install on Windows without DIME | Exit code 0, no restart request. New settings have `HorizontalCandidate=0`, the vertical window. |
+| Install over 1.3.841 | Exit code 0, no restart request. A saved `HorizontalCandidate=1` stays. |
+| Installed files | The x64 and x86 DLLs and `DIMESettings.exe` match the build. The ARM64EC DLL in the MSI matches the build. |
+| License files | `LICENSE.md`, `OpenCC-LICENSE.txt` and `Phrase-LICENSE.txt`, as in 1.3.841. |
+| Uninstall, then 1.3.841 | Exit code 0 for both. Typing works. |
+| Debug log | No `debug-*.txt` file. |
+
+Positions of the candidate window, first composition and then second composition. Both versions used the horizontal window.
+
+| Program | 1.3.841 | Test package |
+| --- | --- | --- |
+| `JTextField` | 0,7 then 360,323 | 343,303 then 360,323 |
+| `JTextField`, maximized | Not measured in this check | 90,110 then 107,130 |
+| jEdit | Not measured in this check | 652,348 then 669,368 |
+| jEdit, maximized | Not measured in this check | 68,154 then 85,174 |
+| 32-bit program with a rich text box | 726,538 then 748,538 | 726,538 then 748,538 |
+| Notepad | 74,224 then 103,224 | 74,224 then 103,224 |
+| Edge text field | 876,645 then 904,647 | 876,645 then 904,647 |
+
+Screenshots show that every test package position is beside the text. A check with the vertical window showed the same for `JTextField` and jEdit, small and maximized.
+
+At the first key in a Java window, DIME can use the bottom left estimate before Java gives the IMM position. The log had 27 such estimates. The IMM position replaced each one within 79 ms.
 
 ## Tests
 The position tests are in `UIPresenterIntegrationTest.cpp`. Their names start with `Issue141_`. They use a test candidate window and test position sources. They open no window.
@@ -212,14 +267,16 @@ The position tests are in `UIPresenterIntegrationTest.cpp`. Their names start wi
 - Before the correction, 7 of 13 position tests failed. The other 6 protect positions that must not change.
 - After the correction, all 16 position tests pass. Three tests were added after the first run.
 - Release x64 and Release Win32 build without errors, with and without the caret position log.
-- 488 tests that open no window pass on x64 and on Win32. Run one platform at a time, because some tests use fixed names in `%TEMP%`.
+- Before the merge of #249, 488 tests that open no window passed on x64 and on Win32. Run one platform at a time, because some tests use fixed names in `%TEMP%`.
+- At commit `606095e`, the whole test project ran in a virtual machine, with the window and TSF tests. 771 of 771 tests passed on x64 and 771 of 771 on Win32.
+- Seven of these cases returned early and still count as passed. Five `IT-MF` cases found no table in the test profile. `IT07_01` could not create its dialog (error 1406), and `IT_CV_09` could not create a common dialog.
 
 ## Open checks
+
+These checks are for the last release, not for the test package.
 
 - SQL Developer 4.2 by the reporter, first key and later keys, maximized and small.
 - The position does not change in Word, Chrome, Firefox, Excel (first key, #140), Copilot and SQL Developer 19.2.
 - The hint window of #225.
 - The degraded game mode.
 - Two screens, one with negative coordinates.
-- A 32-bit program with the corrected build.
-- The tests that open windows or use TSF.
