@@ -94,7 +94,7 @@ The Rust builds replace the folder of Cargo and the folder of the source with `-
 
 | Start | Jobs | Writes to the repository |
 |---|---|---|
-| `build_installer.yml`: push to `master`, or manual run on `master` | The build and commit job | Yes |
+| `build_installer.yml` (DIME 1.3): push to `master`, or manual run | The build and commit job | Yes |
 | `build_dime2.yml`: manual run with `nightly` | `Package (nightly)`, `Install and remove` | No |
 | `build_dime2.yml`: manual run without `nightly` | `Package (normal)`, `Install and remove` | No |
 | `build_installer.yml`: pull request to `master` | The build, without the commit | No |

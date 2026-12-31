@@ -18,12 +18,12 @@ One workflow file had two tasks: the build that commits to `master`, and the DIM
 | File | Change |
 |---|---|
 | `.github/workflows/build_dime2.yml` | New workflow `Build DIME 2`. The only trigger is `workflow_dispatch`. It has the jobs `Package` and `Install and remove`. It has the permission `contents: read`. |
-| `.github/workflows/build_installer.yml` | The two jobs, the input `nightly`, and the pull request branch `jrywu/dime-2.0` are removed. A manual run works only on `master`. |
+| `.github/workflows/build_installer.yml` | The file is the same as on `master` again. It is the DIME 1.3 build. It starts for a push or a pull request to `master`, and by hand. Do not start it by hand on `jrywu/dime-2.0`. |
 
 - The input `nightly` is `true` by default. `false` builds the normal form. One run builds one form.
 - The artifact names do not change: `DIME-nightly` or `DIME-normal`, `build-log-<form>`, and `installer-test-logs`.
 - The first step after the checkout stops a commit without the `src/rust` submodule. Such a commit is DIME 1.3.
-- A pull request to `master` builds the installer and commits nothing, as on `master` before.
+- When DIME 2 moves to `master`, `build_installer.yml` must get the lime-core submodule and `.github/actions/installer-tools`.
 
 ## Start a build
 
