@@ -448,10 +448,13 @@ std::wstring confirmText(const Entries& entries)
             L"\n\nDIME 會先自動備份目前的資料。\n\n確定要還原嗎？";
     }
     std::wstring text = L"備份時間：" + createdText(entries) + L"\n備份版本：" + version +
-        L"\n\n備份檔的內容：\n　個人詞庫（含學習紀錄）" +
+        L"\n\n備份檔的內容：" + (count(entries, Part::Database, Status::Done) ? L"\n　個人詞庫（含學習紀錄）" : L"") +
         list(entries, Part::Settings, Status::Done) + list(entries, Part::Table, Status::Done);
     if (count(entries, Part::Package, Status::Ignored))
         text += L"\n\n這個版本不認得下列項目，不會還原：" + list(entries, Part::Package, Status::Ignored);
+    // 還原前沒有個人詞庫時，自動備份只有設定和碼表。
+    if (!count(entries, Part::Database, Status::Done))
+        return text + L"\n\n備份檔沒有個人詞庫，因此會保留目前的個人詞庫。還原會取代上列項目。DIME 會先自動備份目前的資料。\n\n確定要還原嗎？";
     return text + L"\n\n還原會取代目前的個人詞庫和上列項目。DIME 會先自動備份目前的資料。\n\n確定要還原嗎？";
 }
 
@@ -466,7 +469,7 @@ std::wstring resultText(const Entries& entries)
     };
     std::wstring text = L"個人詞庫：";
     const bool lime = fromLime(entries);
-    text += !count(entries, Part::Database, Status::Done) ? L"未還原" : lime ? L"已併入 LIME 的資料" : L"已還原";
+    text += !count(entries, Part::Database, Status::Done) ? L"備份檔沒有個人詞庫，因此保留目前的個人詞庫" : lime ? L"已併入 LIME 的資料" : L"已還原";
     if (lime) return text + rowsText(entries) + safetyText(entries, true);
     text += L"\n碼表：" + summary(Part::Table, L" 個檔案");
     text += L"\n設定：" + summary(Part::Settings, L" 個檔案");
@@ -480,6 +483,9 @@ std::wstring resultText(const Entries& entries)
 
 std::wstring safetyText(const Entries& entries, bool restored)
 {
+    for (const auto& entry : entries)
+        if (entry.part == Part::Safety && entry.status == Status::Failed)
+            return L"\n\nDIME 必須先備份目前的資料才能還原，但無法建立這份備份。備份的位置：\n" + entry.name;
     for (const auto& entry : entries)
         if (entry.part == Part::Safety && entry.status == Status::Done && !restored)
             return L"\n\n這次還原前建立的備份：\n" + entry.name;
