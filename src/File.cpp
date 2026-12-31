@@ -168,7 +168,9 @@ BOOL CFile::SetupReadBuffer()
 	}
 	
 	// Allocate buffer for unicode string (without BOM)
-	pWideBuffer = new (std::nothrow) WCHAR[wcharCount];
+	// A file of odd size is not UTF-16. ReadFile still reads its last byte, so the buffer
+	// needs one more WCHAR. IsTextUnicode then rejects the odd length.
+	pWideBuffer = new (std::nothrow) WCHAR[wcharCount + _fileSize % sizeof(WCHAR)];
 	if (!pWideBuffer)
 	{
 		ret = FALSE;

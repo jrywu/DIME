@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CppUnitTest.h"
 #include "../File.h"
 #include "../Globals.h"
+#include <crtdbg.h>
 #include <fstream>
 #include <vector>
 
@@ -81,6 +82,12 @@ namespace DIMETests
             file.close();
 
             createdFiles.push_back(filename);
+        }
+
+        // The read buffer has no null terminator. Take the length from CFile.
+        static std::wstring ReadText(CFile& file, const WCHAR* buffer)
+        {
+            return std::wstring(buffer, file.GetFileSize() / sizeof(WCHAR));
         }
 
     public:
@@ -130,7 +137,7 @@ namespace DIMETests
             Assert::IsNotNull(buffer, L"Buffer should not be null");
 
             // Verify content loaded correctly (BOM should be skipped)
-            std::wstring loaded(buffer);
+            std::wstring loaded = ReadText(file, buffer);
             Assert::IsTrue(loaded.find(L"%gen_inp") == 0, L"Content should start with %gen_inp");
             Assert::IsTrue(loaded.find(L"\x6E2C\x8A66") != std::wstring::npos, L"Unicode characters should be preserved");
         }
@@ -163,7 +170,7 @@ namespace DIMETests
             // This tests the actual behavior
             if (buffer != nullptr)
             {
-                std::wstring loaded(buffer);
+                std::wstring loaded = ReadText(fileObj, buffer);
                 Logger::WriteMessage("File loaded without BOM\n");
             }
             else
@@ -195,7 +202,7 @@ namespace DIMETests
             }
             else
             {
-                Assert::AreEqual(0, (int)wcslen(buffer), L"Empty file should have zero-length content");
+                Assert::AreEqual(0, (int)ReadText(fileObj, buffer).size(), L"Empty file should have zero-length content");
             }
         }
 
@@ -229,7 +236,7 @@ namespace DIMETests
             }
             else
             {
-                Assert::AreEqual(0, (int)wcslen(buffer), L"BOM-only file should have zero-length content");
+                Assert::AreEqual(0, (int)ReadText(fileObj, buffer).size(), L"BOM-only file should have zero-length content");
             }
         }
 
@@ -388,17 +395,13 @@ namespace DIMETests
 
             // Both should have same content (or at least both should succeed)
             // Note: The buffers are independent copies, content should be identical
-            size_t len1 = wcslen(buffer1);
-            size_t len2 = wcslen(buffer2);
-            wchar_t msg[256];
-            swprintf_s(msg, L"Buffer1 length: %zu, Buffer2 length: %zu\n", len1, len2);
-            Logger::WriteMessage(msg);
-
-            Assert::AreEqual(len1, len2, L"Both readers should read same length");
+            const std::wstring text1 = ReadText(file1, buffer1);
+            const std::wstring text2 = ReadText(file2, buffer2);
+            Assert::AreEqual(text1, text2, L"Both readers should read the same text");
 
             // Verify both contain expected content
-            Assert::IsTrue(wcsstr(buffer1, L"%gen_inp") != nullptr, L"First reader should have content");
-            Assert::IsTrue(wcsstr(buffer2, L"%gen_inp") != nullptr, L"Second reader should have content");
+            Assert::IsTrue(text1.find(L"%gen_inp") != std::wstring::npos, L"First reader should have content");
+            Assert::IsTrue(text2.find(L"%gen_inp") != std::wstring::npos, L"Second reader should have content");
         }
 
         // UT-05-11: Non-existent File Handling (Error Path)
@@ -414,6 +417,24 @@ namespace DIMETests
 
             const WCHAR* buffer = file.GetReadBufferPointer();
             Assert::IsNull(buffer, L"Buffer should be null for failed CreateFile");
+        }
+
+        // Issue #268: a file of odd size is not UTF-16. The read must not write past the buffer.
+        TEST_METHOD(FileIO_OddSizeFile_ReturnsNoBufferAndKeepsHeap)
+        {
+            std::wstring testFile = testDir + L"odd_size.ini";
+            // 23 bytes: the BOM, 10 characters and 1 more byte.
+            std::vector<BYTE> data = { 0xFF, 0xFE };
+            for (int i = 0; i < 10; ++i) { data.push_back('a'); data.push_back(0); }
+            data.push_back('b');
+            CreateBinaryFile(testFile, data);
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            Assert::IsNull(file.GetReadBufferPointer());
+#ifdef _DEBUG
+            Assert::IsTrue(_CrtCheckMemory() != 0, L"The read damaged the heap");
+#endif
         }
 
         // UT-05-12: File With Special Characters in Content
@@ -437,7 +458,7 @@ namespace DIMETests
             const WCHAR* buffer = file.GetReadBufferPointer();
             Assert::IsNotNull(buffer);
 
-            std::wstring loaded(buffer);
+            std::wstring loaded = ReadText(file, buffer);
             Assert::IsTrue(loaded.find(L"\x4E2D\x6587") != std::wstring::npos, L"Chinese characters preserved");
             Assert::IsTrue(loaded.find(L"\x3042\x3044") != std::wstring::npos, L"Japanese characters preserved");
             Assert::IsTrue(loaded.find(L"\xAC00\xB098") != std::wstring::npos, L"Korean characters preserved");

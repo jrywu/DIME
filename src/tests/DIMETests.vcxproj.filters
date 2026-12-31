@@ -275,6 +275,12 @@
     <ClCompile Include="..\\ConfigDialog.cpp">
       <Filter>Source Files\DIME Source</Filter>
     </ClCompile>
+    <ClCompile Include="FileIOTest.cpp">
+      <Filter>Source Files\Integration Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="TestDebugReports.cpp">
+      <Filter>Source Files\Integration Tests</Filter>
+    </ClCompile>
     <ClCompile Include="TestStubs.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
