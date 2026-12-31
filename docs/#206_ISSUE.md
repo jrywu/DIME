@@ -14,11 +14,14 @@ The base score was the row number, counted from the end of the table.
 
 ## Tests
 
-The complete DIME 2.0 branch with this change passed 537 tests without windows. This change was not built alone.
+The complete DIME 2.0 branch with this change passed 537 tests without windows.
 
 `scripts/test_table_scores.py` checks the tables, the lists, the upgrade and a backup in LIME. `scripts/test_cangjie_codes.py` checks the Cangjie table.
 
+## Result
+
+Merged into `jrywu/dime-2.0` as b9c2c990 ([#211](https://github.com/jrywu/DIME/pull/211)). All 13 GitHub test jobs passed on 176a67cf. A comparison of the old and the new `lime.db` shows that only the base scores and the table versions differ. The order inside each code is the same.
+
 ## Open checks
 
-1. Build this branch alone, and run its tests.
-2. Upgrade an installed `lime.db`. The three tables are replaced, and learned words stay.
+1. Upgrade an installed `lime.db`. The three tables are replaced, and learned words stay.

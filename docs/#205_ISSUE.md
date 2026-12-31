@@ -14,9 +14,13 @@ The path for unsigned files is removed. `scripts/check_release_settings.sh` make
 
 ## Tests
 
-The complete DIME 2.0 branch with this change passed 537 tests without windows. This change was not built alone.
+The complete DIME 2.0 branch with this change passed 537 tests without windows.
 
 `scripts/test_release_settings.py` checks the script with missing and complete settings.
+
+## Result
+
+Merged into `jrywu/dime-2.0` as 12174e3f ([#210](https://github.com/jrywu/DIME/pull/210)). `scripts/test_release_settings.py` passed, 4 tests.
 
 ## Open checks
 
