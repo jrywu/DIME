@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -48,6 +48,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 class CStringRange;
+
+#ifdef DIME_UNIT_TESTING
+namespace DIMEUnitTests { class ScreenPlacementTests; }
+#endif
 
 //+---------------------------------------------------------------------------
 //
@@ -168,6 +172,9 @@ protected:
     BOOL _IsTimer();
 
 private:
+#ifdef DIME_UNIT_TESTING
+    friend class DIMEUnitTests::ScreenPlacementTests;
+#endif
     void _SetCaptureObject(_In_opt_ CBaseWindow *pUIObj);
     void _SetTimerObject(_In_opt_ CBaseWindow *pUIObj, UINT uElapse = 0, _In_opt_ UINT_PTR timerID = DEFAULT_TIMER_ID);
 

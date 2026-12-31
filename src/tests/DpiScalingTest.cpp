@@ -4,6 +4,7 @@
 // or window handle.
 
 #include "pch.h"
+#include "../BaseWindow.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -118,6 +119,60 @@ public:
     {
         // 24 * 1440 / 144 = 240 twips = 12pt
         Assert::AreEqual(240, MulDiv(24, 1440, 144));
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Window placement on a screen that does not start at 0,0 (#259)
+// Pure calculation. No window is created.
+// ---------------------------------------------------------------------------
+TEST_CLASS(ScreenPlacementTests)
+{
+    class PlacementOnly : public CBaseWindow
+    {
+        LRESULT CALLBACK _WindowProcCallback(_In_ HWND, UINT, _In_ WPARAM, _In_ LPARAM) override { return 0; }
+    };
+
+    // Place a 400 x 300 window at the text and compare the position.
+    static void AssertPlacement(const RECT& workArea, const RECT& text, LONG x, LONG y)
+    {
+        PlacementOnly window;
+        const RECT size = { 0, 0, 400, 300 };
+        POINT point = { 0, 0 };
+        window.CalcFitPointAroundTextExtent(&text, &workArea, &size, &point);
+        Assert::AreEqual(x, point.x);
+        Assert::AreEqual(y, point.y);
+        Assert::IsTrue(point.x >= workArea.left && point.x + size.right <= workArea.right);
+        Assert::IsTrue(point.y >= workArea.top && point.y + size.bottom <= workArea.bottom);
+    }
+
+public:
+    TEST_METHOD(OverLeft_ScreenAtNegativeX_StaysOnThatScreen)
+    {
+        AssertPlacement({ -1920, 0, 0, 1040 }, { -1940, 500, -1930, 520 }, -1920, 520 + SHADOW_SPREAD / 2);
+    }
+
+    TEST_METHOD(OverLeft_ScreenAtPositiveX_StaysOnThatScreen)
+    {
+        AssertPlacement({ 1920, 0, 3840, 1040 }, { 1900, 500, 1910, 520 }, 1920, 520 + SHADOW_SPREAD / 2);
+    }
+
+    TEST_METHOD(OverTop_ScreenAtNegativeY_DocksAtTopOfThatScreen)
+    {
+        AssertPlacement({ 0, -1080, 1920, -40 }, { 100, -1120, 110, -1100 }, 110, -1080);
+    }
+
+    TEST_METHOD(OverTopAndLeft_ScreenAtNegativeXY_DocksAtCornerOfThatScreen)
+    {
+        AssertPlacement({ -1920, -1080, 0, -40 }, { -1940, -1120, -1930, -1100 }, -1920, -1080);
+    }
+
+    TEST_METHOD(ScreenAtZero_KeepsThePreviousResults)
+    {
+        const RECT workArea = { 0, 0, 1920, 1040 };
+        AssertPlacement(workArea, { -30, 500, -20, 520 }, 0, 520 + SHADOW_SPREAD / 2);
+        AssertPlacement(workArea, { -30, -40, -20, -20 }, 0, 0);
+        AssertPlacement(workArea, { 100, 500, 110, 520 }, 110, 520 + SHADOW_SPREAD / 2);
     }
 };
 

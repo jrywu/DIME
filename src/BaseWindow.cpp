@@ -552,7 +552,7 @@ void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _
         }
         else if ((dwFlags[i] & RECT_OVER_LEFT) != 0)
         {
-            ppt->x = 0;
+            ppt->x = prcWorkArea->left;
             ppt->y = rcTargetWindow[i].top;
 			debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[%d] over left and ppt.x= %d, ppt.y=%d ", i, ppt->x, ppt->y);
             return;
@@ -570,8 +570,8 @@ void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _
     // then "dock" the window to top or bottom of working area.
     if ((dwFlags[0] & RECT_OVER_TOP) != 0)
     {
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over top and ppt.y=0 (dock top) ");
-        ppt->y = 0;
+        ppt->y = prcWorkArea->top;
+		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over top and ppt.y = %d (dock top) ", ppt->y);
     }
     else 
     {
@@ -583,8 +583,8 @@ void CBaseWindow::CalcFitPointAroundTextExtent(_In_ const RECT *prcTextExtent, _
     // else just stay where we are
     if ((dwFlags[0] & RECT_OVER_LEFT) != 0)
     {
-		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over left and ppt.x=0 (dock left) ");
-        ppt->x = 0;
+        ppt->x = prcWorkArea->left;
+		debugPrint(L"CBaseWindow::CalcFitPointAroundTextExtent, dwFlags[0] over left and ppt.x = %d (dock left) ", ppt->x);
     }
     else if ((dwFlags[0] & RECT_OVER_RIGHT) != 0)
     {
