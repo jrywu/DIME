@@ -17,7 +17,7 @@ One workflow file had two tasks: the build that commits to `master`, and the DIM
 
 | File | Change |
 |---|---|
-| `.github/workflows/build_dime2.yml` | New workflow `Build DIME 2`. The only trigger is `workflow_dispatch`. It has the jobs `Package` and `Install and remove`. It has the permission `contents: read`. |
+| `.github/workflows/build_dime2.yml` | New workflow `Build DIME 2`. The only trigger is `workflow_dispatch`. It has the jobs `Package` and `Install and remove`. Its jobs have the permission `contents: read`, except the job that commits the nightly package. |
 | `.github/workflows/build_installer.yml` | The file is the same as on `master` again. It is the DIME 1.3 build. It starts for a push or a pull request to `master`, and by hand. Do not start it by hand on `jrywu/dime-2.0`. |
 
 - The input `nightly` is `true` by default. `false` builds the normal form. One run builds one form.
@@ -33,6 +33,27 @@ gh workflow run build_dime2.yml -R jrywu/DIME --ref <branch> -f nightly=true
 
 Use `-f nightly=false` for the normal form.
 
+## The nightly package stays in the repository
+
+The job `Commit the nightly package` runs only with `nightly`, only on `jrywu/dime-2.0`, and only after `Package` and `Install and remove` passed. Only this job has `contents: write`. There is no GitHub release and no tag.
+
+1. It gets the artifact `DIME-nightly`. It checks each file against `SHA256SUMS`. It builds nothing.
+2. It commits the ZIP file, both MSI files, and `README.md` on `jrywu/dime-2.0`.
+3. It commits `README.md` on `master`. The commit changes no other file.
+
+- `scripts/Update-DimeNightlyReadme.ps1` writes the section between `DIME2_NIGHTLY_START` and `DIME2_NIGHTLY_END`. Test it with `scripts/test_nightly_readme.ps1`.
+- The section says that the build is unsigned and passed only the automatic tests.
+- The section on `jrywu/dime-2.0` also has the `DOWNLOAD` and `CHECKSUM` markers. `deploy-wix-installer.ps1` (normal form) and `new_release.yml` need them after DIME 2 moves to `master`. The section on `master` does not have them, because the DIME 1.3 development section uses them.
+- A README-only commit does not start `build_installer.yml`. Its `paths` list on `master` has no `README.md`. A push with `GITHUB_TOKEN` also starts no workflow.
+- If a branch changes during the run, the job rebases. If the rebase or the push fails, the job stops. It never force-pushes. The commit on `jrywu/dime-2.0` can then be there without the commit on `master`.
+- Each nightly adds about 82 MB to the Git history (the files of 2.0.1127: ZIP 40.6 MB, 64-bit MSI 23.2 MB, 32-bit MSI 18.8 MB). Git cannot compress these files against older ones.
+
+## When DIME 2 moves to master
+
+- The links in the script and in `README.md` name `jrywu/dime-2.0`. Change them to `master`.
+- Remove the `DIME2_NIGHTLY` marker lines, or change the job. The DIME 2 section and the DIME 1.3 section must not both have `DOWNLOAD` and `CHECKSUM` markers.
+- Change the branch names in the job `Commit the nightly package`.
+
 ## The file must be on master
 
 GitHub starts a manual workflow only when its file is on the default branch. So `build_dime2.yml` must also be on `master`. The run uses the file of the branch in `--ref`. So that branch must have the file too. Keep the two copies the same.
@@ -43,6 +64,7 @@ GitHub starts a manual workflow only when its file is on the default branch. So 
 |---|---|
 | YAML of both workflow files | It parses. |
 | Steps of the two moved jobs, compared with the old file | The same. The new refusal step is added to each job. |
+| `scripts/test_nightly_readme.ps1` | All tests pass. |
 | Triggers | `build_dime2.yml`: `workflow_dispatch`. `build_installer.yml`: `workflow_dispatch`, `push`, `pull_request`. |
 | `needs` and `if` expressions | None names a removed job or input. |
 | `actionlint` | Not run. It is not installed. |
@@ -51,4 +73,6 @@ GitHub starts a manual workflow only when its file is on the default branch. So 
 
 - A GitHub run of `build_dime2.yml` with each form.
 - The refusal of a DIME 1.3 commit in a GitHub run.
+- The job `Commit the nightly package` in a GitHub run.
+- `Install and remove` does not install the uploaded nightly files. It builds its own packages.
 - The checks in a VM of [issue #251](%23251_ISSUE.md), with the nightly package of this workflow.

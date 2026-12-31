@@ -73,22 +73,26 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
    > **如何確認您的平台？** 「設定」→「系統」→「系統資訊」頁面，查看「系統類型」欄位。若顯示「64位元作業系統」請選 `DIME-64bit.msi`，顯示「32位元作業系統」請選 `DIME-32bit.msi`。
 
    ---
-   <!-- DOWNLOAD_START -->     
+   <!-- DIME2_NIGHTLY_START -->
+   <!-- DOWNLOAD_START -->
      <details>
-     <summary><b>最新開發版本 DIME v2.0.940 (更新日期: 2026-12-24)</b></summary>
+     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release)（尚未發布）</b></summary>
    <!-- DOWNLOAD_END -->
-       
-   [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-Universal.zip)
-     （單一安裝檔同時支援 x86/x64/ARM64 三種平台，安裝程式會自動偵測並安裝對應檔案）
 
-   或依您的平台下載對應的 MSI 安裝檔：
-
-   | 檔案 | 支援平台 |
-   |------|----------|
-   | [DIME-64bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-64bit.msi) | Windows x64/ARM64 (64位元) |
-   | [DIME-32bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/master/installer/DIME-32bit.msi) | Windows x86（32位元） |
+   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。
 
    </details>
+
+   <!-- CHECKSUM_START -->
+     <details>
+     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release)（尚未發布） SHA-256 CHECKSUM</b></summary>
+
+    | 檔案 | SHA-256 CHECKSUM |
+    |------|----------------|
+
+   <!-- CHECKSUM_END -->
+     </details>
+   <!-- DIME2_NIGHTLY_END -->
 
 2. 解壓縮 `DIME-Universal.zip` 取得 `DIME-Universal.exe` 安裝檔至任意目錄
 
@@ -104,18 +108,6 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
     | DIME-32bit.msi | `95E27015FAC5557869857CD80BC930BA41B8D14BE031A9730BBD1D1055F99E37` |
    <!-- RELEASE_CHECKSUM_END -->   
 
-   <!-- CHECKSUM_START -->
-     <details>     
-     <summary><b>最新開發版本 DIME v2.0.940 SHA-256 CHECKSUM (更新日期: 2026-12-24)</b></summary>
-   
-    | 檔案 | SHA-256 CHECKSUM |
-    |------|----------------|
-    | DIME-Universal.exe | `09882B63396C4008F0E8A3A143A8B8B172C390F2A1437A13726CD0C7260105F1` |
-    | DIME-Universal.zip | `7E1CD629DAEB84B70150635E3BFC708C6642C28BADC936943A6D7164553047C5` |
-    | DIME-64bit.msi | `6950158015463F117922C4B62B69EB41D539BF940AA96D3BED77A5F36D4C3AFD` |
-    | DIME-32bit.msi | `2181E05F12FEF655C9DD60AFEC50B0BBFEECBAA0DEC1489DA4A3DF4589242F5E` |
-   <!-- CHECKSUM_END -->
-     </details>
    
    在 PowerShell 執行下列指令，再將結果與上方表格比對。
    ```powershell
