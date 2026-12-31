@@ -1,5 +1,4 @@
-﻿#Requires -RunAsAdministrator
-# ==============================================================================
+﻿# ==============================================================================
 # DIME MSI Zero-Reboot Installer Test Suite
 # ==============================================================================
 # Two non-negotiable core goals:
@@ -9,6 +8,9 @@
 #   2. Uninstall removes everything entirely — every file, registry key (COM,
 #      TSF, ARP, DIME software hive, InstallerState, Burn side-channel), and
 #      Package Cache artefact is gone.
+# -StaticOnly reads the packages and runs no scenario:
+#   Test-DIMEInstaller.ps1 -StaticOnly -PackageDir <folder> [-Nightly]
+# It needs the source tree for the comparison of the license files and lime.db.
 # Both goals must be achieved without a reboot (exit 0, no PendingFileRenameOperations).
 #
 # DIME uses a rename+copy-back+commit-delete mechanism specifically to avoid
@@ -26,7 +28,10 @@ param(
     [switch]   $StopOnFail,             # Abort on first FAIL
     [switch]   $KeepBuilds,             # Don't delete installers after run
     [switch]   $Rebuild,               # Force rebuild even if installers are already present and fresh
-    [switch]   $Cleanup                 # Only run Remove-AllDimeInstalls and exit
+    [switch]   $Cleanup,                # Only run Remove-AllDimeInstalls and exit
+    [switch]   $StaticOnly,             # Only read the packages. Installs nothing and needs no administrator.
+    [string]   $PackageDir,             # With -StaticOnly: check the packages in this folder and build nothing
+    [switch]   $Nightly                 # With -PackageDir: the packages are a nightly build
 )
 
 $ErrorActionPreference = 'Stop'
@@ -280,11 +285,22 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
     # 12. No orphan bak files (DLL baks + CIN baks)
     Assert-NoOrphanBaks $ctx
 
-    # 13. All .cin table files present
+    # 13. 檢查碼表、資料庫與隨附的授權文件。
     foreach ($cin in @(
-        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt', 'TCFreq.cin', 'TCSC.cin'
+        'bpmf-ext.cin', 'bpmf-punctuations.cin', 'lime.db', 'TCFreq.cin', 'TCSC.cin'
     )) {
         Assert-FileExists "$base\$cin" $ctx
+    }
+    # 依測試版本選用封裝時的雜湊值。客體不必有原始碼。
+    $expected = $Script:NoticeHashes[$expectedVer]
+    Assert-True ($null -ne $expected) "$ctx -- notice reference" "Missing notice reference for $expectedVer"
+    foreach ($name in $expected.Keys) {
+        $path = Join-Path $base $name
+        Assert-FileExists $path $ctx
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+            Assert-True ($actual -eq $expected[$name]) "$ctx -- SHA256 $name" "$expectedVer $name SHA256 mismatch"
+        }
     }
     # The tables of 行列 are in their own folder. DIME 1.3 can still run after an upgrade, and it copies a newer file from
     # the main folder over the file of the user.
@@ -308,6 +324,9 @@ function Assert-InstalledClean($expectedVer, $ctx = 'Assert-InstalledClean', [sw
         "StubPath was '$stubPath'"
     $stubVersion = (Get-ItemProperty $activeSetup -Name Version -EA SilentlyContinue).Version
     Assert-True ($stubVersion -match '^\d+(,\d+){2}$') "$ctx -- Active Setup Version" "Version was '$stubVersion'"
+
+    # DIME reads the table of 大易 from Windows. No package has a Dayi table.
+    Assert-FileAbsent "$base\Dayi.cin" $ctx
 
     # 14. DIMESettings.exe present
     Assert-FileExists "$base\DIMESettings.exe" $ctx
@@ -403,14 +422,113 @@ function Assert-UninstalledClean($ctx = 'Assert-UninstalledClean') {
 # Phase 3 — Build helper
 # ==============================================================================
 
+# 兩種 MSI 都使用一個內嵌 CAB。只讀取 File 表列出的授權文件，不執行安裝程式。
+function Get-DimeNoticeHashes([string]$MsiPath, [hashtable]$Sources, [switch]$RequireCombined) {
+    $dir = Join-Path $env:TEMP ("DimeNotices-" + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $dir
+    $wi = $db = $view = $row = $null
+    try {
+        $wi = New-Object -ComObject WindowsInstaller.Installer
+        $db = $wi.OpenDatabase($MsiPath, 0)
+        $view = $db.OpenView('SELECT `File`, `FileName` FROM `File`')
+        [void]$view.Execute()
+        $ids = @{}
+        while ($null -ne ($row = $view.Fetch())) {
+            $name = ($row.StringData(2) -split '\|')[-1]
+            if ($Sources.ContainsKey($name)) {
+                $ids.Add($name, $row.StringData(1))
+            }
+            [void][Runtime.InteropServices.Marshal]::ReleaseComObject($row)
+            $row = $null
+        }
+        [void]$view.Close()
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
+        $view = $null
+        if (!$ids.Count) { return @{} }
+
+        $view = $db.OpenView('SELECT `Data` FROM `_Streams` WHERE `Name` = ''cab1.cab''')
+        [void]$view.Execute()
+        $row = $view.Fetch()
+        if (!$row) { throw "$MsiPath -- cab1.cab missing" }
+        $cab = Join-Path $dir 'payload.cab'
+        $stream = [IO.File]::Create($cab)
+        try {
+            # msiReadStreamBytes 每個字元代表一個位元組。
+            $encoding = [Text.Encoding]::GetEncoding(28591)
+            $remaining = [int]$row.DataSize(1)
+            while ($remaining -gt 0) {
+                $chunk = $row.ReadStream(1, [Math]::Min(65536, $remaining), 1)
+                if (!$chunk.Length) { throw "$MsiPath -- incomplete cabinet" }
+                $bytes = $encoding.GetBytes($chunk)
+                $stream.Write($bytes, 0, $bytes.Length)
+                $remaining -= $bytes.Length
+            }
+        } finally { $stream.Dispose() }
+        $hashes = @{}
+        foreach ($name in $ids.Keys) {
+            $id = $ids[$name]
+            if ($id -notmatch '^[A-Za-z_][A-Za-z0-9_.]*$') { throw "Invalid MSI File id $id" }
+            & "$env:SystemRoot\System32\expand.exe" $cab "-F:$id" $dir | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "$MsiPath -- cannot extract $name" }
+            $member = Join-Path $dir $id
+            if ($RequireCombined -and $name -eq 'Phrase-LICENSE.txt') {
+                $body = [IO.File]::ReadAllText($member)
+                foreach ($part in 'LICENSE.md', 'src/rust/LICENSE', 'installer/Phrase-LICENSE.txt',
+                    'installer/Emoji-LICENSE.txt', 'installer/GPL-3.0.txt', 'src/rust/THIRD_PARTY_NOTICES.md',
+                    'src/rust/src/merge/related_d9466e7_LICENSE.txt', 'installer/Microsoft-SampleIME-LICENSE.txt',
+                    'installer/Rust-Runtime-LICENSE.txt') {
+                    $header = '(?m)^===== [^|\r\n]+ \| ' + [regex]::Escape($part) + ' =====\r\n\r\n\s*(?!===== )\S'
+                    if ([regex]::Matches($body, $header).Count -ne 1) { throw "$MsiPath -- missing or duplicate $part" }
+                }
+                $revision = "$PSScriptRoot\..\lime-core-revision.txt"
+                $pin = if (Test-Path -LiteralPath "$PSScriptRoot\..\..\.git") {
+                    git -C "$PSScriptRoot\..\.." rev-parse HEAD:src/rust
+                } elseif (Test-Path -LiteralPath $revision) { [IO.File]::ReadAllText($revision).Trim() }
+                # A source export can give the commit only to the build. Then the hash comparison covers it.
+                if ($pin -and !$body.Contains("https://github.com/jrywu/lime-core/blob/$pin/")) {
+                    throw "$MsiPath -- the lime-core commit $pin is not named"
+                }
+            }
+            $hashes[$name] = (Get-FileHash -LiteralPath $member -Algorithm SHA256 -ErrorAction Stop).Hash
+        }
+        return $hashes
+    } finally {
+        foreach ($item in @($row, $view, $db, $wi)) {
+            if ($null -ne $item) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($item) }
+        }
+        Remove-Item -LiteralPath $dir -Recurse -Force
+    }
+}
+
+function Get-DimeNoticeSources {
+    $sources = @{
+        'DIME-LICENSE.txt' = "$PSScriptRoot\..\..\LICENSE.md"
+        'lime-core-LICENSE.txt' = "$PSScriptRoot\..\..\src\rust\LICENSE"
+        'lime-core-THIRD-PARTY-NOTICES.txt' = "$PSScriptRoot\..\..\src\rust\THIRD_PARTY_NOTICES.md"
+        'related_d9466e7_LICENSE.txt' = "$PSScriptRoot\..\..\src\rust\src\merge\related_d9466e7_LICENSE.txt"
+    }
+    foreach ($name in 'Phrase-LICENSE.txt', 'GPL-3.0.txt', 'OpenCC-LICENSE.txt', 'Emoji-LICENSE.txt') {
+        $sources[$name] = "$PSScriptRoot\..\$name"
+    }
+    return $sources
+}
+
 function Build-TestInstallers {
-    $deployScript = Resolve-Path "$PSScriptRoot\..\deploy-wix-installer.ps1"
+    $deployScript = "$PSScriptRoot\..\deploy-wix-installer.ps1"
+    $Script:NoticeHashes = @{}
+    $sources = Get-DimeNoticeSources
+    $generator = "$PSScriptRoot\..\..\scripts\New-DimeNotice.ps1"
+    $inputs = @($sources.Values) + $generator + "$PSScriptRoot\..\Microsoft-SampleIME-LICENSE.txt" +
+        "$PSScriptRoot\..\Rust-Runtime-LICENSE.txt"
+    $hasSources = @($inputs | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }).Count -eq 0
+    $installedNames = @('Phrase-LICENSE.txt', 'OpenCC-LICENSE.txt')
     $buildTmp     = "$TestWorkDir\_build_tmp"
     $staleAfter   = (Get-Date).AddHours(-1)
 
     foreach ($ver in @($OldVersion, $NewVersion)) {
         $exeDest = "$TestWorkDir\DIME-Universal-$ver.exe"
         $msiDest = "$TestWorkDir\DIME-64bit-$ver.msi"
+        $msi32 = "$TestWorkDir\DIME-32bit-$ver.msi"
 
         # Skip build if both outputs exist, were written within the last hour, no source
         # file is newer than the outputs, and -Rebuild was not specified.
@@ -429,6 +547,7 @@ function Build-TestInstallers {
                 # than the cached MSI — even a 1-second difference matters here.
                 $srcFiles = @(
                     Get-ChildItem "$PSScriptRoot\*.wxs" -EA SilentlyContinue
+                    Get-Item -LiteralPath $inputs -EA SilentlyContinue
                     Get-Item "$PSScriptRoot\..\deploy-wix-installer.ps1" -EA SilentlyContinue
                     Get-ChildItem "$PSScriptRoot\DIMEInstallerCA\*.cpp" -EA SilentlyContinue
                     Get-ChildItem "$PSScriptRoot\DIMEInstallerCA\*.h" -EA SilentlyContinue
@@ -437,8 +556,39 @@ function Build-TestInstallers {
                 if ($null -ne $newestSrc -and $newestSrc -gt $msiInfo.LastWriteTime) {
                     Write-Host "`nSource files changed since last build ($newestSrc > $($msiInfo.LastWriteTime)) — rebuilding $ver." -ForegroundColor Yellow
                 } else {
-                    Write-Host "`nSkipping build for $ver (outputs fresh, use -Rebuild to force)." -ForegroundColor DarkGray
-                    continue
+                    $cached = Get-DimeNoticeHashes $msiDest $sources -RequireCombined:(!$hasSources -and $ver -eq $NewVersion)
+                    # 客體可能只有各版的安裝程式。舊版只檢查該版實際隨附的文件。
+                    if (!$hasSources) {
+                        if ($ver -eq $NewVersion -and ($cached.Count -ne $installedNames.Count -or
+                            @($installedNames | Where-Object { !$cached.ContainsKey($_) }).Count)) {
+                            throw "$ver -- expected $installedNames"
+                        }
+                        if (Test-Path -LiteralPath $msi32 -PathType Leaf) {
+                            $cached32 = Get-DimeNoticeHashes $msi32 $sources
+                            foreach ($name in $sources.Keys) {
+                                if ($cached[$name] -ne $cached32[$name]) { throw "$ver -- $name differs between MSI files" }
+                            }
+                        }
+                        Write-Warn "Notices $ver" "客體無完整來源。依該版 64 位元 MSI 核對 $($cached.Count) 份文件。"
+                        $Script:NoticeHashes[$ver] = $cached
+                        continue
+                    }
+                    if (Test-Path -LiteralPath $msi32 -PathType Leaf) {
+                        $cached32 = Get-DimeNoticeHashes $msi32 $sources
+                        $matches = $cached.Count -eq $installedNames.Count -and $cached32.Count -eq $installedNames.Count
+                        $current = @{
+                            'Phrase-LICENSE.txt' = & $generator -HashOnly
+                            'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt'] -Algorithm SHA256).Hash
+                        }
+                        foreach ($name in $installedNames) {
+                            if ($cached[$name] -ne $current[$name] -or $cached32[$name] -ne $current[$name]) { $matches = $false }
+                        }
+                        if ($matches) {
+                            $Script:NoticeHashes[$ver] = $cached
+                            Write-Host "Skipping build for $ver (verified notices)." -ForegroundColor DarkGray
+                            continue
+                        }
+                    }
                 }
             }
         }
@@ -455,9 +605,26 @@ function Build-TestInstallers {
             Pop-Location
         }
 
+        $expected = @{
+            'Phrase-LICENSE.txt' = & $generator -HashOnly
+            'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt'] -Algorithm SHA256).Hash
+        }
+        foreach ($arch in '32bit', '64bit') {
+            $actual = Get-DimeNoticeHashes "$tmpDir\DIME-$arch.msi" $sources -RequireCombined
+            if ($actual.Count -ne $expected.Count) { throw "$ver $arch -- unexpected notice count" }
+            foreach ($name in $installedNames) {
+                if ($actual[$name] -ne $expected[$name]) { throw "$ver $arch -- $name SHA256 mismatch" }
+            }
+            Write-Pass "$ver $arch -- SHA256 x $($expected.Count)"
+        }
+        $Script:NoticeHashes[$ver] = $expected
+
         # Move outputs to TestWorkDir with version suffix in filename
         Move-Item "$tmpDir\DIME-Universal.exe" $exeDest -Force
         Move-Item "$tmpDir\DIME-64bit.msi"     $msiDest -Force
+        if ($KeepBuilds) {
+            Move-Item -LiteralPath "$tmpDir\DIME-32bit.msi" -Destination $msi32 -Force
+        }
     }
     Remove-Item $buildTmp -Recurse -Force -EA SilentlyContinue
 
@@ -467,6 +634,195 @@ function Build-TestInstallers {
         OldMsi64 = "$TestWorkDir\DIME-64bit-$OldVersion.msi"
         NewMsi64 = "$TestWorkDir\DIME-64bit-$NewVersion.msi"
     }
+}
+
+# ==============================================================================
+# Static package checks. They read the packages and install nothing.
+# ==============================================================================
+# The rows of the table dayi of a database, read with the SQLite of Windows.
+function Get-DayiRowCount([string]$Database) {
+    if (-not ('DimeSqlite' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class DimeSqlite {
+    [DllImport("winsqlite3")] static extern int sqlite3_open_v2(byte[] name, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport("winsqlite3")] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int length, out IntPtr statement, IntPtr tail);
+    [DllImport("winsqlite3")] static extern int sqlite3_step(IntPtr statement);
+    [DllImport("winsqlite3")] static extern long sqlite3_column_int64(IntPtr statement, int column);
+    [DllImport("winsqlite3")] static extern int sqlite3_finalize(IntPtr statement);
+    [DllImport("winsqlite3")] static extern int sqlite3_close(IntPtr db);
+    public static long Number(string path, string sql) {
+        IntPtr db = IntPtr.Zero, statement = IntPtr.Zero;
+        try {
+            if (sqlite3_open_v2(Encoding.UTF8.GetBytes(path + "\0"), out db, 1, IntPtr.Zero) != 0 ||
+                sqlite3_prepare_v2(db, Encoding.UTF8.GetBytes(sql + "\0"), -1, out statement, IntPtr.Zero) != 0 ||
+                sqlite3_step(statement) != 100) throw new InvalidOperationException("Cannot read " + path);
+            return sqlite3_column_int64(statement, 0);
+        } finally { sqlite3_finalize(statement); sqlite3_close(db); }
+    }
+}
+"@
+    }
+    return [DimeSqlite]::Number($Database, 'SELECT count(*) FROM dayi')
+}
+
+# The names of the files of an MSI, and the files themselves in $Folder: the cabinet members and the Binary streams.
+function Expand-DimeMsi([string]$MsiPath, [string]$Folder) {
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $db = $wi.OpenDatabase($MsiPath, 0)
+    $view = $row = $null
+    try {
+        $names = @{}
+        $view = $db.OpenView('SELECT `File`, `FileName` FROM `File`')
+        [void]$view.Execute()
+        while ($null -ne ($row = $view.Fetch())) { $names[$row.StringData(1)] = ($row.StringData(2) -split '\|')[-1] }
+        [void]$view.Close()
+
+        foreach ($query in 'SELECT `Name`, `Data` FROM `_Streams` WHERE `Name` = ''cab1.cab''', 'SELECT `Name`, `Data` FROM `Binary`') {
+            $view = $db.OpenView($query)
+            [void]$view.Execute()
+            while ($null -ne ($row = $view.Fetch())) {
+                $stream = [IO.File]::Create((Join-Path $Folder $row.StringData(1)))
+                try {
+                    $remaining = [int]$row.DataSize(2)
+                    while ($remaining -gt 0) {
+                        # Each character of the text is one byte.
+                        $chunk = $row.ReadStream(2, [Math]::Min(1048576, $remaining), 1)
+                        if (!$chunk.Length) { throw "$MsiPath -- incomplete stream" }
+                        $bytes = [Text.Encoding]::GetEncoding(28591).GetBytes($chunk)
+                        $stream.Write($bytes, 0, $bytes.Length)
+                        $remaining -= $bytes.Length
+                    }
+                } finally { $stream.Dispose() }
+            }
+            [void]$view.Close()
+        }
+        & "$env:SystemRoot\System32\expand.exe" (Join-Path $Folder 'cab1.cab') '-F:*' $Folder | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$MsiPath -- cannot extract the cabinet" }
+        return $names
+    } finally {
+        foreach ($item in @($row, $view, $db, $wi)) {
+            if ($null -ne $item) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($item) }
+        }
+    }
+}
+
+# The first path of a user folder, of the crate folder of Cargo, or of this source folder in a file, or nothing.
+# A GitHub runner builds outside C:\Users, so the source folder has its own part of the pattern.
+function Find-LocalPath([string]$File) {
+    $bytes = [IO.File]::ReadAllBytes($File)
+    $sourceFolder = (Resolve-Path "$PSScriptRoot\..\..").Path
+    $sourcePattern = ($sourceFolder -split '\\' | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+'
+    $pattern = '(?i)(?:[a-z]:[\\/]+Users[\\/]|\.cargo[\\/]+registry|' + $sourcePattern + '[\\/])[^\x00-\x1F"]{0,80}'
+    $texts = [Text.Encoding]::GetEncoding(28591).GetString($bytes),
+        [Text.Encoding]::Unicode.GetString($bytes),
+        [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+    foreach ($text in $texts) {
+        $match = [regex]::Match($text, $pattern)
+        if ($match.Success) { return $match.Value }
+    }
+}
+
+function Test-DimeMsiContent([string]$MsiPath, [string]$ctx) {
+    $dir = Join-Path $env:TEMP ("DimeMsi-" + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $dir
+    try {
+        $names = Expand-DimeMsi $MsiPath $dir
+        $dayi = @($names.Values | Where-Object { $_ -match '(?i)dayi.*\.cin' })
+        Assert-True ($dayi.Count -eq 0) "$ctx -- no Dayi .cin" "Files: $dayi"
+        $database = @($names.Keys | Where-Object { $names[$_] -eq 'lime.db' })
+        Assert-True ($database.Count -eq 1) "$ctx -- one lime.db" "lime.db: $($database.Count)"
+        if ($database.Count -eq 1) {
+            $member = Join-Path $dir $database[0]
+            $rows = Get-DayiRowCount $member
+            Assert-True ($rows -eq 0) "$ctx -- table dayi has 0 rows" "Rows: $rows"
+            $source = "$PSScriptRoot\..\lime.db"
+            if (Test-Path -LiteralPath $source) {
+                Assert-True ((Get-FileHash -LiteralPath $member).Hash -eq (Get-FileHash -LiteralPath $source).Hash) `
+                    "$ctx -- SHA256 lime.db" 'lime.db differs from installer\lime.db'
+            }
+        }
+        $programs = @(Get-ChildItem -LiteralPath $dir -File | Where-Object {
+            $head = [byte[]]::new(2); $stream = [IO.File]::OpenRead($_.FullName)
+            try { $stream.Read($head, 0, 2) -eq 2 -and $head[0] -eq 0x4D -and $head[1] -eq 0x5A } finally { $stream.Dispose() }
+        })
+        # The DLL and EXE files of DIME and the custom action DLL must be among them.
+        Assert-True ($programs.Count -ge 3) "$ctx -- programs found" "Programs: $($programs.Count)"
+        foreach ($program in $programs) {
+            $name = if ($names.ContainsKey($program.Name)) { "$($names[$program.Name]) [$($program.Name)]" } else { $program.Name }
+            $found = Find-LocalPath $program.FullName
+            Assert-True (!$found) "$ctx -- no local path in $name" "Found: $found"
+        }
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+}
+
+# The labels and versions of the two MSI files. $SourceNotices compares the license files with the sources.
+function Test-DimePackageFolder([string]$Folder, [bool]$IsNightly) {
+    $Script:Scenario = 'Static'
+    $sources = Get-DimeNoticeSources
+    $expected = @{
+        'Phrase-LICENSE.txt' = & "$PSScriptRoot\..\..\scripts\New-DimeNotice.ps1" -HashOnly
+        'OpenCC-LICENSE.txt' = (Get-FileHash -LiteralPath $sources['OpenCC-LICENSE.txt']).Hash
+    }
+    $upgradeCodes = @{ '64bit' = '{6F8A4D2E-1B3C-5E7F-9A0B-2D4F6C8E0A1B}' }
+    foreach ($arch in '64bit', '32bit') {
+        $msi = Join-Path $Folder "DIME-$arch.msi"
+        Assert-FileExists $msi 'Static'
+        $msi = (Resolve-Path -LiteralPath $msi).Path
+        $notices = Get-DimeNoticeHashes $msi $sources -RequireCombined
+        Assert-True ($notices.Count -eq $expected.Count) "$arch -- two license files" "Files: $($notices.Keys)"
+        foreach ($name in $expected.Keys) {
+            Assert-True ($notices[$name] -eq $expected[$name]) "$arch -- SHA256 $name" "$name differs from the sources"
+        }
+        Test-DimeMsiContent $msi $arch
+
+        $version = Get-MsiProperty $msi 'ProductVersion'
+        $product = Get-MsiProperty $msi 'ProductName'
+        $display = Get-MsiProperty $msi 'DisplayVersion'
+        $base = if ($arch -eq '32bit') { 'DIME 輸入法 (x86)' } else { 'DIME 輸入法' }
+        Assert-True ($version -match '^\d+\.\d+\.\d+\.\d+$') "$arch -- numeric ProductVersion" "ProductVersion: $version"
+        if ($IsNightly) {
+            Assert-True ($product -ceq "$base (nightly build pre-release) $version") "$arch -- nightly ProductName" "ProductName: $product"
+            Assert-True (!$display) "$arch -- no second version in the titles" "DisplayVersion: $display"
+        } else {
+            $short = ($version -split '\.')[0..2] -join '.'
+            Assert-True ($product -ceq $base) "$arch -- ProductName" "ProductName: $product"
+            Assert-True ($display -ceq "v$short") "$arch -- DisplayVersion" "DisplayVersion: $display"
+        }
+        Write-Log "  $arch ProductName='$product' ProductVersion=$version"
+        Write-Log "  $arch ProductCode=$(Get-MsiProperty $msi 'ProductCode') UpgradeCode=$(Get-MsiProperty $msi 'UpgradeCode')"
+    }
+    $code = Get-MsiProperty (Resolve-Path (Join-Path $Folder 'DIME-64bit.msi')).Path 'UpgradeCode'
+    Assert-True ($code -eq $upgradeCodes['64bit']) '64bit -- UpgradeCode' "UpgradeCode: $code"
+
+    $zip = Join-Path $Folder 'DIME-Universal.zip'
+    if (Test-Path -LiteralPath $zip) {
+        $dir = Join-Path $env:TEMP ("DimeZipCheck-" + [guid]::NewGuid().ToString('N'))
+        try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir
+            $found = (@(Get-ChildItem -LiteralPath $dir -Recurse -File).Name | Sort-Object) -join ','
+            Assert-True ($found -eq 'DIME-Universal.exe,OpenCC-LICENSE.txt,Phrase-LICENSE.txt') 'ZIP -- files' "Files: $found"
+            foreach ($name in $expected.Keys) {
+                Assert-True ((Get-FileHash -LiteralPath "$dir\$name").Hash -eq $expected[$name]) "ZIP -- SHA256 $name" "$name differs from the sources"
+            }
+            Assert-True ((Get-FileHash -LiteralPath "$dir\DIME-Universal.exe").Hash -eq
+                (Get-FileHash -LiteralPath (Join-Path $Folder 'DIME-Universal.exe')).Hash) 'ZIP -- SHA256 DIME-Universal.exe' 'The EXE differs'
+        } finally { Remove-Item -LiteralPath $dir -Recurse -Force -EA SilentlyContinue }
+    } else {
+        Write-Skip 'ZIP' 'no DIME-Universal.zip in the folder'
+    }
+    $exe = (Resolve-Path (Join-Path $Folder 'DIME-Universal.exe')).Path
+    $found = Find-LocalPath $exe
+    Assert-True (!$found) 'no local path in DIME-Universal.exe' "Found: $found"
+}
+
+function Write-StaticResult {
+    $failed = @($Script:Results | Where-Object { -not $_.Passed })
+    Write-Log "Static checks: $($Script:Results.Count - $failed.Count) passed, $($failed.Count) failed." White
+    if ($failed.Count) { exit 1 }
+    exit 0
 }
 
 # ==============================================================================
@@ -1041,12 +1397,12 @@ function Get-MsiProperty([string]$msiPath, [string]$propName) {
                 $null, $wi, @($msiPath, 0))
     $view = $db.GetType().InvokeMember('OpenView', [Reflection.BindingFlags]::InvokeMethod,
                 $null, $db, @("SELECT ``Value`` FROM ``Property`` WHERE ``Property`` = '$propName'"))
-    $view.GetType().InvokeMember('Execute', [Reflection.BindingFlags]::InvokeMethod, $null, $view, @())
+    [void]$view.GetType().InvokeMember('Execute', [Reflection.BindingFlags]::InvokeMethod, $null, $view, @())
     $rec  = $view.GetType().InvokeMember('Fetch', [Reflection.BindingFlags]::InvokeMethod, $null, $view, @())
     $val  = if ($null -ne $rec) {
         $rec.GetType().InvokeMember('StringData', [Reflection.BindingFlags]::GetProperty, $null, $rec, @(1))
     } else { '' }
-    $view.GetType().InvokeMember('Close', [Reflection.BindingFlags]::InvokeMethod, $null, $view, @())
+    [void]$view.GetType().InvokeMember('Close', [Reflection.BindingFlags]::InvokeMethod, $null, $view, @())
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
     [void][Runtime.InteropServices.Marshal]::ReleaseComObject($wi)
@@ -1569,7 +1925,7 @@ function Invoke-ScenarioI($installers) {
 # Elevation
 $id    = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = [Security.Principal.WindowsPrincipal]$id
-if (-not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+if (-not $StaticOnly -and -not $admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Error "Test-DIMEInstaller.ps1 must run as Administrator."
     exit 1
 }
@@ -1590,6 +1946,12 @@ if ($Cleanup) {
     exit 0
 }
 
+if ($PackageDir -and -not $StaticOnly) { throw '-PackageDir needs -StaticOnly.' }
+if ($PackageDir) {
+    Test-DimePackageFolder $PackageDir $Nightly.IsPresent
+    Write-StaticResult
+}
+
 # Build both test installers via the real deploy pipeline (same pipeline as production releases)
 $installers = Build-TestInstallers
 Write-Host "`nInstallers ready:" -ForegroundColor Green
@@ -1606,6 +1968,13 @@ $Script:Scenario = 'Sanity'
 foreach ($dlg in @('CancelDlg', 'ExitDlg', 'UserExitDlg', 'FatalErrorDlg')) {
     Assert-MsiDialogExists $installers.OldMsi64 $dlg "Sanity-$dlg-64bit-old"
     Assert-MsiDialogExists $installers.NewMsi64 $dlg "Sanity-$dlg-64bit-new"
+}
+
+if ($StaticOnly) {
+    foreach ($msi in $installers.OldMsi64, $installers.NewMsi64) {
+        Test-DimeMsiContent (Resolve-Path -LiteralPath $msi).Path (Split-Path -Leaf $msi)
+    }
+    Write-StaticResult
 }
 
 # Determine which scenarios to run
