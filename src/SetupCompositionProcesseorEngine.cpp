@@ -1426,9 +1426,10 @@ protected:
 				bytes.find('\0') != std::string::npos) bytes.clear(); // 沒有標記的 UTF-16。
 		}
 		const int size = bytes.empty() ? 0 : MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
-		WCHAR* text = size ? new (std::nothrow) WCHAR[size] : nullptr;
+		WCHAR* text = size ? new (std::nothrow) WCHAR[size + 1] : nullptr;
 		if (!text) return CFile::SetupReadBuffer();
 		MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), text, size);
+		text[size] = L'\0';
 		delete[] _pReadBuffer;
 		_pReadBuffer = text;
 		_fileSize = size * sizeof(WCHAR);

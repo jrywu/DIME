@@ -807,8 +807,8 @@ namespace
     public:
         explicit SuppliedFile(const std::wstring& text)
         {
-            auto* buffer = new WCHAR[text.size()];
-            wmemcpy(buffer, text.data(), text.size());
+            auto* buffer = new WCHAR[text.size() + 1];
+            wmemcpy(buffer, text.c_str(), text.size() + 1);
             _pReadBuffer = buffer;
             _fileSize = text.size() * sizeof(WCHAR);
         }

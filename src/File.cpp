@@ -150,7 +150,7 @@ BOOL CFile::SetupReadBuffer()
 	debugPrint(L" CFile::CreateFile()");
    
 	BOOL ret = TRUE;
-	const WCHAR* pWideBuffer = nullptr;
+	WCHAR* pWideBuffer = nullptr;
 	size_t wcharCount = 0;
 
 	DWORD dwNumberOfByteRead = 0;
@@ -170,7 +170,8 @@ BOOL CFile::SetupReadBuffer()
 	// Allocate buffer for unicode string (without BOM)
 	// A file of odd size is not UTF-16. ReadFile still reads its last byte, so the buffer
 	// needs one more WCHAR. IsTextUnicode then rejects the odd length.
-	pWideBuffer = new (std::nothrow) WCHAR[wcharCount + _fileSize % sizeof(WCHAR)];
+	// One more WCHAR holds a zero after the text, so _wtoi and wcstoul stop at the end of the file.
+	pWideBuffer = new (std::nothrow) WCHAR[wcharCount + _fileSize % sizeof(WCHAR) + 1];
 	if (!pWideBuffer)
 	{
 		ret = FALSE;
@@ -193,6 +194,7 @@ BOOL CFile::SetupReadBuffer()
 		goto errorExit;
 	}
 	
+	pWideBuffer[wcharCount] = L'\0';
 
 	_fileSize -= sizeof(WCHAR);
 	delete [] _pReadBuffer;
@@ -332,10 +334,11 @@ BOOL CTableTextFile::SetupReadBuffer()
     }
     const size_t head = first - _pReadBuffer, tail = end - last;
     if (first == end || head + tail == 0) return TRUE;
-    if (auto* compact = new (std::nothrow) WCHAR[head + tail])
+    if (auto* compact = new (std::nothrow) WCHAR[head + tail + 1])
     {
         wmemcpy(compact, _pReadBuffer, head);
         wmemcpy(compact + head, last, tail);
+        compact[head + tail] = L'\0';
         delete[] _pReadBuffer;
         _pReadBuffer = compact;
         _fileSize = (head + tail) * sizeof(WCHAR);
@@ -544,9 +547,10 @@ BOOL CPhoneticFile::SetupReadBuffer()
     }
     const size_t count = out - _pReadBuffer;
     _fileSize = count * sizeof(WCHAR);
-    if (auto* compact = new (std::nothrow) WCHAR[count])
+    *out = L'\0';
+    if (auto* compact = new (std::nothrow) WCHAR[count + 1])
     {
-        wmemcpy(compact, _pReadBuffer, count);
+        wmemcpy(compact, _pReadBuffer, count + 1);
         delete[] _pReadBuffer;
         _pReadBuffer = compact;
     }
@@ -636,7 +640,8 @@ BOOL CMemoryFile::SetupReadBuffer()
     if (charLen == 0) return FALSE;
 
     // Worst-case allocation (same as source); actual used length may be smaller.
-    WCHAR* buf = new (std::nothrow) WCHAR[charLen];
+    // The extra WCHAR holds the zero after the text.
+    WCHAR* buf = new (std::nothrow) WCHAR[charLen + 1];
     if (!buf) return FALSE;
 
     // Single-pass selective copy: include only lines that are INSIDE the
@@ -738,6 +743,7 @@ BOOL CMemoryFile::SetupReadBuffer()
         }
     }
 
+    *wp = L'\0';
     _pReadBuffer = buf;
     _fileSize    = (DWORD_PTR)(wp - buf) * sizeof(WCHAR);
     WriteCacheToDisk();
@@ -1115,10 +1121,11 @@ BOOL CMemoryFile::TryLoadCache()
     }
 
     // Copy data portion into _pReadBuffer
-    WCHAR* buf = new (std::nothrow) WCHAR[dataLen];
+    WCHAR* buf = new (std::nothrow) WCHAR[dataLen + 1];
     if (!buf) { delete[] rawBuf; return FALSE; }
 
     wmemcpy(buf, dataStart, dataLen);
+    buf[dataLen] = L'\0';
     delete[] rawBuf;
 
     _pReadBuffer = buf;

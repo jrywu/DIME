@@ -94,8 +94,8 @@ private:
                     rows += quoted(row.code, row.codeLength) + L'\t' + quoted(row.word, row.wordLength) + L'\n';
                 })) return false;
             text.insert(text.rfind(L"%chardef end"), rows);
-            auto* buffer = new WCHAR[text.size()];
-            wmemcpy(buffer, text.data(), text.size());
+            auto* buffer = new WCHAR[text.size() + 1];
+            wmemcpy(buffer, text.c_str(), text.size() + 1);
             _pReadBuffer = buffer;
             _fileSize = text.size() * sizeof(WCHAR);
             dictionary.ParseConfig(IME_MODE::IME_MODE_PHONETIC);

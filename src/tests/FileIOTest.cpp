@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -84,10 +84,19 @@ namespace DIMETests
             createdFiles.push_back(filename);
         }
 
-        // The read buffer has no null terminator. Take the length from CFile.
+        // Take the length from CFile. The text can hold any character.
         static std::wstring ReadText(CFile& file, const WCHAR* buffer)
         {
             return std::wstring(buffer, file.GetFileSize() / sizeof(WCHAR));
+        }
+
+        // The WCHAR at the text length must be zero.
+        static void AssertZeroAfterText(CFile& file)
+        {
+            const WCHAR* buffer = file.GetReadBufferPointer();
+            Assert::IsNotNull(buffer);
+            Assert::AreEqual(0, static_cast<int>(buffer[file.GetFileSize() / sizeof(WCHAR)]),
+                L"No zero after the text");
         }
 
     public:
@@ -435,6 +444,83 @@ namespace DIMETests
 #ifdef _DEBUG
             Assert::IsTrue(_CrtCheckMemory() != 0, L"The read damaged the heap");
 #endif
+        }
+
+        // Issue #272: every read buffer has a zero after its text.
+        TEST_METHOD(FileIO_ReadBuffer_HasZeroAfterText)
+        {
+            std::wstring testFile = testDir + L"zero_after_text.ini";
+            CreateUTF16LEFile(testFile, L"FontSize = 12");
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            AssertZeroAfterText(file);
+            Assert::AreEqual(size_t(13 * sizeof(WCHAR)), size_t(file.GetFileSize()), L"The zero is not part of the file size");
+        }
+
+        // Issue #272: the filtered buffers of the phonetic, Big5 and TTS tables, and the cache.
+        TEST_METHOD(FileIO_FilteredBuffers_HaveZeroAfterText)
+        {
+            std::wstring testFile = testDir + L"filtered.cin";
+            CreateUTF16LEFile(testFile, L"%chardef begin\na \x4E2D\nb \x3042\n%chardef end");
+            const std::wstring cacheFile = testDir + L"filtered-Big5.cin";
+            createdFiles.push_back(cacheFile);
+
+            // The TTS table without the mappings: a shorter buffer, then a text that is only [Text].
+            const std::wstring ttsFile = testDir + L"filtered_tts.tab";
+            const std::wstring head = L"[Config]\nA=1\n";
+            const std::wstring tail = L"[Phrase]\nB=2";
+            CreateUTF16LEFile(ttsFile, head + L"[Text]\n\"a\"=\"x\"\n" + tail);
+            CTableTextFile table;
+            Assert::IsTrue(table.CreateFile(ttsFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            table.ReleaseMappings();
+            AssertZeroAfterText(table);
+            Assert::AreEqual(head + tail, ReadText(table, table.GetReadBufferPointer()));
+
+            const std::wstring textOnlyFile = testDir + L"text_only_tts.tab";
+            const std::wstring textOnly = L"[Text]\n\"a\"=\"x\"";
+            CreateUTF16LEFile(textOnlyFile, textOnly);
+            CTableTextFile onlyText;
+            Assert::IsTrue(onlyText.CreateFile(textOnlyFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            onlyText.ReleaseMappings();
+            AssertZeroAfterText(onlyText);
+            Assert::AreEqual(textOnly, ReadText(onlyText, onlyText.GetReadBufferPointer()));
+
+            CPhoneticFile phonetic(1);
+            Assert::IsTrue(phonetic.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            AssertZeroAfterText(phonetic);
+
+            CFile source;
+            Assert::IsTrue(source.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            CMemoryFile filtered(&source);
+            AssertZeroAfterText(filtered);
+            Assert::IsTrue(GetFileAttributesW(cacheFile.c_str()) != INVALID_FILE_ATTRIBUTES, L"No cache file");
+
+            // The second object reads the cache file.
+            CMemoryFile cached(&source);
+            AssertZeroAfterText(cached);
+            Assert::AreEqual(ReadText(filtered, filtered.GetReadBufferPointer()),
+                ReadText(cached, cached.GetReadBufferPointer()));
+
+            // The cache file holds the BOM, the header line and the text. It holds no zero.
+            CFile cacheText;
+            Assert::IsTrue(cacheText.CreateFile(cacheFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            const WCHAR* bytes = cacheText.GetReadBufferPointer();
+            Assert::IsNotNull(bytes);
+            Assert::IsTrue(ReadText(cacheText, bytes).find(L'\0') == std::wstring::npos, L"The cache file holds a zero");
+        }
+
+        // Issue #272: a number at the end of a file, with no line end after it.
+        TEST_METHOD(FileIO_NumberAtEndOfFile_HasCorrectValue)
+        {
+            std::wstring testFile = testDir + L"number_at_end.ini";
+            CreateUTF16LEFile(testFile, L"ItemColor = 0x1234AB");
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            const WCHAR* buffer = file.GetReadBufferPointer();
+            Assert::IsNotNull(buffer);
+            Assert::AreEqual(0x1234ABul, wcstoul(buffer + wcslen(L"ItemColor = "), nullptr, 0));
         }
 
         // UT-05-12: File With Special Characters in Content
