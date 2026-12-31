@@ -3,7 +3,7 @@
 - **Repository:** jrywu/DIME
 - **Area:** Candidate window layout default
 - **Severity:** Medium (an upgrade changes the behavior that users have)
-- **Release branches:** master (DIME 1.3) has this change. DIME 2.0 gets its own change later.
+- **Release branches:** master (DIME 1.3) only. DIME 2.0 keeps the horizontal layout as its default.
 - **Status:** The correction is made. The check in a virtual machine passed on 31 Dec 2026.
 
 ## Problem Statement
