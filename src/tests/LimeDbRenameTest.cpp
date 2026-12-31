@@ -94,6 +94,13 @@ namespace DIMEIntegratedTests
             return std::string(data, read);
         }
 
+        static std::string Utf8(const Text& text)
+        {
+            std::string result(size_t(WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr)), 0);
+            WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), &result[0], int(result.size()), nullptr, nullptr);
+            return result;
+        }
+
         static bool Exists(const Text& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
         static void Directory(const Text& path) { Assert::IsTrue(CreateDirectoryW(path.c_str(), nullptr) != 0); }
@@ -242,14 +249,74 @@ namespace DIMEIntegratedTests
             // An earlier run moved the journal and stopped before the database.
             Write(dir / L"Phrase.db", "database");
             Write(dir / L"lime.db-journal", "moved journal");
-            // Both names exist: the file with the new name belongs to no database.
+            // Both names exist: the file with the old name belongs to the database. The other file stays with a new name.
             Write(dir / L"Phrase.db-wal", "live wal");
-            Write(dir / L"lime.db-wal", "stale wal");
+            Write(dir / L"lime.db-wal", "other wal");
+            Write(dir / L"lime.db-wal.old1", "earlier wal");
             AreEqual(LimeDb::Result::Renamed, LimeDb::RenameInFolder(dir.path.c_str()));
             Assert::AreEqual(std::string("database"), Read(dir / L"lime.db"));
             Assert::AreEqual(std::string("moved journal"), Read(dir / L"lime.db-journal"));
             Assert::AreEqual(std::string("live wal"), Read(dir / L"lime.db-wal"));
+            Assert::AreEqual(std::string("other wal"), Read(dir / L"lime.db-wal.old2"));
+            Assert::AreEqual(std::string("earlier wal"), Read(dir / L"lime.db-wal.old1"));
             Assert::IsFalse(Exists(dir / L"Phrase.db") || Exists(dir / L"Phrase.db-wal"));
+        }
+
+        // A rename stopped after it moved the log. The next program uses Phrase.db before the rename runs again.
+        TEST_METHOD(ProfileDatabaseTakesTheLogOfAStoppedRenameBack)
+        {
+            for (const wchar_t* log : { L"-wal", L"-journal" })
+            {
+                Folder dir;
+                Write(dir / L"Phrase.db", "database");
+                const Text moved = dir / (Text(L"lime.db") + log).c_str(), original = dir / (Text(L"Phrase.db") + log).c_str();
+                Write(moved, "last selections");
+                {
+                    // Another program has the database open: no change.
+                    HANDLE open = CreateFileW((dir / L"Phrase.db").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+                    Assert::IsTrue(open != INVALID_HANDLE_VALUE);
+                    bool legacy = false;
+                    Smart::profileDatabase(dir.path, legacy);
+                    CloseHandle(open);
+                    Assert::IsTrue(legacy && Exists(moved) && !Exists(original));
+                }
+                bool legacy = false;
+                Assert::AreEqual(dir / L"Phrase.db", Smart::profileDatabase(dir.path, legacy));
+                Assert::IsTrue(legacy);
+                Assert::AreEqual(std::string("last selections"), Read(original), log);
+                Assert::IsFalse(Exists(moved), log);
+                // Each name has a file: both stay.
+                Write(moved, "unknown");
+                Smart::profileDatabase(dir.path, legacy);
+                Assert::AreEqual(std::string("last selections"), Read(original), log);
+                Assert::AreEqual(std::string("unknown"), Read(moved), log);
+            }
+        }
+
+        // The same with SQLite: the log has the only copy of a row.
+        TEST_METHOD(AStoppedRenameLosesNoSelection)
+        {
+            Folder dir;
+            Smart::Sql sql;
+            Assert::IsTrue(sql.available());
+            sqlite3* first = nullptr;
+            Assert::AreEqual(0, sql.open_v2(Utf8(dir / L"first.db").c_str(), &first, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr));
+            Assert::AreEqual(0, sql.exec(first, "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE t(a); INSERT INTO t VALUES(7);", nullptr, nullptr, nullptr));
+            // A copy of the open files is the state after a power failure. The log already has its new name.
+            Assert::IsTrue(CopyFileW((dir / L"first.db").c_str(), (dir / L"Phrase.db").c_str(), TRUE) != 0);
+            Assert::IsTrue(CopyFileW((dir / L"first.db-wal").c_str(), (dir / L"lime.db-wal").c_str(), TRUE) != 0);
+            sql.close(first);
+            bool legacy = false;
+            const Text file = Smart::profileDatabase(dir.path, legacy);
+            sqlite3* second = nullptr;
+            Assert::AreEqual(0, sql.open_v2(Utf8(file).c_str(), &second, SQLITE_OPEN_READWRITE, nullptr));
+            sqlite3_stmt* query = nullptr;
+            const int prepared = sql.prepare_v2(second, "SELECT a FROM t", -1, &query, nullptr);
+            const int row = prepared ? 0 : sql.step(query);
+            const int value = row == SQLITE_ROW ? sql.column_int(query, 0) : 0;
+            sql.finalize(query);
+            sql.close(second);
+            Assert::AreEqual(7, value);
         }
 
         TEST_METHOD(RenameReportsMissingAndUnusableFiles)

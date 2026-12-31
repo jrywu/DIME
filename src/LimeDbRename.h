@@ -165,6 +165,61 @@ inline bool Move(const wchar_t* folder, const wchar_t* from, const wchar_t* to, 
     return moved;
 }
 
+// Take one file of the folder out of the way. Return true if its name is free.
+// The function never deletes data: a file that is not empty gets a name such as
+// lime.db-wal.old1. SQLite ignores that name.
+inline bool SetAside(const wchar_t* folder, const wchar_t* name, const wchar_t* suffix, bool verify)
+{
+    wchar_t path[kPathChars], target[32];
+    if (!BuildPath(path, folder, name, suffix) || lstrlenW(name) + lstrlenW(suffix) + 6 >= 32) return false;
+    if (!Exists(path)) return true;
+    DWORD error = 0;
+    HANDLE file = OpenExclusive(path, verify, error);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER size = {};
+    bool done = false, exists = true;
+    if (GetFileSizeEx(file, &size))
+    {
+        if (!size.QuadPart) done = DeleteHandle(file);
+        else for (int number = 1; !done && exists && number < 100; ++number)
+        {
+            wchar_t digits[] = { wchar_t(L'0' + number / 10), wchar_t(L'0' + number % 10), 0 };
+            lstrcpyW(target, name);
+            lstrcatW(target, suffix);
+            lstrcatW(target, L".old");
+            lstrcatW(target, number < 10 ? digits + 1 : digits);
+            done = RenameHandle(file, target, &exists);
+        }
+    }
+    CloseHandle(file);
+    return done;
+}
+
+// The files with data that SQLite keeps next to a database.
+const wchar_t* const kLogs[] = { L"-journal", L"-wal" };
+
+// Undo the first half of a rename that stopped, for example at a power failure.
+// Then Phrase.db still has its name and its log has the name of lime.db already.
+// SQLite must have both before it opens Phrase.db. Without the log, the last
+// selections are missing, or the database is damaged.
+// Call the function before each open of Phrase.db. It does nothing while
+// another process has Phrase.db open.
+inline void UndoStoppedRename(const wchar_t* folder)
+{
+    wchar_t database[kPathChars], from[kPathChars], to[kPathChars];
+    bool stopped = false;
+    for (const wchar_t* log : kLogs)
+        if (BuildPath(from, folder, kName, log) && BuildPath(to, folder, kLegacyName, log))
+            stopped = stopped || (Exists(from) && !Exists(to));
+    if (!stopped || !BuildPath(database, folder, kName, L"") || Exists(database) ||
+        !BuildPath(database, folder, kLegacyName, L"")) return;
+    DWORD error = 0;
+    HANDLE file = OpenExclusive(database, false, error);
+    if (file == INVALID_HANDLE_VALUE) return;
+    for (const wchar_t* log : kLogs) Move(folder, kName, kLegacyName, log, false);   // Move never replaces a file.
+    CloseHandle(file);
+}
+
 // Rename Phrase.db in the folder to lime.db.
 //
 // folder: the DIME data folder, for example C:\Users\name\AppData\Local\DIME.
@@ -214,20 +269,20 @@ inline Result RenameInFolder(const wchar_t* folder, bool verify = false, int att
     Remove(folder, kLegacyName, L"-shm", verify);
     Remove(folder, kName, L"-shm", verify);
 
-    static const wchar_t* const kept[] = { L"-journal", L"-wal" };
-    bool moved[ARRAYSIZE(kept)] = {};
+    bool moved[ARRAYSIZE(kLogs)] = {};
     bool ok = true;
-    for (int i = 0; ok && i < int(ARRAYSIZE(kept)); ++i)
+    for (int i = 0; ok && i < int(ARRAYSIZE(kLogs)); ++i)
     {
         wchar_t from[kPathChars], to[kPathChars];
-        ok = BuildPath(from, folder, kLegacyName, kept[i]) && BuildPath(to, folder, kName, kept[i]);
+        ok = BuildPath(from, folder, kLegacyName, kLogs[i]) && BuildPath(to, folder, kName, kLogs[i]);
         if (!ok) break;
         // If only the new name exists, an interrupted rename moved the file
         // before. It still belongs to this database. Keep it.
         if (!Exists(from)) continue;
-        // If both names exist, the file with the new name belongs to no
-        // database, because lime.db does not exist. Delete it.
-        ok = Remove(folder, kName, kept[i], verify) && Move(folder, kLegacyName, kName, kept[i], verify);
+        // If both names exist, a program used Phrase.db after an interrupted
+        // rename. The file with the old name then belongs to the database.
+        // The other file can hold selections. Keep it with another name.
+        ok = SetAside(folder, kName, kLogs[i], verify) && Move(folder, kLegacyName, kName, kLogs[i], verify);
         moved[i] = ok;
     }
 
@@ -235,8 +290,8 @@ inline Result RenameInFolder(const wchar_t* folder, bool verify = false, int att
     if (ok) ok = RenameHandle(database, kName, &exists);
     if (!ok)
     {
-        for (int i = 0; i < int(ARRAYSIZE(kept)); ++i)
-            if (moved[i]) Move(folder, kName, kLegacyName, kept[i], verify);
+        for (int i = 0; i < int(ARRAYSIZE(kLogs)); ++i)
+            if (moved[i]) Move(folder, kName, kLegacyName, kLogs[i], verify);
     }
     CloseHandle(database);
     if (ok) return Result::Renamed;
