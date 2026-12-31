@@ -1,4 +1,5 @@
 ﻿#include "pch.h"
+#include <crtdbg.h>
 #include <filesystem>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -7,6 +8,50 @@ namespace
 {
     std::wstring g_profileRoot;
     bool g_ownsProfile = false;
+
+#ifdef _DEBUG
+    // A failed Debug check fails the test. It must not open a window that waits for a click.
+    // A check inside a destructor cannot throw, so it ends the test process after the message.
+    void FailDebugCheck(const wchar_t* message)
+    {
+        fwprintf(stderr, L"Debug check failed: %ls\n", message);
+        fflush(stderr);
+        Assert::Fail(message);
+    }
+
+    int __cdecl OnDebugReport(int type, char* message, int* result)
+    {
+        if (type == _CRT_WARN) return FALSE;
+        if (result) *result = 0;
+        wchar_t wide[1024] = {};
+        MultiByteToWideChar(CP_ACP, 0, message, -1, wide, _countof(wide) - 1);
+        FailDebugCheck(wide);
+        return TRUE;
+    }
+
+    int __cdecl OnDebugReportW(int type, wchar_t* message, int* result)
+    {
+        if (type == _CRT_WARN) return FALSE;
+        if (result) *result = 0;
+        FailDebugCheck(message);
+        return TRUE;
+    }
+
+    void RedirectDebugChecks()
+    {
+        // Fallback for a report that does not reach the hooks.
+        for (int type : { _CRT_ERROR, _CRT_ASSERT })
+        {
+            _CrtSetReportMode(type, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
+            _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
+        }
+        // assert() and abort() do not use the report hooks.
+        _set_error_mode(_OUT_TO_STDERR);
+        _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+        _CrtSetReportHook2(_CRT_RPTHOOK_INSTALL, OnDebugReport);
+        _CrtSetReportHookW2(_CRT_RPTHOOK_INSTALL, OnDebugReportW);
+    }
+#endif
 
     HRESULT GetProfilePath(int folder, LPWSTR path)
     {
@@ -53,6 +98,9 @@ BOOL WINAPI TestSHGetSpecialFolderPathW(HWND window, LPWSTR path, int folder, BO
 
 TEST_MODULE_INITIALIZE(TestProfileInitialize)
 {
+#ifdef _DEBUG
+    RedirectDebugChecks();
+#endif
     WCHAR temp[MAX_PATH] = {};
     const DWORD length = GetTempPathW(MAX_PATH, temp);
     Assert::IsTrue(length > 0 && length < MAX_PATH, L"The temporary folder is not available.");
@@ -94,6 +142,12 @@ TEST_MODULE_INITIALIZE(TestProfileInitialize)
 
 TEST_MODULE_CLEANUP(TestProfileCleanup)
 {
+#ifdef _DEBUG
+    // The test DLL unloads. The shared Debug CRT must not keep pointers into it.
+    // Remove the hooks first. remove_all throws if a failed test left a file open.
+    _CrtSetReportHook2(_CRT_RPTHOOK_REMOVE, OnDebugReport);
+    _CrtSetReportHookW2(_CRT_RPTHOOK_REMOVE, OnDebugReportW);
+#endif
     if (g_ownsProfile && !g_profileRoot.empty())
         std::filesystem::remove_all(g_profileRoot);
 }
