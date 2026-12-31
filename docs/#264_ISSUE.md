@@ -69,10 +69,13 @@ GitHub starts a manual workflow only when its file is on the default branch. So 
 | `needs` and `if` expressions | None names a removed job or input. |
 | `actionlint` | Not run. It is not installed. |
 
+## First nightly run
+
+[Run 52979613717](https://github.com/jrywu/DIME/actions/runs/52979613717) built commit 2b8e7c2b as 2.0.1131.26365. All three jobs passed. The job committed the package on `jrywu/dime-2.0` (1b181d0b) and only `README.md` on `master` (72443b4d). The public files match the published SHA-256 values. No DIME 1.3 build started.
+
+The exact installer passed a separate check in a Windows 11 VM on 31 December 2026: install, version label, one typed word, and uninstall. No step asked for a restart. The check used the silent installation, so it does not cover the installer window ([#265](https://github.com/jrywu/DIME/issues/265)).
+
 ## Open
 
-- A GitHub run of `build_dime2.yml` with each form.
 - The refusal of a DIME 1.3 commit in a GitHub run.
-- The job `Commit the nightly package` in a GitHub run.
 - `Install and remove` does not install the uploaded nightly files. It builds its own packages.
-- The checks in a VM of [issue #251](%23251_ISSUE.md), with the nightly package of this workflow.
