@@ -100,6 +100,7 @@ The Rust builds replace the folder of Cargo and the folder of the source with `-
 
 - The new jobs have only the permission `contents: read`. They use no secret and they sign nothing.
 - A package job checks the full history and the lime-core commit, runs `scripts/test_build_version.ps1`, builds, and runs the static package checks.
+- A GitHub `pwsh` step ends with `$LASTEXITCODE`. The first run, at `407fbd78`, failed because `scripts/test_build_version.ps1` passed but kept the code 1 of a `cmd.exe` call that fails on purpose. The script now ends with `exit 0`; a failure still gives 1.
 - Its artifact `DIME-nightly` or `DIME-normal` stays for 14 days. It has the EXE, the ZIP file, both MSI files, `SHA256SUMS`, `manifest.json`, and `build.log`.
 - The job `Install and remove` runs the full `Test-DIMEInstaller.ps1` on the runner. The test builds its own two versions with the normal form. It does not install the uploaded nightly files.
 - A pull request to `master` does not run the build and commit job now.

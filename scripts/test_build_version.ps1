@@ -82,3 +82,5 @@ try {
     Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
 }
+# The last cmd.exe call fails on purpose. A GitHub pwsh step ends with $LASTEXITCODE, so the success sets its own code.
+exit 0
