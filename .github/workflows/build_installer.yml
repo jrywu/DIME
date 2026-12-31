@@ -1,15 +1,11 @@
 name: Build
 
-# A push to master and a manual run without "nightly" build the installer and commit it.
-# A manual run with "nightly" and a pull request only build, check, and upload. They change nothing in the repository.
+# A push to master and a manual run on master build the installer and commit it.
+# A pull request to master builds the installer and commits nothing.
+# DIME 2 has its own manual workflow, build_dime2.yml.
 
 on:
   workflow_dispatch:
-    inputs:
-      nightly:
-        description: 'Build a nightly package of this commit as an artifact. No commit, no release.'
-        type: boolean
-        default: false
   push:
     branches: [master]
     paths:
@@ -30,7 +26,7 @@ on:
       - 'installer/*.txt'
       - 'installer/lime.db'
   pull_request:
-    branches: [master, jrywu/dime-2.0]
+    branches: [master]
     paths:
       - 'src/**/*.cpp'
       - 'src/**/*.h'
@@ -48,22 +44,20 @@ on:
       - 'installer/*.cin'
       - 'installer/*.txt'
       - 'installer/lime.db'
-      - '.github/workflows/build_installer.yml'
-      - 'scripts/New-DimeNotice.ps1'
-      - 'LICENSE.md'
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   RUST_VERSION: 1.100.1
 
 concurrency:
-  group: build-installer-${{ github.ref }}-${{ inputs.nightly && 'nightly' || 'normal' }}
+  group: build-installer-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-installer:
     name: Build Installer
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.nightly)
+    # A manual run commits, so it works only on master.
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,6 +77,7 @@ jobs:
 
 
       - name: Commit test files
+        if: github.event_name != 'pull_request'
         run: |
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
@@ -95,137 +90,3 @@ jobs:
           git pull --rebase
           git push
         shell: pwsh
-
-  # A pull request builds both forms. A nightly run builds only the nightly form.
-  package:
-    name: Package (${{ matrix.form }})
-    if: github.event_name == 'pull_request' || inputs.nightly
-    runs-on: windows-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        form: ${{ fromJSON(inputs.nightly && '["nightly"]' || '["normal","nightly"]') }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          # The version number is the number of commits.
-          fetch-depth: 0
-          submodules: true
-          persist-credentials: false
-
-      - name: Check the history and the lime-core commit
-        shell: pwsh
-        run: |
-          if ((git rev-parse --is-shallow-repository) -ne 'false') { throw 'The history is not complete.' }
-          $pin = git rev-parse HEAD:src/rust
-          $current = git -C src/rust rev-parse HEAD
-          if ($LASTEXITCODE -or $current -ne $pin) { throw "src/rust is at $current. DIME names $pin." }
-
-      - name: Test the version number
-        shell: pwsh
-        run: ./scripts/test_build_version.ps1
-
-      - name: Install the build tools
-        uses: ./.github/actions/installer-tools
-
-      - name: Build the packages
-        shell: pwsh
-        env:
-          FORM: ${{ matrix.form }}
-        run: |
-          $arguments = @{ NonInteractive = $true; OutputDir = "$env:RUNNER_TEMP\packages" }
-          if ($env:FORM -eq 'nightly') { $arguments.Nightly = $true }
-          ./installer/deploy-wix-installer.ps1 @arguments *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP\build.log"
-          if ($LASTEXITCODE) { throw 'The build failed.' }
-
-      - name: Check the license files, the paths, the labels, and the ZIP file
-        shell: pwsh
-        env:
-          FORM: ${{ matrix.form }}
-        run: |
-          $arguments = @{ StaticOnly = $true; PackageDir = "$env:RUNNER_TEMP\packages"; TestWorkDir = "$env:RUNNER_TEMP\check" }
-          if ($env:FORM -eq 'nightly') { $arguments.Nightly = $true }
-          ./installer/wix/Test-DIMEInstaller.ps1 @arguments
-
-      - name: Write the checksums and the manifest
-        shell: pwsh
-        env:
-          FORM: ${{ matrix.form }}
-          RUN_LINK: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          $out = "$env:RUNNER_TEMP\packages"
-          $sums = foreach ($name in 'DIME-Universal.exe', 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi') {
-            "$((Get-FileHash -LiteralPath "$out\$name" -Algorithm SHA256).Hash.ToLower())  $name"
-          }
-          $sums | Set-Content "$out\SHA256SUMS"
-          $header = Get-Content -Raw src/BuildInfo.h
-          $version = [regex]::Match($header, '#define BUILD_VERSION_STR\s+"([^"]+)"').Groups[1].Value
-          if (-not $version) { throw 'src/BuildInfo.h has no version.' }
-          $label = if ($env:FORM -eq 'nightly') { "(nightly build pre-release) $version" }
-                   else { 'v' + (($version -split '\.')[0..2] -join '.') }
-          [ordered]@{
-            label          = $label
-            version        = $version
-            dimeCommit     = git rev-parse HEAD
-            limeCoreCommit = git rev-parse HEAD:src/rust
-            run            = $env:RUN_LINK
-          } | ConvertTo-Json | Set-Content "$out\manifest.json"
-          Copy-Item "$env:RUNNER_TEMP\build.log" $out
-
-      - name: Upload the packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: DIME-${{ matrix.form }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            ${{ runner.temp }}/packages/DIME-Universal.exe
-            ${{ runner.temp }}/packages/DIME-Universal.zip
-            ${{ runner.temp }}/packages/DIME-64bit.msi
-            ${{ runner.temp }}/packages/DIME-32bit.msi
-            ${{ runner.temp }}/packages/SHA256SUMS
-            ${{ runner.temp }}/packages/manifest.json
-            ${{ runner.temp }}/packages/build.log
-
-      - name: Upload the log of a failed build
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: build-log-${{ matrix.form }}
-          if-no-files-found: ignore
-          retention-days: 14
-          path: ${{ runner.temp }}/build.log
-
-  # The runner is disposable, so the test installs, upgrades, downgrades, and removes DIME.
-  installer-test:
-    name: Install and remove
-    if: github.event_name == 'pull_request' || inputs.nightly
-    runs-on: windows-latest
-    timeout-minutes: 180
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-          submodules: true
-          persist-credentials: false
-
-      - name: Install the build tools
-        uses: ./.github/actions/installer-tools
-
-      - name: Run Test-DIMEInstaller.ps1
-        shell: pwsh
-        run: ./installer/wix/Test-DIMEInstaller.ps1 -TestWorkDir "$env:RUNNER_TEMP\dimetest"
-
-      - name: Upload the installer logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: installer-test-logs
-          if-no-files-found: ignore
-          retention-days: 14
-          path: ~/AppData/Local/Temp/DIMETest/logs

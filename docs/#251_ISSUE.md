@@ -90,20 +90,21 @@ The Rust builds replace the folder of Cargo and the folder of the source with `-
 
 ### GitHub Actions makes the build
 
-`.github/workflows/build_installer.yml` builds DIME 2.
+`.github/workflows/build_dime2.yml` builds DIME 2. A person starts it. See [issue #264](%23264_ISSUE.md).
 
 | Start | Jobs | Writes to the repository |
 |---|---|---|
-| Push to `master`, or manual run without `nightly` | The build and commit job, as before | Yes |
-| Manual run with `nightly` | `Package (nightly)`, `Install and remove` | No |
-| Pull request to `master` or `jrywu/dime-2.0` | `Package (normal)`, `Package (nightly)`, `Install and remove` | No |
+| `build_installer.yml`: push to `master`, or manual run on `master` | The build and commit job | Yes |
+| `build_dime2.yml`: manual run with `nightly` | `Package (nightly)`, `Install and remove` | No |
+| `build_dime2.yml`: manual run without `nightly` | `Package (normal)`, `Install and remove` | No |
+| `build_installer.yml`: pull request to `master` | The build, without the commit | No |
 
-- The new jobs have only the permission `contents: read`. They use no secret and they sign nothing.
+- The package and test jobs have only the permission `contents: read`. They use no secret and they sign nothing.
 - A package job checks the full history and the lime-core commit, runs `scripts/test_build_version.ps1`, builds, and runs the static package checks.
 - A GitHub `pwsh` step ends with `$LASTEXITCODE`. The first run, at `407fbd78`, failed because `scripts/test_build_version.ps1` passed but kept the code 1 of a `cmd.exe` call that fails on purpose. The script now ends with `exit 0`; a failure still gives 1.
 - Its artifact `DIME-nightly` or `DIME-normal` stays for 14 days. It has the EXE, the ZIP file, both MSI files, `SHA256SUMS`, `manifest.json`, and `build.log`.
 - The job `Install and remove` runs the full `Test-DIMEInstaller.ps1` on the runner. The test builds its own two versions with the normal form. It does not install the uploaded nightly files.
-- A pull request to `master` does not run the build and commit job now.
+- A pull request to `jrywu/dime-2.0` starts no build.
 
 ### Checks on the development PC, without a build
 
