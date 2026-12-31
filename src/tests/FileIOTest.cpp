@@ -1,4 +1,4 @@
-/* DIME IME for Windows 7/8/10/11
+﻿/* DIME IME for Windows 7/8/10/11
 
 BSD 3-Clause License
 
@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CppUnitTest.h"
 #include "../File.h"
 #include "../Globals.h"
+#include <crtdbg.h>
 #include <fstream>
 #include <vector>
 
@@ -81,6 +82,21 @@ namespace DIMETests
             file.close();
 
             createdFiles.push_back(filename);
+        }
+
+        // Take the length from CFile. The text can hold any character.
+        static std::wstring ReadText(CFile& file, const WCHAR* buffer)
+        {
+            return std::wstring(buffer, file.GetFileSize() / sizeof(WCHAR));
+        }
+
+        // The WCHAR at the text length must be zero.
+        static void AssertZeroAfterText(CFile& file)
+        {
+            const WCHAR* buffer = file.GetReadBufferPointer();
+            Assert::IsNotNull(buffer);
+            Assert::AreEqual(0, static_cast<int>(buffer[file.GetFileSize() / sizeof(WCHAR)]),
+                L"No zero after the text");
         }
 
     public:
@@ -130,7 +146,7 @@ namespace DIMETests
             Assert::IsNotNull(buffer, L"Buffer should not be null");
 
             // Verify content loaded correctly (BOM should be skipped)
-            std::wstring loaded(buffer);
+            std::wstring loaded = ReadText(file, buffer);
             Assert::IsTrue(loaded.find(L"%gen_inp") == 0, L"Content should start with %gen_inp");
             Assert::IsTrue(loaded.find(L"\x6E2C\x8A66") != std::wstring::npos, L"Unicode characters should be preserved");
         }
@@ -163,7 +179,7 @@ namespace DIMETests
             // This tests the actual behavior
             if (buffer != nullptr)
             {
-                std::wstring loaded(buffer);
+                std::wstring loaded = ReadText(fileObj, buffer);
                 Logger::WriteMessage("File loaded without BOM\n");
             }
             else
@@ -195,7 +211,7 @@ namespace DIMETests
             }
             else
             {
-                Assert::AreEqual(0, (int)wcslen(buffer), L"Empty file should have zero-length content");
+                Assert::AreEqual(0, (int)ReadText(fileObj, buffer).size(), L"Empty file should have zero-length content");
             }
         }
 
@@ -229,7 +245,7 @@ namespace DIMETests
             }
             else
             {
-                Assert::AreEqual(0, (int)wcslen(buffer), L"BOM-only file should have zero-length content");
+                Assert::AreEqual(0, (int)ReadText(fileObj, buffer).size(), L"BOM-only file should have zero-length content");
             }
         }
 
@@ -388,17 +404,13 @@ namespace DIMETests
 
             // Both should have same content (or at least both should succeed)
             // Note: The buffers are independent copies, content should be identical
-            size_t len1 = wcslen(buffer1);
-            size_t len2 = wcslen(buffer2);
-            wchar_t msg[256];
-            swprintf_s(msg, L"Buffer1 length: %zu, Buffer2 length: %zu\n", len1, len2);
-            Logger::WriteMessage(msg);
-
-            Assert::AreEqual(len1, len2, L"Both readers should read same length");
+            const std::wstring text1 = ReadText(file1, buffer1);
+            const std::wstring text2 = ReadText(file2, buffer2);
+            Assert::AreEqual(text1, text2, L"Both readers should read the same text");
 
             // Verify both contain expected content
-            Assert::IsTrue(wcsstr(buffer1, L"%gen_inp") != nullptr, L"First reader should have content");
-            Assert::IsTrue(wcsstr(buffer2, L"%gen_inp") != nullptr, L"Second reader should have content");
+            Assert::IsTrue(text1.find(L"%gen_inp") != std::wstring::npos, L"First reader should have content");
+            Assert::IsTrue(text2.find(L"%gen_inp") != std::wstring::npos, L"Second reader should have content");
         }
 
         // UT-05-11: Non-existent File Handling (Error Path)
@@ -414,6 +426,81 @@ namespace DIMETests
 
             const WCHAR* buffer = file.GetReadBufferPointer();
             Assert::IsNull(buffer, L"Buffer should be null for failed CreateFile");
+        }
+
+        // Issue #268: a file of odd size is not UTF-16. The read must not write past the buffer.
+        TEST_METHOD(FileIO_OddSizeFile_ReturnsNoBufferAndKeepsHeap)
+        {
+            std::wstring testFile = testDir + L"odd_size.ini";
+            // 23 bytes: the BOM, 10 characters and 1 more byte.
+            std::vector<BYTE> data = { 0xFF, 0xFE };
+            for (int i = 0; i < 10; ++i) { data.push_back('a'); data.push_back(0); }
+            data.push_back('b');
+            CreateBinaryFile(testFile, data);
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            Assert::IsNull(file.GetReadBufferPointer());
+#ifdef _DEBUG
+            Assert::IsTrue(_CrtCheckMemory() != 0, L"The read damaged the heap");
+#endif
+        }
+
+        // Issue #272: every read buffer has a zero after its text.
+        TEST_METHOD(FileIO_ReadBuffer_HasZeroAfterText)
+        {
+            std::wstring testFile = testDir + L"zero_after_text.ini";
+            CreateUTF16LEFile(testFile, L"FontSize = 12");
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            AssertZeroAfterText(file);
+            Assert::AreEqual(size_t(13 * sizeof(WCHAR)), size_t(file.GetFileSize()), L"The zero is not part of the file size");
+        }
+
+        // Issue #272: the filtered buffers of the phonetic table and the Big5 table, and the cache.
+        TEST_METHOD(FileIO_FilteredBuffers_HaveZeroAfterText)
+        {
+            std::wstring testFile = testDir + L"filtered.cin";
+            CreateUTF16LEFile(testFile, L"%chardef begin\na \x4E2D\nb \x3042\n%chardef end");
+            const std::wstring cacheFile = testDir + L"filtered-Big5.cin";
+            createdFiles.push_back(cacheFile);
+
+            CPhoneticFile phonetic(1);
+            Assert::IsTrue(phonetic.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            AssertZeroAfterText(phonetic);
+
+            CFile source;
+            Assert::IsTrue(source.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            CMemoryFile filtered(&source);
+            AssertZeroAfterText(filtered);
+            Assert::IsTrue(GetFileAttributesW(cacheFile.c_str()) != INVALID_FILE_ATTRIBUTES, L"No cache file");
+
+            // The second object reads the cache file.
+            CMemoryFile cached(&source);
+            AssertZeroAfterText(cached);
+            Assert::AreEqual(ReadText(filtered, filtered.GetReadBufferPointer()),
+                ReadText(cached, cached.GetReadBufferPointer()));
+
+            // The cache file holds the BOM, the header line and the text. It holds no zero.
+            CFile cacheText;
+            Assert::IsTrue(cacheText.CreateFile(cacheFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            const WCHAR* bytes = cacheText.GetReadBufferPointer();
+            Assert::IsNotNull(bytes);
+            Assert::IsTrue(ReadText(cacheText, bytes).find(L'\0') == std::wstring::npos, L"The cache file holds a zero");
+        }
+
+        // Issue #272: a number at the end of a file, with no line end after it.
+        TEST_METHOD(FileIO_NumberAtEndOfFile_HasCorrectValue)
+        {
+            std::wstring testFile = testDir + L"number_at_end.ini";
+            CreateUTF16LEFile(testFile, L"ItemColor = 0x1234AB");
+
+            CFile file;
+            Assert::IsTrue(file.CreateFile(testFile.c_str(), GENERIC_READ, OPEN_EXISTING, FILE_SHARE_READ) != FALSE);
+            const WCHAR* buffer = file.GetReadBufferPointer();
+            Assert::IsNotNull(buffer);
+            Assert::AreEqual(0x1234ABul, wcstoul(buffer + wcslen(L"ItemColor = "), nullptr, 0));
         }
 
         // UT-05-12: File With Special Characters in Content
@@ -437,7 +524,7 @@ namespace DIMETests
             const WCHAR* buffer = file.GetReadBufferPointer();
             Assert::IsNotNull(buffer);
 
-            std::wstring loaded(buffer);
+            std::wstring loaded = ReadText(file, buffer);
             Assert::IsTrue(loaded.find(L"\x4E2D\x6587") != std::wstring::npos, L"Chinese characters preserved");
             Assert::IsTrue(loaded.find(L"\x3042\x3044") != std::wstring::npos, L"Japanese characters preserved");
             Assert::IsTrue(loaded.find(L"\xAC00\xB098") != std::wstring::npos, L"Korean characters preserved");

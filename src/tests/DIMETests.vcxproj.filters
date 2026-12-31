@@ -227,6 +227,9 @@
     <ClCompile Include="DictionaryTest.cpp">
       <Filter>Source Files\Unit Tests</Filter>
     </ClCompile>
+    <ClCompile Include="FileIOTest.cpp">
+      <Filter>Source Files\Unit Tests</Filter>
+    </ClCompile>
     <ClCompile Include="CMemoryFileTest.cpp">
       <Filter>Source Files\Unit Tests</Filter>
     </ClCompile>
