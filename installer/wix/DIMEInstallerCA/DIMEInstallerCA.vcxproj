@@ -128,5 +128,11 @@
     <None Include="DIMEInstallerCA.def" />
   </ItemGroup>
 
+  <!-- Release files contain only the name of the PDB file. The full path shows the folders of the developer. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <Link>
+      <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
