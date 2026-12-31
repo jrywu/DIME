@@ -369,7 +369,7 @@ DIME 隨附共用聯想詞表，並優先使用你自訂的 `Phrase.cin`。使�
 
 ### 外觀設定
 
-![行列輸入法的外觀設定，已開啟橫向排列候選字，並顯示預覽](docs/NewSettings_Appearance.png)
+![行列輸入法的外觀設定，橫向排列候選字已關閉，並顯示直向預覽](docs/NewSettings_Appearance.png)
 
 | 設定 | 說明 |
 |------|------|
