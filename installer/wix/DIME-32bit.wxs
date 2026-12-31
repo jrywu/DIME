@@ -2,7 +2,8 @@
 <!--
   DIME-32bit.wxs
   x86-only MSI — for 32-bit Windows installations.
-  Build: wix build DIME-32bit.wxs -arch x86 -d ProductVersion=... -d InstallerSourceDir=...
+  Before a direct build, run scripts/New-DimeNotice.ps1 -OutputPath <full path of a new file>. Both architectures use this file.
+  Build: wix build DIME-32bit.wxs -arch x86 -d ProductVersion=... -d InstallerSourceDir=... -d DimeNotice=...
              -ext WixToolset.Util.wixext -loc zh-TW.wxl -out DIME-32bit.msi
 
   DLL layout:
@@ -23,7 +24,15 @@
   <?define ActiveSetupVersion = "1,0,0" ?>
   <?endif?>
 
-  <Package Name="DIME 輸入法 (x86)"
+  <!-- deploy-wix-installer.ps1 -Nightly sets NightlyLabel. The product name, which Windows Apps and the
+       titles of the windows show, then has this label in place of DisplayVersion. -->
+  <?ifdef NightlyLabel?>
+  <?define NameSuffix = " $(var.NightlyLabel)"?>
+  <?else?>
+  <?define NameSuffix = ""?>
+  <?endif?>
+
+  <Package Name="DIME 輸入法 (x86)$(var.NameSuffix)"
            Manufacturer="Jeremy Wu"
            Version="$(var.ProductVersion)"
            ProductCode="$(var.ProductCodeGuidX86)"
@@ -69,7 +78,9 @@
     <Icon Id="DIMELogo.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\src\image\DIMELogo.ico" />
     <Property Id="ARPPRODUCTICON" Value="DIMELogo.ico" />
     <!-- Display version shown in dialog titles (e.g. "v1.2.478"), without the trailing build counter. -->
+    <?ifndef NightlyLabel?>
     <Property Id="DisplayVersion" Value="$(var.DisplayVersion)" />
+    <?endif?>
 
     <!-- Detect old NSIS installation -->
     <Property Id="NSIS_UNINST_STR">
@@ -424,16 +435,10 @@
           </RegistryKey>
         </Component>
         <Component Id="CmpPhraseLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Phrase-LICENSE.txt" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpGplLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\GPL-3.0.txt" KeyPath="yes" />
+          <File Source="$(var.DimeNotice)" Name="Phrase-LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="CmpOpenCcLicense" Guid="*">
           <File Source="$(var.InstallerSourceDir)\OpenCC-LICENSE.txt" KeyPath="yes" />
-        </Component>
-        <Component Id="CmpEmojiLicense" Guid="*">
-          <File Source="$(var.InstallerSourceDir)\Emoji-LICENSE.txt" KeyPath="yes" />
         </Component>
         <Component Id="CmpCin_bpmf_ext" Guid="*">
           <File Source="$(var.InstallerSourceDir)\bpmf-ext.cin" KeyPath="yes" />
@@ -522,9 +527,7 @@
       <ComponentRef Id="CmpLimeDb" />
       <ComponentRef Id="CmpRenameUserDb" />
       <ComponentRef Id="CmpPhraseLicense" />
-      <ComponentRef Id="CmpGplLicense" />
       <ComponentRef Id="CmpOpenCcLicense" />
-      <ComponentRef Id="CmpEmojiLicense" />
       <ComponentRef Id="CmpCin_bpmf_ext" />
       <ComponentRef Id="CmpCin_bpmf_punctuations" />
       <ComponentRef Id="CmpCin_TCFreq" />

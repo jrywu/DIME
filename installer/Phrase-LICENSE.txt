@@ -17,7 +17,7 @@ https://creativecommons.org/publicdomain/zero/1.0/
 Tatoeba 及貢獻者，華語例句，CC BY 2.0 FR
 https://tatoeba.org/zh-tw/downloads
 https://creativecommons.org/licenses/by/2.0/fr/
-例句作者名單：https://github.com/jrywu/DIME/blob/master/docs/TATOEBA_CONTRIBUTORS.txt
+例句作者名單見安裝版 Phrase-LICENSE.txt 的「Tatoeba 例句作者名單」。
 DIME 只取用繁體例句的一部分，斷詞後統計相鄰詞次數。詞庫不含完整例句。
 
 下列數位發展部資料，CC0 1.0
@@ -59,7 +59,7 @@ https://data.gov.tw/dataset/11024
 此開放資料依政府資料開放授權條款 (Open Government Data License) 進行公眾釋出，使用者於遵守本條款各項規定之前提下，得利用之。
 政府資料開放授權條款：https://data.gov.tw/license
 
-McBopomofo 的 BPMFMappings.txt（讀音）及 phrase.occ（詞頻），MIT 授權。著作權聲明及授權全文見下方。
+McBopomofo 的 BPMFMappings.txt（讀音）及 phrase.occ（詞頻），MIT 授權。著作權聲明及授權全文見下方「MIT License」。
 https://github.com/openvanilla/McBopomofo/tree/154a5537b6e2/Source/Data
 
 lime.db 是 DIME 和 LIME 共用的資料庫，另含下列資料：
@@ -69,12 +69,12 @@ lime.db 是 DIME 和 LIME 共用的資料庫，另含下列資料：
 
 倉頡三代碼表（資料表 cj）
 DIME 將原始資料轉為資料表、重新排列候選字、移除重複的字碼，並加入部分字碼。這些專案的作者未製作、審查或認可本產品。
-Cangjie3-Plus，MIT 授權，授權全文見下方「Cangjie3-Plus 倉頡三代碼表」。
+Cangjie3-Plus，MIT 授權，見下方「MIT License」。
 https://github.com/Arthurmcarthur/Cangjie3-Plus/tree/41ff4f3dcd44d286052ee2c7fde569af54be0182
 libcangjie 1.4.0 的 data/table.txt（部分字碼），公眾領域。
 https://gitlab.freedesktop.org/cangjie/libcangjie
 作者聲明：The data in the table.txt file is hereby placed under the Public Domain
-Cangjie5（部分字碼），MIT 授權，著作權聲明及授權全文見下方「Cangjie5 倉頡五代碼表」。
+Cangjie5（部分字碼），MIT 授權，見下方「MIT License」。
 https://github.com/Jackchows/Cangjie5/tree/c9b64e77951cba48bdfa5de8eaedd1a908666b9b
 Unicode Unihan Database 18.0.0 的 kCangjie（部分字碼），Unicode License V3，授權全文見下方「Unicode Unihan Database」。
 https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip
@@ -109,6 +109,9 @@ DIMESettings.exe 的還原功能另含由 LIME 的資料算出的數值，用來
 快倉（資料表 scj，由 Database/scj.limedb 產生）：每一筆的分數，以及全部內容的一個 SHA-256 值，不含字碼和文字。
 LIME IME，GNU General Public License version 3，授權全文見同一資料夾的 GPL-3.0.txt。
 https://github.com/lime-ime/limeime
+上述數值的對應原始碼：產生程式 scripts/build_related_base.py 和 scripts/build_scj_scores.py 在
+https://github.com/jrywu/lime-core ，來源資料庫在 https://github.com/lime-ime/limeime 。
+本版使用的 lime-core 版本見安裝版本文件中「lime-core 第三方聲明」一節的連結。
 
 行列碼表及行列詞庫（檔名以 Array 開頭的 .cin 檔案）
 行列碼表（行列30、擴充字集、簡碼、特別碼）及行列詞庫取自 https://github.com/gontera/array30 ，由老刀（gontera）整理。行列輸入法發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表。行列詞庫由廖明德先生無償授權第三方輸入法軟體作者，在開發行列輸入法軟體時採用。DIME 只在行列輸入法使用行列詞庫。行列40 碼表取自 https://github.com/gontera/array40 ，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。
@@ -153,59 +156,21 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+MIT License
+
+下列三項資料各自適用本節末的授權條款。
+
 McBopomofo 注音對照表與標點符號表（將注音符號轉成大千鍵碼，合併重複的標點及符號）
 https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFPunctuations.txt
 https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/BPMFMappings.txt
-MIT License
-
 Copyright (c) 2011-2026 Mengjuei Hsieh et al.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 Cangjie3-Plus 倉頡三代碼表
 https://github.com/Arthurmcarthur/Cangjie3-Plus
-MIT License
-
 Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂）
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 Cangjie5 倉頡五代碼表
 https://github.com/Jackchows/Cangjie5
-MIT License
-
 Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂）
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

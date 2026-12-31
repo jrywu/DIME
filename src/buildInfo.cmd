@@ -1,10 +1,22 @@
 @echo off
 chcp 950 >nul
 
-rem Get git commit count
-git rev-list HEAD --count > commitcount.txt
-FOR /f "tokens=1" %%a in ('findstr /R "^[0-9][0-9]*" commitcount.txt') do set _CommitCount=%%a
-del commitcount.txt
+rem The commit count is the third part of the version. A source export has no Git data, so DIME_COMMIT_COUNT
+rem gives the count there. deploy-wix-installer.ps1 -CommitCount sets it. Without a count, the build stops.
+set _CommitCount=%DIME_COMMIT_COUNT%
+if not defined _CommitCount if not exist "%~dp0..\.git" (
+    echo error: There is no Git data. Set DIME_COMMIT_COUNT to the commit count of the source.
+    exit /b 1
+)
+if not defined _CommitCount (
+    git rev-list HEAD --count > commitcount.txt
+    FOR /f "tokens=1" %%a in ('findstr /R "^[0-9][0-9]*" commitcount.txt') do set _CommitCount=%%a
+    del commitcount.txt
+)
+echo(%_CommitCount%| findstr /R /X "[1-9][0-9]*" >nul || (
+    echo error: The commit count is missing or is not a number.
+    exit /b 1
+)
 
 rem Get the date. A test can set DIME_BUILD_DATE, for example 2027-01-01. The culture must not change the calendar.
 set _BuildDate1=
