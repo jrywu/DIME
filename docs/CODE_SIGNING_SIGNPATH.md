@@ -77,7 +77,7 @@ These differences stay, because SignPath does not check them:
 - The checksums in the README and in the release text come from the signed files.
 - The tag of a signed release is on the commit that SignPath verified.
 - Each action in the signing job has a fixed commit hash. The SignPath action is v3.3, `f6fab66967157cd0cb21458b70a4dcf0d0c273eb`.
-- The setup of the build tools moved to `.github/actions/installer-tools`. Both workflows use it.
+- The setup of the build tools moved to `.github/actions/installer-tools`. The workflows that build DIME use it.
 - Each request waits for one hour at most. After that, the run fails and makes no release. Start it again.
 
 `deploy-wix-installer.ps1` has a new option `-Stage`, so that the workflow can sign between the steps. Without this option, the script does the same work as before.
