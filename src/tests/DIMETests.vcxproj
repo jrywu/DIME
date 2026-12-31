@@ -363,6 +363,7 @@
     <ClCompile Include="StringTest.cpp" />
     <ClCompile Include="TableDictionaryEngineTest.cpp" />
     <ClCompile Include="CMemoryFileTest.cpp" />
+    <ClCompile Include="FileIOTest.cpp" />
     <ClCompile Include="CMemoryFileIntegrationTest.cpp" />
     <ClCompile Include="TSFIntegrationTest.cpp" />
     <ClCompile Include="TSFIntegrationTest_Simple.cpp" />
