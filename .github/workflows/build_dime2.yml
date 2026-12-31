@@ -1,8 +1,10 @@
 name: Build DIME 2
 
 # A person starts this workflow. It builds, checks, and uploads DIME 2.
-# A nightly run on jrywu/dime-2.0 then commits the package there and writes its section into both README files.
 #   gh workflow run build_dime2.yml --ref <branch> -f nightly=true
+# A nightly run publishes nothing. A separate tester checks its artifact DIME-nightly first. Then a second start publishes
+# the files of that run on jrywu/dime-2.0. It builds nothing.
+#   gh workflow run build_dime2.yml --ref jrywu/dime-2.0 -f publish_run=<run number>
 # GitHub offers a manual start only when this file is also on the default branch.
 # The run uses the file and the commit of the branch in --ref.
 
@@ -13,19 +15,28 @@ on:
         description: 'Build the nightly form. Clear the box for the normal form.'
         type: boolean
         default: true
+      publish_run:
+        description: 'Publish the tested package of this nightly run. Build nothing. Leave empty for a build.'
+        type: string
+        default: ''
+      readme_on_master:
+        description: 'With publish_run: also write the section of README.md on master.'
+        type: boolean
+        default: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   RUST_VERSION: 1.100.1
 
 concurrency:
-  group: build-dime2-${{ github.ref }}-${{ inputs.nightly && 'nightly' || 'normal' }}
+  group: build-dime2-${{ github.ref }}-${{ inputs.publish_run && 'publish' || (inputs.nightly && 'nightly' || 'normal') }}
   cancel-in-progress: true
 
 jobs:
   # One run builds one form.
   package:
     name: Package (${{ matrix.form }})
+    if: ${{ !inputs.publish_run }}
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -135,6 +146,7 @@ jobs:
   # The runner is disposable, so the test installs, upgrades, downgrades, and removes DIME.
   installer-test:
     name: Install and remove
+    if: ${{ !inputs.publish_run }}
     runs-on: windows-latest
     timeout-minutes: 180
     permissions:
@@ -169,24 +181,24 @@ jobs:
           retention-days: 14
           path: ~/AppData/Local/Temp/DIMETest/logs
 
-  # The full unit tests of this commit. A failure does not stop the nightly package: publish-nightly does not need this job.
+  # The full unit tests of this commit. A failure does not stop the nightly package.
   # Each failure gets a public issue.
   unit-tests:
     name: Unit tests
-    if: inputs.nightly
+    if: ${{ inputs.nightly && !inputs.publish_run }}
     permissions:
       contents: read
     uses: ./.github/workflows/DIME_tests.yml
 
-  # Commits the bytes of the artifact DIME-nightly. It builds nothing.
+  # Commits the bytes of the artifact DIME-nightly of the run publish_run. It builds nothing.
   publish-nightly:
     name: Commit the nightly package
-    if: inputs.nightly && github.ref == 'refs/heads/jrywu/dime-2.0'
-    needs: [package, installer-test]
+    if: ${{ inputs.publish_run && github.ref == 'refs/heads/jrywu/dime-2.0' }}
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -195,16 +207,38 @@ jobs:
           path: dime2
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: inputs.readme_on_master
         with:
           ref: master
           fetch-depth: 0
           path: master
+
+      - name: Check the nightly run
+        shell: pwsh
+        working-directory: dime2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_RUN: ${{ inputs.publish_run }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TESTED_RUN -notmatch '^\d+$') { throw 'publish_run is not a run number.' }
+          $run = gh run view $env:TESTED_RUN --repo $env:GITHUB_REPOSITORY --json workflowName,headBranch,headSha,jobs | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw 'GitHub does not have this run.' }
+          if ($run.workflowName -ne 'Build DIME 2' -or $run.headBranch -ne 'jrywu/dime-2.0') { throw 'This is not a run of Build DIME 2 on jrywu/dime-2.0.' }
+          foreach ($name in 'Package (nightly)', 'Install and remove') {
+            if (($run.jobs | Where-Object name -eq $name).conclusion -ne 'success') { throw "The job $name of this run did not pass." }
+          }
+          git merge-base --is-ancestor $run.headSha HEAD
+          if ($LASTEXITCODE) { throw "The commit $($run.headSha) is not on jrywu/dime-2.0." }
+          "TESTED_COMMIT=$($run.headSha)" | Add-Content $env:GITHUB_ENV
 
       - name: Get the nightly package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: DIME-nightly
           path: ${{ runner.temp }}/nightly
+          run-id: ${{ inputs.publish_run }}
+          github-token: ${{ github.token }}
 
       - name: Check the SHA-256 of each file
         shell: pwsh
@@ -220,7 +254,7 @@ jobs:
             if ($checked -notcontains $name) { throw "SHA256SUMS does not name $name." }
           }
           $manifest = Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json
-          if ($manifest.dimeCommit -ne $env:GITHUB_SHA) { throw "The package is from $($manifest.dimeCommit), not from $env:GITHUB_SHA." }
+          if ($manifest.dimeCommit -ne $env:TESTED_COMMIT) { throw "The package is from $($manifest.dimeCommit), not from $env:TESTED_COMMIT." }
 
       - name: Commit the package and README.md on jrywu/dime-2.0
         shell: pwsh
@@ -232,7 +266,7 @@ jobs:
           foreach ($name in 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi') {
             Copy-Item -LiteralPath "$in\$name" "installer\$name" -Force
           }
-          ./scripts/Update-DimeNightlyReadme.ps1 -ReadmePath README.md -Version $version -Date (Get-Date -Format 'yyyy-MM-dd') -ChecksumPath "$in\SHA256SUMS" -Dime2Branch
+          ./scripts/Update-DimeNightlyReadme.ps1 -ReadmePath README.md -Version $version -Date ([DateTime]::UtcNow.AddHours(8).ToString('yyyy-MM-dd')) -ChecksumPath "$in\SHA256SUMS" -Dime2Branch
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add README.md installer/DIME-Universal.zip installer/DIME-64bit.msi installer/DIME-32bit.msi
@@ -248,13 +282,14 @@ jobs:
           exit 0
 
       - name: Commit README.md on master
+        if: inputs.readme_on_master
         shell: pwsh
         working-directory: master
         run: |
           $ErrorActionPreference = 'Stop'
           $in = "$env:RUNNER_TEMP\nightly"
           $version = (Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json).version
-          & "$env:GITHUB_WORKSPACE\dime2\scripts\Update-DimeNightlyReadme.ps1" -ReadmePath README.md -Version $version -Date (Get-Date -Format 'yyyy-MM-dd') -ChecksumPath "$in\SHA256SUMS"
+          & "$env:GITHUB_WORKSPACE\dime2\scripts\Update-DimeNightlyReadme.ps1" -ReadmePath README.md -Version $version -Date ([DateTime]::UtcNow.AddHours(8).ToString('yyyy-MM-dd')) -ChecksumPath "$in\SHA256SUMS"
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add README.md

@@ -35,14 +35,20 @@ Use `-f nightly=false` for the normal form.
 
 ## The nightly package stays in the repository
 
-The job `Commit the nightly package` runs only with `nightly`, only on `jrywu/dime-2.0`, and only after `Package` and `Install and remove` passed. Only this job has `contents: write`. There is no GitHub release and no tag.
+A nightly run publishes nothing. A separate tester first checks the artifact `DIME-nightly` of that run. After a pass, start the workflow again:
+
+```powershell
+gh workflow run build_dime2.yml -R jrywu/DIME --ref jrywu/dime-2.0 -f publish_run=<run number>
+```
+
+Then only the job `Commit the nightly package` runs. It stops if `Package` or `Install and remove` of the named run did not pass, or if the commit is not on `jrywu/dime-2.0`. Only this job has `contents: write`. There is no GitHub release and no tag.
 
 1. It gets the artifact `DIME-nightly`. It checks each file against `SHA256SUMS`. It builds nothing.
 2. It commits the ZIP file, both MSI files, and `README.md` on `jrywu/dime-2.0`.
-3. It commits `README.md` on `master`. The commit changes no other file.
+3. With `-f readme_on_master=true`, it commits `README.md` on `master`. The commit changes no other file. The default is `false`.
 
 - `scripts/Update-DimeNightlyReadme.ps1` writes the section between `DIME2_NIGHTLY_START` and `DIME2_NIGHTLY_END`. Test it with `scripts/test_nightly_readme.ps1`.
-- The section says that the build is unsigned and passed only the automatic tests.
+- The section says that the build is unsigned. The date is the date in Taipei.
 - The section on `jrywu/dime-2.0` also has the `DOWNLOAD` and `CHECKSUM` markers. `deploy-wix-installer.ps1` (normal form) and `new_release.yml` need them after DIME 2 moves to `master`. The section on `master` does not have them, because the DIME 1.3 development section uses them.
 - A README-only commit does not start `build_installer.yml`. Its `paths` list on `master` has no `README.md`. A push with `GITHUB_TOKEN` also starts no workflow.
 - If a branch changes during the run, the job rebases. If the rebase or the push fails, the job stops. It never force-pushes. The commit on `jrywu/dime-2.0` can then be there without the commit on `master`.
@@ -51,9 +57,9 @@ The job `Commit the nightly package` runs only with `nightly`, only on `jrywu/di
 ## The nightly run also runs the unit tests
 
 - The job `Unit tests` runs only with `nightly`. It calls `DIME_tests.yml`, so it runs the same jobs as a manual start of that file. `DIME_tests.yml` has the trigger `workflow_call` for this.
-- `Commit the nightly package` does not need this job. A failed unit test does not stop the nightly package. The run then shows a failure.
+- A failed unit test does not stop the nightly package. The run then shows a failure.
 - Open a public issue for each failure. Name it in the nightly report.
-- This part has no GitHub run yet.
+- [Run 53019142322](https://github.com/jrywu/DIME/actions/runs/53019142322) built commit 53f42b2d as 2.0.1138.26365. All unit test jobs passed.
 
 ## When DIME 2 moves to master
 

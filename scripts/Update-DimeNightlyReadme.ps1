@@ -53,8 +53,7 @@ Add-Line '   <!-- DIME2_NIGHTLY_START -->'
 Add-Marker 'DOWNLOAD_START'
 Add-Line '     <details>', "     <summary><b>$title$updated</b></summary>"
 Add-Marker 'DOWNLOAD_END'
-$tested = if ($Version) { '這個版本只通過自動測試。' } else { '' }
-Add-Line '', ('   這是未經簽章的測試版本，適用 Windows 10 以上版本。' + $tested + '安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。'), ''
+Add-Line '', ('   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。'), ''
 if ($Version) {
     Add-Line "   [DIME-Universal.zip]($base/DIME-Universal.zip)",
              '     （單一安裝檔同時支援 x86/x64/ARM64 三種平台，安裝程式會自動偵測並安裝對應檔案）',
