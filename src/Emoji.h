@@ -35,8 +35,6 @@ void Prepare();
 std::vector<std::wstring> Find(const std::wstring& word);
 // Count one use. A thread of the thread pool writes it.
 void Count(std::vector<std::wstring> emoji);
-// True if the font has a glyph for each part of the text. An emoji without a glyph would be an empty box.
-bool CanDraw(const std::wstring& emoji);
 #ifdef DIME_UNIT_TESTING
 // Wait until the thread has finished its work.
 bool Wait(DWORD milliseconds = 20000);

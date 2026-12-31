@@ -24,7 +24,7 @@ The Rust build (`DimeRustSession=true`, macro `DIME_EMOJI`) can show emoji after
 | No emoji | A list of symbols, a code with a wildcard, an association list, a password field, and the mode for games (an application without a text store) |
 | One candidate | DIME sends it directly, as before. There is no list, so there are no emoji. |
 
-`Emoji::CanDraw` removes only an emoji with a missing glyph, because it would be an empty box. An older Windows has fewer emoji.
+DIME hides no emoji because of the font. An older Windows has fewer emoji, and it draws an empty box for an emoji without a glyph. The user can pick it, and the application gets the complete emoji.
 
 Windows draws the flag of a country as two letters, and it draws the parts of a sequence that the font does not join next to each other. The list shows these emoji, because the application can draw them as one picture.
 
@@ -55,14 +55,14 @@ DIME counts no use in these cases:
 
 ## Threads
 
-- `Emoji::Prepare` starts at the beginning of a composition when the setting is on. A thread of the thread pool opens the data and checks all emoji with the font. The font check takes most of the time. It took 3 ms to 200 ms on the development PC.
+- `Emoji::Prepare` starts at the beginning of a composition when the setting is on. A thread of the thread pool opens the data.
 - Until this work is complete, `Emoji::Find` returns no emoji. The keys do not wait.
 - One session serves the whole process. It keeps its data in memory (281 KB), and only in a process that uses the setting.
 - After the first list, a search takes about 0.003 ms (median in the test VM, maximum 0.04 ms).
 
 ## Drawing
 
-- `Emoji::Font` selects `Segoe UI Emoji` in the size of the candidate font. The font of the user can lack an emoji. The check and the picture use the same font.
+- `Emoji::Font` selects `Segoe UI Emoji` in the size of the candidate font. The font of the user can lack an emoji.
 - The emoji have the baseline and the color of the words, also in the selected item and in the dark theme.
 - The vertical window becomes wider if an emoji needs more space. The horizontal window measures each item with its own font.
 - DIME draws the emoji in one color. Color needs Direct2D and is later work.

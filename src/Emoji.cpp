@@ -1,4 +1,4 @@
-﻿// The emoji of the candidate list: the data, the search, the check of the font, and the use counts.
+﻿// The emoji of the candidate list: the data, the search, and the use counts.
 #include "Private.h"
 #include "Globals.h"
 #include "Emoji.h"
@@ -37,13 +37,11 @@ void Font::Use(bool emoji)
 }
 
 #ifdef DIME_EMOJI
-#include <usp10.h>
 #include <ctime>
 #include <memory>
 #include <mutex>
 #include "SmartSelection.h"
 #include "rust/include/lime_emoji.h"
-#pragma comment(lib, "usp10.lib")
 
 namespace Emoji
 {
@@ -82,99 +80,14 @@ std::wstring Utf16(const LimeUtf8& text)
     return result;
 }
 
-// Uniscribe also draws the text of ExtTextOutW and DrawTextW, so this check sees the same glyphs as the candidate window.
-class FontCheck
-{
-public:
-    FontCheck()
-    {
-        _dc = CreateCompatibleDC(nullptr);
-        _font = CreateFontW(-40, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, FontName);
-        if (!_dc || !_font) return;
-        _old = SelectObject(_dc, _font);
-        WCHAR face[LF_FACESIZE] = {};
-        GetTextFaceW(_dc, ARRAYSIZE(face), face);
-        // Without the font, Windows selects another one.
-        _ready = !_wcsicmp(face, FontName);
-    }
-    ~FontCheck()
-    {
-        if (_cache) (void)ScriptFreeCache(&_cache);
-        if (_old) SelectObject(_dc, _old);
-        if (_font) DeleteObject(_font);
-        if (_dc) DeleteDC(_dc);
-    }
-    FontCheck(const FontCheck&) = delete;
-    FontCheck& operator=(const FontCheck&) = delete;
-
-    bool CanDraw(const std::wstring& emoji)
-    {
-        // Windows shows a flag as two letters. The application gets the complete emoji and can show the flag.
-        return _ready && !emoji.empty() && Width(emoji) > 0;
-    }
-
-private:
-    // The width of the text. 0 means a missing glyph or an error.
-    int Width(const std::wstring& text)
-    {
-        constexpr int MaxItems = 32, MaxGlyphs = 128;
-        SCRIPT_ITEM items[MaxItems + 1] = {};
-        SCRIPT_CONTROL control = {};
-        SCRIPT_STATE state = {};
-        int count = 0, total = 0;
-        if (text.size() > MaxItems || FAILED(ScriptItemize(text.data(), int(text.size()), MaxItems, &control, &state, items, &count))) return 0;
-        SCRIPT_FONTPROPERTIES font = { sizeof(font) };
-        if (FAILED(ScriptGetFontProperties(_dc, &_cache, &font))) return 0;
-        for (int i = 0; i < count; ++i)
-        {
-            const WCHAR* start = text.data() + items[i].iCharPos;
-            const int length = items[i + 1].iCharPos - items[i].iCharPos;
-            WORD glyphs[MaxGlyphs], clusters[MaxItems];
-            SCRIPT_VISATTR attributes[MaxGlyphs];
-            int advances[MaxGlyphs];
-            GOFFSET offsets[MaxGlyphs];
-            ABC abc = {};
-            int glyphCount = 0;
-            SCRIPT_ANALYSIS analysis = items[i].a;
-            HRESULT hr = ScriptShape(_dc, &_cache, start, length, MaxGlyphs, &analysis, glyphs, clusters, attributes, &glyphCount);
-            if (hr == USP_E_SCRIPT_NOT_IN_FONT)
-            {
-                analysis.eScript = SCRIPT_UNDEFINED;
-                hr = ScriptShape(_dc, &_cache, start, length, MaxGlyphs, &analysis, glyphs, clusters, attributes, &glyphCount);
-            }
-            if (FAILED(hr) || FAILED(ScriptPlace(_dc, &_cache, glyphs, glyphCount, attributes, &analysis, advances, offsets, &abc))) return 0;
-            for (int j = 0; j < glyphCount; ++j)
-            {
-                if (glyphs[j] == font.wgDefault && !attributes[j].fZeroWidth) return 0;
-                total += advances[j];
-            }
-        }
-        return total;
-    }
-
-    HDC _dc = nullptr;
-    HFONT _font = nullptr;
-    HGDIOBJ _old = nullptr;
-    SCRIPT_CACHE _cache = nullptr;
-    bool _ready = false; // The emoji font is selected.
-};
-
 LimeEmoji* Open()
 {
     // The installed lime.db always has the rows of this version. The personal one of an earlier version has none.
     // The session keeps a copy of the rows, so the file does not stay open.
     const std::wstring path = Smart::installedDatabase();
-    auto* session = path.empty() ? nullptr : static_cast<LimeEmoji*>(Smart::Model(path, std::wstring(), true).openEmoji());
-    if (!session) return nullptr;
-    FontCheck font;
-    const auto answer = [](void* context, const LimeEmojiRow* row) -> int32_t {
-        // An exception must not go through lime-core.
-        try { return static_cast<FontCheck*>(context)->CanDraw(Utf16(row->emoji)); }
-        catch (...) { return 0; }
-    };
-    if (lime_emoji_filter(session, answer, &font).code == LIME_OK) return session;
-    lime_emoji_close(session);
-    return nullptr;
+    // DIME does not call lime_emoji_filter. The list has each emoji, also one that the font of this Windows cannot draw,
+    // because the application or the reader of the text can have another font.
+    return path.empty() ? nullptr : static_cast<LimeEmoji*>(Smart::Model(path, std::wstring(), true).openEmoji());
 }
 
 // The table emoji_user is for LIME, which sorts by it after the restore of a backup. The list of DIME always has the supplied
@@ -270,11 +183,6 @@ void Count(std::vector<std::wstring> emoji)
     if (!store.session) return;
     for (auto& item : emoji) store.uses.push_back(std::move(item));
     Start(store);
-}
-
-bool CanDraw(const std::wstring& emoji)
-{
-    return FontCheck().CanDraw(emoji);
 }
 
 #ifdef DIME_UNIT_TESTING
