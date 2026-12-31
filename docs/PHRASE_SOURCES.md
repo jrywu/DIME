@@ -28,7 +28,7 @@
 
 ### 可直接查詞的資料
 
-- [國家教育研究院《通用詞頻表》](https://coct.naer.edu.tw/page.jsp?ID=41)（以下簡稱國教院）採 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hant)。本次使用「定稿1141208」試算表，依詞形去重後共 163,700 筆。表內有臺灣書面語、口語和新聞的詞頻，可直接比較同一個字後面常接哪些詞。散布時應註明來源、授權及修改內容。
+- [國家教育研究院《通用詞頻表》](https://coct.naer.edu.tw/page.jsp?ID=41)（以下簡稱國教院）採 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.zh-hant)。本次使用「定稿1141208」試算表，依詞形去重後共 163,700 筆。表內有臺灣書面語、口語和新聞的詞頻，可直接比較同一個字後面常接哪些詞。
 - Windows 內建大易、行列碼表的 `[Phrase]` 區段提供現行聯想詞順序，沒有提供各詞的出現次數。本次只用來比較，未將 Windows 的詞條併入其他詞表。
 - [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) 採 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。本次使用 MDBG 於 2026-12-19 匯出的 125,597 筆資料，壓縮檔 SHA-256 前 12 碼為 `ecba87f22082`。[詞條格式](https://cc-cedict.org/wiki/syntax)有繁簡體、拼音及釋義，沒有臺灣使用頻率。若散布改編詞表，須保留來源、標示修改並遵守相同方式分享的條件。
 - [小麥注音 phrase.occ](https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/Source/Data/phrase.occ)提供出現次數。[專案授權](https://github.com/openvanilla/McBopomofo/blob/154a5537b6e2/LICENSE.txt)為 MIT。若考慮納入，先確認詞頻資料的來源及再散布條件。表中保留零次詞，若只計次數大於零的詞，二字詞剩 60,291 個。
@@ -211,6 +211,8 @@ python scripts/compare_phrase_frequency.py
 國教院、小麥注音、MozTW 及新酷音使用前述版本。MDBG 匯出檔和 Google 年度網頁可能更新。核對年度榜單時，將篩選後的字串依 Unicode 碼位排序，以單一換行字元（LF）串接，末尾不加換行。以 UTF-8 編碼後計算 SHA-256，2025 及 2026 年的前 12 碼分別為 `43917559e093`、`43da19927cb5`。
 
 ## 詞庫的授權與散布建議
+
+目前隨 DIME 散布的詞庫，其來源與授權見[版權說明](版權說明.md)。以下是研究階段的建議。
 
 DIME 程式碼與詞庫產生工具可沿用 [BSD 3-Clause](../LICENSE.md)。若改編 CC-CEDICT 並合併其他授權相容的資料，建議將產生的聯想詞庫存成獨立檔案，採 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/legalcode.zh-hant) 散布。兩者可放在同一個儲存庫與安裝程式中。依 [Creative Commons 對集合著作的說明](https://creativecommons.org/faq/)，單純隨附獨立詞庫不會改變程式碼的授權。
 
