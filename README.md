@@ -78,9 +78,9 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
 
    <!-- DIME2_NIGHTLY_START -->
      <details>
-     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release) 2.0.1138.26365 (更新日期: 2026-12-31)</b></summary>
+     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release) 2.0.1138.26365 (更新日期: 2027-01-01)</b></summary>
 
-   這是未經簽章的測試版本，適用 Windows 10 以上版本。這個版本只通過自動測試。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。
+   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。
 
    [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/jrywu/dime-2.0/installer/DIME-Universal.zip)
      （單一安裝檔同時支援 x86/x64/ARM64 三種平台，安裝程式會自動偵測並安裝對應檔案）
@@ -95,7 +95,7 @@ DIME 是一套適用於 Windows 8/10/11 的輸入法框架，支援多種中文�
    </details>
 
      <details>
-     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release) 2.0.1138.26365 SHA-256 CHECKSUM (更新日期: 2026-12-31)</b></summary>
+     <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release) 2.0.1138.26365 SHA-256 CHECKSUM (更新日期: 2027-01-01)</b></summary>
 
     | 檔案 | SHA-256 CHECKSUM |
     |------|----------------|
