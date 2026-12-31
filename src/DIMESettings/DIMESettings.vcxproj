@@ -94,6 +94,12 @@
       <AdditionalIncludeDirectories>$(ProjectDir)..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
   </ItemDefinitionGroup>
+  <!-- deploy-wix-installer.ps1 -Nightly sets DimeNightly. The caption then names the nightly build. -->
+  <ItemDefinitionGroup Condition="'$(DimeNightly)'=='true'">
+    <ClCompile>
+      <PreprocessorDefinitions>DIME_NIGHTLY;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <!-- The settings show 二碼模式 and the emoji only if the DLL has the Rust core. -->
   <ItemDefinitionGroup Condition="'$(DimeRustSession)'=='true'">
     <ClCompile>

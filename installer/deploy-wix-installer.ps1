@@ -17,12 +17,27 @@
 #   Attach    Put the engine back into DIME-Universal.exe.
 #   Package   Make the ZIP file and the checksums.
 # Without -Stage, the script does all the work and signs nothing.
+#
+# -Nightly marks a test build: the product name, the windows of the installer, and the caption of DIME Settings
+# show "(nightly build pre-release) 2.0.<count>.<date>". The numeric version fields do not change. A nightly build
+# does not write into README.md. Give -Nightly to each stage.
+# A source export without Git data needs -CommitCount and -CoreRevision.
 # See docs/CODE_SIGNING_SIGNPATH.md.
 # ==============================================================================
 [CmdletBinding()]
 param(
     # If non-empty, skip BuildInfo.h parsing and use this exact version string (e.g. "1.3.001.0")
     [string] $ProductVersionOverride = "",
+
+    # The lime-core commit (40 hex digits) for the license file. A source export without Git data needs it,
+    # or the file installer\lime-core-revision.txt.
+    [string] $CoreRevision = "",
+
+    # The commit count of the source, the third part of the version. A source export without Git data needs it.
+    [string] $CommitCount = "",
+
+    # Mark the packages as a nightly build.
+    [switch] $Nightly,
 
     # Write MSI/EXE outputs to this directory instead of $PSScriptRoot (must exist or be creatable)
     [string] $OutputDir = "",
@@ -122,6 +137,23 @@ foreach ($name in 'Util', 'UI', 'BootstrapperApplications') {
     }
 }
 
+# Stop before the long build if the source cannot give a version or the name of the lime-core commit.
+if ($CommitCount -and $CommitCount -notmatch '^[1-9][0-9]*$') { throw "-CommitCount is not a number: $CommitCount" }
+if ($Stage -in 'All', 'Binaries' -and -not $CommitCount -and -not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) {
+    throw 'There is no Git data. Give -CommitCount <number>: the output of git rev-list --count HEAD for this source.'
+}
+if ($Stage -in 'All', 'Msi', 'Package') {
+    $null = & "$repoRoot\scripts\New-DimeNotice.ps1" -HashOnly -CoreRevision $CoreRevision
+}
+
+# Get-FileHash is not available in each environment, so .NET calculates the hash.
+function Get-Sha256([string]$path) {
+    $stream = [IO.File]::OpenRead($path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+    finally { $sha.Dispose(); $stream.Dispose() }
+}
+
 # Resolve the package output directory.
 $srcDir = if ($OutputDir -ne '') {
     New-Item -ItemType Directory -Force $OutputDir | Out-Null
@@ -141,15 +173,22 @@ if ($DiagnosticLogging) {
     $properties += '/p:DiagnosticLogging=true', '/p:RunCodeAnalysis=false'
 }
 
+# Only -CommitCount gives the count to src\buildInfo.cmd. Without it, the count comes from Git.
+$previousCount = $env:DIME_COMMIT_COUNT
+$env:DIME_COMMIT_COUNT = $CommitCount
+try {
 # The builds share BuildInfo.h. Run them in sequence.
 foreach ($platform in 'ARM64EC', 'x64', 'Win32') {
     Write-Host "Building DIME Release|$platform ..." -ForegroundColor Yellow
-    & $msbuildExe $solution /t:DIME:Rebuild /p:Configuration=Release "/p:Platform=$platform" @properties /nologo /v:minimal
+    & $msbuildExe $solution /m /t:DIME:Rebuild /p:Configuration=Release "/p:Platform=$platform" @properties /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) { throw "DIME Release|$platform build failed." }
+}
+} finally {
+    $env:DIME_COMMIT_COUNT = $previousCount
 }
 
 Write-Host 'Building DIME Settings Release|Win32...' -ForegroundColor Yellow
-& $msbuildExe $solution /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 /nologo /v:minimal
+& $msbuildExe $solution /m /t:DIMESettings /p:Configuration=Release /p:Platform=Win32 "/p:DimeNightly=$($Nightly.IsPresent)" /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) { throw 'DIME Settings Release|Win32 build failed.' }
 
 # ==============================================================================
@@ -235,6 +274,9 @@ if (Test-Path $buildInfoPath) {
 }
 
 Write-Host "  Commit count: $commitCount (BUILD_SUBVERSION_STR: $buildSubVersionStr, BUILD_VERSION_STR_SHORT: $buildVersionStrShort)" -ForegroundColor Gray
+if ($CommitCount -and $ProductVersionOverride -eq "" -and $commitCount -ne [int]$CommitCount) {
+    throw "src\BuildInfo.h has the commit count $commitCount, and -CommitCount is $CommitCount. Run the stage Binaries first."
+}
 
 if ($ProductVersionOverride -ne "") {
     $fullVersion = $ProductVersionOverride
@@ -250,11 +292,15 @@ $displayVersion = "v$buildVersionStrShort"                    # e.g. "v1.2.476" 
 # Active Setup compares versions that use commas, e.g. "2,0,730".
 # The MSI registers "DIMESettings.exe --rename-phrase-db" with this version, so each build runs it once for each user.
 $activeSetupVersion = $buildVersionStrShort -replace '\.', ','
+$nightlyLabel = "(nightly build pre-release) $fullVersion"
+$labelArguments = if ($Nightly) { '-d', "NightlyLabel=$nightlyLabel" } else { @() }
 
 # Generate deterministic ProductCode GUIDs from major.minor.commitcount.
 # Same version always gets the same ProductCode so rebuilds of the same version
 # reinstall cleanly over each other. Different commit count = different GUID =
 # MajorUpgrade fires. Date field excluded intentionally.
+# A nightly build has the date and its own mark in the seed. So it and a normal build of the same commit are
+# different products, and each one upgrades the other. The UpgradeCode is the same.
 # Patch PackageCode (Summary Info property 9) in a built MSI via COM.
 # WiX v6 has no attribute for this, so we set it post-build.
 function Set-MsiPackageCode([string]$msiPath, [string]$packageCode) {
@@ -274,10 +320,11 @@ function Get-DeterministicGuid([string]$seed) {
     $bytes = $md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($seed))
     return [System.Guid]::new($bytes).ToString('B').ToUpper()
 }
-$productCodeGuid    = Get-DeterministicGuid "DIME-x64-$buildVersionStrShort"
-$productCodeGuidX86 = Get-DeterministicGuid "DIME-x86-$buildVersionStrShort"
-$packageCodeGuid    = Get-DeterministicGuid "DIME-x64-pkg-$buildVersionStrShort"
-$packageCodeGuidX86 = Get-DeterministicGuid "DIME-x86-pkg-$buildVersionStrShort"
+$guidVersion = if ($Nightly) { "nightly-$fullVersion" } else { $buildVersionStrShort }
+$productCodeGuid    = Get-DeterministicGuid "DIME-x64-$guidVersion"
+$productCodeGuidX86 = Get-DeterministicGuid "DIME-x86-$guidVersion"
+$packageCodeGuid    = Get-DeterministicGuid "DIME-x64-pkg-$guidVersion"
+$packageCodeGuidX86 = Get-DeterministicGuid "DIME-x86-pkg-$guidVersion"
 Write-Host "  ProductCode (x64): $productCodeGuid" -ForegroundColor Gray
 Write-Host "  ProductCode (x86): $productCodeGuidX86" -ForegroundColor Gray
 Write-Host "  PackageCode (x64): $packageCodeGuid" -ForegroundColor Gray
@@ -297,7 +344,7 @@ $caProj = "$PSScriptRoot\wix\DIMEInstallerCA\DIMEInstallerCA.vcxproj"
 # Build CA DLL (x64 + x86) for standalone MSI installs
 foreach ($plat in @("x64", "Win32")) {
     Write-Host "  Building DIMEInstallerCA Release|$plat..." -ForegroundColor Yellow
-    & $msbuildExe $caProj /p:Configuration=Release /p:Platform=$plat /nologo /v:minimal
+    & $msbuildExe $caProj /m /p:Configuration=Release /p:Platform=$plat /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  ERROR: DIMEInstallerCA build failed for $plat!" -ForegroundColor Red
         if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
@@ -333,11 +380,17 @@ $wixDir = "$PSScriptRoot\wix"
 Start-Service msiserver -ErrorAction SilentlyContinue
 
 if ($Stage -in 'All', 'Msi') {
+$noticeDir = Join-Path $env:TEMP ("DimeNotice-" + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $noticeDir
+try {
+$noticePath = Join-Path $noticeDir 'Phrase-LICENSE.txt'
+& "$repoRoot\scripts\New-DimeNotice.ps1" -OutputPath $noticePath -CoreRevision $CoreRevision
 # Build x64 MSI (covers AMD64 + ARM64 Windows)
 Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-64bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x64 `
     -d "ProductVersion=$fullVersion" `
+    -d "DimeNotice=$noticePath" `
     -d "DisplayVersion=$displayVersion" `
     -d "ActiveSetupVersion=$activeSetupVersion" `
     -d "ProductCodeGuid=$productCodeGuid" `
@@ -345,6 +398,7 @@ Write-Host "  Building DIME-64bit.msi (AMD64 + ARM64)..." -ForegroundColor Yello
     -d "InstallerSourceDir=$PSScriptRoot" `
     -ext WixToolset.Util.wixext `
     -ext WixToolset.UI.wixext `
+    @labelArguments `
     -loc "$wixDir\zh-TW.wxl" `
     -out "$srcDir\DIME-64bit.msi"
 if ($LASTEXITCODE -ne 0) {
@@ -360,6 +414,7 @@ Write-Host "  DIME-64bit.msi built successfully!" -ForegroundColor Green
 Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor Yellow
 & $wix.Source build "$wixDir\DIME-32bit.wxs" "$wixDir\TerminalDialogs.wxs" `
     -arch x86 `
+    -d "DimeNotice=$noticePath" `
     -d "ProductVersion=$fullVersion" `
     -d "DisplayVersion=$displayVersion" `
     -d "ActiveSetupVersion=$activeSetupVersion" `
@@ -368,6 +423,7 @@ Write-Host "  Building DIME-32bit.msi (32-bit Windows only)..." -ForegroundColor
     -d "InstallerSourceDir=$PSScriptRoot" `
     -ext WixToolset.Util.wixext `
     -ext WixToolset.UI.wixext `
+    @labelArguments `
     -loc "$wixDir\zh-TW.wxl" `
     -out "$srcDir\DIME-32bit.msi"
 if ($LASTEXITCODE -ne 0) {
@@ -378,6 +434,9 @@ if ($LASTEXITCODE -ne 0) {
 Set-MsiPackageCode "$srcDir\DIME-32bit.msi" $packageCodeGuidX86
 Write-Host "  DIME-32bit.msi PackageCode patched: $packageCodeGuidX86" -ForegroundColor Gray
 Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
+} finally {
+    Remove-Item -LiteralPath $noticeDir -Recurse -Force
+}
 } # end of the MSI files
 
 # SignPath cannot open a Burn bundle, so the engine needs its own signature.
@@ -457,8 +516,17 @@ if (Test-Path $zipFile) {
     Write-Host "  Removed existing $zipFile" -ForegroundColor Gray
 }
 
-# Create ZIP archive
-Compress-Archive -Path $installerFile -DestinationPath $zipFile -Force
+# Create ZIP archive: the installer and the same two license files that the MSI installs
+$zipDir = Join-Path $env:TEMP ("DimeZip-" + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $zipDir
+try {
+    Copy-Item -LiteralPath $installerFile -Destination $zipDir
+    Copy-Item -LiteralPath "$PSScriptRoot\OpenCC-LICENSE.txt" -Destination $zipDir
+    & "$repoRoot\scripts\New-DimeNotice.ps1" -OutputPath (Join-Path $zipDir 'Phrase-LICENSE.txt') -CoreRevision $CoreRevision
+    Compress-Archive -Path "$zipDir\*" -DestinationPath $zipFile -Force
+} finally {
+    Remove-Item -LiteralPath $zipDir -Recurse -Force
+}
 Write-Host "  Created: $zipFile" -ForegroundColor Green
 Write-Host ""
 
@@ -467,15 +535,15 @@ Write-Host ""
 # ==============================================================================
 Write-Host ""
 Write-Host "===============================================================================" -ForegroundColor Cyan
-Write-Host "Calculating SHA-256 checksums and updating README.md..." -ForegroundColor Cyan
+Write-Host "Calculating SHA-256 checksums..." -ForegroundColor Cyan
 Write-Host "===============================================================================" -ForegroundColor Cyan
 Write-Host ""
 
 # Calculate checksums for all files
-$exeHash    = (Get-FileHash -Algorithm SHA256 -Path "$srcDir\DIME-Universal.exe").Hash
-$zipHash    = (Get-FileHash -Algorithm SHA256 -Path "$srcDir\DIME-Universal.zip").Hash
-$msi64Hash  = (Get-FileHash -Algorithm SHA256 -Path "$srcDir\DIME-64bit.msi").Hash
-$msi32Hash  = (Get-FileHash -Algorithm SHA256 -Path "$srcDir\DIME-32bit.msi").Hash
+$exeHash    = Get-Sha256 "$srcDir\DIME-Universal.exe"
+$zipHash    = Get-Sha256 "$srcDir\DIME-Universal.zip"
+$msi64Hash  = Get-Sha256 "$srcDir\DIME-64bit.msi"
+$msi32Hash  = Get-Sha256 "$srcDir\DIME-32bit.msi"
 $exeSize = (Get-Item $installerFile).Length
 $zipSize = (Get-Item $zipFile).Length
 $date = Get-Date -Format "yyyy-MM-dd"
@@ -498,7 +566,9 @@ Write-Host ""
 # Update README.md
 $readmePath = Join-Path $repoRoot "README.md"
 
-if (-not (Test-Path $readmePath)) {
+if ($Nightly) {
+    Write-Host "A nightly build does not write into README.md." -ForegroundColor Yellow
+} elseif (-not (Test-Path $readmePath)) {
     Write-Host "WARNING: README.md not found at $readmePath" -ForegroundColor Red
 } else {
     # Use .NET methods for better encoding control
@@ -564,10 +634,14 @@ Write-Host "  - DIME-64bit.msi (AMD64/ARM64 MSI, embedded in bundle)" -Foregroun
   Write-Host "  - DIME-32bit.msi (32-bit MSI, embedded in bundle)" -ForegroundColor White
 Write-Host ""
 Write-Host "NEXT STEPS:" -ForegroundColor Yellow
-Write-Host "  1. Review the updated README.md with checksums" -ForegroundColor White
-Write-Host "  2. Commit both installer files and README.md" -ForegroundColor White
-Write-Host "  3. Create GitHub release with both .exe and .zip" -ForegroundColor White
-Write-Host "  4. The checksums are now embedded in README.md" -ForegroundColor White
+if ($Nightly) {
+    Write-Host "  Publish the files as a pre-release with the label $nightlyLabel." -ForegroundColor White
+} else {
+    Write-Host "  1. Review the updated README.md with checksums" -ForegroundColor White
+    Write-Host "  2. Commit both installer files and README.md" -ForegroundColor White
+    Write-Host "  3. Create GitHub release with both .exe and .zip" -ForegroundColor White
+    Write-Host "  4. The checksums are now embedded in README.md" -ForegroundColor White
+}
 Write-Host ""
 Write-Host "===============================================================================" -ForegroundColor Cyan
 Write-Host ""
