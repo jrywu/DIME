@@ -169,6 +169,15 @@ jobs:
           retention-days: 14
           path: ~/AppData/Local/Temp/DIMETest/logs
 
+  # The full unit tests of this commit. A failure does not stop the nightly package: publish-nightly does not need this job.
+  # Each failure gets a public issue.
+  unit-tests:
+    name: Unit tests
+    if: inputs.nightly
+    permissions:
+      contents: read
+    uses: ./.github/workflows/DIME_tests.yml
+
   # Commits the bytes of the artifact DIME-nightly. It builds nothing.
   publish-nightly:
     name: Commit the nightly package

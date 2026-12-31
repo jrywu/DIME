@@ -2,6 +2,8 @@ name: Test
 
 on:
   workflow_dispatch:
+  # The nightly run of build_dime2.yml calls this file.
+  workflow_call:
   schedule:
     - cron: '0 18 * * *'  # 2:00 AM Asia/Taipei == 18:00 UTC previous day
 
