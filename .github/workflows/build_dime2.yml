@@ -262,7 +262,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $in = "$env:RUNNER_TEMP\nightly"
-          $version = (Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json).version
+          $manifest = Get-Content -Raw "$in\manifest.json" | ConvertFrom-Json
+          $version = $manifest.version
           foreach ($name in 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi') {
             Copy-Item -LiteralPath "$in\$name" "installer\$name" -Force
           }
@@ -272,7 +273,7 @@ jobs:
           git add README.md installer/DIME-Universal.zip installer/DIME-64bit.msi installer/DIME-32bit.msi
           git diff --staged --quiet
           if ($LASTEXITCODE) {
-            git commit -m "Update DIME 2.0 nightly installer and checksums [bot]"
+            git commit -m "Update DIME 2.0 nightly installer and checksums [bot]" -m "Version $version, DIME $($manifest.dimeCommit), lime-core $($manifest.limeCoreCommit)"
             if ($LASTEXITCODE) { throw 'The commit failed.' }
             git pull --rebase
             if ($LASTEXITCODE) { throw 'jrywu/dime-2.0 changed during the run, and the rebase failed. Nothing was pushed. Start the workflow again.' }

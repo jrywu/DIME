@@ -47,6 +47,7 @@ try {
             Assert (($one -match "(?<!`r)`n") -ne ($eol -eq "`r`n")) "$mode keeps the line ends"
             Assert ($one.Contains('2.0.1.0101') -and $one.Contains('A' * 64)) "$mode inserts the values"
             Assert (-not $one.Contains('只通過自動測試')) "$mode does not say that only automatic tests passed"
+            Assert ($one.Contains('](https://github.com/jrywu/DIME/issues)')) "$mode links to the known issues"
             if ($dime2) {
                 Assert (-not $one.Contains('OLD') -and -not $one.Contains('old link') -and -not $one.Contains('| old |')) "$mode replaces the development section"
                 Assert (([regex]::Matches($one, 'DOWNLOAD_START').Count -eq 1) -and ([regex]::Matches($one, 'CHECKSUM_START').Count -eq 1)) "$mode keeps one marker pair of each kind"
