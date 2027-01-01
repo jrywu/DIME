@@ -34,7 +34,7 @@ DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/
 
 ## 3. Sign-in
 
-**Decided:** DIME offers Google Drive and OneDrive. The user signs in and authorizes the app. DIME does not look for synced folders. The permissions are in section 8 of the shared design.
+**Decided:** DIME offers Google Drive and OneDrive. The user signs in and authorizes the app, for both services, as on every device. DIME does not look for synced folders, and the user does not need the sync program of a service. The permissions are in section 8 of the shared design.
 
 Only `DIMESettings.exe` signs in and uses the network. The text service DLL does neither. DIME has no network code for this today.
 
@@ -47,9 +47,11 @@ Only `DIMESettings.exe` signs in and uses the network. The text service DLL does
 
 ### Registration
 
-- **Decided:** DIME and LIME use one common registration at each service. Registration steps, IDs and keys stay out of the public repositories.
+- **Decided:** DIME and LIME use one common registration at each service. It is a new registration.
+- **Decided:** registration steps, IDs and keys stay out of the public repositories. The official builds add the values at build time, from the protected secrets of GitHub Actions.
+- A build from the source, a fork and a pull request from a fork do not get these values. In such a build the sync is not available, and the 同步 page says so. Everything else works. Who wants the sync in such a build adds an own registration. That build then probably does not see the files of the official builds (**not tested**).
 - A desktop program cannot keep a secret. **Doc:** Google still gives a desktop client a client secret and uses it in the token request, and [says](https://developers.google.com/identity/protocols/oauth2) that it is not treated as a secret in this case.
-- **Open:** the [Google API terms](https://developers.google.com/terms) say that developer credentials may not be embedded in open source projects, and the [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies) say never to commit them to a public repository. DIME is public and its releases are built by GitHub Actions. **Proposed:** the build takes the values from the protected secrets of the build, and a build without them has no sync. The values can still be read from the program. Whether this meets the terms is not established.
+- **Open:** the [Google API terms](https://developers.google.com/terms) say that developer credentials may not be embedded in open source projects, and the [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies) say never to commit them to a public repository. Build-time addition meets the second rule. It does not fully answer the first: the released program holds the values, and a user can read them from it. Whether this meets the terms is not established.
 
 ### How long a sign-in lasts
 
@@ -72,7 +74,9 @@ A PC that is off for months must therefore sign in again. DIME then says so. Lea
 - DIME builds a database locally, closes it in rollback journal mode with no side file, and uploads it. It downloads a file and checks it before it opens it.
 - A failed or incomplete download counts as "cannot be read". A list of files that fails or is incomplete never counts as "no files".
 - **Doc:** [Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession) can refuse an upload if the file changed (`if-match`). No such condition was found in the documentation of Google Drive. The design does not need it.
-- A synced folder would bring back conflict copies and files that are not downloaded. This matters only if the owner chooses the synced folder for OneDrive on computers.
+- When a service slows or refuses requests, DIME waits and tries again later. **Proposed:** the Scheduled Task starts with a random delay, so that devices do not all start in the same minute.
+
+**Cost and limits.** There is no cost for the user. **Doc:** a project on the standard level of the Drive interface [never gets Google Cloud charges](https://developers.google.com/workspace/drive/api/guides/limits), and the charges from April 1, 2027 apply to projects on the paid level. The limit is 1,000,000 quota units in a minute for all users together, and 325,000 for one user. LIME estimates about 1,500 units for a daily sync of one device.
 
 **Wrong clocks and dates.** No clock decides which change wins: versions do. The date only plans the runs, in the local time zone. The claim limit counts from when this PC first saw the claim.
 
@@ -99,6 +103,7 @@ All labels are **proposed**.
 | Device list | 裝置清單：名稱、類型、上次同步日期 |
 | Button on a device | 移除裝置 |
 | Note | 同步檔案包含您輸入過的詞語，且未加密。 |
+| In a build without a registration | 此版本沒有雲端同步。 |
 
 **First device or join**
 
@@ -131,7 +136,6 @@ All labels are **proposed**.
 
 **Open for the owner:** the questions in section 2 of the shared design, and these:
 
-- Whether computers also sign in for OneDrive (LIME proposes yes).
 - How the Google credential terms fit an open source program (section 3).
 - What OneDrive work and school accounts get, and whether to verify the publisher.
 
@@ -141,4 +145,4 @@ All labels are **proposed**.
 - Whether DIME and LIME see the same files with one common registration, above all with `drive.file` and different client types.
 - How soon an uploaded file appears in the list on another device.
 - How Google Drive behaves when two devices upload one file.
-- The limits and prices of the interfaces. **Doc:** Google [announces new limits and charges](https://developers.google.com/workspace/drive/api/guides/limits) from April 1, 2027. What they mean for this use is not established.
+- The real number of requests of a daily sync, and the limits of OneDrive.
