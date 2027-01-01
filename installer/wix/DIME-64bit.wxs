@@ -274,7 +274,9 @@
          only CustomActionData is reliably available in that context. -->
     <CustomAction Id="SetCleanupBurnRegistrationData"
                   Property="CleanupBurnRegistration"
-                  Value="[ProductCode]" />
+                  Value="[ProductCode]|[ProductVersion]|[BURN_BUNDLE_ID]|[REMOVE]|[WIX_UPGRADE_DETECTED]" />
+    <!-- The bundle that runs now. Secure: the value also reaches the elevated execute sequence. -->
+    <Property Id="BURN_BUNDLE_ID" Secure="yes" />
 
     <!-- Burn writes its ARP entry at Apply-start, before the MSI runs.
          If the user cancels (or closes the maintenance dialog without acting),
