@@ -29,6 +29,7 @@ GitHub keeps the artifact of the run for 14 days.
 | Issue | Reason |
 |---|---|
 | #297 | This change corrects it |
+| #256 | Step 5 of the VM check of this package passed |
 | #258 | The package uses lime-core `a58623b2`, which contains the correction `dc70b34` |
 | #188 | It changes only what developer tests do |
 | #161 | It is a question |
