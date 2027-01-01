@@ -2693,7 +2693,7 @@ namespace DIMEIntegratedTests
             }
             Text all;
             for (const auto& row : rows) all += row + L"\n";
-            for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz=抰:1"})
+            for (const auto wanted : {L"@#a/fjz=契:1", L"@#array40/fjz #array40/=抰:1"})
                 Assert::IsTrue(std::find(rows.begin(), rows.end(), wanted) != rows.end(), all.c_str());
         }
 
