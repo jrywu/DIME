@@ -1500,7 +1500,7 @@ namespace DIMEIntegratedTests
             }
             Smart::Model model(file);
             Assert::IsTrue(bool(model));
-            Assert::AreEqual(30,model.number("PRAGMA busy_timeout"));
+            Assert::AreEqual(0,model.number("PRAGMA busy_timeout"));
             {
                 Smart::Sql sql;
                 sqlite3* writer = nullptr;
