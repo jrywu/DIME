@@ -413,6 +413,12 @@
       <Custom Action="ConfirmDowngrade" After="FindRelatedProducts" />
     </InstallUISequence>
 
+    <!-- A repair must not restart Windows without a question. If a file stays
+         in use, the result is 3010. A REBOOT value from the caller stays. -->
+    <SetProperty Action="SetRepairReboot" Id="REBOOT" Value="ReallySuppress"
+                 Before="InstallValidate" Sequence="execute"
+                 Condition="REINSTALL AND NOT REMOVE AND NOT REBOOT" />
+
     <!-- ================================================================
          Execute Sequence
          ================================================================ -->
@@ -447,23 +453,23 @@
            Runs for:
              clean uninstall  (REMOVE set, no UPGRADINGPRODUCTCODE)
              upgrade install  (UPGRADINGPRODUCTCODE set, no REMOVE)
-           Skipped for fresh install/repair (neither set) and for the
+           Also runs for a repair (REINSTALL set). Skipped for a fresh install
+           and for the
            old-product removal leg of an upgrade (both set).
            MoveLockedDimeDll (deferred) detects the early_bak_N InstallerState
            entries and promotes them to wix_bak_K, skipping re-rename. -->
       <Custom Action="EarlyRenameForValidate" Before="InstallValidate"
-              Condition="REMOVE OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED" />
+              Condition="REMOVE OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR REINSTALL" />
 
-      <!-- Install/upgrade/downgrade: rename old DLLs away BEFORE InstallFiles
+      <!-- Install/upgrade/downgrade/repair: rename old DLLs away BEFORE InstallFiles
            so Windows Installer's file version costing sees them as absent and
            installs the new version unconditionally (fixes downgrade DLL skip).
-           Guard: skip in maintenance-mode reinstall (Installed=1, no upgrade)
-           because InstallFiles won't re-lay unchanged files and CleanupDimeDllBak
-           would then permanently delete the renamed DLLs. -->
+           The copy-back keeps a DIME.dll at the path when a repair does not
+           copy the file again. -->
       <Custom Action="RollbackMoveLockedDimeDllInstall" Before="MoveLockedDimeDllInstall"
-              Condition="NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED" />
+              Condition="NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR (REINSTALL AND NOT REMOVE)" />
       <Custom Action="MoveLockedDimeDllInstall" Before="InstallFiles"
-              Condition="NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED" />
+              Condition="NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR (REINSTALL AND NOT REMOVE)" />
 
       <!-- Register DLLs after InstallFiles.
            Skip on upgrade/downgrade (WIX_UPGRADE_DETECTED set for both directions):
