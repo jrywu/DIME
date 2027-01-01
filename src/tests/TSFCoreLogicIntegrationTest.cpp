@@ -1385,7 +1385,9 @@ namespace DIMEIntegratedTests
                 Smart::Buffer usual = type(L"w8",L"2k7");
                 choose(usual,choice);
                 Assert::IsTrue(model.learnChoices(Smart::corrections(usual),Smart::contextChoices(usual)));
-                Assert::AreEqual(1,model.lookup(L"",choice).uses);
+                // One corrected character teaches the phrase with its neighbor, not the character alone.
+                Assert::AreEqual(1,model.lookup(L"",L"他的").uses);
+                Assert::AreEqual(0,model.lookup(L"",L"的").uses);
                 Assert::AreEqual(L"他的",type(L"w8",L"2k7").text().c_str());
                 Assert::IsTrue(isDefault());
                 Assert::IsTrue(model.clearLearning());
