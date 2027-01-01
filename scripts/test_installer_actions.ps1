@@ -4,6 +4,9 @@
 #   DeleteDirectoryRecursive: it deletes a link in the folder, and the target of the link keeps its files.
 #   EarlyRenameForValidate: no thread runs after Windows Installer unloads the DLL.
 #   CleanupDimeDllBakUninstall: Windows deletes a DLL that is in use at the next restart.
+#   CleanupDimeDllBak: Windows deletes a DLL backup that is in use at the next restart.
+#   RollbackMoveLockedDimeDll: the same for the backups that are left. Without a DIME.dll, the backups stay.
+#   MoveLockedDimeDll in a repair: the move of the earlier installation stays.
 #   CleanupDimeDllBak: an installation keeps its new files at the next restart, also if an earlier removal could not delete
 #     a file with the same name. A removal keeps the entries of the files that Windows must delete.
 #   MoveLockedDimeDll and CleanupDimeDllBak: a second installation without a restart removes the move of the first one,
@@ -254,7 +257,7 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         $holder.Dispose()
         $env:DIME_TEST_PROGRAMS = $null
         $pending = @(Get-Content "$work\pending.txt")
-        $expected = if ($kind -eq 'remove') { @($used, $folder, $usedTable, "$root\Tables", $root) } else { @() }
+        $expected = if ($kind -eq 'remove') { @($used, $folder, $usedTable, "$root\Tables", $root) } else { @($used) }
         Check "${kind}: the action is successful" ($code -eq 0) "exit $code"
         Check "${kind}: a free file is deleted at once" (!(Test-Path "$folder\DIME.dll.2.0.0.0.00000000000000BB")) ''
         Check "${kind}: a free renamed table is deleted at once" (!(Test-Path "$root\Tables\Array.cin.2.0.0.0.00000000000000DD")) ''
@@ -270,7 +273,7 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
     # free: the second installation can write lime.db. held: it must also wait for the restart. failed: it goes back.
     # removal: DIME is removed.
     $env:DIME_TEST_STATE = '1'
-    foreach ($kind in 'free', 'held', 'failed', 'removal') {
+    foreach ($kind in 'free', 'held', 'failed', 'removal', 'repair') {
         $root = "$work\second $kind\DIME"
         New-Item -ItemType Directory "$root\amd64" | Out-Null
         foreach ($name in 'lime.db', 'first.tmp') { Set-Content "$root\$name" $name }
@@ -283,7 +286,7 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         New-ItemProperty $restartKey PendingFileRenameOperations -PropertyType MultiString -Value ($other + $first) | Out-Null
         $env:DIME_TEST_PROGRAMS = "$work\second $kind"
         $codes = @()
-        & .\driver.exe start "$root\amd64\DIME.dll"; $codes += $LASTEXITCODE
+        & .\driver.exe start "$root\amd64\DIME.dll$(if ($kind -eq 'repair') { '|ALL' })"; $codes += $LASTEXITCODE
         if ($kind -eq 'held') {
             Set-Content "$root\second.tmp" 'second'
             Set-ItemProperty $restartKey PendingFileRenameOperations ($other + $first + $second) -Type MultiString
@@ -291,15 +294,36 @@ cl /nologo /utf-8 /EHsc driver.cpp || exit /b 1
         if ($kind -eq 'failed') { & .\driver.exe undo '' } else { & .\driver.exe $(if ($kind -eq 'removal') { 'remove' } else { 'install' }) $used }
         $codes += $LASTEXITCODE
         $env:DIME_TEST_PROGRAMS = $null
-        $expected = $other + $(switch ($kind) { held { $first[0, 1] + $second } failed { $first } removal { $first[0, 1] } })
+        $expected = $other + $(switch ($kind) { held { $first[0, 1] + $second } failed { $first } removal { $first[0, 1] } repair { $first } })
         $found = (Get-ItemProperty $restartKey).PendingFileRenameOperations
         Check "second ${kind}: the actions are successful" (!($codes -ne 0)) ($codes -join ' ')
         Check "second ${kind}: the entries for the next restart are correct" (($found -join '|') -eq ($expected -join '|')) ($found -join '|')
-        Check "second ${kind}: the file of the first installation is correct" ((Test-Path "$root\first.tmp") -eq ($kind -eq 'failed')) ''
+        Check "second ${kind}: the file of the first installation is correct" ((Test-Path "$root\first.tmp") -eq ($kind -in 'failed', 'repair')) ''
         if ($kind -eq 'held') { Check 'second held: the file of the second installation stays' (Test-Path "$root\second.tmp") '' }
         Check "second ${kind}: no state stays" (!(Test-Path "HKCU:\$testKey-state")) ''
     }
     $env:DIME_TEST_STATE = $null
+
+    # A failed upgrade. The x86 folder has no DIME.dll, so its backup can be the only copy.
+    $root = "$work\rollback\DIME"
+    New-Item -ItemType Directory "$root\amd64", "$root\x86" | Out-Null
+    Set-Content "$root\amd64\DIME.dll" 'live'
+    $used = "$root\amd64\DIME.dll.2.0.1.0.00000000000000AA"
+    $free = "$root\amd64\DIME.dll.2.0.0.0.00000000000000BB"
+    $only = "$root\x86\DIME.dll.2.0.0.0.00000000000000EE"
+    foreach ($file in $used, $free, $only) { Set-Content $file 'backup' }
+    $holder = [IO.File]::Open($used, 'Open', 'Read', 'ReadWrite')
+    Clear-Content "$work\pending.txt"
+    $env:DIME_TEST_PROGRAMS = "$work\rollback"
+    & .\driver.exe undo ''
+    $code = $LASTEXITCODE
+    $holder.Dispose()
+    $env:DIME_TEST_PROGRAMS = $null
+    $pending = @(Get-Content "$work\pending.txt")
+    Check 'rollback: the action is successful' ($code -eq 0) "exit $code"
+    Check 'rollback: a free backup is deleted at once' (!(Test-Path $free)) ''
+    Check 'rollback: Windows deletes the backup in use at the next restart' (($pending -join '|') -eq $used) ($pending -join '|')
+    Check 'rollback: the live DLL and the only copy stay' ((Test-Path "$root\amd64\DIME.dll") -and (Test-Path $only)) ''
 
     if (Test-Path $MakeNsis) {
         # The file "stop" ends the uninstaller early, as the old version does if it cannot delete DIME.dll.
