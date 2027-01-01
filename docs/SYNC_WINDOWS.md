@@ -9,7 +9,8 @@ This page has only the Windows parts. The files, the daily run, the merge rules 
 ## 1. Rules for DIME
 
 - **Decided:** the sync is off until the user turns it on. Typing and learning work the same with and without it.
-- **Decided:** the 大易 of Windows is outside the sync. DIME must not send or apply rows with the context `@#dayi/`. The 大易 of LIME syncs between LIME devices, and DIME must keep those records. Words that a user learned while typing with Windows 大易 carry no input method, so they cannot be told apart. They travel.
+- **Decided:** the 大易 of Windows is outside the sync. The 大易 of LIME syncs between LIME devices, and DIME must keep those records.
+- **Proposed:** a filter on the context `@#dayi/` is not enough. Windows 大易 also stores words under the key prefixes `#d/` and `#e/` (`src/DayiTwoCode.cpp`), and LIME uses the same prefixes. So DIME filters by the source program. It does not send its own rows with `@#dayi/`, `#d/` or `#e/`, also when it is the runner. It passes on such rows of LIME unchanged and does not apply them to its own `lime.db`. A pair word can also hold such a key.
 - **Decided:** 大易, 行列, 注音 and 倉頡 stay in DIME when another device removes them.
 - **Decided:** 清除學習 does not go across devices. DIME does not screen or filter words.
 
@@ -25,7 +26,11 @@ DIME has no background process. It is a DLL inside each application. An applicat
 - Turning sync on creates the task. Turning it off, or uninstalling DIME, removes it.
 - **Not tested:** the triggers of the task after sleep.
 
-The merge is one write transaction in `lime.db`, and typing uses the database at the same time. A large first merge of `main.db` can delay a learning write. Not measured.
+**Typing goes first.** The shared design asks for a merge in short write steps, and a learned word that finds the database busy waits and is written later.
+
+DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/280)). `src/SmartSelection.h` tries to save a picked word with sleeps from 50 to 1600 ms and then gives up, and the caller ignores the failure. The word is dropped after about 10 seconds of a write lock, and after about 3.4 seconds if reads are locked too. 還原 of a LIME backup in DIME Settings already merges in one write transaction.
+
+**To build:** keep a busy job and try it again later, and keep the generation check. The sync merges in short transactions.
 
 ## 3. Finding the cloud folders
 
@@ -60,11 +65,13 @@ Windows also has `SyncRootManager` registry keys. **Doc:** [Microsoft](https://l
 
 **SQLite side files.** A `-journal` or `-wal` file beside a replaced database can damage it. DIME publishes only closed files in rollback journal mode, with no side file, and never opens a database in the cloud folder.
 
-**Wrong clocks and dates.** The clock of the PC gives the change time. "Once per calendar day" uses the local time zone.
+**Wrong clocks and dates.** No clock decides which change wins: versions do. The date only plans the runs, in the local time zone. The claim limit counts from when this PC first saw the claim.
 
 ## 5. Device ID
 
 **Proposed:** DIME gives each Windows user a random device ID. It is in the name `bridge-<id>.db`. The device name is inside the file. A restore or a copy of `lime.db` must not give the ID to a second device, so a restore makes a new ID and reads `main.db`.
+
+The bridge of DIME is never cleaned up. DIME keeps **proposed** 3 old copies of it, named by version, and deletes only its own. As the runner, DIME checks each file and recovers a damaged or old one (shared design, section 3).
 
 ## 6. Setup screens [to build]
 
@@ -77,23 +84,33 @@ All labels are **proposed**.
 | Switch | 每日同步 |
 | Service list | 雲端服務：iCloud Drive、OneDrive、Google Drive、Dropbox、其他資料夾 |
 | Account, where there is more than one | 帳號 |
+| First choice | 這是第一部裝置、加入現有的同步 |
 | Button | 立即同步 |
 | Status | 上次合併時間、上次錯誤 |
 | Device list | 裝置清單：名稱、類型、上次同步日期 |
 | Button on a device | 移除裝置 |
 | Note | 同步檔案包含您輸入過的詞語，且未加密。 |
 
-**Setup steps and messages**
+**First device or join**
+
+**Decided:** the setup is the same as on a phone, also right after a fresh installation. The user chooses the service and the account, and then if this is the first device or if it joins a sync group (all devices that use the same sync folder). DIME checks the folder against the choice. The user can skip the setup and do it later on the 同步 page. Typing works without it. Learned words on this PC stay in both cases and are merged with those of the group.
+
+| DIME finds | "First device" | "Join" |
+|---|---|---|
+| Nothing | Seeds the folder | 在「（帳號）」找不到同步資料。請稍後再檢查，或選擇另一個帳號。 |
+| A sync group | 這裡已有同步資料。要加入嗎？（顯示裝置清單；不覆寫） | 顯示裝置清單與上次同步日期，合併 `main.db`，寫入自己的 bridge，開啟同步 |
+| A bridge without a usable `main.db`, or files not downloaded | 同步資料尚未下載完成，請稍候。 | The same. If `main.db` does not come, 繼續 builds it from the bridges |
+| Newer format | 請更新 DIME。此裝置的資料未變更。 | The same |
+
+**Proposed:** the group has a random ID inside its files. DIME never merges two groups without a question, for example after a change of the account.
+
+**Other messages**
 
 | State | Message |
 |---|---|
-| `main.db` is good | 找到同步資料。確認後加入此裝置。（顯示裝置清單） |
-| A bridge exists, or `main.db` is not complete or not downloaded | 同步資料尚未下載完成，請稍候。 |
-| Newer format | 請更新 DIME。此裝置的資料未變更。 |
-| Nothing found | 這是第一部裝置嗎？（否：重新選擇服務，或稍後再檢查） |
 | Seed finished, only where the service reports the upload | 請在其他裝置開啟同步，並選擇相同的服務與帳號。 |
 | This device was removed | 此裝置已從同步清單移除，同步已停止。 |
-| Before 移除裝置 | 要移除這部裝置嗎？它教過其他裝置的內容會保留。 |
+| Before 移除裝置 | 要移除這部裝置嗎？它教過其他裝置的內容會保留。移除不會停止它存取雲端資料夾。 |
 | After a restore | 已還原，同步已暫停。重新開啟同步後，還原時移除的內容可能回來。 |
 
 - The device list comes from local copies of the bridges.
