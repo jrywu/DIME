@@ -1,0 +1,197 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>智慧選字：DIME 輸入法使用手冊</title>
+<meta name="description" content="改字、加詞和學習方式">
+<link rel="icon" type="image/svg+xml" href="../assets/dime-logo-small.svg">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <a class="button line" href="../index.html#download">下載</a>
+  </div>
+</header>
+
+<div class="frame manual" id="top">
+  <nav class="list" aria-label="手冊頁面">
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html" aria-current="page"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </nav>
+  <details class="list">
+    <summary>手冊目錄</summary>
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html" aria-current="page"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </details>
+
+  <main>
+    <div class="title">
+      <h1>智慧選字</h1>
+      <ul>
+        <li><a href="#turn-on">開啟智慧選字</a></li>
+        <li><a href="#correct">輸入和改字</a></li>
+        <li><a href="#add">新增自己的詞</a></li>
+        <li><a href="#keys">按鍵</a></li>
+        <li><a href="#learning">學習方式</a></li>
+        <li><a href="#length">組字區的長度</a></li>
+      </ul>
+    </div>
+    <article>
+<!-- content -->
+<p class="lead">DIME 依前後文選出整句的建議字詞，並記住您選過的字詞。大易、行列、注音、倉頡和自建輸入法都能使用。</p>
+
+<h2 id="turn-on">開啟智慧選字</h2>
+<ol class="steps">
+  <li><div>切換到要使用的 DIME 輸入法，按 <kbd>Ctrl</kbd> + <kbd>\</kbd> 開啟設定。</div></li>
+  <li><div>在「輸入設定」中，將「重碼選字方式」改為「智慧選字」。</div></li>
+</ol>
+<figure>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/selection-mode-dark.png" width="1218" height="550">
+    <img src="../assets/manual/selection-mode-light.png" width="1218" height="550" alt="行列輸入法的「輸入設定」。「重碼選字方式」的選單有手動選字、聯想預選和智慧選字，已選取智慧選字。">
+  </picture>
+  <figcaption>每種輸入法分別設定。這裡是行列輸入法。</figcaption>
+</figure>
+<p>使用智慧選字時，不會列出聯想字，也不能使用字根反查。「提示聯想字詞」、「反查輸入字根」和「打字時同步組字」會從設定中隱藏。改回其他選字方式後，會恢復原來的設定。</p>
+
+<h2 id="correct">輸入和改字</h2>
+<p>照平常的方式輸入字碼。還沒送出的文字下方有虛線，這一段稱為組字區。繼續輸入時，DIME 會依前後文調整組字區的字。整句正確後，按 <kbd>Enter</kbd> 送出。</p>
+<p>有字選錯時，不必刪除重打：</p>
+<ol class="steps">
+  <li><div>按 <kbd>←</kbd> 或 <kbd>→</kbd>，移到要改的字。</div></li>
+  <li><div>按 <kbd>↓</kbd> 展開候選清單，再用選字鍵或滑鼠選取。</div></li>
+  <li><div>按 <kbd>End</kbd> 回到句尾繼續輸入，或按 <kbd>Enter</kbd> 送出整句。</div></li>
+</ol>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/lime-heart-dark-phone.png" width="779" height="240">
+    <source media="(max-width: 480px)" srcset="../assets/lime-heart-light-phone.png" width="779" height="240">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/lime-heart-dark.png" width="1184" height="240">
+    <img src="../assets/lime-heart-light.png" width="1184" height="240" alt="組字區是「變聰明了！」，已選取「明」字。候選清單先列出「聰明」，再列出明、名、鳴、銘等同音字。">
+  </picture>
+  <figcaption>選取「明」字後，清單先列出「聰明」這個詞，再列出單字。</figcaption>
+</figure>
+<p>您選好的字不會再自動改變。如果在句子中間輸入，新字會插在選取的字後面。</p>
+
+<h2 id="add">新增自己的詞</h2>
+<p>人名、店名或專有名詞，可以在輸入時直接新增：</p>
+<ol class="steps">
+  <li><div>輸入整個詞，並改好每個字。</div></li>
+  <li><div>按住 <kbd>Shift</kbd>，再按 <kbd>←</kbd> 標記整個詞。詞不在句尾時，請先移到詞的最後一個字。</div></li>
+  <li><div>按 <kbd>Enter</kbd> 儲存。文字仍留在組字區，可以繼續輸入，或再按一次 <kbd>Enter</kbd> 送出。</div></li>
+</ol>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/mark-word-phone-dark.png" width="682" height="80">
+    <source media="(max-width: 480px)" srcset="../assets/manual/mark-word-phone-light.png" width="682" height="80">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/mark-word-dark.png" width="1240" height="80">
+    <img src="../assets/manual/mark-word-light.png" width="1240" height="80" alt="組字區的「萊姆輸入法」五個字都以藍底標記。">
+  </picture>
+  <figcaption>標記「萊姆輸入法」後，按 <kbd>Enter</kbd> 儲存。</figcaption>
+</figure>
+<p>一個詞可以有 2 至 8 個字，不能包含標點。標記後不想儲存，請按 <kbd>Esc</kbd>。</p>
+
+<h2 id="keys">按鍵</h2>
+<table>
+  <thead><tr><th>按鍵</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>移到前一個或後一個字</td></tr>
+    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>移到第一個或最後一個字</td></tr>
+    <tr><td><kbd>↓</kbd></td><td>展開候選清單</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>送出整段文字</td></tr>
+    <tr><td><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></td><td>標記要新增的詞</td></tr>
+    <tr><td><kbd>Backspace</kbd></td><td>刪除選取的字。還在輸入字碼時，刪除最後一碼</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>關閉候選清單或取消標記。兩者都沒有時，取消整段還沒送出的文字</td></tr>
+  </tbody>
+</table>
+
+<h2 id="learning">學習方式</h2>
+<ul class="points">
+  <li>DIME 會記住您從候選清單選取並送出的字詞，以及自己新增的詞，下次優先建議。</li>
+  <li>DIME 從您的選字學到的新詞，會列在候選清單的最後。清單中其他字詞的順序不變。</li>
+  <li>沒有修改就送出的建議字詞，不會記錄。</li>
+  <li>在密碼欄位和瀏覽器的私密視窗中，DIME 不會記錄。</li>
+</ul>
+<p>紀錄只存在您的電腦。詳細的記錄內容請見<a href="privacy.html#learning">隱私說明</a>，刪除方法請見<a href="backup.html#delete">刪除學習紀錄</a>。</p>
+
+<h2 id="length">組字區的長度</h2>
+<p>句子較長時，DIME 會自動送出最前面的詞。送出後，就不能再用 <kbd>←</kbd> 移回去修改。</p>
+<p>組字區預設保留 8 個字，注音保留 16 個字，標點也算一個字。要保留更多字，請在「輸入設定」中更改「智慧選字保留長度」，最多 64 字。</p>
+<!-- /content -->
+    </article>
+    <nav class="turn" aria-label="上一頁和下一頁">
+      <a class="back" href="typing.html"><span>上一頁</span>打字與選字</a>
+      <a class="next" href="methods.html"><span>下一頁</span>各輸入法的用法</a>
+    </nav>
+  </main>
+</div>
+
+<footer class="end">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <nav aria-label="頁尾">
+      <a href="https://github.com/jrywu/DIME/issues">回報問題</a>
+      <a href="https://github.com/jrywu/DIME">GitHub</a>
+      <a href="license.html">授權</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

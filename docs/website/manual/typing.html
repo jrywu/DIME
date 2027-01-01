@@ -1,0 +1,242 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打字與選字：DIME 輸入法使用手冊</title>
+<meta name="description" content="候選視窗、快捷鍵、聯想字、萬用字元和表情符號">
+<link rel="icon" type="image/svg+xml" href="../assets/dime-logo-small.svg">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <a class="button line" href="../index.html#download">下載</a>
+  </div>
+</header>
+
+<div class="frame manual" id="top">
+  <nav class="list" aria-label="手冊頁面">
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html" aria-current="page"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </nav>
+  <details class="list">
+    <summary>手冊目錄</summary>
+      <p>開始</p>
+      <ol>
+        <li><a href="index.html"><span>00</span>手冊首頁</a></li>
+        <li><a href="install.html"><span>01</span>安裝與升級</a></li>
+      </ol>
+      <p>日常使用</p>
+      <ol>
+        <li><a href="typing.html" aria-current="page"><span>02</span>打字與選字</a></li>
+        <li><a href="smart-selection.html"><span>03</span>智慧選字</a></li>
+        <li><a href="methods.html"><span>04</span>各輸入法的用法</a></li>
+        <li><a href="settings.html"><span>05</span>設定</a></li>
+      </ol>
+      <p>資料與進階</p>
+      <ol>
+        <li><a href="phrases.html"><span>06</span>自建詞庫</a></li>
+        <li><a href="backup.html"><span>07</span>備份與還原</a></li>
+        <li><a href="tables.html"><span>08</span>自訂碼表</a></li>
+      </ol>
+      <p>支援</p>
+      <ol>
+        <li><a href="troubleshooting.html"><span>09</span>疑難排解</a></li>
+        <li><a href="faq.html"><span>10</span>常見問題</a></li>
+      </ol>
+      <p>說明</p>
+      <ol>
+        <li><a href="privacy.html"><span>11</span>隱私說明</a></li>
+        <li><a href="license.html"><span>12</span>授權</a></li>
+      </ol>
+  </details>
+
+  <main>
+    <div class="title">
+      <h1>打字與選字</h1>
+      <ul>
+        <li><a href="#candidates">候選視窗</a></li>
+        <li><a href="#next-words">聯想字</a></li>
+        <li><a href="#preselect">聯想預選</a></li>
+        <li><a href="#shortcuts">快捷鍵</a></li>
+        <li><a href="#english">按住 Shift 輸入英數</a></li>
+        <li><a href="#wildcards">萬用字元</a></li>
+        <li><a href="#emoji">表情符號</a></li>
+        <li><a href="#simplified">繁簡轉換</a></li>
+        <li><a href="#reverse">字根反查</a></li>
+      </ul>
+    </div>
+    <article>
+<!-- content -->
+<p class="lead">這一頁說明五種輸入法共用的操作。各輸入法專屬的功能，請見<a href="methods.html">各輸入法的用法</a>。</p>
+
+<h2 id="candidates">候選視窗</h2>
+<p>有多個候選字時，按選字鍵或用滑鼠選取。下圖是注音「ㄕˋ」的候選字，按 <kbd>2</kbd> 就會送出「是」。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/candidates-phone-dark.png" width="682" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/candidates-phone-light.png" width="682" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/candidates-dark.png" width="1240" height="174">
+    <img src="../assets/manual/candidates-light.png" width="1240" height="174" alt="注音「ㄕˋ」的候選視窗，候選字依序是市、是、事、世、士、勢，每個字的左邊有選字鍵。第一個字「市」反白。">
+  </picture>
+</figure>
+<table>
+  <thead><tr><th>按鍵</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>移到前一個或後一個候選字</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>送出反白的候選字</td></tr>
+    <tr><td><kbd>↓</kbd></td><td>展開清單，一次顯示五列。展開後，用 <kbd>↑</kbd> <kbd>↓</kbd> 換列</td></tr>
+    <tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>換頁</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>收合清單。再按一次取消選字</td></tr>
+  </tbody>
+</table>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/candidates-open-phone-dark.png" width="682" height="452">
+    <source media="(max-width: 480px)" srcset="../assets/manual/candidates-open-phone-light.png" width="682" height="452">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/candidates-open-dark.png" width="1240" height="452">
+    <img src="../assets/manual/candidates-open-light.png" width="1240" height="452" alt="展開後的候選視窗，顯示五列候選字。只有第一列顯示選字鍵。">
+  </picture>
+  <figcaption>展開後，選字鍵只對顯示數字的那一列有效。</figcaption>
+</figure>
+<p>要改用直排，請在<a href="settings.html#appearance">外觀設定</a>中關閉「橫向排列候選字」。</p>
+
+<h2 id="next-words">聯想字</h2>
+<p>送出一個字後，DIME 會列出常接在後面的字詞。例如輸入「中華」後，會列出「民國」。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/next-words-phone-dark.png" width="652" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/next-words-phone-light.png" width="652" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/next-words-dark.png" width="1240" height="174">
+    <img src="../assets/manual/next-words-light.png" width="1240" height="174" alt="文字「中華」的下方列出聯想字，依序是民國、隊、電信、民族、路。">
+  </picture>
+</figure>
+<ul class="points">
+  <li>按住 <kbd>Shift</kbd>，再按 <kbd>1</kbd> 至 <kbd>0</kbd> 選取，也可以用滑鼠點選。</li>
+  <li>超過一頁時，點選清單右側的箭頭，可以展開更多聯想字。</li>
+  <li>不需要時，直接繼續輸入。</li>
+  <li>您常連著輸入或常選取的字詞，會逐漸往前移。</li>
+</ul>
+<p>不想顯示聯想字，請在「輸入設定」中關閉「提示聯想字詞」。使用智慧選字或大易二碼模式時，不會顯示聯想字。</p>
+
+<h2 id="preselect">聯想預選</h2>
+<p>候選清單出現時，DIME 會反白第一頁中最可能接在前文後面的候選字，按 <kbd>Enter</kbd> 就能送出。候選字的順序和選字鍵都不變。</p>
+<p>例如用行列輸入「人」之後，候選字有「1 產」和「2 性」，DIME 會反白「性」。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/preselect-phone-dark.png" width="682" height="174">
+    <source media="(max-width: 480px)" srcset="../assets/manual/preselect-phone-light.png" width="682" height="174">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/preselect-dark.png" width="1240" height="174">
+    <img src="../assets/manual/preselect-light.png" width="1240" height="174" alt="已輸入「人」，候選視窗有「1 產」和「2 性」，「性」反白。">
+  </picture>
+</figure>
+<p>要使用時，請在「輸入設定」中，將「重碼選字方式」改為「聯想預選」。</p>
+
+<h2 id="shortcuts">快捷鍵</h2>
+<table>
+  <thead><tr><th>按鍵</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Windows</kbd> + <kbd>Space</kbd></td><td>切換輸入法</td></tr>
+    <tr><td><kbd>Shift</kbd></td><td>切換中文和英數。可以在「中英切換熱鍵」改為只用左邊或右邊的 Shift，或停用</td></tr>
+    <tr><td><kbd>Ctrl</kbd> + <kbd>Space</kbd></td><td>切換中文和英數</td></tr>
+    <tr><td><kbd>Ctrl</kbd> + <kbd>\</kbd></td><td>開啟目前輸入法的設定</td></tr>
+    <tr><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>\</kbd></td><td>切換繁體和簡體輸出，只在中文模式有效</td></tr>
+    <tr><td><kbd>Shift</kbd> + <kbd>Space</kbd></td><td>輸入空格。將「全半形輸入模式」改為「以 Shift-Space 熱鍵切換」後，用來切換全形和半形</td></tr>
+  </tbody>
+</table>
+
+<h2 id="english">按住 Shift 輸入英數</h2>
+<p>在中文模式中，按住 <kbd>Shift</kbd> 可以直接輸入英文，放開後繼續打中文。例如輸入「請使用」，按住 <kbd>Shift</kbd> 輸入 git，放開後再輸入「命令」。</p>
+<table>
+  <thead><tr><th>按住 Shift 再按</th><th>Caps Lock 關閉</th><th>Caps Lock 開啟</th></tr></thead>
+  <tbody>
+    <tr><td>字母鍵</td><td>小寫，例如 a</td><td>大寫，例如 A</td></tr>
+    <tr><td>數字鍵</td><td>符號，例如 !</td><td>數字，例如 1</td></tr>
+    <tr><td>其他符號鍵</td><td>下排符號，例如 -</td><td>上排符號，例如 _</td></tr>
+  </tbody>
+</table>
+<p>行列 30 的數字鍵一律輸出符號。正在輸入字碼時，這個功能沒有作用。數字鍵和符號鍵的輸出可以在<a href="settings.html#english">設定</a>中更改。</p>
+
+<h2 id="wildcards">萬用字元</h2>
+<p>忘記部分字碼時，用 <kbd>*</kbd> 代替任意個字碼，用 <kbd>?</kbd> 代替一個字碼。例如在大易中：</p>
+<table>
+  <thead><tr><th>輸入</th><th>查詢</th></tr></thead>
+  <tbody>
+    <tr><td>a*</td><td>以 a 開頭的字</td></tr>
+    <tr><td>*a</td><td>以 a 結尾的字</td></tr>
+    <tr><td>a?c</td><td>第二碼不確定的字</td></tr>
+  </tbody>
+</table>
+<p>注音只能用 <kbd>?</kbd>，代替一個聲母、介音、韻母或聲調。大易二碼模式不能使用萬用字元。</p>
+
+<h2 id="emoji">表情符號</h2>
+<p>在「輸入設定」中開啟「候選字包含表情符號」後，候選清單會在所有字詞之後列出相關的表情符號，最多八個。例如輸入「飛機」，清單最後會有飛機的表情符號。</p>
+<figure>
+  <picture class="shot">
+    <source media="(max-width: 480px) and (prefers-color-scheme: dark)" srcset="../assets/manual/emoji-phone-dark.png" width="704" height="452">
+    <source media="(max-width: 480px)" srcset="../assets/manual/emoji-phone-light.png" width="704" height="452">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/manual/emoji-dark.png" width="1240" height="452">
+    <img src="../assets/manual/emoji-light.png" width="1240" height="452" alt="輸入「飛機」後展開的候選清單。單字之後是表情符號，飛機的表情符號反白。">
+  </picture>
+</figure>
+<ul class="points">
+  <li>只有一個候選字時，DIME 會直接送出，不列出表情符號。</li>
+  <li>使用萬用字元時，不會列出表情符號。</li>
+</ul>
+
+<h2 id="simplified">繁簡轉換</h2>
+<p>按 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>\</kbd>，之後輸入的字會以簡體送出。再按一次恢復繁體。DIME 逐字轉換，不會依詞語改變用字。</p>
+
+<h2 id="reverse">字根反查</h2>
+<p>在「輸入設定」的「反查輸入字根」中，選擇另一種輸入法。之後每打出一個字，DIME 就會顯示它在那種輸入法的字根。例如用大易打字時，可以顯示注音。使用智慧選字或大易二碼模式時，不能使用字根反查。</p>
+<!-- /content -->
+    </article>
+    <nav class="turn" aria-label="上一頁和下一頁">
+      <a class="back" href="install.html"><span>上一頁</span>安裝與升級</a>
+      <a class="next" href="smart-selection.html"><span>下一頁</span>智慧選字</a>
+    </nav>
+  </main>
+</div>
+
+<footer class="end">
+  <div class="frame">
+    <a class="name" href="../index.html"><img src="../assets/dime-logo.svg" alt="">DIME 輸入法</a>
+    <nav aria-label="頁尾">
+      <a href="https://github.com/jrywu/DIME/issues">回報問題</a>
+      <a href="https://github.com/jrywu/DIME">GitHub</a>
+      <a href="license.html">授權</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>
