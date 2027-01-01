@@ -27,7 +27,7 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
   - 支援 Unicode CJK Ext-A~J (行列30)
 - **注音輸入法**
   - 支援標準/倚天 鍵盤排列
-  - 支援 Big5 繁體中文、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源](#碼表來源與授權)
+  - 支援 Big5 繁體中文、Unicode ExtA 及 Unicode ExtAB，詳見[碼表來源](docs/版權說明.md#碼表與資料來源)
 - **倉頡輸入法 (倉頡三代)**
   - 內建倉頡三代碼表，收錄 CJK 擴充區的漢字
   - 可查詢完整字集，或只查詢 Big5 繁體中文
@@ -730,25 +730,9 @@ c	3v
 
 
 
-## 碼表來源與授權
+## 版權說明
 
-DIME 採用 [BSD 3-Clause 授權](LICENSE.md)。第三方資料與程式碼的授權全文隨 DIME 安裝：[Phrase-LICENSE.txt](installer/Phrase-LICENSE.txt)、[OpenCC-LICENSE.txt](installer/OpenCC-LICENSE.txt)、[Emoji-LICENSE.txt](installer/Emoji-LICENSE.txt) 及 [GPL-3.0.txt](installer/GPL-3.0.txt)。
-
-| 碼表 | 來源與授權 |
-|------|------------|
-| 行列30、擴充字集、簡碼、特別碼及行列詞庫（`Array-Phrase.cin`） | 行列碼表由老刀（gontera）整理及轉製，碼表與詞庫均取自 [gontera/array30](https://github.com/gontera/array30)。依[行列輸入法授權聲明](https://github.com/gontera/array30/wiki)，發明人廖明德先生免費授權各中文系統採用行列輸入法及其對照表，並無償授權第三方開發者將[行列詞庫](https://github.com/gontera/array30#readme)用於行列輸入法。DIME 只在行列輸入法使用行列詞庫。 |
-| 行列40（`Array40.cin`） | 取自 [gontera/array40](https://github.com/gontera/array40)，著作權為老刀（gontera）所有，允許複製、散布，並在註明來源後修改。DIME 增減了少數符號。 |
-| 注音 | 注音碼表（`bpmf-ext.cin`）取自 [OpenVanilla](https://github.com/openvanilla/openvanilla/blob/4a5ccb74df46db6872353456acd6dae8de73651b/DataTables/bpmf-ext.cin#L1-L4)，原始碼表為公眾領域（Public Domain）。 |
-| 倉頡三代 | 取自 [Cangjie3-Plus](https://github.com/Arthurmcarthur/Cangjie3-Plus)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡三代補完計劃（修訂））。部分字碼取自 [libcangjie](https://gitlab.freedesktop.org/cangjie/libcangjie)（公眾領域）、[Cangjie5](https://github.com/Jackchows/Cangjie5)（MIT 授權，Copyright (c) 2025 朱邦復（發明）/倉頡之友·馬來西亞（修訂）/倉頡五代補完計劃（修訂））、[Unihan](https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip)（Unicode License V3）和數位發展部 2026 [CNS11643中文標準交換碼全字庫](https://data.gov.tw/dataset/5961)（[政府資料開放授權條款第1版](https://data.gov.tw/license)，16 筆字碼）。另有 115 筆字碼（多為符號）取自 [LIME](https://github.com/lime-ime/limeime) 的舊版倉頡碼表，該檔案沒有授權文字。字序使用 McBopomofo 的詞頻（MIT 授權），字頻分數由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
-| 繁簡轉換表 | 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 1.4.2（Apache License 2.0，Copyright 2010-2026 Carbo Kuo and contributors），並經修改：每個字只對應一個字，刪去部分字，並更正部分對應。[授權全文](installer/OpenCC-LICENSE.txt)隨 DIME 安裝。 |
-| 字頻表（`TCFreq.cin`） | 由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。[授權全文](installer/Phrase-LICENSE.txt)隨 DIME 安裝。 |
-| 表情符號資料 | 取自 [Unicode](https://unicode.org/Public/17.0.0/emoji/emoji-test.txt) 17.0（Unicode License v3，Copyright © 1991-2026 Unicode, Inc.）及 [emojibase](https://github.com/milesj/emojibase) 17.0.0（MIT 授權，Copyright (c) 2017-2019 Miles Johnson），並經修改：刪去有膚色的表情符號，並合併名稱與標籤。[授權全文](installer/Emoji-LICENSE.txt)隨 DIME 安裝。 |
-| 大易主碼表 | DIME 安裝程式不附這份碼表，而是使用 Windows 內建的碼表。 |
-| 聯想詞 | 由 DIME 智慧選字詞庫計算（CC BY 4.0 授權）。無法讀取個人詞庫時，改用 Windows 內建的聯想詞表。 |
-
-智慧選字的詞庫取自國家教育研究院通用詞頻表（CC BY 4.0）、MozTW 繁體中文例句（CC0）、Tatoeba 華語例句（CC BY 2.0 FR）及 12 個中央機關（構）的開放資料（政府資料開放授權條款或 CC0）。注音讀音、部分詞頻和標點符號取自 McBopomofo 的 BPMFMappings.txt、phrase.occ 及 BPMFPunctuations.txt（MIT 授權）。整合後的詞庫採 CC BY 4.0 授權。選字程式參考 Yahoo! KeyKey 的 Manjusri。詳見[資料來源與授權](installer/Phrase-LICENSE.txt)。
-
-DIME 另附 [LIME](https://github.com/lime-ime/limeime) 的鍵盤配置資料（GPL v3）及由上述詞庫產生的聯想詞，供兩個產品互相還原備份。設定程式另含由 LIME 的聯想詞和快倉碼表算出的分數與雜湊值（GPL v3），不含文字，用於還原 LIME 的備份。
+授權、著作權聲明及資料來源請見[版權說明](docs/版權說明.md)。
 
 ### 程式碼簽章政策（Code signing policy）
 

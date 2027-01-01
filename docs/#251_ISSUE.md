@@ -140,7 +140,7 @@ These checks need an installed DIME. Use the final nightly package.
 
 ## Other points, not changed
 
-- The README still has the section 碼表來源與授權 with license text. It names `Emoji-LICENSE.txt` and `GPL-3.0.txt` as installed files. They are now sections of `Phrase-LICENSE.txt`. Commit `0d929c7` of `jrywu/dime-2.0-review-fixes` moves this text to 版權說明.
+- The README had a copy of the license text. It now has only a link to [版權說明](版權說明.md).
 - [INSTALLED_FILES.md](INSTALLED_FILES.md) still lists `Emoji-LICENSE.txt` and `GPL-3.0.txt` as installed files. Commit `71c4ad9` of the same branch corrects the list.
 - `scripts/check_burn_engine.ps1` uses `Get-FileHash`. Only the signed release workflow runs it, in the stage `Attach`.
 - The old settings dialog in `DIME.dll` (`src/ShowConfig.cpp`) shows `v2.0.<count>.<date>` also in a nightly build. It is not DIME Settings.

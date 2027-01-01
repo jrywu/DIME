@@ -118,7 +118,7 @@
 
 ## 資料來源與授權
 
-請見 README 的[碼表來源與授權](https://github.com/jrywu/DIME#碼表來源與授權)。
+請見[版權說明](https://github.com/jrywu/DIME/blob/master/docs/版權說明.md)。
 
 ## 下載
 
