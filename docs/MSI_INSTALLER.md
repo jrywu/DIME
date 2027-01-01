@@ -18,7 +18,7 @@ The Burn bundle selects which MSI to install based on OS architecture.
 - **Downgrade confirmation** — Yes/No dialog before rolling back to an older version; silent downgrades blocked automatically
 - **Architecture-aware** — a single `DIME-Universal.exe` selects the correct MSI and installs AMD64, ARM64, or x86 DLLs based on detected hardware
 - **No prerequisites** — DIME binaries use static CRT (`/MT`); no Visual C++ Redistributable needed
-- **Clean uninstall** — removes DLLs, `.cin` files, registry entries, Burn ARP entry, and Package Cache
+- **Clean uninstall** — removes DLLs, `.cin` files, registry entries, Burn ARP entry, and the DIME items in the Package Cache (see [Package cache leftovers](#package-cache-leftovers))
 
 ---
 
@@ -154,7 +154,7 @@ processes, and are cleaned up by `CleanupDimeDllBak` in the commit phase.
 ## Custom Action DLL (`DIMEInstallerCA.dll`)
 
 A single DLL embedded in both `DIME-64bit.msi` and `DIME-32bit.msi` as a Binary resource.
-No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
+No CRT dependency — uses `kernel32`, `user32`, `advapi32`, `shell32`, `version.lib`, `msi.lib`.
 
 ### Exports
 
@@ -165,7 +165,7 @@ No CRT dependency — uses only `kernel32`, `user32`, `advapi32`, `msi.lib`.
 | `MoveLockedDimeDll` | deferred | no (SYSTEM) | Rename DLLs away; write bak paths to registry |
 | `RollbackMoveLockedDimeDll` | rollback | no (SYSTEM) | Restore baks to original paths on failure |
 | `CleanupDimeDllBak` | commit | no (SYSTEM) | Mark baks delete-pending; glob-scan orphan baks; remove empty dirs |
-| `CleanupBurnRegistration` | commit | no (SYSTEM) | Remove orphaned Burn ARP entries and Package Cache after uninstall or upgrade; remove stale bundle GUIDs from `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` (stale GUIDs cause Burn error 2803 on future uninstall). `ProductCode` is supplied via `CustomActionData` by the setter CA `SetCleanupBurnRegistrationData` — commit CAs cannot read arbitrary session properties via `MsiGetPropertyW`; only `CustomActionData` is reliably available |
+| `CleanupBurnRegistration` | commit | no (SYSTEM) | First remove DIME [package cache leftovers](#package-cache-leftovers). Then remove orphaned Burn ARP entries. `SetCleanupBurnRegistrationData` supplies the session values in `CustomActionData` — commit CAs cannot read other session properties |
 
 Deferred/rollback/commit CAs use `Impersonate="no"` (SYSTEM token) — a UAC-filtered user token cannot write to `%ProgramFiles%`. `ConfirmAndRemoveNsisInstall` uses `Execute="immediate"` to run in the user session (for UI access) before elevation. For the full CA-by-CA execution order see the [Scenario Comparison table](#scenario-comparison--execution-chain).
 
@@ -195,8 +195,33 @@ For `DIME-32bit.msi` (32-bit Windows only, single DLL):
 
 For `CleanupBurnRegistration` (set by `SetCleanupBurnRegistrationData`):
 ```
-{ProductCode}
+{ProductCode}|{ProductVersion}|{BURN_BUNDLE_ID}|{REMOVE}|{WIX_UPGRADE_DETECTED}
 ```
+
+### Package cache leftovers
+
+Burn caches each MSI and writes dependency keys.
+The bundle has no `UpgradeCode`, so a new bundle does not remove the items of an old bundle.
+Burn does not run for a removal through the MSI entry.
+`CleanupBurnRegistration` removes these items at commit. `PackageCacheDecision.h` makes the decision.
+
+| Item | Proof that it is DIME |
+|---|---|
+| `Package Cache\{ProductCode}v<version>` | The cached MSI has a DIME `UpgradeCode`, manufacturer `Jeremy Wu`, and the same `ProductCode` |
+| `Dependencies\{ProductCode}_v<version>` | Display name `DIME 輸入法`, and a proved cached MSI or this MSI session has the `ProductCode` |
+| `Package Cache\{bundle id}` | The version resource of `DIME-Universal.exe` has company `Jeremy Wu` and a `DIME` product name |
+| `Dependencies\{bundle id}` | Display name starts with `DIME`, and one of these: the bundle depends on a DIME package; its cache folder is proved; its name is `DIME 輸入法 <version>` and a DIME MSI has that version |
+
+Rules:
+- The items of an installed product version stay.
+- The bundle that runs now (`BURN_BUNDLE_ID`) stays.
+- During a removal through the bundle, Burn removes the current package itself.
+- The action deletes only the Burn files. A folder with other files stays. The action does not follow links or junctions.
+- An item without proof stays.
+
+The bundle does not use `Cache="remove"`.
+The cached MSI is the source that Windows Installer uses to repair the MSI entry.
+That option also does not remove old items.
 
 ---
 
@@ -271,7 +296,7 @@ Rows marked **(sub-pass)** belong to the old product's own execute sequence, tri
 ⁵ `ConfirmAndRemoveNsisInstall` already cleared the sys32/syswow64 DLLs via NSIS; the `%ProgramFiles%\DIME\` paths do not yet exist on first WiX install.  
 ⁶ `InstallerState` is empty; glob-scan of known DLL directories finds no orphan baks.  
 ⁷ 4-step cascade per bak: `DeleteFileW` (immediate if no process holds it) → `FileDispositionInfoEx + POSIX_SEMANTICS` (Win10 1709+: removes directory entry instantly while inode stays alive until last handle closes) → `FileDispositionInfo` delete-pending (older OS: auto-deletes on last handle close) → `MOVEFILE_DELAY_UNTIL_REBOOT` (last resort). Also glob-scans for orphan baks from prior interrupted cycles.  
-⁸ `CleanupBurnARPEarly` (UISequence, step 1) deleted the registry entry; `CleanupBurnRegistration` (commit) reads the `BundleCachePath` registry value and deletes the cache folder **in the same scan** — so `CleanupBurnRegistration` must find the registry entry intact to clean the cache. For scenarios where the Early CA ran first on the same entry, the cache folder cleanup falls to `CleanupBurnRegistration`'s glob-scan of the Package Cache directory.  
+⁸ `CleanupBurnARPEarly` (UISequence, step 1) deletes the ARP entry. `CleanupBurnRegistration` (commit) removes the cache folders as [Package cache leftovers](#package-cache-leftovers) describes.  
 ⁹ `CleanupBurnRegistration` reads `ProductCode` from `CustomActionData` (supplied by `SetCleanupBurnRegistrationData`; commit CAs cannot read arbitrary session properties via `MsiGetPropertyW` — only `CustomActionData` is reliably available in that context). It opens `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` and removes every sub-key whose GUID is not the current bundle GUID (`CurrentBundleId` from `SOFTWARE\DIME\BurnCacheCleanup`, written by `CleanupBurnARPEarly`¹⁰). This prevents Burn error 2803 when a stale bundle GUID remains in the Dependents key after a reinstall or upgrade.  
 ¹⁰ `CleanupBurnARPEarly` also saves `BURN_BUNDLE_ID` (readable in UISequence immediate context) to `HKLM\SOFTWARE\DIME\BurnCacheCleanup\CurrentBundleId`. This GUID identifies the active (new) bundle and is used by `CleanupBurnRegistration`'s stale-Dependent scan (footnote ⁹) to determine which entry to preserve.
 
@@ -297,6 +322,8 @@ _"User runs"_ = which installer the user double-clicks.
 | MSI | MSI | Uninstall | — | Empty ✅ | Empty ✅ | No Burn ARP to clean; `CleanupBurnRegistration` exits early (no match) |
 | MSI | Burn | Repair | ❌ | Burn ✅ | Burn + MSI ✅ | Burn writes its visible ARP; MSI ARP gains `SystemComponent=1` via Burn's `ARPSYSTEMCOMPONENT` variable |
 | MSI | Burn | Uninstall | — | Empty ✅ | Empty ✅ | Burn self-cleans |
+
+**The "Package Cache" column was recorded before the change for issue #269. See [Package cache leftovers](#package-cache-leftovers) for the present rules.**
 
 **Package Cache — "Burn + MSI" means two entries:**
 - `{MSI-ProductCode}\DIME-64bit.msi` (~3.5 MB) — Burn's cached payload
