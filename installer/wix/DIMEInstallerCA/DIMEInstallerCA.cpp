@@ -36,6 +36,9 @@
 #include <msi.h>
 #include <msiquery.h>
 #pragma comment(lib, "msi.lib")
+#pragma comment(lib, "version.lib")
+
+#include "PackageCacheDecision.h"
 
 // Shared with DIMESettings.exe --rename-phrase-db.
 #include "..\..\..\src\LimeDbRename.h"
@@ -1913,7 +1916,11 @@ static void CleanupBurnARPImpl(MSIHANDLE hInstall, bool deleteFolder)
         wchar_t productCode[64] = {};
         {
             DWORD cch = ARRAYSIZE(productCode);
-            MsiGetPropertyW(hInstall, L"CustomActionData", productCode, &cch);
+            wchar_t data[512] = {};
+            DWORD cchData = ARRAYSIZE(data);
+            MsiGetPropertyW(hInstall, L"CustomActionData", data, &cchData);
+            if (wchar_t* separator = wcschr(data, L'|')) *separator = L'\0';
+            lstrcpynW(productCode, data, cch);
         }
 
         {
@@ -2028,6 +2035,250 @@ UINT __stdcall CleanupBurnARPEarly(MSIHANDLE hInstall)
 }
 
 // ============================================================================
+// Package cache leftovers (#269)
+//
+// Burn caches each MSI and registers dependency keys. The bundle has no
+// UpgradeCode, so a newer bundle never removes the items of an older one, and
+// Burn does not run at all for a removal through the MSI entry.
+// PackageCacheDecision.h decides which items are DIME leftovers. This code reads
+// the items and deletes the selected ones. It does not follow links or junctions.
+// ============================================================================
+static const wchar_t kDependencies[] = L"SOFTWARE\\Classes\\Installer\\Dependencies";
+static const wchar_t* const kDimeUpgradeCodes[] = {
+    L"{6F8A4D2E-1B3C-5E7F-9A0B-2D4F6C8E0A1B}",   // DIME-64bit.msi
+    L"{7A9B1C3D-2E4F-6A8B-0C1E-3F5A7B9C1D3F}",   // DIME-32bit.msi
+};
+static const int kMaxCacheItems = 1024;
+
+static bool IsPlainDirectory(const wchar_t* path)
+{
+    const DWORD attributes = GetFileAttributesW(path);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static bool IsPlainFile(const wchar_t* path)
+{
+    const DWORD attributes = GetFileAttributesW(path);
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           !(attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT));
+}
+
+static bool ReadMsiProperty(MSIHANDLE database, const wchar_t* name, wchar_t* value, DWORD cch)
+{
+    wchar_t query[128] = {};
+    wsprintfW(query, L"SELECT `Value` FROM `Property` WHERE `Property`='%s'", name);
+    MSIHANDLE view = 0, record = 0;
+    bool ok = MsiDatabaseOpenViewW(database, query, &view) == ERROR_SUCCESS &&
+              MsiViewExecute(view, 0) == ERROR_SUCCESS &&
+              MsiViewFetch(view, &record) == ERROR_SUCCESS &&
+              MsiRecordGetStringW(record, 1, value, &cch) == ERROR_SUCCESS;
+    if (record) MsiCloseHandle(record);
+    if (view) MsiCloseHandle(view);
+    return ok;
+}
+
+// The MSI file itself proves the owner: a DIME UpgradeCode, the DIME manufacturer and its ProductCode.
+static bool IsDimeMsi(const wchar_t* path, const wchar_t* productCode)
+{
+    MSIHANDLE database = 0;
+    if (MsiOpenDatabaseW(path, MSIDBOPEN_READONLY, &database) != ERROR_SUCCESS) return false;
+    wchar_t upgrade[64] = {}, maker[64] = {}, code[64] = {};
+    bool ok = ReadMsiProperty(database, L"UpgradeCode", upgrade, 64) &&
+              ReadMsiProperty(database, L"Manufacturer", maker, 64) &&
+              ReadMsiProperty(database, L"ProductCode", code, 64) &&
+              (DimeCache::Same(upgrade, kDimeUpgradeCodes[0]) || DimeCache::Same(upgrade, kDimeUpgradeCodes[1])) &&
+              DimeCache::Same(maker, L"Jeremy Wu") && DimeCache::Same(code, productCode);
+    MsiCloseHandle(database);
+    return ok;
+}
+
+// The version resource of a bundle EXE holds the manufacturer and the name of the bundle.
+static bool IsDimeBundleExe(const wchar_t* path)
+{
+    DWORD ignored = 0;
+    const DWORD size = GetFileVersionInfoSizeW(path, &ignored);
+    if (!size) return false;
+    BYTE* data = new BYTE[size];
+    bool ok = false;
+    struct Language { WORD language, codepage; };
+    Language* languages = nullptr;
+    UINT length = 0;
+    if (GetFileVersionInfoW(path, 0, size, data) &&
+        VerQueryValueW(data, L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&languages), &length) &&
+        length >= sizeof(Language))
+    {
+        wchar_t query[64] = {};
+        wchar_t *company = nullptr, *product = nullptr;
+        wsprintfW(query, L"\\StringFileInfo\\%04x%04x\\CompanyName", languages->language, languages->codepage);
+        const bool hasCompany = VerQueryValueW(data, query, reinterpret_cast<void**>(&company), &length) && length;
+        wsprintfW(query, L"\\StringFileInfo\\%04x%04x\\ProductName", languages->language, languages->codepage);
+        const bool hasProduct = VerQueryValueW(data, query, reinterpret_cast<void**>(&product), &length) && length;
+        ok = hasCompany && hasProduct && DimeCache::Same(company, L"Jeremy Wu") && wcsncmp(product, L"DIME", 4) == 0;
+    }
+    delete[] data;
+    return ok;
+}
+
+static void ReadInstalledState(DimeCache::Item& item)
+{
+    if (MsiQueryProductStateW(item.id) == INSTALLSTATE_UNKNOWN) return;
+    item.installed = true;
+    DWORD cch = ARRAYSIZE(item.installedVersion);
+    // Keep the item when the installed version cannot be read.
+    if (MsiGetProductInfoW(item.id, INSTALLPROPERTY_VERSIONSTRING, item.installedVersion, &cch) != ERROR_SUCCESS)
+        lstrcpynW(item.installedVersion, item.version, ARRAYSIZE(item.installedVersion));
+}
+
+static int ReadCacheFolders(const wchar_t* root, DimeCache::Item* items, int count)
+{
+    wchar_t pattern[MAX_PATH + 8] = {};
+    wsprintfW(pattern, L"%s\\*", root);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE find = FindFirstFileW(pattern, &fd);
+    if (find == INVALID_HANDLE_VALUE) return count;
+    do
+    {
+        DimeCache::Item& item = items[count];
+        item = {};
+        if (count >= kMaxCacheItems || !(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            !DimeCache::ParseName(fd.cFileName, true, item))
+            continue;
+        wchar_t file[MAX_PATH * 2] = {};
+        if (item.kind == DimeCache::PackageFolder)
+        {
+            const wchar_t* msiNames[] = { L"DIME-64bit.msi", L"DIME-32bit.msi" };
+            for (const wchar_t* msi : msiNames)
+            {
+                wsprintfW(file, L"%s\\%s\\%s", root, item.name, msi);
+                if (IsPlainFile(file) && IsDimeMsi(file, item.id)) item.fileIsDime = true;
+            }
+            if (item.fileIsDime) ReadInstalledState(item);
+        }
+        else
+        {
+            wsprintfW(file, L"%s\\%s\\DIME-Universal.exe", root, item.name);
+            item.fileIsDime = IsPlainFile(file) && IsDimeBundleExe(file);
+        }
+        if (item.fileIsDime) ++count;
+    }
+    while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return count;
+}
+
+static int ReadDependencyKeys(HKEY root, DimeCache::Item* items, int count)
+{
+    for (DWORD index = 0; count < kMaxCacheItems; ++index)
+    {
+        wchar_t name[256] = {};
+        DWORD cch = ARRAYSIZE(name);
+        const LONG result = RegEnumKeyExW(root, index, name, &cch, nullptr, nullptr, nullptr, nullptr);
+        if (result == ERROR_NO_MORE_ITEMS) break;
+        DimeCache::Item& item = items[count];
+        item = {};
+        if (result != ERROR_SUCCESS || !DimeCache::ParseName(name, false, item)) continue;
+        DWORD bytes = sizeof(item.displayName);
+        if (RegGetValueW(root, name, L"DisplayName", RRF_RT_REG_SZ, nullptr, item.displayName, &bytes) != ERROR_SUCCESS ||
+            wcsncmp(item.displayName, L"DIME", 4) != 0)  // keys of other programs are not read further
+            continue;
+        bytes = sizeof(item.defaultValue);
+        RegGetValueW(root, name, nullptr, RRF_RT_REG_SZ, nullptr, item.defaultValue, &bytes);
+        if (item.kind == DimeCache::BundleKey)
+        {
+            bytes = sizeof(item.version);
+            RegGetValueW(root, name, L"Version", RRF_RT_REG_SZ, nullptr, item.version, &bytes);
+        }
+        else
+            ReadInstalledState(item);
+        ++count;
+    }
+    return count;
+}
+
+static bool HasDependent(HKEY root, const wchar_t* package, const wchar_t* bundle)
+{
+    wchar_t path[256] = {};
+    wsprintfW(path, L"%s\\Dependents\\%s", package, bundle);
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, path, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
+    RegCloseKey(key);
+    return true;
+}
+
+static void CleanupDimePackageCache(const DimeCache::Session& session)
+{
+    wchar_t cache[MAX_PATH] = {};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_COMMON_APPDATA, nullptr, SHGFP_TYPE_CURRENT, cache))) return;
+    lstrcatW(cache, L"\\Package Cache");
+
+    HKEY root = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kDependencies, 0, KEY_READ | KEY_WRITE, &root) != ERROR_SUCCESS)
+        root = nullptr;
+
+    DimeCache::Item* items = new DimeCache::Item[kMaxCacheItems + 1];
+    int count = IsPlainDirectory(cache) ? ReadCacheFolders(cache, items, 0) : 0;
+    const int folders = count;
+    if (root) count = ReadDependencyKeys(root, items, count);
+
+    for (int b = folders; b < count; ++b)
+    {
+        if (items[b].kind != DimeCache::BundleKey) continue;
+        for (int p = folders; p < count; ++p)
+            if (items[p].kind == DimeCache::PackageKey &&
+                DimeCache::IsDimeProduct(items[p].id, items, count, session) &&
+                HasDependent(root, items[p].name, items[b].id))
+                items[b].usedByDimePackage = true;
+    }
+
+    DimeCache::Decide(items, count, session);
+
+    for (int i = 0; i < count; ++i)
+    {
+        const DimeCache::Item& item = items[i];
+        if (!item.remove) continue;
+        if (i < folders)
+        {
+            wchar_t folder[MAX_PATH * 2] = {};
+            wsprintfW(folder, L"%s\\%s", cache, item.name);
+            if (!IsPlainDirectory(folder)) continue;
+            // Delete only the files of Burn. RemoveDirectory keeps a folder that holds other files.
+            const wchar_t* files[] = { L"DIME-64bit.msi", L"DIME-32bit.msi", L"DIME-Universal.exe" };
+            for (const wchar_t* name : files)
+            {
+                wchar_t file[MAX_PATH * 2 + 32] = {};
+                wsprintfW(file, L"%s\\%s", folder, name);
+                if (!IsPlainFile(file)) continue;
+                SetFileAttributesW(file, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileW(file);
+            }
+            WriteLog(RemoveDirectoryW(folder) ? L"[PackageCache] removed folder:" : L"[PackageCache] folder stays:");
+            WriteLog(folder);
+        }
+        else
+        {
+            WriteLog(RegDeleteTreeW(root, item.name) == ERROR_SUCCESS
+                          ? L"[PackageCache] removed key:" : L"[PackageCache] key stays:");
+            WriteLog(item.name);
+            if (item.kind != DimeCache::BundleKey) continue;
+            // Remove the link from each DIME package that stays. Burn keeps a package that has dependents.
+            for (int p = folders; p < count; ++p)
+            {
+                if (items[p].kind != DimeCache::PackageKey || items[p].remove ||
+                    !DimeCache::IsDimeProduct(items[p].id, items, count, session)) continue;
+                wchar_t path[256] = {};
+                wsprintfW(path, L"%s\\Dependents\\%s", items[p].name, item.id);
+                RegDeleteKeyW(root, path);
+            }
+        }
+    }
+
+    delete[] items;
+    if (root) RegCloseKey(root);
+}
+
+// ============================================================================
 // CleanupBurnRegistration  Execute="commit"  Impersonate="no" (SYSTEM)
 //
 // Fires after a successful install commit.  Deletes both the registry tree
@@ -2042,6 +2293,31 @@ UINT __stdcall CleanupBurnRegistration(MSIHANDLE hInstall)
 {
     logSession = hInstall;
     WriteLog(L"[CleanupBurnRegistration] CA started");
+
+    // CustomActionData: "{ProductCode}|{ProductVersion}|{BURN_BUNDLE_ID}|{REMOVE}|{WIX_UPGRADE_DETECTED}"
+    // Run this first: the ARP cleanup below removes dependents that prove the owner of a bundle.
+    {
+        wchar_t data[512] = {};
+        DWORD cch = ARRAYSIZE(data);
+        wchar_t* fields[5] = {};
+        if (MsiGetPropertyW(hInstall, L"CustomActionData", data, &cch) == ERROR_SUCCESS)
+        {
+            wchar_t* next = data;
+            for (int i = 0; i < 5 && next; ++i)
+            {
+                fields[i] = next;
+                next = wcschr(next, L'|');
+                if (next) *next++ = L'\0';
+            }
+        }
+        if (fields[4] && fields[0][0] && fields[1][0])
+        {
+            const DimeCache::Session session = { fields[0], fields[1], fields[4], fields[2],
+                                                 DimeCache::Same(fields[3], L"ALL") };
+            CleanupDimePackageCache(session);
+        }
+    }
+
     CleanupBurnARPImpl(hInstall, true /* registry + folder */);
 
     // CleanupBurnARPEarly (UISequence) may have already deleted the ARP key,
