@@ -299,23 +299,6 @@ namespace DIMEIntegratedTests
             Assert::AreEqual(std::string("not in the profile"), Read(root / L"outside\\DIME\\lime.db"));
         }
 
-        TEST_METHOD(ProfileDatabaseSelectsTheFileName)
-        {
-            Folder dir;
-            bool legacy = true;
-            Assert::IsTrue(Smart::profileDatabase(dir.path, legacy) == dir / L"lime.db");
-            Assert::IsFalse(legacy);
-            Write(dir / L"Phrase.db", "old");
-            Assert::IsTrue(Smart::profileDatabase(dir.path, legacy) == dir / L"Phrase.db");
-            Assert::IsTrue(legacy);
-            Write(dir / L"lime.db", "current");
-            Assert::IsTrue(Smart::profileDatabase(dir.path, legacy) == dir / L"lime.db");
-            Assert::IsFalse(legacy);
-            Assert::IsTrue(DeleteFileW((dir / L"Phrase.db").c_str()) != 0);
-            Assert::IsTrue(Smart::profileDatabase(dir.path, legacy) == dir / L"lime.db");
-            Assert::IsFalse(legacy);
-        }
-
         // An upgraded profile has only Phrase.db until the rename runs.
         // DIME must use that file and must not make lime.db from the seed.
         TEST_METHOD(ModelUsesPhraseDbUntilTheRenameThenLimeDb)
@@ -331,6 +314,7 @@ namespace DIMEIntegratedTests
             Environment program(L"ProgramW6432", root / L"program");
             Environment program32(L"ProgramFiles", root / L"program");
             Environment local(L"LOCALAPPDATA", root / L"local");
+            Environment roaming(L"APPDATA", root / L"roaming");
             const Text folder = root / L"local\\DIME";
             const Smart::Text word = L"改名測試詞";
             {
@@ -364,16 +348,20 @@ namespace DIMEIntegratedTests
             Directory(root / L"program");
             Directory(root / L"program\\DIME");
             Directory(root / L"local");
+            Directory(root / L"local\\DIME");
+            Directory(root / L"roaming");
             Assert::IsTrue(CopyFileW(Seed().c_str(), (root / L"program\\DIME\\lime.db").c_str(), TRUE) != 0);
             Environment program(L"ProgramW6432", root / L"program");
             Environment program32(L"ProgramFiles", root / L"program");
             Environment local(L"LOCALAPPDATA", root / L"local");
+            Environment roaming(L"APPDATA", root / L"roaming");
             {
                 Smart::Model model({}, {}, false);
                 Assert::IsTrue(bool(model));
                 Assert::IsTrue(model.learnChoices({ L"新設定檔" }));
             }
-            Assert::IsTrue(Exists(root / L"local\\DIME\\lime.db"));
+            Assert::IsTrue(Exists(root / L"roaming\\DIME\\Database\\lime.db"));
+            Assert::IsFalse(Exists(root / L"local\\DIME\\lime.db"));
             Assert::IsFalse(Exists(root / L"local\\DIME\\Phrase.db"));
             // An old DIME.dll can make Phrase.db again. lime.db stays the database.
             Write(root / L"local\\DIME\\Phrase.db", "made again by an old DIME.dll");
@@ -382,8 +370,9 @@ namespace DIMEIntegratedTests
                 Assert::IsTrue(bool(model));
                 Assert::AreEqual(1, model.lookup(L"", L"新設定檔").uses);
             }
-            AreEqual(LimeDb::Result::TargetExists, LimeDb::RenameInFolder((root / L"local\\DIME").c_str()));
-            Assert::AreEqual(std::string("made again by an old DIME.dll"), Read(root / L"local\\DIME\\Phrase.db"));
+            // The rename keeps it at the earlier place. The database at the new place does not change.
+            AreEqual(LimeDb::Result::Renamed, LimeDb::RenameInFolder((root / L"local\\DIME").c_str()));
+            Assert::AreEqual(std::string("made again by an old DIME.dll"), Read(root / L"local\\DIME\\lime.db"));
         }
     };
 }

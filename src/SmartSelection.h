@@ -35,6 +35,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <winsqlite/winsqlite3.h>
 #include "SmartBuffer.h"
 #include "NextWords.h"
+#include "UserDatabase.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -70,19 +71,8 @@ inline Text tail(const Text& s, size_t limit = 8)
     return s.substr(end);
 }
 
-// 同一程序的 AppContainer 身分固定。沙箱只讀取安裝目錄的詞庫。
-inline bool inAppContainer()
-{
-    static const bool sandboxed = [] {
-        HANDLE token = nullptr;
-        if (!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token)) return false;
-        DWORD flag = 0, bytes = 0;
-        const bool result = GetTokenInformation(token,TokenIsAppContainer,&flag,sizeof(flag),&bytes) && flag != 0;
-        CloseHandle(token);
-        return result;
-    }();
-    return sandboxed;
-}
+// 沙箱只能讀取詞庫，不學習。
+inline bool inAppContainer() { return UserDb::Sandboxed(); }
 
 inline Text directory(const wchar_t* variable)
 {
@@ -108,16 +98,11 @@ inline Text installedDatabase()
     return path.empty() ? path : path + L"\\lime.db";
 }
 
-// 個人詞庫的檔名是 lime.db。舊版檔名是 Phrase.db，由安裝程式改名。
-// 改名完成前只有 Phrase.db。此時沿用 Phrase.db，並把 legacy 設為 true。
-// 呼叫端在 legacy 為 true 時不得從初始詞庫建立檔案。
-inline Text profileDatabase(const Text& dir, bool& legacy)
+// 沙箱讀取使用者的詞庫。讀不到時使用安裝目錄的詞庫。
+inline Text sandboxDatabase()
 {
-    const Text file = dir + L"\\lime.db";
-    const Text old = dir + L"\\Phrase.db";
-    legacy = GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES &&
-        GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES;
-    return legacy ? old : file;
+    const Text file = UserDb::Current().path;
+    return !file.empty() && readable(file) ? file : installedDatabase();
 }
 
 #if !defined(DIME_RUST_STORE) || defined(DIME_UNIT_TESTING)
@@ -203,19 +188,17 @@ public:
         if (file.empty())
         {
             seed = installedDatabase();
-            if (readOnly) file = seed;
+            if (readOnly) file = sandboxDatabase();
         }
         if (file.empty())
         {
             if (readOnly) return;
-            Text dir = directory(L"LOCALAPPDATA");
-            if (dir.empty()) return;
-            bool legacy = false;
-            file = profileDatabase(dir, legacy);
-            if (!legacy && GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
+            const UserDb::Location location = UserDb::Current();
+            file = location.path;
+            if (file.empty()) return;
+            if (location.creatable)
             {
-                if (seed.empty()) return;
-                CreateDirectoryW(dir.c_str(), nullptr);
+                if (seed.empty() || !UserDb::PrepareFolders()) return;
                 Text temp = file + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId());
                 if (CopyFileW(seed.c_str(), temp.c_str(), TRUE))
                 {
@@ -1009,12 +992,10 @@ template<class Read> bool retryRead(Model& model, Read read, ULONGLONG deadline 
     return true;
 }
 
-// 個人詞庫的檔案存在。沙箱使用安裝目錄的詞庫。
+// 個人詞庫或沙箱使用的詞庫存在。
 inline bool databaseExists()
 {
-    bool legacy = false;
-    const Text dir = directory(L"LOCALAPPDATA");
-    const Text file = inAppContainer() ? installedDatabase() : dir.empty() ? dir : profileDatabase(dir,legacy);
+    const Text file = inAppContainer() ? sandboxDatabase() : UserDb::Current().path;
     return !file.empty() && GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
@@ -1388,6 +1369,7 @@ struct UpgradeJob
 {
     HMODULE module = nullptr;
     Text file, seed;
+    bool move = false;
 };
 
 inline void CALLBACK upgrade(PTP_CALLBACK_INSTANCE instance, void* data)
@@ -1395,6 +1377,17 @@ inline void CALLBACK upgrade(PTP_CALLBACK_INSTANCE instance, void* data)
     const std::unique_ptr<UpgradeJob> job(static_cast<UpgradeJob*>(data));
     FreeLibraryWhenCallbackReturns(instance,job->module);
     CallbackMayRunLong(instance);
+    // 安裝後登入過，才沒有舊版 DIME.dll 使用舊位置。搬移失敗時詞庫留在原處，仍可使用。
+    if (job->move)
+    {
+        try
+        {
+            UserDb::MoveToRoaming();
+            const UserDb::Location location = UserDb::Current();
+            if (!location.legacy) job->file = location.path;
+        }
+        catch (...) {}
+    }
     const int result = LimeStore::lime_model_upgrade({job->file.data(),job->file.size()},{job->seed.data(),job->seed.size()});
     auto& state = Upgrade::get();
     std::lock_guard<std::mutex> lock(state.guard);
@@ -1409,11 +1402,14 @@ inline void upgradeDatabase()
     if (!state.enabled || inAppContainer()) return;
     try
     {
-        const Text folder = directory(L"LOCALAPPDATA");
-        bool legacy = false;
-        if (folder.empty()) return;
+        const UserDb::Location location = UserDb::Current();
+        const bool legacy = location.legacy;
+        if (location.path.empty()) return;
         std::unique_ptr<UpgradeJob> job(new UpgradeJob);
-        job->file = profileDatabase(folder,legacy);
+        job->file = location.path;
+        job->move = UserDb::SignedInSinceInstall();
+        // 已在新位置的詞庫，資料夾仍要有正確的權限。
+        if (job->file.compare(0,UserDb::Folder().size(),UserDb::Folder()) == 0) UserDb::PrepareFolders();
         job->seed = installedDatabase();
         // Phrase.db 改名前不佔用檔案。還沒有個人詞庫時，DIME 會複製已有這些資料表的初始詞庫。
         if (legacy || job->seed.empty() || GetFileAttributesW(job->file.c_str()) == INVALID_FILE_ATTRIBUTES) return;

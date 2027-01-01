@@ -87,15 +87,18 @@ namespace DIMEUnitTests
         {
             fs::path root;
             std::unique_ptr<Environment> local, programs, programs32;
+            std::unique_ptr<Environment> roaming_;
             Profile()
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeCommon-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming\\DIME\\Database");
                 fs::copy_file(installed(), seed());
                 fs::permissions(seed(), fs::perms::owner_write, fs::perm_options::add);
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                roaming_ = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
                 programs32 = std::make_unique<Environment>(L"ProgramFiles", (root / L"programs").wstring());
             }
@@ -105,7 +108,7 @@ namespace DIMEUnitTests
                 fs::remove_all(root, error);
             }
             fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Database\\lime.db"; }
 
             // The database of an earlier DIME, with learning and phrases of the user.
             void version3() const

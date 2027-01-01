@@ -216,6 +216,7 @@ namespace DIMEIntegratedTests
     {
         fs::path root = fs::temp_directory_path() / (L"DimeTwoCode-" + std::to_wstring(GetCurrentProcessId()));
         std::unique_ptr<Variable> local, programs;
+        std::unique_ptr<Variable> roaming_;
         Profile()
         {
             // DIME also copies tables to the folder of the shell. The test needs the temporary profile of
@@ -228,10 +229,12 @@ namespace DIMEIntegratedTests
             fs::create_directories(root / L"programs\\DIME");
             fs::create_directories(root / L"programs\\Windows NT\\TableTextService");
             fs::create_directories(root / L"local\\DIME");
+            fs::create_directories(root / L"roaming\\DIME\\Database");
             fs::copy_file(InstallerDirectory() / L"lime.db", root / L"programs\\DIME\\lime.db");
             fs::copy_file(InstallerDirectory() / L"TCSC.cin", root / L"programs\\DIME\\TCSC.cin");
             if (fs::exists(WindowsTable())) fs::copy_file(WindowsTable(), Installed());
             local = std::make_unique<Variable>(L"LOCALAPPDATA", (root / L"local").wstring());
+            roaming_ = std::make_unique<Variable>(L"APPDATA", (root / L"roaming").wstring());
             programs = std::make_unique<Variable>(L"ProgramW6432", (root / L"programs").wstring());
         }
         ~Profile() { Remove(); }
@@ -243,7 +246,7 @@ namespace DIMEIntegratedTests
         fs::path Settings(IME_MODE input) const { return root / (input == IME_MODE::IME_MODE_CANGJIE ? L"CangjieConfig.ini" : L"DayiConfig.ini"); }
         void Remove() { std::error_code error; fs::remove_all(root, error); }
         fs::path Installed() const { return root / L"programs\\Windows NT\\TableTextService\\TableTextServiceDaYi.txt"; }
-        fs::path Lime() const { return root / L"local\\DIME\\lime.db"; }
+        fs::path Lime() const { return root / L"roaming\\DIME\\Database\\lime.db"; }
     };
 
     // The list and its parts are real windows while this object exists.
@@ -2026,6 +2029,7 @@ namespace DIMEIntegratedTests
             }
             Assert::AreEqual(1, stored.Source());
             Variable missing(L"LOCALAPPDATA", (profile->root / L"missing").wstring());
+            Variable missingRoaming(L"APPDATA", (profile->root / L"missing").wstring());
             using Clock = std::chrono::steady_clock;
             PROCESS_MEMORY_COUNTERS_EX before = {}, after = {};
             GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&before), sizeof(before));
@@ -2921,7 +2925,7 @@ namespace DIMEIntegratedTests
                 // Without a database, the own list is complete and has the order of the file.
                 const fs::path empty = profile->root / L"empty";
                 fs::create_directories(empty);
-                Variable local(L"LOCALAPPDATA", empty.wstring()), programs(L"ProgramW6432", empty.wstring());
+                Variable local(L"LOCALAPPDATA", empty.wstring()), roaming(L"APPDATA", empty.wstring()), programs(L"ProgramW6432", empty.wstring());
                 host.Clear();
                 host.ime->_DeleteCandidateList(TRUE, host.context);
                 host.ime->_nextWords.reset();

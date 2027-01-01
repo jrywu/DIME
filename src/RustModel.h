@@ -45,20 +45,27 @@ public:
     Model& operator=(const Model&) = delete;
     explicit Model(Text file = {}, Text seed = {}, bool seedOnly = inAppContainer()) : readOnly(seedOnly)
     {
-        const bool firstUse = file.empty() && !readOnly;
-        // 沿用尚未改名的 Phrase.db 時，不從初始詞庫建立檔案。
-        bool legacy = false;
+        // 只有預設的詞庫可以從初始詞庫建立。舊位置的詞庫搬走後，不在舊位置建立新檔案。
+        bool create = false;
+        const bool sandbox = file.empty() && readOnly;
         if (file.empty())
         {
             seed = installedDatabase();
-            if (readOnly) file = seed;
+            if (readOnly) file = sandboxDatabase();
             else
             {
-                file = directory(L"LOCALAPPDATA");
-                if (!file.empty()) file = profileDatabase(file, legacy);
+                const UserDb::Location location = UserDb::Current();
+                file = location.path;
+                create = location.creatable && UserDb::PrepareFolders();
             }
         }
-        if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, firstUse && !legacy);
+        if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, create);
+        // 沙箱讀不到使用者的詞庫時（例如寫入中斷後尚未復原），改用安裝目錄的詞庫。
+        if (sandbox && !*this && file != seed && !seed.empty())
+        {
+            lime_model_close(store);
+            store = LimeStore::lime_model_open(view(seed), view(seed), readOnly, false);
+        }
     }
 
     LimeStore::Model* handle() const { return *this ? store : nullptr; }

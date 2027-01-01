@@ -11,7 +11,7 @@
 #include "..\BuildInfo.h"
 #include "..\TfInputProcessorProfile.h"
 #include "SettingsWindow.h"
-#include "..\LimeDbRename.h"
+#include "..\UserDatabase.h"
 #include "Backup.h"
 
 #include <io.h>      // _open_osfhandle, _dup2, _fileno
@@ -112,7 +112,8 @@ enum _PROCESS_DPI_AWARENESS
 
 INT_PTR CALLBACK    WndProc(HWND, UINT, WPARAM, LPARAM);
 
-// --rename-phrase-db: rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for the current user.
+// --rename-phrase-db: rename %LOCALAPPDATA%\DIME\Phrase.db to lime.db for the current user,
+// then move lime.db to %APPDATA%\DIME\Database.
 // The installer registers this command in Active Setup. Windows starts it once
 // for each user at the next sign-in, before applications can load DIME.
 // Returns 0 when no work remains, 2 when the rename must run again later.
@@ -123,10 +124,13 @@ static int RenamePersonalDatabase()
     case LimeDb::Result::Renamed:
     case LimeDb::Result::NoLegacyFile:
     case LimeDb::Result::TargetExists:
-        return 0;
+        break;
     default:
         return 2;
     }
+    // Windows runs this command before the applications of the user start.
+    const UserDb::Result moved = UserDb::MoveToRoaming();
+    return moved == UserDb::Result::Busy || moved == UserDb::Result::Failed ? 2 : 0;
 }
 
 class SettingsDatabaseRename
@@ -149,6 +153,8 @@ private:
     static DWORD WINAPI Run(void*)
     {
         LimeDb::RenameCurrentUserDatabase(1);
+        // Before the next sign-in, an application can still use the earlier DIME.dll.
+        if (UserDb::SignedInSinceInstall()) UserDb::MoveToRoaming();
 #ifdef DIME_BACKUP
         Backup::keepUpgrading();
 #endif

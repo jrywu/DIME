@@ -163,8 +163,8 @@ Keep the existing file locations, database schema, trained data, and personal hi
 | Area | Required behavior |
 |---|---|
 | Provider | First use dynamic loading of the system `winsqlite3.dll` from System32. Keep the current fallback if SQLite is unavailable. Verify the existing DLL dependencies after linking Rust. |
-| Files | Keep the installed seed and the per-user `%LOCALAPPDATA%\DIME\lime.db`. Use the per-user `Phrase.db` in place while the installer rename is not complete. Preserve safe first-use initialization when several applications start together. |
-| AppContainer | Open the installed seed read-only. Do not create a writable personal copy, learn, or add phrases from that host. |
+| Files | Keep the installed seed and the per-user `%APPDATA%\DIME\Database\lime.db`. Use the per-user `Phrase.db` in place while the installer rename is not complete. Preserve safe first-use initialization when several applications start together. |
+| AppContainer | Open the personal database read-only, or the installed seed if that fails. Do not create a writable personal copy, learn, or add phrases from that host. |
 | Upgrade | Reproduce the v1 and v2 upgrade to v3. Import the seed’s reading and supplementary rows. Preserve personal counts and explicit phrase order. Roll back incomplete upgrades. |
 | Data | Preserve `ngram(context, word, basescore, userscore, customorder)`, its composite key, metadata, null values, and score precision. |
 | Reads | Keep a consistent snapshot for each scoring operation. Preserve cache invalidation after local writes and changes through another connection. |
@@ -354,7 +354,7 @@ Exact, prefix, incremental, wildcard, and reverse lookup use the table. Only the
 
 DIME scans the loaded TTS text if it cannot use the table. The candidates are the same. This applies to these cases:
 
-- An AppContainer process. It cannot read the personal database.
+- An AppContainer process. DIME does not read tables from the personal database there.
 - A profile that still uses `Phrase.db`. DIME does not open the file for this purpose, so that the rename can continue.
 - A locked, missing, or unreadable database.
 - A TTS file with lowercase letters, wildcard characters, or characters outside ASCII in its codes. The LIME table does not keep this information.

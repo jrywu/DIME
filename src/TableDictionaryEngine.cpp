@@ -522,11 +522,9 @@ bool CTableDictionaryEngine::PrepareDayiTable(bool build)
     {
         // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案，也不加入碼表。
         if (Smart::inAppContainer()) return false;
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
-        bool legacy = false;
-        if (directory.empty()) return false;
-        const std::wstring path = Smart::profileDatabase(directory, legacy);
-        if (legacy || (!build && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) return false;
+        const UserDb::Location location = UserDb::Current();
+        const std::wstring path = location.path;
+        if (path.empty() || location.legacy || (!build && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES)) return false;
 
         const WCHAR* text = _pDictionaryFile->FullText();
         if (!text) return false;
@@ -610,11 +608,9 @@ void CTableDictionaryEngine::BuildDayiTable(const WCHAR* installed, const WCHAR*
     try
     {
         if (Smart::inAppContainer()) return;
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
-        bool legacy = false;
-        if (directory.empty()) return;
-        const std::wstring path = Smart::profileDatabase(directory, legacy);
-        if (legacy) return;
+        const UserDb::Location location = UserDb::Current();
+        const std::wstring path = location.path;
+        if (path.empty() || location.legacy) return;
         if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
         {
             Smart::Model model(path, std::wstring(), true);
@@ -662,11 +658,10 @@ bool CTableDictionaryEngine::PrepareCangjieTable(bool active)
     {
         if (!_personal && !Smart::inAppContainer())
         {
-            const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
-            bool legacy = false;
-            const std::wstring path = directory.empty() ? directory : Smart::profileDatabase(directory, legacy);
+            const UserDb::Location location = UserDb::Current();
+            const std::wstring path = location.path;
             // Phrase.db 改名前不佔用檔案。反查不建立個人詞庫。
-            if (!path.empty() && !legacy)
+            if (!path.empty() && !location.legacy)
             {
                 if (active) _personal = std::make_shared<Smart::Model>();
                 else if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)

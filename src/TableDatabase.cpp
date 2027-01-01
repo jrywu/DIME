@@ -10,10 +10,8 @@ std::shared_ptr<Smart::Model> CTableDatabase::Open(bool personal)
     // 沙箱不能讀取個人詞庫。Phrase.db 改名前不佔用檔案。
     else if (!Smart::inAppContainer())
     {
-        const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
-        bool legacy = false;
-        if (!directory.empty()) path = Smart::profileDatabase(directory, legacy);
-        if (legacy) path.clear();
+        const UserDb::Location location = UserDb::Current();
+        if (!location.legacy) path = location.path;
     }
     if (path.empty() || !Smart::readable(path)) return nullptr;
     auto model = std::make_shared<Smart::Model>(path, std::wstring(), true);

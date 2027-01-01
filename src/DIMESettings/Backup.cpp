@@ -11,6 +11,7 @@
 #include <sstream>
 #include <thread>
 #include "../BuildInfo.h"
+#include "../UserDatabase.h"
 #include "SuppliedTables.h"
 
 #define BACKUP_WIDE2(text) L##text
@@ -125,9 +126,12 @@ class Profile
 public:
     Profile()
         : data(folder(CSIDL_LOCAL_APPDATA)), roaming(folder(CSIDL_APPDATA)), installed(installedFolder()),
-          database(data + L"lime.db"), legacy(data + L"Phrase.db"), seed(installed + L"lime.db"),
-          safety(data)
+          database(UserDb::Current().path), legacy(data + L"Phrase.db"), seed(installed + L"lime.db"),
+          safety(UserDb::SafetyFolder() + L"\\")
     {
+        // Phrase.db 等待改名時，lime-core 從 legacy 讀取。
+        if (UserDb::Current().legacy) database = UserDb::Folder() + L"\\lime.db";
+        UserDb::PrepareFolders();
         texts.reserve(3 * (_countof(SETTINGS) + _countof(TABLES)));
         for (const auto& file : SETTINGS) add(Part::Settings, SETTINGS_FOLDER, file);
         for (const auto& file : TABLES) add(Part::Table, TABLES_FOLDER, file);
@@ -379,7 +383,7 @@ std::wstring errorText(Code code)
     case Code::LivePath:     return L"DIME 使用這個檔案或資料夾。請選擇其他位置。";
     case Code::Upgrade:      return L"DIME 無法更新舊版資料庫。請重新安裝 DIME 後再試一次。";
     case Code::LiveDatabase: return L"目前的個人詞庫已損壞或格式不正確，因此無法備份，也無法併入 LIME 的資料。您可以從先前的 DIME 備份檔還原。";
-    case Code::ReadOnly:     return L"Windows 不允許 DIME 變更個人詞庫。請檢查 %LOCALAPPDATA%\\DIME\\lime.db 是不是唯讀檔案，以及您有沒有寫入權限。";
+    case Code::ReadOnly:     return L"Windows 不允許 DIME 變更個人詞庫。請檢查 %APPDATA%\\DIME\\Database\\lime.db 是不是唯讀檔案，以及您有沒有寫入權限。";
     case Code::Sqlite:       return L"讀取或寫入個人詞庫時發生錯誤。";
     case Code::Io:           return L"無法讀取或寫入檔案。請檢查檔案位置和存取權限。";
     default:                 return L"發生內部錯誤。";

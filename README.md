@@ -557,7 +557,7 @@ usa 美國
 
 還原前，DIME 會列出備份檔的內容並請您確認。還原會取代目前的個人詞庫、設定，以及備份檔中有的碼表。
 
-每次還原前，DIME 會自動備份目前的資料，並保留最近 5 份。要回復原狀，請到 `%LOCALAPPDATA%\DIME` 還原最新的 `BeforeRestore-*.limedb`。
+每次還原前，DIME 會自動備份目前的資料，並保留最近 5 份。要回復原狀，請到 `%APPDATA%\DIME\Database\Safety` 還原最新的 `BeforeRestore-*.limedb`。
 
 新版 DIME 建立的備份檔不能用舊版 DIME 還原。
 
@@ -576,10 +576,10 @@ DIME 的備份檔也能還原到 LIME，但需要支援新格式的 LIME 版本�
 DIME 目前無法單獨清除學習紀錄，也無法刪除個別新增的詞。您可以刪除整份個人詞庫。這也會刪除自行新增的詞和從 LIME 還原的資料。
 
 1. 登出 Windows 再登入，讓程式不再使用個人詞庫。
-2. 刪除 `%LOCALAPPDATA%\DIME` 資料夾中的 `lime.db`。若有 `Phrase.db`，也請一併刪除。
+2. 刪除 `%APPDATA%\DIME\Database` 資料夾中的 `lime.db`。若 `%LOCALAPPDATA%\DIME` 中有 `lime.db` 或 `Phrase.db`，也請一併刪除。
 3. 下次使用時，DIME 會建立新的初始詞庫。
 
-這個資料夾中的自動備份 `BeforeRestore-*.limedb`，以及您自己建立的備份檔，也包含學習紀錄。不再需要時，請一併刪除。移除 DIME 時，安裝程式會保留個人詞庫。
+`Safety` 資料夾中的自動備份 `BeforeRestore-*.limedb`，以及您自己建立的備份檔，也包含學習紀錄。不再需要時，請一併刪除。移除 DIME 時，安裝程式會保留個人詞庫。
 
 ## 自訂碼表格式 (.cin)
 
