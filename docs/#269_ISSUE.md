@@ -40,7 +40,7 @@ There is no new restart request.
 
 - `pwsh -File scripts/test_installer_cache_decision.ps1`: PASS. It tests the decision only.
 - The custom action DLL (x64 and Win32) and both MSI packages compile. The MSI build used stand-in DIME binaries.
-- Nothing was installed. The registry and file code did not run.
+- The installation tests ran in a virtual machine. See "VM check results".
 
 ## VM check
 
@@ -65,3 +65,35 @@ A 32-bit Windows computer is necessary to check `DIME-32bit.msi`.
 Build 1.3.730 (commit `3a40d54`) starts `HeartbeatThread` in `EarlyRenameForValidate`.
 The thread runs for 90 seconds, and Windows unloads the DLL when the action returns.
 Commit `71be69e` removed the thread, so the present code does not have it.
+
+## VM check results
+
+Windows 11 x64 virtual machine. The old packages were 1.3.644 and 1.3.864.
+Two local test packages had the change: A (1.3.866) and B (1.3.867).
+The machine had leftovers of 1.3.730 and of several 2.0 builds.
+Two items of another program were added as controls: cache folders with DIME file names and their keys.
+
+| Step | Result |
+|---|---|
+| Upgrade 1.3.644 to A, with leftovers of 1.3.644, 1.3.730, 1.3.864 and 2.0 | Pass. Only the items of A stay, and one 2.0 key (see below) |
+| Upgrade A to B | Pass. Only the items of B stay. The cached MSI of B is the same as the package |
+| Type one word after the upgrade | Pass |
+| Repair through the MSI entry (`msiexec /fa`) | The repair is correct, but Windows restarted (exit 1641). See below |
+| Remove with the window of the B EXE | Pass |
+| Repair with the EXE | Pass |
+| Remove through the MSI entry | Pass |
+| Downgrade B to 1.3.864: cancel, then confirm | Pass |
+| Remove 1.3.864 after the downgrade | The items of B and of 1.3.864 stay. The next install of A removed them |
+| Forced failure of the upgrade A to B | Pass. Exit 1603. A and its items stay |
+| Junction with the name of a DIME cache folder | Pass. The junction and its target stay. A plain folder with the same MSI was removed |
+| No restart request | Fail for the MSI repair only |
+| Items of other programs | Pass. No change |
+| `DIME-32bit.msi` | Not run. No 32-bit Windows is available |
+
+Findings:
+
+- 2.0 leftovers: all cache folders and all keys went, except one bundle key with the name `DIME`. Its name has no version, no package lists it, and it has no cache folder. Nothing proves that it is DIME.
+- Restart after the MSI repair: Explorer had `DIME.dll` loaded. A repair does not move the loaded DLL away, because `MoveLockedDimeDll` runs only for an installation or an upgrade. This behaviour is older than this change.
+- Downgrade: 1.3.864 does not have the new cleanup, so the items of B stay.
+- After the forced failure, `DIME.dll.<version>.<number>` files stayed in the DIME folder until the next repair. The early rename is older code.
+- One MsiExec crash occurred, during the removal of 1.3.730. It is the crash of the old thread.
