@@ -49,6 +49,8 @@ So DIME needs one of these, and the choice is **open**:
 
 **Open:** whether the custom phrase lists are imported tables in this sense.
 
+`main.db` has no table rows and no language model, only the learned records, the removals and the table notes (shared design, section 3). What DIME does with its own imported tables, which are outside `lime.db`, is **open**.
+
 **The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. A `Dayi.cin` that the user imported is a file of the user, but DIME cannot tell whether its content came from Windows. **Proposed:** DIME does not send any 大易 table.
 
 **A replaced table.** Label **proposed**: 「自建」碼表已換成另一部裝置匯入的版本。
@@ -133,8 +135,8 @@ All labels are **proposed**.
 | DIME finds | Message, and what DIME does |
 |---|---|
 | No files | 「（帳號）」還沒有同步資料，此裝置是第一部裝置。Seeds the folder |
-| A sync group | 顯示裝置清單與上次同步日期。Merges `main.db` and writes its own bridge. It never seeds over a group |
-| Bridges without a usable `main.db` | 同步資料不完整，將從各裝置的資料重建。Builds `main.db` from the bridges |
+| A sync group | 顯示裝置清單與上次同步日期。Reads the table notes of `main.db`, gets the imported tables from `tables`, merges the records and writes its own bridge. It never seeds over a group |
+| Bridges without a usable `main.db` | 同步資料不完整，將從各裝置的資料重建。Builds `main.db` from the bridges, and gets the tables of the notes |
 | Newer format | 請更新 DIME。此裝置的資料未變更。 |
 | No answer from the service | 無法連接雲端服務，稍後再試。Does not seed and does not join |
 
