@@ -23,7 +23,7 @@ function Build-Client($Source, $Name, $Flags) {
     & rustc --edition 2024 --crate-name lime_core --crate-type staticlib --target $target -C opt-level=3 -C target-feature=+crt-static "$Source\rust\src\lib.rs" -o $library
     if ($LASTEXITCODE) { throw "The Rust core of $Name did not compile." }
     $code = Join-Path $PSScriptRoot '..\src\tests\RustParity\typing_client.cpp'
-    $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /O2 /MT /std:c++17 /utf-8 /EHsc /DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION {1} /I"{2}" "{3}" /Fo"{4}\{5}.obj" /Fe"{4}\{5}.exe" "{6}" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f `
+    $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch=x64 -host_arch=x64 && cl /nologo /O2 /MT /std:c++17 /utf-8 /EHsc /DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION {1} /I"{2}" "{3}" /Fo"{4}\{5}.obj" /Fe"{4}\{5}.exe" "{6}" advapi32.lib shell32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f `
         $vs, $Flags, $Source, $code, $Output, $Name, $library
     & cmd.exe /d /c $command
     if ($LASTEXITCODE) { throw "$Name did not compile." }

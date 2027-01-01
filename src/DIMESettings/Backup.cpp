@@ -73,6 +73,8 @@ const Row ROWS[] = {
     { L"array", L"行列" }, { L"array10", L"行列10" }, { L"array_shortcode", L"行列簡碼" }, { L"array_special", L"行列特別碼" },
     { L"cj4", L"倉頡四代" }, { L"custom", L"自建" }, { L"ecj", L"速成" }, { L"ez", L"輕鬆" }, { L"hs", L"華象直覺" },
     { L"phonetic", L"注音" }, { L"pinyin", L"拼音" }, { L"scj", L"快倉" }, { L"tricode", L"三碼" }, { L"wb", L"筆順五碼" },
+    // 核心把這個版本不認得的資料表合併成一列 other-tables。
+    { L"other-tables", L"其他資料表" },
 };
 
 // 沒有還原的資料列和原因。核心的 include/dbserver.h 說明每個原因。

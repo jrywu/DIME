@@ -226,7 +226,8 @@ namespace DIMEUnitTests
 #ifdef DIME_RUST_STORE
             Upgrades upgrades;
             Smart::upgradeDatabase();
-            Assert::AreEqual(1, upgrades.wait());
+            // lime-core adds common_schema to the new copy at the first start.
+            Assert::AreEqual(2, upgrades.wait());
 #endif
         }
 
@@ -364,6 +365,9 @@ namespace DIMEUnitTests
                             return 1;
                         });
                 }
+                // An added phrase has the score of the model, and at least -2.5. The model does not have this phrase.
+                // See src/rust/docs/ONE_LEARNING_RULE.md, "Added phrase". The C++ core keeps -1.5.
+                if (expected == -1.5) expected = -2.5;
                 if (expected == -0.6 && !text.phonetic) expected = -4.509;
                 else if (expected == -4.509 && text.phonetic) expected += 0.75;
 #else
@@ -545,6 +549,32 @@ namespace DIMEUnitTests
             upgrades.again();
             Smart::upgradeDatabase();
             Assert::AreEqual(1, upgrades.wait());
+        }
+
+        // A database of DIME 2 with the earlier core has version 105 and no common_schema. The installed database has this form.
+        TEST_METHOD(UpgradeOfADime2DatabaseKeepsLearningAndUserTables)
+        {
+            Profile profile;
+            fs::copy_file(profile.seed(), profile.lime());
+            const char* const tables = "SELECT code,word,score FROM custom UNION ALL SELECT code,word,score FROM dayi "
+                "UNION ALL SELECT code,title,desc FROM im WHERE code='custom'";
+            Text rows, own;
+            {
+                Connection db(profile.lime());
+                db.run(u8"INSERT INTO ngram(context,word,userscore) VALUES('','自訂的詞',5);"
+                    u8"INSERT INTO custom(code,word,score) VALUES('q','自建',1);"
+                    u8"INSERT INTO dayi(code,word,score) VALUES('a','日',2);"
+                    u8"INSERT INTO im(code,title,desc) VALUES('custom','name','我的碼表')");
+                rows = learned(db);
+                own = db.rows(tables);
+            }
+            Upgrades upgrades;
+            Smart::upgradeDatabase();
+            Assert::AreEqual(2, upgrades.wait());
+            Connection db(profile.lime());
+            Assert::AreEqual(rows, learned(db));
+            Assert::AreEqual(own, db.rows(tables));
+            Assert::AreEqual(Text(L"ok\n"), db.rows("PRAGMA quick_check"));
         }
 
         TEST_METHOD(UpgradeDoesNotStopTheCallerAndTriesAgainAfterAFailure)

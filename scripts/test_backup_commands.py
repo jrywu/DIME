@@ -63,7 +63,9 @@ class Computer:
         self.programs = root / "programs"
         self.local = self.home / "AppData" / "Local" / "DIME"
         self.roaming = self.home / "AppData" / "Roaming" / "DIME"
-        for folder in (self.local, self.roaming, self.home / "Temp"):
+        # DIME keeps the personal database in %APPDATA%\DIME\Database.
+        self.db = self.roaming / "Database" / "lime.db"
+        for folder in (self.local, self.db.parent, self.home / "Temp"):
             folder.mkdir(parents=True)
 
     def environment(self):
@@ -87,7 +89,7 @@ class Computer:
         return self.run("--mode", mode, "--get-all").stdout
 
     def database(self):
-        with sqlite3.connect(self.local / "lime.db") as db:
+        with sqlite3.connect(self.db) as db:
             tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
             rows = {t: sorted(map(repr, db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
         db.close()
@@ -101,7 +103,7 @@ class Computer:
         DIME reads the emoji only from the installed database, so a restored database has none of them.
         The table `im` has names and values, and their order has no effect.
         """
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.db)
         tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
         rows = {}
         for table in tables:
@@ -117,13 +119,13 @@ class Computer:
         return rows
 
     def generation(self):
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.db)
         row = db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
         db.close()
         return int(row[0]) if row else 0
 
     def execute(self, sql, *values):
-        db = sqlite3.connect(self.local / "lime.db")
+        db = sqlite3.connect(self.db)
         db.execute(sql, values)
         db.commit()
         db.close()
@@ -131,6 +133,16 @@ class Computer:
     def files(self):
         return {str(p.relative_to(self.home)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in self.home.rglob("*") if p.is_file()}
+
+
+def data(content):
+    """The rows of content() without the parts that an upgrade only adds.
+
+    lime-core 25dc3048 adds empty tables and the value common_schema to a database that it upgrades.
+    """
+    rows = {table: found for table, found in content.items() if found}
+    rows["metadata"] = [r for r in rows["metadata"] if "'common_schema'" not in r]
+    return rows
 
 
 def items(report, part, status):
@@ -182,7 +194,7 @@ def first_table():
 def test(root, exe, seed, old_table=None):
     a, b = Computer(root, "電腦 A", exe), Computer(root, "電腦 B", exe)
     for computer in (a, b):
-        shutil.copy(seed, computer.local / "lime.db")
+        shutil.copy(seed, computer.db)
     # A backup has no supplied rows. The restore reads them from the installed database of the computers in this test.
     (a.programs / "DIME").mkdir(parents=True)
     shutil.copy(seed, a.programs / "DIME/lime.db")
@@ -284,7 +296,7 @@ def test(root, exe, seed, old_table=None):
     check("a truncated package is refused", done[0] == 3, done)
     done = b.json("--restore", root / "missing.limedb")
     check("a missing file is an I/O error", done[0] == 2 and done[1]["result"] == "io-error", done)
-    done = b.json("--backup", b.local / "lime.db")
+    done = b.json("--backup", b.db)
     check("the live database is not a target", done[0] == 1 and done[1]["result"] == "live-file", done)
     check("--restore needs a file", b.run("--restore").returncode == 1)
     check("one command only", b.run("--backup", refused, "--restore", refused).returncode == 1)
@@ -294,7 +306,10 @@ def test(root, exe, seed, old_table=None):
     generation = b.generation()
     code, report = b.json("--restore", package)
     check("restore", code == 0 and report["result"] == "ok", report)
-    check("the database is the same", b.content() == a.content(), difference(b.content(), a.content()))
+    # The restore upgrades the database. The upgrade also copies the selections of 倉頡 into the learning.
+    restored = data(a.content())
+    restored["ngram"] = sorted(restored["ngram"] + [repr(("@#cj/a", "曰", None, 3, None))])
+    check("the database is the same", data(b.content()) == restored, difference(data(b.content()), restored))
     learned = b.database()["ngram"]
     check("the learned rows of the two-key mode are the same", all(
         [r for r in learned if repr(c) in r and repr(w) in r and str(1 + n) in r]
@@ -321,7 +336,7 @@ def test(root, exe, seed, old_table=None):
           and re.fullmatch(r"BeforeRestore-\d{8}-\d{6}\.limedb", pathlib.Path(backups[0]).name), backups)
     safety = pathlib.Path(backups[0])
     done = b.run("--restore", safety)
-    check("the safety backup restores the earlier database", done.returncode == 0 and b.content() == old, difference(b.content(), old))
+    check("the safety backup restores the earlier database", done.returncode == 0 and data(b.content()) == data(old), difference(data(b.content()), data(old)))
     check("the safety backup restores the earlier settings", b"FontSize=40" in b.settings("dayi"))
     check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
 
@@ -342,7 +357,7 @@ def test(root, exe, seed, old_table=None):
     kernel.CreateFileW.restype = ctypes.c_void_p
     names = ["maintenance.lock"]
     for wanted, text in ("busy", "稍後再試一次"), ("updating", "正在更新詞庫。請在一分鐘後再試一次"):
-        held = [kernel.CreateFileW(str(b.local / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
+        held = [kernel.CreateFileW(str(b.db.parent / name), 0x40010000, 0, None, 4, 0x04000000, None) for name in names]
         with concurrent.futures.ThreadPoolExecutor() as pool:
             done = list(pool.map(lambda command: b.json(*command), [("--restore", package), ("--backup", root / "busy.limedb")]))
         for handle in held:
@@ -354,9 +369,10 @@ def test(root, exe, seed, old_table=None):
     check("the backup is successful after the update", done[0] == 0, done)
 
     # A backup into a data folder.
-    for target in (b.local / "new.limedb", b.roaming / "new.limedb"):
+    # The database and its lock files moved to Roaming\DIME\Database. The Local folder has no database now.
+    for target in (b.db.parent / "new.limedb", b.roaming / "new.limedb"):
         done = b.json("--backup", target)
-        check(f"no backup into {target.parent.parent.name}", done[0] == 1 and done[1]["result"] == "live-file", done)
+        check(f"no backup into {target.parent.name}", done[0] == 1 and done[1]["result"] == "live-file", done)
 
     # A backup of LIME with data of a later version. The text names each reason and each table.
     text = (ROOT / "src/DIMESettings/Backup.cpp").read_text(encoding="utf-8-sig")
@@ -377,13 +393,13 @@ def test(root, exe, seed, old_table=None):
     with zipfile.ZipFile(refused, "w", zipfile.ZIP_DEFLATED) as new:
         new.write(later, "databases/lime.db")
     e = Computer(root, "電腦 E", exe)
-    shutil.copy(seed, e.local / "lime.db")
+    shutil.copy(seed, e.db)
     code, report = e.json("--restore", refused)
     message = report.get("message", "")
     check("a restore of a later LIME is partial", code == 0 and report["result"] == "partial", report)
-    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：later_data"):
+    for part in ("學習紀錄：1 筆資料含有這個版本不認得的欄位", "較新的版本標記了 1 個詞", "這個版本不認得下列資料表，沒有還原：其他資料表"):
         check(f"the message has: {part}", part in message, message)
-    with sqlite3.connect(e.local / "lime.db") as db:
+    with sqlite3.connect(e.db) as db:
         rows = db.execute("SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY context,word").fetchall()
     db.close()
     check("only the known data is in the database", rows == [("", "測新詞", 7, None), ("@z", "測移除", 0, -2)], rows)
@@ -396,16 +412,16 @@ def test(root, exe, seed, old_table=None):
         new.write(later, "databases/lime.db")
     code, report = e.json("--restore", refused)
     check("a restore without one table is partial", code == 0 and report["result"] == "partial"
-          and "沒有還原：later_data" in report["message"] and "認得的欄位" not in report["message"], report)
+          and "沒有還原：其他資料表" in report["message"] and "other-tables" not in report["message"] and "認得的欄位" not in report["message"], report)
 
     # A live database without a header.
-    damaged = bytes(len((b.local / "lime.db").read_bytes()))
-    (b.local / "lime.db").write_bytes(damaged)
+    damaged = bytes(len((b.db).read_bytes()))
+    (b.db).write_bytes(damaged)
     done = b.json("--backup", refused)
     check("a backup names the damaged database", done[0] == 2 and done[1]["result"] == "live-database", done)
     code, report = b.json("--restore", package)
     entry = report["items"][0]
-    check("a restore repairs the damaged database", code == 0 and b.content() == a.content()
+    check("a restore repairs the damaged database", code == 0 and data(b.content()) == restored
           and entry["detail"] == "damaged", report)
     with zipfile.ZipFile(entry["name"]) as file:
         check("the safety backup has the damaged bytes", file.read("databases/dime.sqlite") == damaged)
@@ -418,12 +434,12 @@ def test(root, exe, seed, old_table=None):
     rewrite(package, refused, old_name)
     d = Computer(root, "電腦 D", exe)
     code, report = d.json("--restore", refused)
-    check("a restore accepts the old name of the database", code == 0 and d.content() == a.content(), difference(d.content(), a.content()))
+    check("a restore accepts the old name of the database", code == 0 and data(d.content()) == restored, difference(data(d.content()), restored))
 
     # A new computer without a database.
     c = Computer(root, "電腦 C", exe)
     code, report = c.json("--restore", package)
-    check("restore on a computer without DIME data", code == 0 and c.content() == a.content(), difference(c.content(), a.content()))
+    check("restore on a computer without DIME data", code == 0 and data(c.content()) == restored, difference(data(c.content()), restored))
 
 
 if __name__ == "__main__":
