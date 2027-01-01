@@ -878,7 +878,19 @@ UINT __stdcall MoveLockedDimeDll(MSIHANDLE hInstall)
     const wchar_t* ver = tokens[0];
     int wixIdx = 0;
     int cinIdx = 0;
-    SaveOldMoves();
+
+    // A repair adds the value of REINSTALL after the paths. It is not a path.
+    bool repair = false;
+    for (int i = 1; i < n; ++i)
+    {
+        if (!tokens[i][0] || wcschr(tokens[i], L'\\')) continue;
+        tokens[i] = nullptr;
+        repair = true;
+    }
+    // A repair uses the same package, so a move of the earlier installation stays. A repair can leave
+    // lime.db as it is (msiexec /fu), and then only that move supplies the new file.
+    if (repair) DeleteInstallerStateValue(kOldMoves);
+    else SaveOldMoves();
 
     // Promote "early_bak_N" InstallerState entries written by EarlyRenameForValidate
     // (immediate CA, Before="InstallValidate") to "wix_bak_K" so that
@@ -1282,6 +1294,9 @@ UINT __stdcall RenameUserDatabases(MSIHANDLE hInstall)
 // plain files and can be renamed normally.
 // Deletes InstallerState key when done.
 // ============================================================================
+static void CleanupBaksInDir(const wchar_t* dir);
+static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part);
+
 extern "C" __declspec(dllexport)
 UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE hInstall)
 {
@@ -1304,6 +1319,24 @@ UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE hInstall)
     }
 
     DeleteInstallerState();
+
+    // A restore cannot cover every backup. The nested removal of an upgrade
+    // replaces the recorded names. Remove the backups that are left.
+    wchar_t pf[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH))
+    {
+        const wchar_t* subDirs[] = { L"amd64", L"arm64", L"x86" };
+        for (int i = 0; i < 3; ++i)
+        {
+            wchar_t dir[MAX_PATH + 32] = {}, live[MAX_PATH + 48] = {};
+            wsprintfW(dir, L"%s\\DIME\\%s", pf, subDirs[i]);
+            wsprintfW(live, L"%s\\DIME.dll", dir);
+            // Without a DIME.dll, a backup can be the only copy. Keep it.
+            if (GetFileAttributesW(live) == INVALID_FILE_ATTRIBUTES) continue;
+            CleanupBaksInDir(dir);
+            DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.");
+        }
+    }
     return ERROR_SUCCESS;
 }
 
@@ -1346,20 +1379,27 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     cch = MAX_PATH;
     MsiGetPropertyW(hInstall, L"WIX_UPGRADE_DETECTED", wixUpgradeDetected, &cch);
 
+    wchar_t reinstall[MAX_PATH] = {};
+    cch = MAX_PATH;
+    const UINT reinstallResult = MsiGetPropertyW(hInstall, L"REINSTALL", reinstall, &cch);
+    // A long feature list does not fit, but it still means a repair.
+    const bool repair = reinstall[0] || reinstallResult == ERROR_MORE_DATA;
+
     // Run when:
+    //   REINSTALL set                        → repair
     //   REMOVE set, no UPGRADINGPRODUCTCODE  → clean uninstall
     //   WIX_UPGRADE_DETECTED set             → upgrade/downgrade (new product install)
     // Skip when:
     //   UPGRADINGPRODUCTCODE set             → old product removal leg (new product handles it)
-    //   Neither REMOVE nor WIX_UPGRADE_DETECTED → fresh install / repair
+    //   No REMOVE, WIX_UPGRADE_DETECTED or REINSTALL → fresh install
     if (upgradingCode[0])
     {
         WriteLog(L"[EarlyRenameForValidate] UPGRADINGPRODUCTCODE set — skipping");
         return ERROR_SUCCESS;
     }
-    if (!remove[0] && !wixUpgradeDetected[0])
+    if (!remove[0] && !wixUpgradeDetected[0] && !repair)
     {
-        WriteLog(L"[EarlyRenameForValidate] fresh install/repair — skipping");
+        WriteLog(L"[EarlyRenameForValidate] fresh install — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -2586,6 +2626,12 @@ static void CleanupBaks(MSIHANDLE hInstall, bool removal)
     GetSystemWow64DirectoryW(syswow, MAX_PATH);
     CleanupBaksInDir(sys32);
     CleanupBaksInDir(syswow);
+    // A removal gives its delete orders in CleanupDimeDllBakUninstall.
+    if (!removal)
+    {
+        DeleteFilesAtRestart(sys32, L"DIME.dll.*", L".dll.");
+        DeleteFilesAtRestart(syswow, L"DIME.dll.*", L".dll.");
+    }
 
     // Glob-scan WiX ProgramFiles locations
     // %ProgramFiles% resolves correctly on both x64 process (C:\Program Files)
@@ -2605,6 +2651,7 @@ static void CleanupBaks(MSIHANDLE hInstall, bool removal)
             lstrcatW(dir, L"\\DIME\\");
             lstrcatW(dir, subDirs[i]);
             CleanupBaksInDir(dir);
+            if (!removal) DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.");
             // Remove the subdir if now empty (MSI can't do it because the bak
             // file was still present when RemoveFiles ran).
             RemoveDirectoryW(dir);
@@ -2655,8 +2702,10 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
 // cannot delete it. After a removal, no later install deletes it. So Windows
 // deletes the remaining baks and the empty folders at the next restart.
 //
-// Only the removal does this. Each bak has a unique name, so a later install
-// does not use it. Windows does not delete a folder that has files.
+// CleanupBaks and the rollback action also order the DLL baks. Only the removal
+// orders the folders and the CIN baks. Each bak has a unique name, so a later
+// install does not use it, and the order cannot delete a live or a new file
+// (#238). Windows does not delete a folder that has files.
 // MoveFileExW does not change the exit code of the removal: MSI calculates
 // the restart state before the commit actions. WiX Burn reads
 // PendingFileRenameOperations only when it starts.
@@ -2679,7 +2728,7 @@ static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, con
         lstrcpynW(path + start, fd.cFileName, MAX_PATH);
         if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
         found = true;
-        WriteLog(L"[CleanupDimeDllBakUninstall] Windows deletes this file at the next restart:");
+        WriteLog(L"[DeleteFilesAtRestart] Windows deletes this file at the next restart:");
         WriteLog(path);
     }
     while (FindNextFileW(hFind, &fd));
