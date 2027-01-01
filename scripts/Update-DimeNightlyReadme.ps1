@@ -5,9 +5,14 @@
 # the markers exist. It inserts it when they are missing. It changes no byte outside the section. The BOM and the
 # line ends of the file stay.
 #
+# With -Version, the section also gives the commits of the package (manifest.json of the run), the test status and
+# the known issues (docs/DIME2_NIGHTLY_KNOWN_ISSUES.md), and links to the package files in the commit that holds them.
+# The script stops when the file of the known issues names another source commit.
+#
 # Usage:
 #   master:         ./scripts/Update-DimeNightlyReadme.ps1 -ReadmePath README.md -Version 2.0.950.0101 `
-#                     -Date 2027-01-01 -ChecksumPath SHA256SUMS
+#                     -Date 2027-01-01 -ChecksumPath SHA256SUMS -ManifestPath manifest.json `
+#                     -PackageCommit <commit> -NotesPath docs/DIME2_NIGHTLY_KNOWN_ISSUES.md
 #   jrywu/dime-2.0: add -Dime2Branch. The section takes the place of the development section and has its
 #                   DOWNLOAD and CHECKSUM markers, which deploy-wix-installer.ps1 and new_release.yml need.
 #                   Without -Version, the section says that no nightly build is there yet.
@@ -17,12 +22,28 @@ param(
     [string] $Version = '',
     [string] $Date = '',
     [string] $ChecksumPath = '',
+    [string] $ManifestPath = '',
+    [string] $PackageCommit = '',
+    [string] $NotesPath = '',
     [switch] $Dime2Branch
 )
 
 $ErrorActionPreference = 'Stop'
 $names = 'DIME-Universal.exe', 'DIME-Universal.zip', 'DIME-64bit.msi', 'DIME-32bit.msi'
-$base = 'https://github.com/jrywu/DIME/raw/refs/heads/jrywu/dime-2.0/installer'
+$repo = 'https://github.com/jrywu/DIME'
+
+# The "- " lines below the heading, with a link for each issue number.
+function Get-NotesList([string[]] $notes, [string] $heading) {
+    $inside = $false
+    $items = foreach ($line in $notes) {
+        if ($line -match '^##\s') { $inside = $line.Trim() -eq "## $heading" }
+        elseif ($inside -and $line.StartsWith('- ')) {
+            '   ' + [regex]::Replace($line.TrimEnd(), '#(\d+)', "[#`$1]($repo/issues/`$1)")
+        }
+    }
+    if (-not $items) { throw "$NotesPath has no items below '## $heading'." }
+    return $items
+}
 
 $hashes = @{}
 if ($Version) {
@@ -31,6 +52,19 @@ if ($Version) {
         if ($line -match '^([0-9A-Fa-f]{64})\s+(\S+)$') { $hashes[$Matches[2]] = $Matches[1].ToUpperInvariant() }
     }
     foreach ($name in $names) { if (-not $hashes[$name]) { throw "$ChecksumPath has no SHA-256 for $name." } }
+
+    if (-not $ManifestPath -or -not $PackageCommit -or -not $NotesPath) { throw '-Version needs -ManifestPath, -PackageCommit, and -NotesPath.' }
+    $manifest = Get-Content -Raw -LiteralPath $ManifestPath | ConvertFrom-Json
+    $source = [string] $manifest.dimeCommit
+    $limeCore = [string] $manifest.limeCoreCommit
+    foreach ($commit in $source, $limeCore, $PackageCommit) {
+        if ($commit -notmatch '^[0-9a-f]{40}$') { throw "'$commit' is not a full commit hash." }
+    }
+    $notes = @(Get-Content -LiteralPath $NotesPath -Encoding utf8)
+    if (-not ($notes -match "^適用原始碼：$source\s*$")) { throw "$NotesPath is not for the source commit $source. Update it first." }
+    $status = @(Get-NotesList $notes '測試狀態')
+    $issues = @(Get-NotesList $notes '已知問題')
+    $base = "$repo/raw/$PackageCommit/installer"
 }
 
 $path = (Resolve-Path -LiteralPath $ReadmePath).ProviderPath
@@ -53,8 +87,9 @@ Add-Line '   <!-- DIME2_NIGHTLY_START -->'
 Add-Marker 'DOWNLOAD_START'
 Add-Line '     <details>', "     <summary><b>$title$updated</b></summary>"
 Add-Marker 'DOWNLOAD_END'
-Add-Line '', ('   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。已知問題請見 [GitHub](https://github.com/jrywu/DIME/issues)。'), ''
+Add-Line '', ('   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。所有問題回報請見 [GitHub](https://github.com/jrywu/DIME/issues)。'), ''
 if ($Version) {
+    Add-Line "   原始碼：DIME [$($source.Substring(0, 8))]($repo/commit/$source)、lime-core [$($limeCore.Substring(0, 8))](https://github.com/jrywu/lime-core/commit/$limeCore)", ''
     Add-Line "   [DIME-Universal.zip]($base/DIME-Universal.zip)",
              '     （單一安裝檔同時支援 x86/x64/ARM64 三種平台，安裝程式會自動偵測並安裝對應檔案）',
              '',
@@ -65,6 +100,11 @@ if ($Version) {
              "   | [DIME-64bit.msi]($base/DIME-64bit.msi) | Windows x64/ARM64 (64位元) |",
              "   | [DIME-32bit.msi]($base/DIME-32bit.msi) | Windows x86（32位元） |",
              ''
+    Add-Line '   **測試狀態與限制**', ''
+    Add-Line $status
+    Add-Line '', '   **已知問題**', ''
+    Add-Line $issues
+    Add-Line ''
 }
 Add-Line '   </details>', ''
 Add-Marker 'CHECKSUM_START'
