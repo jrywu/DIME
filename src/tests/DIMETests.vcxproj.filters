@@ -248,6 +248,9 @@
     <ClCompile Include="PhoneticTableIndexTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>
+    <ClCompile Include="UserDatabaseTest.cpp">
+      <Filter>Source Files\Integration Tests</Filter>
+    </ClCompile>
     <ClCompile Include="LimeDbRenameTest.cpp">
       <Filter>Source Files\Integration Tests</Filter>
     </ClCompile>

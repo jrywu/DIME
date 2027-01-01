@@ -104,10 +104,9 @@ bool CDayiTwoCode::FindRows(const std::wstring& code, std::vector<std::wstring>&
     {
         if (!_model && !Smart::inAppContainer())
         {
-            const std::wstring directory = Smart::directory(L"LOCALAPPDATA");
-            bool legacy = false;
-            const std::wstring path = directory.empty() ? directory : Smart::profileDatabase(directory, legacy);
-            if (!path.empty() && !legacy) _model = std::make_shared<Smart::Model>(path, std::wstring(), true);
+            const UserDb::Location location = UserDb::Current();
+            const std::wstring& path = location.path;
+            if (!path.empty() && !location.legacy) _model = std::make_shared<Smart::Model>(path, std::wstring(), true);
         }
         if (_model && *_model && _model->dayiTwoKeys(CTableDictionaryEngine::DayiRule, code, keep)) return true;
         words.resize(first);

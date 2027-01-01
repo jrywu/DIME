@@ -60,7 +60,7 @@ The list has at most 50 texts. 聯想預選 compares at most 1,000 texts.
 - DIME writes nothing in a password field, in a private window of a browser, in secure mode and in an app container.
 - An application that does not give the text before the insertion point has fewer typed pairs. Then DIME uses its last commits, if the insertion point did not move (only with 聯想預選). A pick always counts.
 
-The rows are in `%LOCALAPPDATA%\DIME\lime.db`. A backup contains them. LIME reads the same rows.
+The rows are in `%APPDATA%\DIME\Database\lime.db`. A backup contains them. LIME reads the same rows.
 
 ## The own list of the user
 

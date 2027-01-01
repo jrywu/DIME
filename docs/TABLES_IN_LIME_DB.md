@@ -18,7 +18,7 @@ The rule of the owner: one engine, one model, one `lime.db`, and one learned con
 DIME looks for each of the ten tables alone:
 
 1. The file of the user in `%APPDATA%\DIME`, for example `Array.cin` or `Phone.cin`
-2. The personal `%LOCALAPPDATA%\DIME\lime.db`, through a read-only connection
+2. The personal `%APPDATA%\DIME\Database\lime.db`, through a read-only connection
 3. The installed `lime.db`, read-only
 4. The installed `.cin` file
 

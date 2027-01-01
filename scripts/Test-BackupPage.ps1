@@ -65,7 +65,7 @@ $OutDir = (Resolve-Path $OutDir).Path
 $Exe = (Resolve-Path $Exe).Path
 $profileDir = Join-Path $env:TEMP "dime-backup-page-$PID"
 $roaming = "$profileDir\AppData\Roaming\DIME"
-$local = "$profileDir\AppData\Local\DIME"
+$local = "$profileDir\AppData\Roaming\DIME\Database"
 $package = "$profileDir\我的備份.limedb"
 $failures = 0
 $proc = $null
@@ -197,13 +197,13 @@ try {
     Assert-That ([BackupWin]::IsWindowEnabled($main)) 'the window accepts input again'
     Assert-That ((Get-Value dayi FontSize) -eq '22' -and (Get-Value array FontSize) -eq '22') 'the restore brings back the settings of each input method'
     Assert-That ((Get-Content "$roaming\Generic.cin" -Encoding unicode -Raw) -match '人') 'the restore brings back the table'
-    $safety = @(Get-ChildItem $local -Filter 'BeforeRestore*')
+    $safety = @(Get-ChildItem "$local\Safety" -Filter 'BeforeRestore*')
     Assert-That ($safety.Count -eq 1 -and $safety[0].Name -match '^BeforeRestore-\d{8}-\d{6}\.limedb$') 'the safety backup has the date and time in its name'
 
     # The command must not restore while this window keeps the current settings.
     $command = Start-Settings "--restore ""$package"""
     $command.WaitForExit()
-    Assert-That ($command.ExitCode -eq 2 -and @(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 1) 'the command --restore stops while the window is open'
+    Assert-That ($command.ExitCode -eq 2 -and @(Get-ChildItem "$local\Safety" -Filter 'BeforeRestore*').Count -eq 1) 'the command --restore stops while the window is open'
 
     # A change in the open window must keep the restored values.
     Open-Page 0
@@ -232,7 +232,7 @@ try {
         Save-Picture $message "8-lime-$number-result.png"
         Close-Message $message 0
         Assert-That ((Get-Value dayi FontSize) -eq '22') 'the restore of a LIME backup keeps the settings'
-        Get-ChildItem $local -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
+        Get-ChildItem "$local\Safety" -Filter 'BeforeRestore*' | Sort-Object Name | Select-Object -Skip 1 | Remove-Item
     }
 
     # A file that is not a backup.
@@ -255,7 +255,7 @@ try {
         Close-Message $message 1
         $message = Wait-Top 'DIMEThemedMsgBoxClass'
         Save-Picture $message '6-restore-busy.png'
-        Assert-That (@(Get-ChildItem $local -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
+        Assert-That (@(Get-ChildItem "$local\Safety" -Filter 'BeforeRestore*').Count -eq 2) 'a failed restore keeps both safety backups'
         Close-Message $message 0
     } finally { $busy.Dispose() }
 

@@ -370,6 +370,7 @@
     <ClCompile Include="CommonDatabaseTest.cpp" />
     <ClCompile Include="DayiTwoCodeTest.cpp" />
     <ClCompile Include="PhoneticTableIndexTest.cpp" />
+    <ClCompile Include="UserDatabaseTest.cpp" />
     <ClCompile Include="LimeDbRenameTest.cpp" />
     <ClCompile Include="UIPresenterIntegrationTest.cpp" />
     <ClCompile Include="CLIParserTest.cpp" />

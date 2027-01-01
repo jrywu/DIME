@@ -86,6 +86,7 @@ namespace DIMEUnitTests
             fs::path root, folder;
             Text kept; // The end of the name of each file of the user that this profile set aside
             std::unique_ptr<Environment> local, programs, programs32;
+            std::unique_ptr<Environment> roaming_;
             IME_MODE mode = Global::imeMode;
             ARRAY_SCOPE scope = CConfig::GetArrayScope();
             int charset = CConfig::GetCharsetScope(), selection = CConfig::GetPreselectCandidate();
@@ -98,6 +99,7 @@ namespace DIMEUnitTests
                 kept = L".table-test-" + std::to_wstring(count);
                 fs::create_directories(root / L"programs\\DIME\\Tables");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming\\DIME\\Database");
                 // Without Phrase.cin, DIME gets the phrases from this table of Windows. Without both files, it does not load the extra tables.
                 fs::create_directories(root / L"programs\\Windows NT\\TableTextService");
                 windows(L"\"fjz\"=\"契\"\r\n");
@@ -113,6 +115,7 @@ namespace DIMEUnitTests
                     for (const Text name : { L"bpmf-ext.cin", L"bpmf-punctuations.cin" }) copy(installer() / name, root / L"programs\\DIME" / name);
                 }
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                roaming_ = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
                 programs32 = std::make_unique<Environment>(L"ProgramFiles", (root / L"programs").wstring());
                 wchar_t roaming[MAX_PATH] = {};
@@ -173,7 +176,7 @@ namespace DIMEUnitTests
                 std::ofstream(root / L"programs\\Windows NT\\TableTextService\\TableTextServiceArray.txt", std::ios::binary)
                     .write(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(wchar_t));
             }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Database\\lime.db"; }
             fs::path seed() const { return root / L"programs\\DIME\\lime.db"; }
             void write(const Text& name, const Text& mappings) const
             {

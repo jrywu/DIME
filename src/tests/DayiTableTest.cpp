@@ -82,12 +82,14 @@ namespace DIMEUnitTests
         {
             fs::path root;
             std::unique_ptr<Environment> local, programs;
+            std::unique_ptr<Environment> roaming_;
             Profile()
             {
                 static int count = 0;
                 root = fs::temp_directory_path() / (L"DimeDayi-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++count));
                 fs::create_directories(root / L"programs\\DIME");
                 fs::create_directories(root / L"local\\DIME");
+                fs::create_directories(root / L"roaming\\DIME\\Database");
                 {
                     Connection seed(root / L"programs\\DIME\\lime.db", true);
                     seed.run("CREATE TABLE ngram(context TEXT NOT NULL,word TEXT NOT NULL,basescore REAL,userscore INTEGER NOT NULL DEFAULT 0,"
@@ -96,6 +98,7 @@ namespace DIMEUnitTests
                         "INSERT INTO ngram VALUES('','ab',-2.5,0,NULL);PRAGMA user_version=3");
                 }
                 local = std::make_unique<Environment>(L"LOCALAPPDATA", (root / L"local").wstring());
+                roaming_ = std::make_unique<Environment>(L"APPDATA", (root / L"roaming").wstring());
                 programs = std::make_unique<Environment>(L"ProgramW6432", (root / L"programs").wstring());
             }
             ~Profile()
@@ -103,7 +106,7 @@ namespace DIMEUnitTests
                 std::error_code error;
                 fs::remove_all(root, error);
             }
-            fs::path lime() const { return root / L"local\\DIME\\lime.db"; }
+            fs::path lime() const { return root / L"roaming\\DIME\\Database\\lime.db"; }
             fs::path source(const wchar_t* name, const Text& rows) const
             {
                 const fs::path path = root / name;

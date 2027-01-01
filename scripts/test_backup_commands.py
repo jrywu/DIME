@@ -317,7 +317,7 @@ def test(root, exe, seed, old_table=None):
 
     # The safety backup brings back the earlier state.
     backups = [i["name"] for i in report["items"] if i["part"] == "safety-backup"]
-    check("the report has the name of the safety backup", [str(p) for p in b.local.glob("BeforeRestore*")] == backups
+    check("the report has the name of the safety backup", [str(p) for p in (b.roaming / "Database/Safety").glob("BeforeRestore*")] == backups
           and re.fullmatch(r"BeforeRestore-\d{8}-\d{6}\.limedb", pathlib.Path(backups[0]).name), backups)
     safety = pathlib.Path(backups[0])
     done = b.run("--restore", safety)
@@ -326,7 +326,7 @@ def test(root, exe, seed, old_table=None):
     check("the text output has one line for each part", b"database=done" in done.stdout and b"result=ok" in done.stdout, done)
 
     check("the undo keeps its input and makes one more safety backup",
-          safety.exists() and len(list(b.local.glob("BeforeRestore-*.limedb"))) == 2)
+          safety.exists() and len(list((b.roaming / "Database/Safety").glob("BeforeRestore-*.limedb"))) == 2)
 
     # An open settings window.
     state = b.files()

@@ -206,7 +206,7 @@ Component `CmpLimeDb` installs `[INSTALLDIR]lime.db`. Its `RemoveFile` entry del
 
 ### Personal database
 
-The MSI is a per-machine package. Its deferred and commit actions run as SYSTEM. Each user has a personal database in `%LOCALAPPDATA%\DIME`. The installer uses two paths, and both paths call the same code in [LimeDbRename.h](../src/LimeDbRename.h).
+The MSI is a per-machine package. Its deferred and commit actions run as SYSTEM. Each user has a personal database in `%APPDATA%\DIME\Database`. Earlier versions kept it in `%LOCALAPPDATA%\DIME`; see [Database move](#database-move). The installer uses two paths, and both paths call the same code in [LimeDbRename.h](../src/LimeDbRename.h).
 
 | State of the user during the installation | Who renames the file | When |
 |---|---|---|
@@ -252,16 +252,25 @@ The action writes one line for each user to the [log of Windows Installer](#log-
 
 ### Behavior of DIME until the rename is complete
 
-DIME selects the file in `profileDatabase` in [SmartSelection.h](../src/SmartSelection.h). The C++ model and the [Rust adapter](../src/RustModel.h) use the same function.
+DIME selects the file in `UserDb::Current` in [UserDatabase.h](../src/UserDatabase.h). If `%APPDATA%\DIME\Database\lime.db` exists, DIME opens it. If not, DIME uses the files in `%LOCALAPPDATA%\DIME` as follows.
 
 | Files in `%LOCALAPPDATA%\DIME` | DIME opens | Seed copy |
 |---|---|---|
 | `lime.db` only | `lime.db` | No |
 | `Phrase.db` only | `Phrase.db` | No. DIME does not create `lime.db`. |
 | Both | `lime.db` | No |
-| Neither | `lime.db` | Yes |
+| Neither | `%APPDATA%\DIME\Database\lime.db` | Yes |
 
 A new DIME thus continues to learn into `Phrase.db` until the rename. The rename then keeps that data. An old `DIME.dll` that is still in memory can create a new `Phrase.db` after the rename. DIME ignores that file when `lime.db` exists. The installer does not delete it.
+
+### Database move
+
+`lime.db` and the safety backups move from `%LOCALAPPDATA%\DIME` to `%APPDATA%\DIME\Database`. The installer does not move them. DIME moves them as the user:
+
+- Active Setup (`--rename-phrase-db`) at the next sign-in.
+- DIME Settings when its window opens, and DIME when an input method starts. Both only if the user signed in after the installation. No application then holds the earlier `DIME.dll`.
+
+See [#283](%23283_ISSUE.md) for the rules and the access rights.
 
 ### Maintenance operations
 
@@ -269,7 +278,7 @@ A new DIME thus continues to learn into `Phrase.db` until the rename. The rename
 |---|---|
 | Rollback | `RenameUserDatabases` is a commit action. It runs only after a successful installation, so a rollback has nothing to undo. The MSI rolls back the seed file and the Active Setup values. |
 | Repair | The commit action runs again. The procedure does nothing for a user who has `lime.db`. |
-| Uninstall | The treatment of user data does not change. The uninstall does not touch `%LOCALAPPDATA%\DIME`. The MSI removes the Active Setup key. |
+| Uninstall | The treatment of user data does not change. The uninstall does not touch `%APPDATA%\DIME` or `%LOCALAPPDATA%\DIME`. The MSI removes the Active Setup key. |
 | Downgrade to v1.3.730 or earlier | The installer does not rename `lime.db` back. The old version creates a new `Phrase.db` from its seed. `lime.db` stays, and a later upgrade uses it again. |
 
 ### Limits

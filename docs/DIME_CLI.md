@@ -173,7 +173,7 @@ Restore a backup. The command asks no question. It checks the file first. It the
 
 The file can also be a full backup of LIME for Android or iOS (`.zip` or `.limedb`). The command then merges the learning and the tables of LIME into the database. The current data stays. The command does not restore the settings of LIME. A second restore of the same file changes no row.
 
-Each safety backup is a new file in `%LOCALAPPDATA%\DIME`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
+Each safety backup is a new file in `%APPDATA%\DIME\Database\Safety`. Its name contains the local date and time, for example `BeforeRestore-20261223-090502.limedb`. To get the earlier data back, restore this file. When all files are restored, the command deletes old safety backups and keeps the newest five. In all other cases, it deletes no safety backup. It never deletes the file that you restore.
 
 If Windows stops during a restore, a table can stay next to its old place with the name `<table>.dime-old`. The next backup or restore brings it back. If a new table with different content exists, DIME keeps the old one as `<table>.dime-old-1`.
 
@@ -186,7 +186,7 @@ DIMESettings.exe --restore "D:\backup\dime.limedb" --json
 `--backup` and `--restore` write one line for each item and a last line with the result. With `--json`, the output is one object with `result` and `items`. The JSON output of `--restore` also has `message`, the text that the settings window shows. Some errors occur before the check of the file, for example `settings-open`. They have no `message`.
 
 ```
-safety-backup=done C:\Users\<name>\AppData\Local\DIME\BeforeRestore-20261223-090502.limedb
+safety-backup=done C:\Users\<name>\AppData\Roaming\DIME\Database\Safety\BeforeRestore-20261223-090502.limedb
 database=done databases/dime.sqlite
 table=done tables/Generic.cin
 settings=done preferences/windows/DayiConfig.ini
@@ -292,9 +292,9 @@ DIMESettings.exe --reset-ui --mode array
 ---
 
 ### `--rename-phrase-db`
-Rename `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db` for the current user. The installer registers this command with Active Setup. Windows runs it at the next sign-in of each user. See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
+Rename `%LOCALAPPDATA%\DIME\Phrase.db` to `lime.db` for the current user. Then move `lime.db` and the safety backups to `%APPDATA%\DIME\Database`. The installer registers this command with Active Setup. Windows runs it at the next sign-in of each user. See [Database rename](MSI_INSTALLER.md#database-rename-phrasedb-to-limedb).
 
-The command shows no window and writes no output. It does not replace an existing `lime.db`. Exit code 0: the rename is complete, or there is nothing to rename. Exit code 2: the rename did not occur, for example because an application holds the file.
+The command shows no window and writes no output. It does not replace an existing `lime.db`. Exit code 0: the work is complete, or there is nothing to do. Exit code 2: the rename or the move did not occur, for example because an application holds the file.
 
 ---
 
