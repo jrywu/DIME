@@ -79,17 +79,66 @@ DIME 是一套適用於 Windows 10/11 的輸入法框架，支援多種中文輸
      <summary><b>最新 DIME 2.0 夜間建置 (nightly build pre-release) 2.0.1161.27001 (更新日期: 2027-01-02)</b></summary>
    <!-- DOWNLOAD_END -->
 
-   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。已知問題請見 [GitHub](https://github.com/jrywu/DIME/issues)。
+   這是未經簽章的測試版本，適用 Windows 10 以上版本。安裝前請先備份 `%APPDATA%\DIME` 和 `%LOCALAPPDATA%\DIME`。所有問題回報請見 [GitHub](https://github.com/jrywu/DIME/issues)。
 
-   [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/refs/heads/jrywu/dime-2.0/installer/DIME-Universal.zip)
+   原始碼：DIME [58d27a0b](https://github.com/jrywu/DIME/commit/58d27a0be7a4b348b5b03df1fb81a4981a987dc6)、lime-core [a58623b2](https://github.com/jrywu/lime-core/commit/a58623b2a1c0896253a4886b255e2eee91f2fc44)
+
+   [DIME-Universal.zip](https://github.com/jrywu/DIME/raw/81066ebab29b8d1aef5e78ed3fb8adb1e40fe3ee/installer/DIME-Universal.zip)
      （單一安裝檔同時支援 x86/x64/ARM64 三種平台，安裝程式會自動偵測並安裝對應檔案）
 
    或依您的平台下載對應的 MSI 安裝檔：
 
    | 檔案 | 支援平台 |
    |------|----------|
-   | [DIME-64bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/jrywu/dime-2.0/installer/DIME-64bit.msi) | Windows x64/ARM64 (64位元) |
-   | [DIME-32bit.msi](https://github.com/jrywu/DIME/raw/refs/heads/jrywu/dime-2.0/installer/DIME-32bit.msi) | Windows x86（32位元） |
+   | [DIME-64bit.msi](https://github.com/jrywu/DIME/raw/81066ebab29b8d1aef5e78ed3fb8adb1e40fe3ee/installer/DIME-64bit.msi) | Windows x64/ARM64 (64位元) |
+   | [DIME-32bit.msi](https://github.com/jrywu/DIME/raw/81066ebab29b8d1aef5e78ed3fb8adb1e40fe3ee/installer/DIME-32bit.msi) | Windows x86（32位元） |
+
+   **測試狀態與限制**
+
+   - 安裝程式自動測試：2693 項全部通過。
+   - 單元測試：有 5 項失敗，見下方已知問題。
+   - 虛擬機器檢查（Windows 11 x64）：通過。檢查中發現 [#295](https://github.com/jrywu/DIME/issues/295) 和 [#296](https://github.com/jrywu/DIME/issues/296)。
+   - 尚未檢查：32 位元 Windows 上的 `DIME-32bit.msi`、ARM64，以及 ZIP 檔內容（只比對過 ZIP 的雜湊值和其中的 EXE）。
+
+   **已知問題**
+
+   - 部分項目可能已在本版修正，狀態仍在確認中。
+   - [#296](https://github.com/jrywu/DIME/issues/296) 用過 DIME 的程式會占用 `lime.db`，升級、修復或移除時，安裝程式可能要求重新啟動。
+   - [#295](https://github.com/jrywu/DIME/issues/295) 用 MSI 修復後，安裝套件的一個登錄機碼會消失。目前未發現影響打字、修復或移除。
+   - [#285](https://github.com/jrywu/DIME/issues/285) 在 Windows「時鐘」的計時器名稱欄位，智慧選字不會使用學過的字詞。
+   - [#281](https://github.com/jrywu/DIME/issues/281) 資料庫長時間寫入時，表情符號的使用次數可能少記（尚未重現）。
+   - [#269](https://github.com/jrywu/DIME/issues/269) 升級或移除可能留下舊版的安裝快取和登錄機碼（本版已加入修正；除 [#295](https://github.com/jrywu/DIME/issues/295) 的情形外，虛擬機器檢查通過）。
+   - [#265](https://github.com/jrywu/DIME/issues/265) 安裝、修復、升級或移除結束時，安裝程式直接關閉，沒有完成畫面。
+   - [#263](https://github.com/jrywu/DIME/issues/263) 備用的舊設定視窗沒有標示「夜間建置」。
+   - [#262](https://github.com/jrywu/DIME/issues/262) 使用者沒有 `%APPDATA%\DIME` 資料夾時，無法用命令列載入碼表。
+   - [#261](https://github.com/jrywu/DIME/issues/261) 部分說明文字所指的檔名，與實際安裝的檔案不符。
+   - [#255](https://github.com/jrywu/DIME/issues/255) 安裝程式的修復進度頁面顯示 `[1]`、`[9]` 等代碼。
+   - [#254](https://github.com/jrywu/DIME/issues/254) 夜間建置的安裝程式頁面標題被截斷。
+   - [#214](https://github.com/jrywu/DIME/issues/214) DIME 2.0 不會帶入 DIME 1.3 學到的字詞和自行新增的詞。
+   - [#200](https://github.com/jrywu/DIME/issues/200) 升級時，若有程式正開著碼表檔，重新啟動後該碼表可能消失。
+   - [#184](https://github.com/jrywu/DIME/issues/184) 重複更新設定檔權限時，有少量記憶體未釋放。
+   - [#183](https://github.com/jrywu/DIME/issues/183) 安裝失敗並復原後，輸入法的註冊狀態可能不一致。
+   - [#182](https://github.com/jrywu/DIME/issues/182) 輸入法註冊失敗時，安裝程式仍可能顯示成功。
+   - [#181](https://github.com/jrywu/DIME/issues/181) 自建詞庫匯出失敗時，可能截斷原有的匯出檔。
+   - [#180](https://github.com/jrywu/DIME/issues/180) 資料庫無法使用時，內建倉頡可能沒有候選字。
+   - [#179](https://github.com/jrywu/DIME/issues/179) 資料庫忙碌時，智慧選字送出文字可能讓應用程式暫時停住。
+   - [#178](https://github.com/jrywu/DIME/issues/178) 新增的學習詞可能改變 ↓ 鍵清單中原有詞的位置。
+   - [#177](https://github.com/jrywu/DIME/issues/177) 萬用字元查詢的候選字可能依使用次數排列，而不是碼表順序。
+   - [#175](https://github.com/jrywu/DIME/issues/175) 診斷版本的記錄檔可能包含輸入的文字，且讀取權限過寬。
+   - [#174](https://github.com/jrywu/DIME/issues/174) 無法判斷欄位是否私密時，DIME 仍可能學習。
+   - [#173](https://github.com/jrywu/DIME/issues/173) 程式結束或寫入失敗時，剛完成的選字學習可能遺失。
+   - [#172](https://github.com/jrywu/DIME/issues/172) 早期試用版的資料庫改名若中斷，可能遺失部分已儲存的資料。
+   - [#171](https://github.com/jrywu/DIME/issues/171) 啟動時更新設定檔，可能覆蓋原有的設定。
+   - [#170](https://github.com/jrywu/DIME/issues/170) 個人和內建資料庫都無法使用時，還原可能未先備份就取代現有檔案。
+   - [#169](https://github.com/jrywu/DIME/issues/169) 還原期間在其他程式學到的字詞可能遺失。
+   - [#168](https://github.com/jrywu/DIME/issues/168) 匯入 UTF-16BE 編碼的自建詞庫，文字可能錯亂。
+   - [#167](https://github.com/jrywu/DIME/issues/167) 行首有空白的自建詞可能沒有生效。
+   - [#166](https://github.com/jrywu/DIME/issues/166) 調整設定視窗大小或切換輸入法時，可能遺失尚未儲存的詞庫編輯。
+   - [#165](https://github.com/jrywu/DIME/issues/165) 自建詞庫儲存失敗時，設定畫面和輸入法使用的內容可能不一致。
+   - [#163](https://github.com/jrywu/DIME/issues/163) 自建詞庫讀取失敗後再儲存，可能覆蓋原有詞庫。
+   - [#154](https://github.com/jrywu/DIME/issues/154) [#155](https://github.com/jrywu/DIME/issues/155) 在《魔獸世界》無法輸入中文（本版已加入修正，尚未在遊戲中確認）。
+   - [#141](https://github.com/jrywu/DIME/issues/141) Oracle SQL Developer 4.2 的候選字視窗可能位置錯誤或沒有出現（修正尚待回報者確認）。
+   - [#286](https://github.com/jrywu/DIME/issues/286) [#288](https://github.com/jrywu/DIME/issues/288) [#289](https://github.com/jrywu/DIME/issues/289) [#291](https://github.com/jrywu/DIME/issues/291) [#292](https://github.com/jrywu/DIME/issues/292) [#293](https://github.com/jrywu/DIME/issues/293) 自動測試的問題：5 項單元測試失敗，另有 1 項曾有一次沒有結束。
 
    </details>
 
