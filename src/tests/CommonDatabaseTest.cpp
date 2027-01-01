@@ -464,8 +464,13 @@ namespace DIMEUnitTests
             profile.version3();
             Connection db(profile.lime());
             db.run("BEGIN IMMEDIATE");
-            Smart::remember({ L"延後學習" }, {}, 4);
-            Smart::remember({ L"排隊學習" }, {}, 4);
+#ifdef DIME_RUST_STORE
+            const int generation = 4;
+#else
+            const int generation = 0; // The C++ core does not use generations.
+#endif
+            Smart::remember({ L"延後學習" }, {}, generation);
+            Smart::remember({ L"排隊學習" }, {}, generation);
             Sleep(15000);
             db.run("COMMIT");
             Smart::LearningQueue::get().wait();
