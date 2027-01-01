@@ -34,10 +34,8 @@
 | `bpmf-punctuations.cin` | 注音標點碼表及符號清單（備用） |
 | `TCFreq.cin` | 字頻表，用於萬用字元的候選字排序（備用） |
 | `TCSC.cin` | 繁簡轉換表（備用） |
-| `Phrase-LICENSE.txt` | `lime.db` 與智慧選字的資料來源和授權 |
+| `Phrase-LICENSE.txt` | DIME、碼表、表情符號及其他資料的授權全文 |
 | `OpenCC-LICENSE.txt` | 繁簡轉換表的來源和授權 |
-| `Emoji-LICENSE.txt` | 表情符號資料的來源和授權 |
-| `GPL-3.0.txt` | LIME 資料適用的 GPL v3 授權全文 |
 
 行列和注音的內建碼表都在 `lime.db`。DIME 先讀取個人資料夾的 `lime.db`，再讀取安裝目錄的 `lime.db`。兩份都無法使用，或其中沒有所需的碼表時，DIME 改讀上表的備用檔案，之後再試 `lime.db`。備用檔案的候選字與順序都和 `lime.db` 相同。
 
