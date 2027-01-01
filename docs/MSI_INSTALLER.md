@@ -84,10 +84,14 @@ Windows loads DLLs with `FILE_SHARE_DELETE`, so a file can be **renamed** while 
    - `DeleteFileW` — immediate if no holder
    - `FileDispositionInfoEx` + `POSIX_SEMANTICS` (Win10 1709+) — removes directory entry instantly while inode stays alive until last handle closes
    - `FileDispositionInfo` delete-pending (older OS) — auto-deletes on last handle close; no reboot required
-   - `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` — last resort only
+   - A backup that is still there gets a delete order for the next start of Windows (`MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`). The commit and rollback actions give this order. It does not change the installer result.
    - **Scrub live CIN pending-rename entries** — after deleting CIN baks, glob-scans `%ProgramFiles%\DIME\*.cin` for live (non-bak) CIN files and calls `ScrubPendingFileRenameOperation` on each. This protects newly-installed CINs from being deleted on the next reboot in the G3 edge case (CIN locked without `FILE_SHARE_DELETE` causes MSI to schedule `MOVEFILE_DELAY_UNTIL_REBOOT` for the old CIN, which would clobber the freshly written new CIN).
 
-Bak names include `GetTickCount64()` as a 16-character hex suffix, guaranteeing uniqueness across rapid cycles. `InstallerState` stores `src|bak` pairs for all renamed files and is deleted by the commit or rollback CA.
+Bak names include `GetTickCount64()` as a 16-character hex suffix, guaranteeing uniqueness across rapid cycles. A delete order for a bak name therefore never deletes a live or a new `DIME.dll`. `InstallerState` stores `src|bak` pairs for all renamed files and is deleted by the commit or rollback CA.
+
+A repair (`REINSTALL` set) uses the same rename and copy-back as an upgrade. The MSI also sets `REBOOT=ReallySuppress` for a repair when the caller gives no `REBOOT` value. A repair then never restarts Windows by itself. If a file stays in use, the result is `3010`.
+
+The removal of the old product inside an upgrade records its renames in the same `InstallerState` values. The rollback action therefore also removes, or orders the removal of, the backups that are left in the DIME folders.
 
 ---
 
@@ -241,7 +245,7 @@ to install any runtime prerequisites.
 > packages — no reboot prompts or automatic reboots are initiated. If the MSI engine
 > sets the reboot-pending flag (e.g. via `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`),
 > the installer exits `3010` (reboot required but not initiated) rather than `1641`
-> (reboot initiated). All CAs are designed to avoid scheduling deferred file operations;
+> (reboot initiated). Only the commit and rollback actions give delete orders, for uniquely named backups. These orders do not change the exit code.
 > `3010` is only expected in the G3 edge case (CIN locked without `FILE_SHARE_DELETE`).
 
 ---
@@ -278,8 +282,8 @@ Rows marked **(sub-pass)** belong to the old product's own execute sequence, tri
 | 5 | rollback | CA: `RollbackMoveLockedDimeDllUninstall` | `REMOVE AND NOT UPGRADINGPRODUCTCODE` | skip | skip | armed: renames bak → original path on failure | skip | skip |
 | 6 | deferred | CA: `MoveLockedDimeDllUninstall` *(After=CA:`UnregisterX86Dll`, Before=**RemoveFiles**)* | `REMOVE AND NOT UPGRADINGPRODUCTCODE` | skip | skip | scrub stale pending⁴; **rename → bak; copy-back fresh inode** | skip | skip |
 | 7 | standard | **RemoveFiles** | — | nothing to remove | nothing to remove | deletes copy-back at original path cleanly (unlocked) | nothing for new product's components | nothing |
-| 8 | rollback | CA: `RollbackMoveLockedDimeDllInstall` | `NOT Installed OR UPGRADINGPRODUCTCODE` | skip | skip | skip | armed | armed |
-| 9 | deferred | CA: `MoveLockedDimeDllInstall` *(Before=**InstallFiles**)* | `NOT Installed OR UPGRADINGPRODUCTCODE` | DLL absent — internal skip | PF DLLs absent — internal skip⁵ | skip | if DLL removed by 3c: absent — internal skip; if 3c left locked DLL: scrub⁴; **rename → bak; copy-back** | if DLL removed by 3c: absent — internal skip; if 3c left locked DLL: scrub⁴; **rename → bak; copy-back** |
+| 8 | rollback | CA: `RollbackMoveLockedDimeDllInstall` | `NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR (REINSTALL AND NOT REMOVE)` | skip | skip | skip | armed | armed |
+| 9 | deferred | CA: `MoveLockedDimeDllInstall` *(Before=**InstallFiles**)* | `NOT Installed OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR (REINSTALL AND NOT REMOVE)` | DLL absent — internal skip | PF DLLs absent — internal skip⁵ | skip | if DLL removed by 3c: absent — internal skip; if 3c left locked DLL: scrub⁴; **rename → bak; copy-back** | if DLL removed by 3c: absent — internal skip; if 3c left locked DLL: scrub⁴; **rename → bak; copy-back** |
 | 10 | standard | **InstallFiles** | — | places DLL | places DLL | nothing to install | places new-ver DLL (overwrites any copy-back from step 9) | places old-ver DLL (forced by `REINSTALLMODE=amus`) |
 | 11 | deferred | CA: `RegisterXxxDll` *(After=**InstallFiles**)* | `NOT REMOVE` | `regsvr32` | `regsvr32` | skip | `regsvr32` | `regsvr32` |
 | 12 | standard | **InstallFinalize** | — | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -287,7 +291,9 @@ Rows marked **(sub-pass)** belong to the old product's own execute sequence, tri
 | 13.5 | immediate | CA: `SetCleanupBurnRegistrationData` *(Before=CA:`CleanupBurnRegistration`)* | `NOT UPGRADINGPRODUCTCODE` | sets `CustomActionData` = `[ProductCode]` | same | same | same | same |
 | 14 | commit | CA: `CleanupBurnRegistration` | `NOT UPGRADINGPRODUCTCODE` | no match — exits; no stale Dependents | no match — exits; no stale Dependents | deletes Burn ARP registry + Package Cache⁸; removes stale bundle GUIDs from `{ProductCode}\Dependents`⁹ | deletes old-ver Burn ARP + cache⁸; removes stale bundle GUIDs from `{ProductCode}\Dependents`⁹ | deletes newer-ver Burn ARP + cache⁸; removes stale bundle GUIDs from `{ProductCode}\Dependents`⁹ |
 
-**On failure** at any step after a `MoveLockedDimeDll` rename: the armed rollback CA (`RollbackMoveLockedDimeDllInstall` or `RollbackMoveLockedDimeDllUninstall`) renames every bak back to the original path and deletes `InstallerState`. The commit CA never runs (commit phase not reached), so baks are left as plain files.
+**On failure** at any step after a `MoveLockedDimeDll` rename: the armed rollback CA (`RollbackMoveLockedDimeDllInstall` or `RollbackMoveLockedDimeDllUninstall`) renames every bak back to the original path and deletes `InstallerState`. The rollback CA then deletes the backups that are left, or orders their deletion at the next start. The commit CA never runs.
+
+A repair is not a column of this table. It runs `EarlyRenameForValidate`, both `MoveLockedDimeDll` install actions, **InstallFiles**, the register actions and `CleanupDimeDllBakInstall`.
 
 ¹ `ConfirmDowngrade` has no WXS `Condition` attribute — it always fires and checks internally.  
 ² `ParseVersionStr(installing) >= ParseVersionStr(installed)` → not a downgrade → returns `ERROR_SUCCESS` immediately.  
@@ -295,7 +301,7 @@ Rows marked **(sub-pass)** belong to the old product's own execute sequence, tri
 ⁴ `ScrubPendingFileRenameOperation` — removes any `PendingFileRenameOperations` entry for this DLL path left by a prior failed install, preventing the OS from deleting the freshly installed DLL on the next reboot.  
 ⁵ `ConfirmAndRemoveNsisInstall` already cleared the sys32/syswow64 DLLs via NSIS; the `%ProgramFiles%\DIME\` paths do not yet exist on first WiX install.  
 ⁶ `InstallerState` is empty; glob-scan of known DLL directories finds no orphan baks.  
-⁷ 4-step cascade per bak: `DeleteFileW` (immediate if no process holds it) → `FileDispositionInfoEx + POSIX_SEMANTICS` (Win10 1709+: removes directory entry instantly while inode stays alive until last handle closes) → `FileDispositionInfo` delete-pending (older OS: auto-deletes on last handle close) → `MOVEFILE_DELAY_UNTIL_REBOOT` (last resort). Also glob-scans for orphan baks from prior interrupted cycles.  
+⁷ 4-step cascade per bak: `DeleteFileW` (immediate if no process holds it) → `FileDispositionInfoEx + POSIX_SEMANTICS` (Win10 1709+: removes directory entry instantly while inode stays alive until last handle closes) → `FileDispositionInfo` delete-pending (older OS: auto-deletes on last handle close) → `MOVEFILE_DELAY_UNTIL_REBOOT` (for each backup that is still there). Also glob-scans for orphan baks from prior interrupted cycles.  
 ⁸ `CleanupBurnARPEarly` (UISequence, step 1) deletes the ARP entry. `CleanupBurnRegistration` (commit) removes the cache folders as [Package cache leftovers](#package-cache-leftovers) describes.  
 ⁹ `CleanupBurnRegistration` reads `ProductCode` from `CustomActionData` (supplied by `SetCleanupBurnRegistrationData`; commit CAs cannot read arbitrary session properties via `MsiGetPropertyW` — only `CustomActionData` is reliably available in that context). It opens `SOFTWARE\Classes\Installer\Dependencies\{ProductCode}\Dependents` and removes every sub-key whose GUID is not the current bundle GUID (`CurrentBundleId` from `SOFTWARE\DIME\BurnCacheCleanup`, written by `CleanupBurnARPEarly`¹⁰). This prevents Burn error 2803 when a stale bundle GUID remains in the Dependents key after a reinstall or upgrade.  
 ¹⁰ `CleanupBurnARPEarly` also saves `BURN_BUNDLE_ID` (readable in UISequence immediate context) to `HKLM\SOFTWARE\DIME\BurnCacheCleanup\CurrentBundleId`. This GUID identifies the active (new) bundle and is used by `CleanupBurnRegistration`'s stale-Dependent scan (footnote ⁹) to determine which entry to preserve.

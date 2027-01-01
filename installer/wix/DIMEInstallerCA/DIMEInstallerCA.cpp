@@ -980,6 +980,9 @@ UINT __stdcall RenamePhoneticProfile(MSIHANDLE /*hInstall*/)
     return ERROR_SUCCESS;
 }
 
+static void CleanupBaksInDir(const wchar_t* dir);
+static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part);
+
 // ============================================================================
 // RollbackMoveLockedDimeDll  Execute="rollback"  Impersonate="no" (SYSTEM)
 //
@@ -1009,6 +1012,24 @@ UINT __stdcall RollbackMoveLockedDimeDll(MSIHANDLE /*hInstall*/)
     }
 
     DeleteInstallerState();
+
+    // A restore cannot cover every backup. The nested removal of an upgrade
+    // replaces the recorded names. Remove the backups that are left.
+    wchar_t pf[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH))
+    {
+        const wchar_t* subDirs[] = { L"amd64", L"arm64", L"x86" };
+        for (int i = 0; i < 3; ++i)
+        {
+            wchar_t dir[MAX_PATH + 32] = {}, live[MAX_PATH + 48] = {};
+            wsprintfW(dir, L"%s\\DIME\\%s", pf, subDirs[i]);
+            wsprintfW(live, L"%s\\DIME.dll", dir);
+            // Without a DIME.dll, a backup can be the only copy. Keep it.
+            if (GetFileAttributesW(live) == INVALID_FILE_ATTRIBUTES) continue;
+            CleanupBaksInDir(dir);
+            DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.");
+        }
+    }
     return ERROR_SUCCESS;
 }
 
@@ -1050,20 +1071,25 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
     cch = MAX_PATH;
     MsiGetPropertyW(hInstall, L"WIX_UPGRADE_DETECTED", wixUpgradeDetected, &cch);
 
+    wchar_t reinstall[MAX_PATH] = {};
+    cch = MAX_PATH;
+    MsiGetPropertyW(hInstall, L"REINSTALL", reinstall, &cch);
+
     // Run when:
+    //   REINSTALL set                        → repair
     //   REMOVE set, no UPGRADINGPRODUCTCODE  → clean uninstall
     //   WIX_UPGRADE_DETECTED set             → upgrade/downgrade (new product install)
     // Skip when:
     //   UPGRADINGPRODUCTCODE set             → old product removal leg (new product handles it)
-    //   Neither REMOVE nor WIX_UPGRADE_DETECTED → fresh install / repair
+    //   No REMOVE, WIX_UPGRADE_DETECTED or REINSTALL → fresh install
     if (upgradingCode[0])
     {
         CaBurnLog(L"[EarlyRenameForValidate] UPGRADINGPRODUCTCODE set — skipping");
         return ERROR_SUCCESS;
     }
-    if (!remove[0] && !wixUpgradeDetected[0])
+    if (!remove[0] && !wixUpgradeDetected[0] && !reinstall[0])
     {
-        CaBurnLog(L"[EarlyRenameForValidate] fresh install/repair — skipping");
+        CaBurnLog(L"[EarlyRenameForValidate] fresh install — skipping");
         return ERROR_SUCCESS;
     }
 
@@ -1267,6 +1293,36 @@ UINT __stdcall EarlyRenameForValidate(MSIHANDLE hInstall)
 // Also glob-scans known DLL directories for orphan baks from prior
 // interrupted install cycles, then deletes InstallerState key.
 // ============================================================================
+
+static void CaBurnLog(const wchar_t* line);
+
+// Delete DIME DLL and CIN backups that are still in use at the next start.
+// A backup name is unique, so this order cannot delete a live or a new file (#238).
+static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part)
+{
+    wchar_t path[MAX_PATH + 280] = {};
+    lstrcpynW(path, dir, MAX_PATH);
+    lstrcatW(path, L"\\");
+    const int start = lstrlenW(path);
+    lstrcatW(path, pattern);
+    WIN32_FIND_DATAW fd = {};
+    HANDLE hFind = FindFirstFileW(path, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do
+    {
+        // FindFirstFile also returns the live file for patterns with a suffix.
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcsstr(fd.cFileName, part)) continue;
+        lstrcpynW(path + start, fd.cFileName, MAX_PATH);
+        if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
+        found = true;
+        CaBurnLog(L"[DeleteFilesAtRestart] scheduled backup removal:");
+        CaBurnLog(path);
+    }
+    while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+    return found;
+}
 
 static void CleanupBaksInDir(const wchar_t* dir)
 {
@@ -2303,6 +2359,8 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
     GetSystemWow64DirectoryW(syswow, MAX_PATH);
     CleanupBaksInDir(sys32);
     CleanupBaksInDir(syswow);
+    DeleteFilesAtRestart(sys32, L"DIME.dll.*", L".dll.");
+    DeleteFilesAtRestart(syswow, L"DIME.dll.*", L".dll.");
 
     // Glob-scan WiX ProgramFiles locations
     // %ProgramFiles% resolves correctly on both x64 process (C:\Program Files)
@@ -2322,6 +2380,7 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
             lstrcatW(dir, L"\\DIME\\");
             lstrcatW(dir, subDirs[i]);
             CleanupBaksInDir(dir);
+            DeleteFilesAtRestart(dir, L"DIME.dll.*", L".dll.");
             // Remove the subdir if now empty (MSI can't do it because the bak
             // file was still present when RemoveFiles ran).
             RemoveDirectoryW(dir);
@@ -2337,34 +2396,6 @@ UINT __stdcall CleanupDimeDllBak(MSIHANDLE hInstall)
     }
 
     return ERROR_SUCCESS;
-}
-
-// Delete remaining DIME DLL and CIN backups after full removal.
-// MSI has already calculated the reboot status before this commit action runs.
-static bool DeleteFilesAtRestart(const wchar_t* dir, const wchar_t* pattern, const wchar_t* part)
-{
-    wchar_t path[MAX_PATH + 280] = {};
-    lstrcpynW(path, dir, MAX_PATH);
-    lstrcatW(path, L"\\");
-    const int start = lstrlenW(path);
-    lstrcatW(path, pattern);
-    WIN32_FIND_DATAW fd = {};
-    HANDLE hFind = FindFirstFileW(path, &fd);
-    if (hFind == INVALID_HANDLE_VALUE) return false;
-    bool found = false;
-    do
-    {
-        // FindFirstFile also returns the live file for patterns with a suffix.
-        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcsstr(fd.cFileName, part)) continue;
-        lstrcpynW(path + start, fd.cFileName, MAX_PATH);
-        if (!MoveFileExW(path, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT)) continue;
-        found = true;
-        CaBurnLog(L"[CleanupDimeDllBakUninstall] scheduled backup removal:");
-        CaBurnLog(path);
-    }
-    while (FindNextFileW(hFind, &fd));
-    FindClose(hFind);
-    return found;
 }
 
 extern "C" __declspec(dllexport)
