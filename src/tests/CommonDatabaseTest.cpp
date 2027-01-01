@@ -450,6 +450,21 @@ namespace DIMEUnitTests
             Assert::AreEqual(Text(L"1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word='延後學習'"));
         }
 
+        // A merge of a LIME package can hold the write lock longer than one store() call tries (about 10 s).
+        TEST_METHOD(LateLearningIsKeptDuringALongWrite)
+        {
+            Profile profile;
+            profile.version3();
+            Connection db(profile.lime());
+            db.run("BEGIN IMMEDIATE");
+            Smart::remember({ L"延後學習" }, {}, 4);
+            Smart::remember({ L"排隊學習" }, {}, 4);
+            Sleep(15000);
+            db.run("COMMIT");
+            Smart::LearningQueue::get().wait();
+            Assert::AreEqual(Text(L"1\n1\n"), db.rows(u8"SELECT userscore FROM ngram WHERE context='' AND word IN('延後學習','排隊學習')"));
+        }
+
         TEST_METHOD(LateLearningStopsAfterARestoreOrALongWait)
         {
             Profile profile;
