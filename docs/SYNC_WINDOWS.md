@@ -28,7 +28,7 @@ DIME has no background process. It is a DLL inside each application. An applicat
 
 **Typing goes first.** The shared design asks for a merge in short write steps, and a learned word that finds the database busy waits and is written later.
 
-DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/280)). `src/SmartSelection.h` tries to save a picked word with sleeps from 50 to 1600 ms and then gives up, and the caller ignores the failure. The word is dropped after about 10 seconds of a write lock, and after about 3.4 seconds if reads are locked too. 還原 of a LIME backup in DIME Settings already merges in one write transaction.
+DIME 2 meets this since [pull request 282](https://github.com/jrywu/DIME/pull/282). A word that cannot be written waits in memory and is tried again until it is written or the data is replaced. A word that still waits when the program closes is lost, and the queue holds at most 1000 waiting jobs. 還原 of a LIME backup in DIME Settings already merges in one write transaction.
 
 **To build:** keep a busy job and try it again later, and keep the generation check. The sync merges in short transactions.
 
@@ -36,22 +36,55 @@ DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/
 
 **Decided:** a table that the user imported is one `.limedb` file in the folder `tables` of the cloud folder. Only a note goes through the sync files (shared design, section 3). The upgrade of a table is not part of the sync.
 
-**Code:** DIME does not keep its imported tables in `lime.db`, and it has no function that reads or writes a LIME table file.
+**Decided:** when the user imports a `.cin`, it goes into the table of that input method in `lime.db`, as the built-in tables. DIME types from there. The `.cin` stays as the fallback. This replaces the decision of 2026-12-22 that the rows of an own `Dayi.cin` do not go into `lime.db` (`docs/LIME_CORE.md`).
+
+**Decided:** the sync of the device makes the `.limedb` from the table in `lime.db`, in the next run after the import. It uploads the file first and then writes the note into the bridge. This is the same on every platform.
+
+**Code today:** DIME types from the imported file, and it has no function that reads or writes a LIME table file.
 
 - An import of a main table writes a `.cin` file in `%APPDATA%\DIME`, for example `Generic.cin` for 自建 (`src/ConfigDialog.cpp`, `src/SetupCompositionProcesseorEngine.cpp`). The custom phrase lists are `*-CUSTOM.txt` files with compiled `*-CUSTOM.cin` files.
 - DIME types with these files. From `lime.db` it reads only the 行列 and 注音 tables (`src/TableDatabase.h`) and the 大易 table. A 自建 table of LIME that is installed in `lime.db` therefore does not change typing in DIME.
 - The `.limedb` that DIME Settings writes and restores is a backup of all data (`src/DIMESettings/SettingsWindow.cpp`). A table file has the same extension and another content.
 
-So DIME needs one of these, and the choice is **open**:
+#### To build
 
-1. **Proposed:** DIME converts at both ends. It writes a table file from its imported `.cin` file, and writes a received table back to a `.cin` file. Whether a `.cin` header and a LIME table hold the same settings is **not checked**.
-2. DIME takes no part in imported tables, and passes the notes on.
+**Proposed**, except where the text above says decided:
 
-**Open:** whether the custom phrase lists are imported tables in this sense.
+- **Tables.** 自建 goes to `custom`, 大易 to `dayi`, 行列 to `array` or `array40`, 注音 to `phonetic`, and 倉頡 to `cj`.
+- **A mark for the source.** The `version` in `im` says that the user imported the table, and has a hash of the file. Without this mark, the renewal of lime-core treats rows that it did not supply as a LIME table. For `array` and `phonetic`, it moves them to `lime_*` and puts the supplied rows back (`docs/TABLES_IN_LIME_DB.md`). DIME then also does not use them. The renewal and the build of the Windows 大易 table must leave a marked table as it is.
+- **Order.** The import writes the rows in the order of the file, and DIME lists them by `_id`. A pick moves no row. The rows have no `basescore`, so that LIME also starts with the order of the file.
+- **What `lime.db` cannot hold.** A code is not case sensitive there. A file with lower-case or wildcard codes, or with other content that the table cannot keep, stays a file only. DIME says that this table does not sync. Whether `%selkey`, `%endkey`, `%keyname`, the longest code and the other settings of a header all fit is **not checked**.
+- **The fallback.** An application in an AppContainer cannot read the personal `lime.db`, so it types from the `.cin`. A device that receives a table therefore also writes a `.cin`. It keeps a copy of a file of the user before it replaces it.
+- **A changed file.** If the user edits the `.cin`, DIME sees another hash and imports it again. A removal of the import removes the rows and the file.
+- **One common way.** lime-core gets one function that writes a `.limedb` table file and one that reads it. DIME does not make its own.
 
-`main.db` has no table rows and no language model, only the learned records, the removals and the table notes (shared design, section 3). What DIME does with its own imported tables, which are outside `lime.db`, is **open**.
+### 自建詞庫
 
-**The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. A `Dayi.cin` that the user imported is a file of the user, but DIME cannot tell whether its content came from Windows. **Proposed:** DIME does not send any 大易 table.
+**Decided:** words that the user adds by hand sync as learned words, through the bridge, the merge, `outbound.db` and `main.db`. They have no file of their own in the cloud folder. The 自建詞庫 goes into `lime.db`, and its files stay as fallback.
+
+**Code today:** DIME compiles each `*-CUSTOM.txt` into a `*-CUSTOM.cin` (`src/Config.cpp`, `parseCINFile`) and reads that file for each code (`src/CompositionProcessorEngine.cpp`). The setting of the user puts these words before or after the words of the table.
+
+**To build, proposed:**
+
+- One row of `ngram` for each line, with the context `@#table/code` and a mark of the user. DAYI, ARRAY, PHONETIC, CANGJIE and GENERIC belong to `dayi`, `array` or `array40`, `phonetic`, `cj` and `custom`.
+- DIME types from `lime.db`. It reads `*-CUSTOM.cin` in an AppContainer, or if `lime.db` cannot be read.
+- **Order.** The rows keep the order of the lines of one code, and the setting "before or after" stays. Words from another device follow the words of this device. The table rows do not move.
+- **Removal and edit.** The user edits the text, in DIME Settings or in the file. DIME compares the text with `lime.db` and records a removal for each line that is gone, and an addition for each new line. A missing or unreadable file records nothing. A restore of an old file must not record removals without a question.
+- **Received words.** DIME adds them to the `.txt` file and compiles the `.cin` again. It keeps a copy of the file before it changes it. If the editor is open, DIME does not overwrite the unsaved text.
+- **First run.** DIME reads the existing files once into `lime.db`, as additions.
+- A line with a lower-case or wildcard code stays in the files only.
+
+**大易:** the key `@#dayi/` is also the place of the Windows 大易, which stays outside the sync (section 1). The filter of section 1 would keep the user's own 大易 words from the other devices. **Open:** a mark that tells an added word apart, or no sync for these words.
+
+### Open for tables and 大易
+
+- Whether files that the user imported before this change go into `lime.db`. **Proposed:** once, at the upgrade. A copy of a supplied file and a `-Big5.cin` cache are not imports.
+- The other 行列 files (`Array-Ext-*`, `Array-shortcode`, `Array-special`, `Array-Phrase`). Their tables have other columns than a LIME table file.
+- Words that the user added under the 大易 of Windows (see below).
+
+`main.db` has no table rows and no language model, only the learned records, the removals and the table notes (shared design, section 3).
+
+**The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. An imported `Dayi.cin` takes the same place, `dayi`, so the mark for the source must tell the two apart. The Windows table has the mark `dime-dayi-`. DIME cannot tell whether the content of a `Dayi.cin` came from Windows. **Proposed:** DIME does not send any 大易 table.
 
 **A replaced table.** Label **proposed**: 「自建」碼表已換成另一部裝置匯入的版本。
 
