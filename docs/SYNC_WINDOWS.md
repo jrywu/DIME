@@ -2,7 +2,7 @@
 
 This page has only the Windows parts. The files, the daily run, the merge rules and the setup steps are in the shared design, [DESIGN_MERGE_SYNC.md](https://github.com/jrywu/lime-core/blob/jrywu/lime-core-common/docs/DESIGN_MERGE_SYNC.md) of lime-core. LIME has its parts in [`docs/LIME_MERGE_SYNC.md`](https://github.com/lime-ime/limeime/pull/413).
 
-**Marks.** **Decided**: the owner said it or confirmed it. **Proposed**: the owner has not answered. **Open**: not decided. **Doc**: vendor documentation, read on January 1, 2027. **Checked**: a read-only check on one Windows 11 PC. **Not tested**: neither.
+**Marks.** **Decided**: the owner said it or confirmed it. **Proposed**: the owner has not answered. **Open**: not decided. **Doc**: vendor documentation, read on January 1, 2027. **Not tested**: neither.
 
 **State: design only.** Nothing of the sync is built or tested. DIME has no call of the sync functions of lime-core today.
 
@@ -32,38 +32,47 @@ DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/
 
 **To build:** keep a busy job and try it again later, and keep the generation check. The sync merges in short transactions.
 
-## 3. Finding the cloud folders
+## 3. Sign-in
 
-| Service | Way to find the folder | Source and limit |
-|---|---|---|
-| OneDrive | Registry `HKCU\Software\Microsoft\OneDrive\Accounts\Personal` and `Business<n>`, value `UserFolder`. Environment variables `OneDriveConsumer`, `OneDriveCommercial`, `OneDrive` | **Checked:** they exist. A `Business<n>` key can have no `UserFolder`. `OneDrive` can point to a work or school folder. No Microsoft page that defines them was found, so they are not a promised interface |
-| Dropbox | `%APPDATA%\Dropbox\info.json` or `%LOCALAPPDATA%\Dropbox\info.json`, keys `personal` and `business`, value `path` | **Doc:** [Dropbox help](https://help.dropbox.com/installs/locate-dropbox-folder). The folder can have another name and place. **Not tested** |
-| iCloud Drive | A folder in the user profile | **Doc:** [Apple](https://support.apple.com/guide/icloud-windows/icw0144825a5/icloud) gives `C:\Users\<user>\iCloud Drive`, and version 14 or later lets the user choose another NTFS place. **Checked:** the folder can also be `%USERPROFILE%\iCloudDrive`, so look for both names. No documented way finds a moved folder |
-| Google Drive | No reliable way found | **Doc:** [Google](https://support.google.com/drive/answer/13401938?hl=en): streaming uses a virtual drive, mirroring uses a folder. No drive letter, folder name or lookup is given. **Checked:** the streaming drive appears as a volume whose label contains the account address |
+**Decided:** DIME offers Google Drive and OneDrive. The user signs in and authorizes the app. DIME does not look for synced folders. The permissions are in section 8 of the shared design.
 
-Windows also has `SyncRootManager` registry keys. **Doc:** [Microsoft](https://learn.microsoft.com/en-us/windows/win32/shell/integrate-cloud-storage) describes the keys that a provider writes. It does not say that other programs may read them to find folders. **Checked:** not every service with a folder has an entry. So DIME does not use them.
+Only `DIMESettings.exe` signs in and uses the network. The text service DLL does neither. DIME has no network code for this today.
 
 **Proposed:**
 
-- Look in the order of the table, and offer each folder that exists and can be listed.
-- Offer 其他資料夾 for all other cases, which includes Google Drive for now.
-- Do not show or log a volume label or an account address.
-- Where a service has more than one account, the user chooses the account. DIME does not store account names in the sync files.
+- The sign-in opens the browser of the system. `DIMESettings.exe` waits for the answer on a loopback address of this PC, and uses PKCE. **Doc:** [Google](https://developers.google.com/identity/protocols/oauth2/native-app) supports the loopback address for desktop programs. [Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) supports `localhost` redirect addresses.
+- DIME keeps the refresh token in a file of the user that the Windows data protection interface (DPAPI) encrypts. **Doc:** [typically only the same user on the same PC can decrypt it](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata). Other programs of the same user can ask Windows to decrypt it.
+- The Scheduled Task runs only while the user is signed in to Windows. A task that runs without a sign-in (S4U) has no access to encrypted files (Microsoft documentation).
+- DIME uses the proxy settings of the user. **Not tested:** a proxy that asks for a password, a proxy script, and a firewall that blocks `DIMESettings.exe`.
 
-## 4. Folder access
+### Registration
 
-**Replace a file.** lime-core cannot replace a file today: its publish step never replaces (`src/lime_files.rs`, `src/files.rs` in lime-core). Fixed names need a replace step.
+- **Decided:** DIME and LIME use one common registration at each service. Registration steps, IDs and keys stay out of the public repositories.
+- A desktop program cannot keep a secret. **Doc:** Google still gives a desktop client a client secret and uses it in the token request, and [says](https://developers.google.com/identity/protocols/oauth2) that it is not treated as a secret in this case.
+- **Open:** the [Google API terms](https://developers.google.com/terms) say that developer credentials may not be embedded in open source projects, and the [OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies) say never to commit them to a public repository. DIME is public and its releases are built by GitHub Actions. **Proposed:** the build takes the values from the protected secrets of the build, and a build without them has no sync. The values can still be read from the program. Whether this meets the terms is not established.
 
-- The replace can fail while the sync program or a scanner holds the file. Retry for a short time, as the publish step does for access and sharing errors.
-- Build the file on the same volume, outside the cloud folder if possible. A file in the cloud folder can be uploaded before it is complete.
-- A replace in one step on the disk does not make the upload safe. How each service uploads a replaced file is **not tested**.
+### How long a sign-in lasts
 
-**Files that are not downloaded.** A cloud file can show its name, size and date and have no local content (**not tested** here). A read can block, and it fails without a network.
+| Service | From the documentation |
+|---|---|
+| Google | With the publishing status "Testing", the refresh token [expires after 7 days](https://developers.google.com/identity/protocols/oauth2), so the registration must be "In production". A token also ends after six months without use, after a revocation, and when more than 100 tokens exist for one account and client |
+| Microsoft | [90 days](https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens), and each use gives a new token. A password change or an administrator can end it. Some sign-ins through an outside identity provider get 12 hours |
 
-- Only the sync process reads the cloud folder. The text service never does.
-- DIME copies each file to a local folder before it opens it. A copy that fails counts as "cannot be read": the runner then publishes nothing.
+A PC that is off for months must therefore sign in again. DIME then says so. Learned words stay on the PC and go out with the next sync.
 
-**SQLite side files.** A `-journal` or `-wal` file beside a replaced database can damage it. DIME publishes only closed files in rollback journal mode, with no side file, and never opens a database in the cloud folder.
+### Checks of the services
+
+- Google: `drive.file` is a [non-sensitive permission](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). To show its name and logo, the registration needs [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification), with a home page, a privacy policy and a verified domain.
+- Microsoft: in many organizations a user [cannot consent to a multitenant app without a verified publisher](https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview), and an administrator must approve it. Publisher verification needs a Microsoft partner account.
+- OneDrive of work and school accounts: Microsoft documentation says that the [app folder permission is for personal accounts](https://learn.microsoft.com/en-us/graph/permissions-reference). Without it, DIME would need access to all files of the user. **Not tested**, and the choice is **open**.
+
+## 4. Files at the service
+
+- **Replace a file:** DIME uploads new content to the same file. No local cloud folder and no replace on disk is needed.
+- DIME builds a database locally, closes it in rollback journal mode with no side file, and uploads it. It downloads a file and checks it before it opens it.
+- A failed or incomplete download counts as "cannot be read". A list of files that fails or is incomplete never counts as "no files".
+- **Doc:** [Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession) can refuse an upload if the file changed (`if-match`). No such condition was found in the documentation of Google Drive. The design does not need it.
+- A synced folder would bring back conflict copies and files that are not downloaded. This matters only if the owner chooses the synced folder for OneDrive on computers.
 
 **Wrong clocks and dates.** No clock decides which change wins: versions do. The date only plans the runs, in the local time zone. The claim limit counts from when this PC first saw the claim.
 
@@ -82,10 +91,10 @@ All labels are **proposed**.
 | Element | Label |
 |---|---|
 | Switch | 每日同步 |
-| Service list | 雲端服務：iCloud Drive、OneDrive、Google Drive、Dropbox、其他資料夾 |
-| Account, where there is more than one | 帳號 |
-| First choice | 這是第一部裝置、加入現有的同步 |
-| Button | 立即同步 |
+| Service list | 雲端服務：Google Drive、OneDrive |
+| Buttons | 登入、登出 |
+| Account | 帳號（顯示已登入的帳號） |
+| Button | 開始同步、立即同步 |
 | Status | 上次合併時間、上次錯誤 |
 | Device list | 裝置清單：名稱、類型、上次同步日期 |
 | Button on a device | 移除裝置 |
@@ -93,14 +102,15 @@ All labels are **proposed**.
 
 **First device or join**
 
-**Decided:** the setup is the same as on a phone, also right after a fresh installation. The user chooses the service and the account, and then if this is the first device or if it joins a sync group (all devices that use the same sync folder). DIME checks the folder against the choice. The user can skip the setup and do it later on the 同步 page. Typing works without it. Learned words on this PC stay in both cases and are merged with those of the group.
+**Decided:** the setup is the same as on a phone, also right after a fresh installation. DIME finds out by itself if this is the first device. The user is not asked. DIME lists its files at the service, shows the account and what it found, and then seeds or joins. The user can skip the setup and do it later on the 同步 page. Typing works without it. Learned words on this PC stay in both cases and are merged with those of the group.
 
-| DIME finds | "First device" | "Join" |
-|---|---|---|
-| Nothing | Seeds the folder | 在「（帳號）」找不到同步資料。請稍後再檢查，或選擇另一個帳號。 |
-| A sync group | 這裡已有同步資料。要加入嗎？（顯示裝置清單；不覆寫） | 顯示裝置清單與上次同步日期，合併 `main.db`，寫入自己的 bridge，開啟同步 |
-| A bridge without a usable `main.db`, or files not downloaded | 同步資料尚未下載完成，請稍候。 | The same. If `main.db` does not come, 繼續 builds it from the bridges |
-| Newer format | 請更新 DIME。此裝置的資料未變更。 | The same |
+| DIME finds | Message, and what DIME does |
+|---|---|
+| No files | 「（帳號）」還沒有同步資料，此裝置是第一部裝置。Seeds the folder |
+| A sync group | 顯示裝置清單與上次同步日期。Merges `main.db` and writes its own bridge. It never seeds over a group |
+| Bridges without a usable `main.db` | 同步資料不完整，將從各裝置的資料重建。Builds `main.db` from the bridges |
+| Newer format | 請更新 DIME。此裝置的資料未變更。 |
+| No answer from the service | 無法連接雲端服務，稍後再試。Does not seed and does not join |
 
 **Proposed:** the group has a random ID inside its files. DIME never merges two groups without a question, for example after a change of the account.
 
@@ -108,22 +118,27 @@ All labels are **proposed**.
 
 | State | Message |
 |---|---|
-| Seed finished, only where the service reports the upload | 請在其他裝置開啟同步，並選擇相同的服務與帳號。 |
+| Seed finished, after the service accepted the files | 請在其他裝置開啟同步，並選擇相同的服務與帳號。 |
+| The authorization ended | 請重新登入雲端服務。 |
 | This device was removed | 此裝置已從同步清單移除，同步已停止。 |
 | Before 移除裝置 | 要移除這部裝置嗎？它教過其他裝置的內容會保留。移除不會停止它存取雲端資料夾。 |
 | After a restore | 已還原，同步已暫停。重新開啟同步後，還原時移除的內容可能回來。 |
 
 - The device list comes from local copies of the bridges.
-- **Proposed:** where DIME cannot tell that the upload is complete, it says so and does not claim success.
+- **Proposed:** where the service has not accepted an upload, DIME says so and does not claim success.
 
 ## 7. Open and not tested
 
-**Open for the owner:** the questions in section 2 of the shared design.
+**Open for the owner:** the questions in section 2 of the shared design, and these:
+
+- Whether computers also sign in for OneDrive (LIME proposes yes).
+- How the Google credential terms fit an open source program (section 3).
+- What OneDrive work and school accounts get, and whether to verify the publisher.
 
 **Not tested:**
 
-- Whether a folder belongs to a signed-in account. A folder can stay after sign-out. DIME then writes files that are never uploaded.
-- The name and place of the shared folder in each service. DIME and LIME must use the same ones.
-- Whether the iCloud folder that an iPhone app writes is visible on Windows, and whether DIME can write there. A folder that DIME creates may be invisible to the iPhone app.
-- Whether a phone app with a limited permission of Google Drive can see files that DIME put into the local folder.
-- A general way to see that an upload is complete.
+- The whole sign-in and file access. No registration was made.
+- Whether DIME and LIME see the same files with one common registration, above all with `drive.file` and different client types.
+- How soon an uploaded file appears in the list on another device.
+- How Google Drive behaves when two devices upload one file.
+- The limits and prices of the interfaces. **Doc:** Google [announces new limits and charges](https://developers.google.com/workspace/drive/api/guides/limits) from April 1, 2027. What they mean for this use is not established.
