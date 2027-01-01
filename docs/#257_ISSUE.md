@@ -52,7 +52,7 @@ The holder that loads the DLL again was `rundll32`, started again each time it c
 - A repair that keeps a file in use. The exit code 3010 was not seen. The log shows that the repair sets `REBOOT=ReallySuppress`.
 - `DIME-Universal.exe /repair` from the command line.
 - Upgrade with the EXE, downgrade and cancel.
-- A failure between `InstallInitialize` and `MoveLockedDimeDll`. The rollback action is not armed there, so a backup can stay until the next installer run.
+- A failure between `EarlyRenameForValidate` and `MoveLockedDimeDll`. The rollback action is not armed there. DIME 2.0 restores the backups with exit actions (see [issue #290](%23290_ISSUE.md)).
 - The delete order for old NSIS backups in `System32` and `SysWOW64`.
 
 ## DIME 2.0

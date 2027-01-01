@@ -200,6 +200,20 @@
                   Impersonate="no"
                   Return="ignore" />
 
+    <!-- EarlyRenameForValidate runs outside the installation script. A rollback
+         action does not cover a failure that comes before the script runs. These
+         exit actions restore the backups after a failure or a cancel (#290). -->
+    <CustomAction Id="RestoreEarlyRenameOnError"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="RollbackMoveLockedDimeDll"
+                  Impersonate="no"
+                  Return="ignore" />
+    <CustomAction Id="RestoreEarlyRenameOnCancel"
+                  BinaryRef="BinDIMEInstallerCA"
+                  DllEntry="RollbackMoveLockedDimeDll"
+                  Impersonate="no"
+                  Return="ignore" />
+
     <!-- Rollback: reads bak paths from InstallerState (no CustomActionData needed) -->
     <CustomAction Id="RollbackMoveLockedDimeDllInstall"
                   BinaryRef="BinDIMEInstallerCA"
@@ -476,6 +490,13 @@
            entries and promotes them to wix_bak_K, skipping re-rename. -->
       <Custom Action="EarlyRenameForValidate" Before="InstallValidate"
               Condition="REMOVE OR UPGRADINGPRODUCTCODE OR WIX_UPGRADE_DETECTED OR REINSTALL" />
+
+      <!-- Exit actions: they run only after a failure or a cancel. The removal
+           of the old product inside an upgrade leaves the restore to the new one. -->
+      <Custom Action="RestoreEarlyRenameOnError" OnExit="error"
+              Condition="(REMOVE OR WIX_UPGRADE_DETECTED OR REINSTALL) AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RestoreEarlyRenameOnCancel" OnExit="cancel"
+              Condition="(REMOVE OR WIX_UPGRADE_DETECTED OR REINSTALL) AND NOT UPGRADINGPRODUCTCODE" />
 
       <!-- Install/upgrade/downgrade/repair: rename old DLLs away BEFORE InstallFiles
            so Windows Installer's file version costing sees them as absent and
