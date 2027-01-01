@@ -17,7 +17,7 @@ try {
     & cargo build --offline --release --target $target
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
     $output = "target\$target\release"
-    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc ..\tests\RustParity\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\lime_core.lib" advapi32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
+    $cmd = 'call "{0}\Common7\Tools\VsDevCmd.bat" -no_logo -arch={1} -host_arch=x64 && cl /nologo /O2 /MD /std:c++17 /utf-8 /EHsc ..\tests\RustParity\model_parity.cpp /Fo"{2}\model_parity.obj" /Fe"{2}\model_parity.exe" "{2}\lime_core.lib" advapi32.lib shell32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib synchronization.lib' -f $vs,$Architecture,$output
     & cmd.exe /d /c $cmd
     if ($LASTEXITCODE) { throw 'The reference client did not compile.' }
     Copy-Item -LiteralPath $seed -Destination $copy
@@ -33,12 +33,19 @@ try {
         if ($LASTEXITCODE) { throw "The $variant selection trace failed." }
     }
     if (!$traces.cpp.Count -or $traces.cpp.Count -ne $traces.rust.Count) { throw 'Selection trace lengths differ.' }
-    for ($i = 0; $i -lt $traces.cpp.Count; ++$i) {
-        if ($traces.cpp[$i] -cne $traces.rust[$i]) {
-            throw "Selection differs at line $i. C++ $($traces.cpp[$i]) Rust $($traces.rust[$i])"
-        }
+    # The C++ reference keeps the earlier rule for one corrected character: the full effect. lime-core 25dc3048 gives one
+    # corrected character in 注音 and 大易二碼 a small effect and also learns the phrases with its neighbors
+    # (src/rust/docs/ONE_LEARNING_RULE.md, "Single corrected character"). All lines are compared. The lines that differ
+    # because of this rule must be exactly the recorded Rust lines. A new core or seed needs a new review of them.
+    $differences = @(for ($i = 0; $i -lt $traces.cpp.Count; ++$i) {
+        if ($traces.cpp[$i] -cne $traces.rust[$i]) { "$i $($traces.rust[$i])" }
+    })
+    $bytes = [Text.Encoding]::UTF8.GetBytes($differences -join "`n")
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+    if ($differences.Count -ne 385 -or $hash -ne '7836DEEBF956FD2BB1573BA38ADAFEED78F64B13C201E3CEC5C052D707847455') {
+        throw "Selection differs from the recorded lines: $($differences.Count) lines, hash $hash. First: $($differences | Select-Object -First 1)"
     }
-    Write-Output "Matched $($traces.cpp.Count) selection trace lines."
+    Write-Output "Compared $($traces.cpp.Count) selection trace lines; $($differences.Count) differ as recorded."
     if ((Get-FileHash $seed).Hash -ne (Get-FileHash $copy).Hash) { throw 'The read-only test changed the database.' }
 } finally {
     Pop-Location

@@ -89,6 +89,9 @@ def version3(seed, target, learned=True):
         db.executemany("INSERT INTO dayi(code,word) VALUES(?,?)", [("a", "日"), ("b", "月")])
         db.executemany("INSERT INTO im(code,title,desc) VALUES('dayi',?,?)",
                        [("native", "2"), ("amount", "2"), ("version", "dime-dayi-2-test")])
+        # A table of the user.
+        db.execute("CREATE TABLE mine(code TEXT,word TEXT)")
+        db.execute("INSERT INTO mine VALUES('q','自建')")
     db.execute("PRAGMA user_version=3")
     db.commit()
     db.execute("VACUUM")
@@ -135,7 +138,8 @@ class Phone:
     def __init__(self, root, name, tools, database=None):
         self.home = root / name
         (self.home / "temp").mkdir(parents=True)
-        self.database, self.learning = self.home / "lime.db", self.home / "learning.sqlite"
+        # LIME keeps the learning in the same file.
+        self.database = self.home / "lime.db"
         if database:
             shutil.copyfile(database, self.database)
         else:
@@ -160,15 +164,15 @@ class Phone:
         return result.code, lines
 
     def convert(self):
-        return self.call("lime_convert_files", self.database, self.learning)
+        return self.call("lime_convert_files", self.database)
 
     def merge(self, package):
-        return self.call("lime_merge_files", self.database, self.learning, package, self.home / "temp")
+        return self.call("lime_merge_files", self.database, package, self.home / "temp")
 
     def backup(self, package):
         settings = self.home / "lime_prefs.json"
         settings.write_text("{}")
-        return self.call("lime_package_write", self.database, self.learning, settings, package)
+        return self.call("lime_package_write", self.database, settings, package)
 
 
 class Client:
@@ -177,6 +181,7 @@ class Client:
     def __init__(self, computer, tools, name="typing_client.exe"):
         self.path = tools / name
         self.environment = dict(os.environ, LOCALAPPDATA=str(computer.local.parent),
+                                APPDATA=str(computer.roaming.parent),
                                 ProgramW6432=str(computer.programs), ProgramFiles=str(computer.programs))
 
     def start(self, *arguments):
@@ -195,14 +200,14 @@ def group_upgrade(root, options):
     new = Computer(root, "新電腦", options.exe)
     client = Client(new, options.tools)
     first = client.json("start")
-    live = new.local / "lime.db"
-    check("the first start copies the new database", first["good"] == 1 and first["result"] in (-1, 1)
+    live = new.db
+    check("the first start copies the new database", first["good"] == 1 and first["result"] in (-1, 2)
           and one(live, "PRAGMA user_version") == 105 and one(live, "SELECT count(*) FROM cj") > 100000, first)
     check("the first start has no Dayi rows", one(live, "SELECT count(*) FROM dayi") == 0)
 
     # An earlier profile. Two processes type during the upgrade.
     old = Computer(root, "舊電腦", options.exe)
-    live = old.local / "lime.db"
+    live = old.db
     version3(seed, live)
     client = Client(old, options.tools)
     trace, learned = client.trace(), rows(live, LEARNED)
@@ -222,6 +227,7 @@ def group_upgrade(root, options):
     check("the learning and the phrases are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試"] == learned)
     check("the Dayi table is the same", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == table
           and one(live, "SELECT desc FROM im WHERE code='dayi' AND title='version'") == "dime-dayi-2-test")
+    check("the table of the user is the same", rows(live, "SELECT code,word FROM mine") == [("q", "自建")])
     check("the candidates and their order are the same", client.trace() == trace)
     check("the next start has nothing to do", client.json("start")["result"] == 1)
 
@@ -244,7 +250,7 @@ def group_table(root, options):
     learning = "SELECT code,word,score FROM cj WHERE score<>0 ORDER BY 1,2"
     information = "SELECT title,desc,keyboard FROM im WHERE code='cj' ORDER BY 1"
     computer = Computer(root, "電腦", options.exe)
-    live = computer.local / "lime.db"
+    live = computer.db
     shutil.copyfile(options.seed, live)
     # Other values in a third of the rows, another place for a fifth of the rows, one pair less, and one old pair
     sql(live, "UPDATE cj SET _id=_id+1000000 WHERE _id%5=0", "UPDATE cj SET basescore=basescore*2+1 WHERE _id%3=0", "DELETE FROM cj WHERE code='a' AND word='曰'",
@@ -276,7 +282,11 @@ def group_table(root, options):
     check("the start does not wait for the table", result["call"] < 20 and result["key"] < 200, result)
     check("no key failed", all(d["failed"] == 0 and d["keys"] > 200 for d in done), done)
     same("new table")
-    check("the model and its learning are the same", [r for r in rows(live, LEARNED) if r[1] != "打字測試"] == model)
+    # The upgrade of lime-core 25dc3048 also copies each selection of 倉頡 into the learning.
+    copied = [(f"@#cj/{code}", word, None, score, None) for code, word, score in learned]
+    place = lambda row: (row[0], row[1])
+    check("the model and its learning are the same", sorted((r for r in rows(live, LEARNED) if r[1] != "打字測試"), key=place)
+          == sorted(model + copied, key=place))
     for wait in (0.1, 0.3, 0.6):
         shutil.copyfile(start, live)
         process = client.start("start")
@@ -293,7 +303,7 @@ def group_lime_table(root, options):
     state = lambda path, table: (rows(path, f"SELECT * FROM {table} ORDER BY _id"), rows(path, f"SELECT * FROM im WHERE code='{table}' ORDER BY _id"))
     for number, version in enumerate(("cj.cin", "倉頡(香港字集)", "lime-core-cj-6-41ff4f3dcd-small-model-36a4ebf5-lime", None)):
         computer = Computer(root, f"電腦 {number}", options.exe)
-        live = computer.local / "lime.db"
+        live = computer.db
         shutil.copyfile(options.seed, live)
         sql(live, "DELETE FROM cj WHERE _id%2=0", "UPDATE cj SET basescore=basescore/2+_id%7", "INSERT INTO cj(code,word,score,basescore) VALUES('a','舊',0,7)",
             "INSERT INTO cj5(code,word,score,basescore) VALUES('a','曰',0,3),('a','日',2,1)",
@@ -303,7 +313,8 @@ def group_lime_table(root, options):
             sql(live, f"CREATE TABLE lime_{table} AS SELECT * FROM {table}", f"INSERT INTO im(code,title,desc) VALUES('lime_{table}','version','{table}.cin')")
         before = [state(live, table) for table in ("cj", "cj5", "lime_cj", "lime_cj5")]
         result = Client(computer, options.tools).json("start")
-        check(f"{version}: the start has nothing to do", result["result"] == 1 and result["good"] == 1, result)
+        # The first start upgrades a database without common_schema.
+        check(f"{version}: the first start upgrades", result["result"] == 2 and result["good"] == 1, result)
         check(f"{version}: the four tables and their information stay", [state(live, table) for table in ("cj", "cj5", "lime_cj", "lime_cj5")] == before)
         # The supplied table is a different case: only `cj` changes.
         sql(live, "UPDATE im SET desc='lime-core-cj-4-test' WHERE code='cj' AND title='version'")
@@ -317,7 +328,7 @@ def group_renew(root, options):
     learning = "SELECT context,word,userscore,customorder FROM ngram WHERE userscore<>0 OR customorder IS NOT NULL ORDER BY 1,2"
     model = "SELECT context,word,basescore,userscore,customorder FROM ngram WHERE word<>'打字測試' ORDER BY 1,2"
     old = Computer(root, "舊電腦", options.exe)
-    live = old.local / "lime.db"
+    live = old.db
     version3(options.old_seed, live)
     # Learning for supplied rows that the new model does not have. The real words come first.
     db = sqlite3.connect(live)
@@ -337,7 +348,7 @@ def group_renew(root, options):
     shutil.copyfile(live, start)
 
     new = Computer(root, "新電腦", options.exe)
-    wanted = new.local / "lime.db"
+    wanted = new.db
     shutil.copyfile(options.seed, wanted)
     db = sqlite3.connect(wanted)
     db.executemany("INSERT INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?) ON CONFLICT(context,word) "
@@ -473,7 +484,7 @@ def settings_window(computer, wait):
 def group_restore(root, options):
     for number, (name, names) in enumerate((("Android", ANDROID), ("old Android", OLD_ANDROID), ("iOS", IOS))):
         a = Computer(root, f"電腦 {number}", options.exe)
-        live = a.local / "lime.db"
+        live = a.db
         # The first computer has an earlier profile. The restore upgrades it.
         if number:
             shutil.copyfile(options.seed, live)
@@ -543,7 +554,7 @@ def group_pairs(root, options):
 
     def renewed(name, computer):
         """Check the pairs after the next start, and after the renewal with the model of this version."""
-        live = computer.local / "lime.db"
+        live = computer.db
         client = Client(computer, options.tools)
         client.json("start")
         settings_window(computer, 0)
@@ -568,25 +579,25 @@ def group_pairs(root, options):
         db.close()
         write(package, ("databases/lime.db", phone.read_bytes()), ("shared_prefs.bak", b"x"))
         shutil.copyfile(earlier, installed)
-        shutil.copyfile(earlier, computer.local / "lime.db")
+        shutil.copyfile(earlier, computer.db)
         code, report = computer.json("--restore", package)
         check(f"{name}: DIME restores the package", code == 0, report)
-        check(f"{name}: 0 of {len(own)} own pairs are lost after the restore", lost(computer.local / "lime.db") == 0, lost(computer.local / "lime.db"))
+        check(f"{name}: 0 of {len(own)} own pairs are lost after the restore", lost(computer.db) == 0, lost(computer.db))
         renewed(name, computer)
 
     # LIME 7 writes the list of its supplied pairs. A later table then gives the marks for the pairs that the user edited.
     name = "the list and the marks of LIME 7"
     phone, published, later = Phone(root, "LIME 7", options.tools), root / "published.db", root / "later.db"
 
-    def with_list(path, *statements):
+    def with_list(path, number, *statements):
         """The supplied pairs as LIME publishes them. The list of the pairs comes last. DIME needs no list, so its file has none."""
         shutil.copyfile(options.seed, path)
         sql(path, *statements)
-        subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", path], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, "-I", ROOT / "src/rust/scripts/build_related_base.py", "--into", path, str(number)], check=True, stdout=subprocess.DEVNULL)
 
     code, lines = phone.call("lime_related_update", phone.database, options.seed)
     check(f"{name}: LIME refuses a file without the list", code != 0 and lines[-1][3] == "no-list", (code, lines))
-    with_list(published)
+    with_list(published, 3)
     code, lines = phone.call("lime_related_update", phone.database, published)
     check(f"{name}: LIME takes the supplied pairs", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base") > 0, lines)
     raised = rows(phone.database, """SELECT max(_id),pword,cword,(SELECT max(basescore) FROM related AS m WHERE m.pword=r.pword) FROM related AS r
@@ -597,7 +608,7 @@ def group_pairs(root, options):
     db.commit()
     db.close()
     # The later table is without some pairs, and it has other numbers.
-    with_list(later, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
+    with_list(later, 4, "DELETE FROM related WHERE _id%50=0", "UPDATE related SET basescore=basescore*2+3")
     code, lines = phone.call("lime_related_update", phone.database, later)
     check(f"{name}: LIME writes the marks", code == 0 and one(phone.database, "SELECT count(*) FROM lime_related_base WHERE part>=1000000") > 0, lines)
     package = root / "lime7.limedb"
@@ -605,9 +616,9 @@ def group_pairs(root, options):
     check(f"{name}: LIME writes the package", code == 0, lines)
     computer = Computer(root, name, options.exe)
     shutil.copyfile(earlier, installed)
-    shutil.copyfile(earlier, computer.local / "lime.db")
+    shutil.copyfile(earlier, computer.db)
     code, report = computer.json("--restore", package)
-    live = computer.local / "lime.db"
+    live = computer.db
     check(f"{name}: DIME restores the package", code == 0, report)
     check(f"{name}: 0 own pairs are lost after the restore", lost(live) == 0, lost(live))
 
@@ -626,7 +637,7 @@ def group_pairs(root, options):
 def group_trip(root, options):
     """DIME, the next LIME, and DIME."""
     a, b = Computer(root, "電腦 A", options.exe), Computer(root, "電腦 B", options.exe)
-    live = a.local / "lime.db"
+    live = a.db
     shutil.copyfile(options.seed, live)
     db = sqlite3.connect(live)
     db.executemany("INSERT OR REPLACE INTO ngram(context,word,userscore,customorder) VALUES(?,?,?,?)", [
@@ -649,19 +660,19 @@ def group_trip(root, options):
         # A positive number and -1 are the same mark: an added phrase. The merge writes -1.
         return [r[:3] + (-1 if (r[3] or 0) > 0 else r[3],) for r in rows(path, query)] == wanted
 
-    check("trip: LIME has the learning of both", same(phone.learning), rows(phone.learning, query))
+    check("trip: LIME has the learning of both", same(phone.database), rows(phone.database, query))
     check("trip: the Windows Dayi table does not go to LIME", rows(phone.database, "SELECT code,word FROM dayi") == [("1f", "詩")])
     code, lines = phone.backup(second)
     check("trip: backup of LIME", code == 0, (code, lines))
     with zipfile.ZipFile(second) as file:
-        check("trip: the backup of LIME has its format", {"databases/lime.db", "databases/learning.sqlite", "manifest.json"} <= set(file.namelist()), file.namelist())
+        check("trip: the backup of LIME has its format", {"databases/lime.db", "manifest.json"} <= set(file.namelist()) and "databases/learning.sqlite" not in file.namelist(), file.namelist())
     for name, computer in (("the first computer", a), ("a new computer", b)):
         if computer is b:
-            shutil.copyfile(options.seed, b.local / "lime.db")
+            shutil.copyfile(options.seed, b.db)
         code, report = computer.json("--restore", second)
         check(f"trip: {name} restores the backup of LIME", code == 0 and report["result"] in ("ok", "partial"), report)
         print("INFO", name, json.dumps([i for i in report["items"] if i["part"] == "rows"], ensure_ascii=False))
-        check(f"trip: {name} has the learning of both", same(computer.local / "lime.db"), rows(computer.local / "lime.db", query))
+        check(f"trip: {name} has the learning of both", same(computer.db), rows(computer.db, query))
     check("trip: the first computer has its Dayi table", rows(live, "SELECT code,word FROM dayi ORDER BY _id") == [("a", "日"), ("b", "月")]
           and rows(live, "SELECT code,word FROM lime_dayi") == [("1f", "詩")])
     before = a.database()
@@ -670,13 +681,13 @@ def group_trip(root, options):
     phone.backup(second := root / "from-lime-2.limedb")
     code, report = a.json("--restore", second)
     check("trip: a second trip changes no row of DIME", code == 0 and a.database() == before, report)
-    check("trip: LIME still has the learning of both", same(phone.learning), rows(phone.learning, query))
+    check("trip: LIME still has the learning of both", same(phone.database), rows(phone.database, query))
 
 
 def group_states(root, options):
     """The states of the report: partial, repaired, interrupted, read-only, and refused files."""
     a = Computer(root, "電腦", options.exe)
-    live = a.local / "lime.db"
+    live = a.db
     shutil.copyfile(options.seed, live)
     source, package = root / "lime.db", root / "backup.zip"
     lime(source)
@@ -753,7 +764,7 @@ def group_measure(root, options):
         (base / "programs/DIME").mkdir(parents=True)
         shutil.copyfile(seed, base / "programs/DIME/lime.db")
         computer = Computer(base, "電腦", options.exe)
-        target = computer.local / "lime.db"
+        target = computer.db
         client = Client(computer, options.tools, program)
         if live == "old":
             shutil.copyfile(options.old_seed, target)
@@ -775,7 +786,7 @@ def group_measure(root, options):
     table = {}
     for name, (client, first, starts, types, _) in variants.items():
         middle = lambda values, key: statistics.median(v[key] for v in values)
-        size = (pathlib.Path(client.environment["LOCALAPPDATA"]) / "DIME/lime.db").stat().st_size / 1e6
+        size = (pathlib.Path(client.environment["APPDATA"]) / "DIME/Database/lime.db").stat().st_size / 1e6
         value = [first["open"] + first["call"] + first["key"], middle(starts, "open"), middle(starts, "key"),
                  middle(types, "median"), middle(types, "p99"), max(t["longest"] for t in types), size]
         table[name] = value
