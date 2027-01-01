@@ -32,6 +32,27 @@ DIME does not meet this today ([issue 280](https://github.com/jrywu/DIME/issues/
 
 **To build:** keep a busy job and try it again later, and keep the generation check. The sync merges in short transactions.
 
+### Imported tables
+
+**Decided:** a table that the user imported is one `.limedb` file in the folder `tables` of the cloud folder. Only a note goes through the sync files (shared design, section 3). The upgrade of a table is not part of the sync.
+
+**Code:** DIME does not keep its imported tables in `lime.db`, and it has no function that reads or writes a LIME table file.
+
+- An import of a main table writes a `.cin` file in `%APPDATA%\DIME`, for example `Generic.cin` for 自建 (`src/ConfigDialog.cpp`, `src/SetupCompositionProcesseorEngine.cpp`). The custom phrase lists are `*-CUSTOM.txt` files with compiled `*-CUSTOM.cin` files.
+- DIME types with these files. From `lime.db` it reads only the 行列 and 注音 tables (`src/TableDatabase.h`) and the 大易 table. A 自建 table of LIME that is installed in `lime.db` therefore does not change typing in DIME.
+- The `.limedb` that DIME Settings writes and restores is a backup of all data (`src/DIMESettings/SettingsWindow.cpp`). A table file has the same extension and another content.
+
+So DIME needs one of these, and the choice is **open**:
+
+1. **Proposed:** DIME converts at both ends. It writes a table file from its imported `.cin` file, and writes a received table back to a `.cin` file. Whether a `.cin` header and a LIME table hold the same settings is **not checked**.
+2. DIME takes no part in imported tables, and passes the notes on.
+
+**Open:** whether the custom phrase lists are imported tables in this sense.
+
+**The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. A `Dayi.cin` that the user imported is a file of the user, but DIME cannot tell whether its content came from Windows. **Proposed:** DIME does not send any 大易 table.
+
+**A replaced table.** Label **proposed**: 「自建」碼表已換成另一部裝置匯入的版本。
+
 ## 3. Sign-in
 
 **Decided:** DIME offers Google Drive and OneDrive. The user signs in and authorizes the app, for both services, as on every device. DIME does not look for synced folders, and the user does not need the sync program of a service. The permissions are in section 8 of the shared design.
@@ -78,7 +99,7 @@ A PC that is off for months must therefore sign in again. DIME then says so. Lea
 
 **Cost and limits.** There is no cost for the user. **Doc:** a project on the standard level of the Drive interface [never gets Google Cloud charges](https://developers.google.com/workspace/drive/api/guides/limits), and the charges from April 1, 2027 apply to projects on the paid level. The limit is 1,000,000 quota units in a minute for all users together, and 325,000 for one user. LIME estimates about 1,500 units for a daily sync of one device.
 
-**Wrong clocks and dates.** No clock decides which change wins: versions do. The date only plans the runs, in the local time zone. The claim limit counts from when this PC first saw the claim.
+**Wrong clocks and dates.** No clock decides which change wins: versions do. The date only plans the runs, in the local time zone. A claim is valid for 10 minutes (**decided**), counted from when this PC first saw it.
 
 ## 5. Device ID
 
