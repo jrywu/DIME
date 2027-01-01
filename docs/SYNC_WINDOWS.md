@@ -9,9 +9,10 @@ This page has only the Windows parts. The files, the daily run, the merge rules 
 ## 1. Rules for DIME
 
 - **Decided:** the sync is off until the user turns it on. Typing and learning work the same with and without it.
-- **Decided:** the 大易 of Windows is outside the sync. The 大易 of LIME syncs between LIME devices, and DIME must keep those records.
-- **Proposed:** a filter on the context `@#dayi/` is not enough. Windows 大易 also stores words under the key prefixes `#d/` and `#e/` (`src/DayiTwoCode.cpp`), and LIME uses the same prefixes. So DIME filters by the source program. It does not send its own rows with `@#dayi/`, `#d/` or `#e/`, also when it is the runner. It passes on such rows of LIME unchanged and does not apply them to its own `lime.db`. A pair word can also hold such a key.
-- **Decided:** 大易, 行列, 注音 and 倉頡 stay in DIME when another device removes them.
+- **Decided:** the Windows 大易 table is outside the sync. The 大易 of LIME syncs between LIME devices, and DIME must keep those records. A word that the user added by hand to 大易 syncs like other added words. Only the added words go.
+- **Proposed:** Windows 大易 stores keyed words under the prefixes `#d/` and `#e/` (`src/DayiTwoCode.cpp`), and LIME uses the same prefixes. So DIME filters by the source program. It does not send its own keyed words, and passes on those of LIME unchanged. **Open:** whether these words and the Windows 大易 pick counts sync (shared design, section 2).
+- **Decided:** only Windows keeps 大易, 行列, 注音 and 倉頡 when another device removes them. A Mac follows the removal, as phones do.
+- **Decided:** settings sync between computers only, each setting by itself. Recent emoji and English scores sync too (shared design, sections 3 and 10). **To build:** DIME and LIME for macOS need common names for the same setting.
 - **Decided:** 清除學習 does not go across devices. DIME does not screen or filter words.
 
 ## 2. Which process runs the sync
@@ -51,8 +52,9 @@ DIME 2 meets this since [pull request 282](https://github.com/jrywu/DIME/pull/28
 **Proposed**, except where the text above says decided:
 
 - **Tables.** 自建 goes to `custom`, 大易 to `dayi`, 行列 to `array` or `array40`, 注音 to `phonetic`, and 倉頡 to `cj`.
+- **Version code (decided).** A table without a version code, such as one from before LIME 7, is a user table. DIME does not upgrade it and does not compare it with known releases. If the user installs the table of LIME, it replaces the whole table. **To build:** the supplied tables of DIME need a version code, so that they do not count as user tables.
 - **A mark for the source.** The `version` in `im` says that the user imported the table, and has a hash of the file. Without this mark, the renewal of lime-core treats rows that it did not supply as a LIME table. For `array` and `phonetic`, it moves them to `lime_*` and puts the supplied rows back (`docs/TABLES_IN_LIME_DB.md`). DIME then also does not use them. The renewal and the build of the Windows 大易 table must leave a marked table as it is.
-- **Order.** The import writes the rows in the order of the file, and DIME lists them by `_id`. A pick moves no row. The rows have no `basescore`, so that LIME also starts with the order of the file.
+- **Order.** The import writes the rows in the order of the file, and DIME lists them by `_id`. A pick moves no row. The rows get a `basescore` above 0, so that a later added word can be told apart. The order of the file stays.
 - **What `lime.db` cannot hold.** A code is not case sensitive there. A file with lower-case or wildcard codes, or with other content that the table cannot keep, stays a file only. DIME says that this table does not sync. Whether `%selkey`, `%endkey`, `%keyname`, the longest code and the other settings of a header all fit is **not checked**.
 - **The fallback.** An application in an AppContainer cannot read the personal `lime.db`, so it types from the `.cin`. A device that receives a table therefore also writes a `.cin`. It keeps a copy of a file of the user before it replaces it.
 - **A changed file.** If the user edits the `.cin`, DIME sees another hash and imports it again. A removal of the import removes the rows and the file.
@@ -64,27 +66,32 @@ DIME 2 meets this since [pull request 282](https://github.com/jrywu/DIME/pull/28
 
 **Code today:** DIME compiles each `*-CUSTOM.txt` into a `*-CUSTOM.cin` (`src/Config.cpp`, `parseCINFile`) and reads that file for each code (`src/CompositionProcessorEngine.cpp`). The setting of the user puts these words before or after the words of the table.
 
+**Decided:** each added word is a row of the input table, with `basescore` 0 or empty and a `userversion`. A removed row has a `basescore` below 0. The sync sends the rows above the last upload (shared design, section 5). This replaces the earlier proposal of `ngram` rows with `@#table/code`. It applies to 大易 too: the added words go, and no row of the Windows table.
+
 **To build, proposed:**
 
-- One row of `ngram` for each line, with the context `@#table/code` and a mark of the user. DAYI, ARRAY, PHONETIC, CANGJIE and GENERIC belong to `dayi`, `array` or `array40`, `phonetic`, `cj` and `custom`.
-- DIME types from `lime.db`. It reads `*-CUSTOM.cin` in an AppContainer, or if `lime.db` cannot be read.
+- One row of the input table for each line. DAYI, ARRAY, PHONETIC, CANGJIE and GENERIC belong to `dayi`, `array` or `array40`, `phonetic`, `cj` and `custom`.
+- DIME types from `lime.db`. It reads `*-CUSTOM.cin` in an AppContainer, or if `lime.db` cannot be read. It must not show one word twice, from the table and from the 自建詞庫.
 - **Order.** The rows keep the order of the lines of one code, and the setting "before or after" stays. Words from another device follow the words of this device. The table rows do not move.
 - **Removal and edit.** The user edits the text, in DIME Settings or in the file. DIME compares the text with `lime.db` and records a removal for each line that is gone, and an addition for each new line. A missing or unreadable file records nothing. A restore of an old file must not record removals without a question.
 - **Received words.** DIME adds them to the `.txt` file and compiles the `.cin` again. It keeps a copy of the file before it changes it. If the editor is open, DIME does not overwrite the unsaved text.
 - **First run.** DIME reads the existing files once into `lime.db`, as additions.
 - A line with a lower-case or wildcard code stays in the files only.
 
-**大易:** the key `@#dayi/` is also the place of the Windows 大易, which stays outside the sync (section 1). The filter of section 1 would keep the user's own 大易 words from the other devices. **Open:** a mark that tells an added word apart, or no sync for these words.
+**Code: what can lose an added row.**
+
+- The renewal of 倉頡 in lime-core deletes a row with `score` 0 that the new table lacks and that has no selection (`src/rust/src/renew/table.rs:96-101`).
+- The renewal of 行列 and 注音 replaces all rows (`src/rust/src/renew/supplied.rs`).
+- The build of the Windows 大易 table keeps added rows (`src/rust/src/dayi.rs`, `fill`). It does not keep a removal of a supplied row, and it writes `basescore` 0 for supplied rows. Both must change.
 
 ### Open for tables and 大易
 
 - Whether files that the user imported before this change go into `lime.db`. **Proposed:** once, at the upgrade. A copy of a supplied file and a `-Big5.cin` cache are not imports.
 - The other 行列 files (`Array-Ext-*`, `Array-shortcode`, `Array-special`, `Array-Phrase`). Their tables have other columns than a LIME table file.
-- Words that the user added under the 大易 of Windows (see below).
 
-`main.db` has no table rows and no language model, only the learned records, the removals and the table notes (shared design, section 3).
+`main.db` has no unchanged table row and no language model. It has the records and rows of the user, the removals, the settings, recent emoji, English scores and the table notes (shared design, section 3).
 
-**The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. An imported `Dayi.cin` takes the same place, `dayi`, so the mark for the source must tell the two apart. The Windows table has the mark `dime-dayi-`. DIME cannot tell whether the content of a `Dayi.cin` came from Windows. **Proposed:** DIME does not send any 大易 table.
+**The Windows 大易 table** never leaves the PC. DIME builds it from the file of Windows and keeps it in `lime.db` (`src/TableDictionaryEngine.h`). A backup of the user can carry it. An imported `Dayi.cin` takes the same place, `dayi`, so the mark for the source must tell the two apart. The Windows table has the mark `dime-dayi-`. DIME cannot tell whether the content of a `Dayi.cin` came from Windows. **Proposed:** DIME does not send any 大易 table. Words that the user added by hand go as rows.
 
 **A replaced table.** Label **proposed**: 「自建」碼表已換成另一部裝置匯入的版本。
 
@@ -129,6 +136,8 @@ A PC that is off for months must therefore sign in again. DIME then says so. Lea
 - **Replace a file:** DIME uploads new content to the same file. No local cloud folder and no replace on disk is needed.
 - DIME builds a database locally, closes it in rollback journal mode with no side file, and uploads it. It downloads a file and checks it before it opens it.
 - A failed or incomplete download counts as "cannot be read". A list of files that fails or is incomplete never counts as "no files".
+- **Proposed:** right before it uploads `main.db`, the runner reads its version at the service again. If it changed, DIME uploads nothing and starts again in its next run.
+- DIME updates a file by its ID. If there are two files of one name, the runner handles them as the shared design says (section 6, rule 3).
 - **Doc:** [Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/driveitem-createuploadsession) can refuse an upload if the file changed (`if-match`). No such condition was found in the documentation of Google Drive. The design does not need it.
 - When a service slows or refuses requests, DIME waits and tries again later. **Proposed:** the Scheduled Task starts with a random delay, so that devices do not all start in the same minute.
 
@@ -158,7 +167,7 @@ All labels are **proposed**.
 | Status | 上次合併時間、上次錯誤 |
 | Device list | 裝置清單：名稱、類型、上次同步日期 |
 | Button on a device | 移除裝置 |
-| Note | 同步檔案包含您輸入過的詞語，且未加密。 |
+| Note | 同步檔案包含您輸入、加入或刪除過的詞語、設定與匯入的碼表，且沒有密碼或加密。能存取此帳號的人都能讀取。 |
 | In a build without a registration | 此版本沒有雲端同步。 |
 
 **First device or join**
