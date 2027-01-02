@@ -13,23 +13,29 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import xml.etree.ElementTree as tree
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lime_build_header import write_header
 
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARIES = ('user32 gdi32 advapi32 shell32 ole32 oleaut32 uuid comdlg32 comctl32 shlwapi ntdll userenv ws2_32 dbghelp '
              'synchronization')
 
 
-def build(folder, root=ROOT, client='table_order'):
-    """Build a client of src/tests/RustParity. The root can be the folder of another version of DIME."""
+def build(folder, root=ROOT, client='table_order', number=None):
+    """Build a client of src/tests/RustParity. The root can be the folder of another version of DIME.
+    number is the commit number of lime-core for a copy without .git."""
     folder.mkdir(parents=True, exist_ok=True)
     folder = folder.resolve()
     names = [node.get('Include') for node in tree.parse(root / 'src/tests/DIMETests.vcxproj').iter() if node.tag.endswith('ClCompile')]
     sources = [root / 'src' / name[2:].lstrip('\\') for name in names if name and name.startswith('..\\')]
     sources.append(ROOT / f'src/tests/RustParity/{client}.cpp')
+    write_header(root / 'src/rust', number)
     subprocess.run(['rustc', '--edition', '2024', '--crate-name', 'lime_core', '--crate-type', 'staticlib', '--target',
                     'x86_64-pc-windows-msvc', '-C', 'opt-level=3', '-C', 'target-feature=+crt-static',
                     str(root / 'src/rust/src/lib.rs'), '-o', str(folder / 'lime_core.lib')], check=True)

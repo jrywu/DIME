@@ -20,6 +20,7 @@ $Output = (New-Item -ItemType Directory -Force $Output).FullName
 
 function Build-Client($Source, $Name, $Flags) {
     $library = Join-Path $Output "$Name.lib"
+    & "$PSScriptRoot\Write-LimeBuildHeader.ps1" -Core "$Source\rust"
     & rustc --edition 2024 --crate-name lime_core --crate-type staticlib --target $target -C opt-level=3 -C target-feature=+crt-static "$Source\rust\src\lib.rs" -o $library
     if ($LASTEXITCODE) { throw "The Rust core of $Name did not compile." }
     $code = Join-Path $PSScriptRoot '..\src\tests\RustParity\typing_client.cpp'

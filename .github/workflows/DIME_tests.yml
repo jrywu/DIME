@@ -65,6 +65,8 @@ jobs:
         with:
           # lime-core is the submodule at src/rust. The C++ run builds without it.
           submodules: ${{ matrix.core == 'rust' }}
+          # The version of lime-core is its number of commits.
+          fetch-depth: 0
       - name: Install required MSVC components
         shell: pwsh
         run: |
@@ -166,6 +168,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+          # The version of lime-core is its number of commits.
+          fetch-depth: 0
       - name: Install Rust
         shell: pwsh
         run: |

@@ -60,6 +60,9 @@ try {
     foreach ($variant in $versions.Keys) {
         $tree = if ($versions[$variant]) { "$work\tree-$variant" } else { $repo }
         $out = "$work\$variant"
+        # A copy of an earlier lime-core has no .git, so the number of its commit comes from the submodule.
+        $number = if ($versions[$variant]) { git -C "$repo\src\rust" rev-list --count (git -C $repo ls-tree $versions[$variant] src/rust).Split()[2] }
+        & "$PSScriptRoot\Write-LimeBuildHeader.ps1" -Core "$tree\src\rust" -Build $number
         New-Item -ItemType Directory $out | Out-Null
         $response = @('/nologo /O2 /MT /MP8 /std:c++17 /EHsc /utf-8 /W3 /DUNICODE /D_UNICODE /DNDEBUG /DDIME_UNIT_TESTING',
             '/DLIME_UNIT_TESTING /DDIME_RUST_STORE /DDIME_RUST_SELECTION /DDIME_RUST_SESSION /DDIME_TWO_CODE',

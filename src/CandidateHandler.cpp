@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "UIPresenter.h"
 #include "CompositionProcessorEngine.h"
 #include "SmartSelection.h"
+#include "LimeCore.h"
 #include "Emoji.h"
 
 
@@ -705,7 +706,7 @@ HRESULT CDIME::_HandleCandidateWorker(TfEditCookie ec, _In_ ITfContext *pContext
 	}
 	//-----------------do accociated phrase (make phrase)--------------------------------------------------------------------------------
 	// Issue #27.  Turn off associated phrase to avoid cursor gone in command shell.
-	if (CConfig::GetPreselectCandidate() != 2 && CConfig::GetMakePhrase() && !isCMDShell())
+	if (LimeCore::preselect(CConfig::GetPreselectCandidate()) != 2 && CConfig::GetMakePhrase() && !isCMDShell())
 	{
 		if (foundNextWords)
 		{

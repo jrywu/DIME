@@ -17,6 +17,9 @@ import time
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_int64, c_size_t, c_void_p, c_wchar_p
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lime_build_header import write_header
+
 ROOT = Path(__file__).resolve().parent.parent
 CORE = ROOT / 'src' / 'rust'
 CANDIDATE, PANEL = 0, 1
@@ -226,6 +229,7 @@ def main():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
         folder = Path(name)
         library = folder / 'lime_core.dll'
+        write_header(CORE)
         subprocess.run(['rustc', '--edition', '2024', '--crate-name', 'lime_core', '--crate-type', 'cdylib', '-O', str(CORE / 'src/lib.rs'),
                         '-o', str(library)], check=True, env={**os.environ, 'CARGO_PKG_VERSION': '0'})
         core = Core(library)

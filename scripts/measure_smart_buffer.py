@@ -34,10 +34,14 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as tree
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lime_build_header import write_header
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "build/smart-buffer"
@@ -134,12 +138,13 @@ def build(with_client):
             put(source / path.relative_to(ROOT / "src"), data)
     for path in (ROOT / "src/tests/pch.h", ROOT / "src/tests/DayiTwoCodeTest.cpp", ROOT / "scripts/smart_buffer_client.cpp"):
         put(source / "tests" / path.name, path.read_bytes())
+    write_header(ROOT / "src/rust")
     for path in (ROOT / "src/rust/include").iterdir():
         put(source / "rust/include" / path.name, path.read_bytes())
     put(folder / "CppUnitTest.h", CPPUNIT.encode("utf-8-sig"))
     newest = lambda paths: max(p.stat().st_mtime for p in paths)
     library = folder / "lime_core.lib"
-    if not library.exists() or library.stat().st_mtime < newest((ROOT / "src/rust/src").rglob("*.rs")):
+    if not library.exists() or library.stat().st_mtime < newest([*(ROOT / "src/rust/src").rglob("*.rs"), ROOT / "src/rust/include/lime_build.h"]):
         subprocess.run(["rustc", "--edition", "2024", "--crate-name", "lime_core", "--crate-type", "staticlib", "--target",
                         "x86_64-pc-windows-msvc", "-C", "opt-level=3", "-C", "target-feature=+crt-static", "--cfg", 'feature="model-tests"',
                         str(ROOT / "src/rust/src/lib.rs"), "-o", str(library)], check=True)

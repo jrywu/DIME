@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
 #include "SmartSelection.h"
+#include "LimeCore.h"
 #include <InputScope.h>
 #include <wrl/client.h>
 
@@ -151,7 +152,7 @@ void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool just
     const auto previous = _previousCommit;
     const bool uninterrupted = _commitMouseSequence == _mouseSequence;
     _ForgetPreviousCommit();
-    if (!context || !CConfig::GetPreselectCandidate()) return;
+    if (!context || !LimeCore::preselect(CConfig::GetPreselectCandidate())) return;
 
     TF_SELECTION selection = {};
     ULONG count = 0;
@@ -161,7 +162,7 @@ void CDIME::_PreparePreselection(TfEditCookie ec, ITfContext* context, bool just
     _preselectAtInsertion = selection.range->IsEmpty(ec, &empty) == S_OK && empty;
     selection.range->Release();
     if (!_preselectAtInsertion || !previous.length || !uninterrupted ||
-        CConfig::GetPreselectCandidate() != 1 || previous.context != context ||
+        LimeCore::preselect(CConfig::GetPreselectCandidate()) != 1 || previous.context != context ||
         previous.mode != Global::imeMode || !previous.focus || previous.focus != GetFocus()) return;
 
     // 同一個按鍵上字並開始下一字時，兩次操作之間沒有放開按鍵的事件。
@@ -362,7 +363,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
         return _HandleCompositionConvert(ec, pContext, FALSE, FALSE, true);
 
     if (pCompositionProcessorEngine->HasPhoneticPunctuation()) return hr;
-    const bool smartRow = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
+    const bool smartRow = LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2 && !_isGameMode && _pComposition &&
         pCompositionProcessorEngine->GetVirtualKeyLength() && pCompositionProcessorEngine->IsArrayShortCode() && !isWildcardIncluded &&
         !pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
     if (_arrayInput.arrayInput != Smart::ArrayInput::None)
@@ -374,7 +375,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
             _pUIPresenter->_EndCandidateList();
         }
     }
-	if (smartRow || (CConfig::GetAutoCompose() && CConfig::GetPreselectCandidate() != 2))
+	if (smartRow || (CConfig::GetAutoCompose() && LimeCore::preselect(CConfig::GetPreselectCandidate()) != 2))
 	{
 		CDIMEArray<CCandidateListItem> candidateList;
 	    pCompositionProcessorEngine->GetCandidateList(&candidateList, TRUE, isWildcardIncluded);
@@ -418,7 +419,7 @@ HRESULT CDIME::_HandleCompositionInputWorker(_In_ CCompositionProcessorEngine *p
                 const bool live = Global::imeMode == IME_MODE::IME_MODE_DAYI ||
                     Global::imeMode == IME_MODE::IME_MODE_GENERIC || Global::imeMode == IME_MODE::IME_MODE_CANGJIE ||
                     (Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() == ARRAY_SCOPE::ARRAY40_BIG5);
-                if (live && !_isGameMode && CConfig::GetPreselectCandidate() == 1 &&
+                if (live && !_isGameMode && LimeCore::preselect(CConfig::GetPreselectCandidate()) == 1 &&
                     !isWildcardIncluded && !pCompositionProcessorEngine->IsEscapeInput() &&
                     CCompositionProcessorEngine::HasExactDuplicates(candidateList, pCompositionProcessorEngine->GetCandidatePageSize()))
                 {
@@ -634,7 +635,7 @@ bool CDIME::_PreselectionAllowed(TfEditCookie ec, ITfContext* context, ITfRange*
 // 智慧選字有自己的學習方式，也不顯示聯想字。
 bool CDIME::_UsesNextWords()
 {
-    const int selection = CConfig::GetPreselectCandidate();
+    const int selection = LimeCore::preselect(CConfig::GetPreselectCandidate());
     return selection == 1 || (selection != 2 && CConfig::GetMakePhrase());
 }
 
@@ -693,7 +694,7 @@ void CDIME::_RememberCandidate(TfEditCookie ec, ITfContext* context, const CStri
     // 點選聯想詞也會上字，須先取消前一次四碼上字的空白鍵記錄。
     _ClearAutoSpace();
     _ForgetPreviousCommit();
-    if (!_preselectAtInsertion || !_pComposition || _isGameMode || CConfig::GetPreselectCandidate() != 1 ||
+    if (!_preselectAtInsertion || !_pComposition || _isGameMode || LimeCore::preselect(CConfig::GetPreselectCandidate()) != 1 ||
         !value.Get() || !value.GetLength()) return;
     ITfRange* range = nullptr;
     if (FAILED(_pComposition->GetRange(&range)) || !range) return;
@@ -720,7 +721,7 @@ UINT CDIME::_Preselect(TfEditCookie ec, ITfContext* context, CDIMEArray<CCandida
     ITfRange* range = nullptr;
     if (FAILED(_pComposition->GetRange(&range)) || !range) return 0;
     if (!_PreselectionAllowed(ec, context, range)) { range->Release(); return 0; }
-    const bool smart = CConfig::GetPreselectCandidate() == 2;
+    const bool smart = LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2;
     WCHAR previous[17] = {};
     const LONG capacity = 16;
     LONG moved = 0;
@@ -895,10 +896,10 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
     {
         const bool hadShortCode = _arrayInput.arrayInput == Smart::ArrayInput::ShortCode;
         _arrayInput = {};
-        const bool symbols = CConfig::GetPreselectCandidate() == 2 && !_isGameMode && _pComposition &&
+        const bool symbols = LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2 && !_isGameMode && _pComposition &&
             Global::imeMode == IME_MODE::IME_MODE_ARRAY && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5 &&
             pCompositionProcessorEngine->IsEscapeInput() && !_IsSecureMode();
-        const bool preview = CConfig::GetPreselectCandidate() == 2 && !symbols;
+        const bool preview = LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2 && !symbols;
         if (hadShortCode && preview && _pUIPresenter) _pUIPresenter->Show(FALSE);
         if (_pUIPresenter) _pUIPresenter->SetInlinePreview(preview);
         hr = _isGameMode ? _GameStartCandidateList(ec, pContext) : _CreateAndStartCandidate(pCompositionProcessorEngine, ec, pContext);
@@ -925,7 +926,7 @@ HRESULT CDIME::_HandleCompositionConvert(TfEditCookie ec, _In_ ITfContext *pCont
         Smart::PreviewEdit edit(_smart,preview && !_isGameMode && _pComposition);
         unit.punctuation = pCompositionProcessorEngine->HasPhoneticPunctuation();
         if (preview && !_isGameMode && _pComposition) _SmartLearningAllowed(ec,pContext);
-        if (!unit.punctuation && (nCount > 1 || preview) && CConfig::GetPreselectCandidate() && !_isGameMode &&
+        if (!unit.punctuation && (nCount > 1 || preview) && LimeCore::preselect(CConfig::GetPreselectCandidate()) && !_isGameMode &&
             !isWildcardSearch && !isArrayPhraseEnding && !pCompositionProcessorEngine->IsEscapeInput())
         {
             UINT index = _Preselect(ec, pContext, candidateList, unit);
@@ -1084,7 +1085,7 @@ HRESULT CDIME::_HandleCompositionBackspace(TfEditCookie ec, _In_ ITfContext *pCo
 
 HRESULT CDIME::_HandleCompositionArrowKey(TfEditCookie ec, _In_ ITfContext *pContext, KEYSTROKE_FUNCTION keyFunction)
 {
-    if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN && CConfig::GetPreselectCandidate() == 2)
+    if (keyFunction == KEYSTROKE_FUNCTION::FUNCTION_MOVE_DOWN && LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2)
     {
         CStringRange reading;
         BOOL wildcard = FALSE;

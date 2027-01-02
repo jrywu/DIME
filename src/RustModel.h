@@ -59,6 +59,7 @@ public:
                 create = location.creatable && UserDb::PrepareFolders();
             }
         }
+        if (!::LimeCore::usable()) return;
         if (!file.empty()) store = LimeStore::lime_model_open(view(file), view(seed), readOnly, create);
         // 沙箱讀不到使用者的詞庫時（例如寫入中斷後尚未復原），改用安裝目錄的詞庫。
         if (sandbox && !*this && file != seed && !seed.empty())
@@ -69,9 +70,9 @@ public:
     }
 
     LimeStore::Model* handle() const { return *this ? store : nullptr; }
-    ~Model() { lime_model_close(store); }
-    explicit operator bool() const { return lime_model_valid(store) != 0; }
-    bool beginRead() { return lime_model_begin(store) != 0; }
+    ~Model() { if (store) lime_model_close(store); }
+    explicit operator bool() const { return store && lime_model_valid(store) != 0; }
+    bool beginRead() { return store && lime_model_begin(store) != 0; }
     struct Read
     {
         Model& owner;
@@ -244,9 +245,9 @@ public:
     }
 
     // A LimeEmoji* with the rows of the table emoji_data, or null. It does not need the model later. Close it with lime_emoji_close.
-    void* openEmoji() { return lime_model_emoji_open(store); }
+    void* openEmoji() { return store ? lime_model_emoji_open(store) : nullptr; }
     // A LimeScores* with the scores of the characters, or null. It does not need the model later. Close it with lime_scores_close.
-    void* openScores() { return lime_model_scores_open(store); }
+    void* openScores() { return store ? lime_model_scores_open(store) : nullptr; }
     // The table emoji_user. The result is false for a database without this table.
     bool countEmoji(const Text& emoji, long long seconds) { return lime_model_emoji_use(store, view(emoji), seconds) != 0; }
 

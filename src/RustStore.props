@@ -2,6 +2,7 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <!-- Build the dependency-free store in the project's own intermediate directory. -->
   <!-- The Rust sources are in the lime-core Git submodule at src\rust. -->
+  <Import Project="LimeBuildHeader.targets" />
   <PropertyGroup>
     <RustSelectionDefine Condition="'$(DimeRustSelection)'=='true'">DIME_RUST_SELECTION;</RustSelectionDefine>
     <RustSelectionDefine Condition="'$(DimeRustSession)'=='true'">DIME_RUST_SELECTION;DIME_RUST_SESSION;DIME_TWO_CODE;DIME_EMOJI;</RustSelectionDefine>
@@ -22,7 +23,7 @@
     <RustStoreOptions Condition="'$(Configuration)'=='Release'">$(RustStoreOptions) --remap-path-prefix &quot;$(RustStoreSource)=lime-core/src/&quot;</RustStoreOptions>
   </PropertyGroup>
   <ItemGroup>
-    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(RustStoreSource)**\*.bin;$(RustStoreSource)..\txt\emoji_country_names.txt;$(MSBuildThisFileFullPath)" />
+    <RustStoreInputs Include="$(RustStoreSource)**\*.rs;$(RustStoreSource)**\*.sql;$(RustStoreSource)**\*.bin;$(RustStoreSource)..\txt\emoji_country_names.txt;$(RustStoreSource)..\include\lime_build.h;$(MSBuildThisFileFullPath)" />
   </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -35,7 +36,7 @@
   <Target Name="CheckRustStoreSource">
     <Error Condition="!Exists('$(RustStoreSource)lib.rs')" Text="The Rust core is missing: $(RustStoreSource)lib.rs. Run 'git submodule update --init' in the repository root. Only a build of the old C++ engine (DimeRustSession=false) does not need it." />
   </Target>
-  <Target Name="CompileRustStore" BeforeTargets="ClCompile" DependsOnTargets="CheckRustStoreSource" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
+  <Target Name="CompileRustStore" BeforeTargets="ClCompile" DependsOnTargets="CheckRustStoreSource;WriteLimeBuildHeader" Inputs="@(RustStoreInputs)" Outputs="$(RustStoreLib)">
     <Exec Command="rustc --edition 2024 --crate-name lime_core --crate-type staticlib --target $(RustStoreArch)-pc-windows-msvc $(RustStoreOptions) &quot;$(RustStoreSource)lib.rs&quot; -o &quot;$(RustStoreLib)&quot;" />
   </Target>
 </Project>

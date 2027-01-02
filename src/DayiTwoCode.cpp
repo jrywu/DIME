@@ -40,6 +40,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CompositionProcessorEngine.h"
 #include "UIPresenter.h"
 #include "SmartSelection.h"
+#include "LimeCore.h"
 
 using Action = LimeStore::TwoKeyActionKind;
 using Key = LimeStore::TwoKey;
@@ -72,7 +73,7 @@ void CDayiTwoCode::SetSource(const WCHAR* installed, const WCHAR* copy, LCID loc
 
 void CDayiTwoCode::Release()
 {
-    LimeStore::lime_dayi2_table_free(_table);
+    if (_table) LimeStore::lime_dayi2_table_free(_table);
     _table = nullptr;
     _model.reset();
     _engine.reset();
@@ -161,7 +162,7 @@ std::vector<std::wstring> CDayiTwoCode::Find(const std::wstring& code)
 bool CDIME::_UsesTwoKeys() const
 {
     if (_isGameMode) return false;
-    return _pComposition ? _smart.twoKey : CConfig::DayiTwoCodeMode(Global::imeMode);
+    return _pComposition ? _smart.twoKey : CConfig::DayiTwoCodeMode(Global::imeMode) && LimeCore::usable();
 }
 
 bool CDIME::_TakesTwoKey(UINT code, WCHAR wch)
