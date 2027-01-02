@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <MLang.h>
 #include <shellscalingapi.h>
 #include "Globals.h"
+#include "SafeFile.h"
 #include "resource.h"
 #include "DIME.h"
 #include "DictionarySearch.h"
@@ -2124,10 +2125,9 @@ INT_PTR CALLBACK CConfig::DictionaryPropertyPageWndProc(HWND hDlg, UINT message,
 					StringCchPrintf(pathToWrite, MAX_PATH, L"%s%s", wszAppData, L"\\DIME\\GENERIC-CUSTOM.cin");
 				}
 				// export and parse as before
-				exportCustomTableFile(hDlg, imeMode, pathToLoad);
 				// parse custom.txt file to UTF-16 and internal format
-				if (!parseCINFile(pathToLoad, pathToWrite, TRUE))
-					MessageBox(GetFocus(), L"自建詞庫載入發生錯誤 !!", L"DIME 自訂詞庫", MB_ICONERROR);
+				if (exportCustomTableFile(hDlg, imeMode, pathToLoad) && !parseCINFile(pathToLoad, pathToWrite, TRUE))
+					MessageBox(GetFocus(), SafeFile::TableFailureMessage, L"DIME 自訂詞庫", MB_ICONERROR);
 			}
 
 			//CConfig::WriteConfig();
@@ -2605,47 +2605,18 @@ BOOL CConfig::exportCustomTableFile(_In_ HWND hDlg, IME_MODE imeMode, _In_ LPCWS
 	{
 		return FALSE;
 	}
-	BOOL success = TRUE;
-	DWORD dwDataLen;
-	LPWSTR customText = nullptr;
-	HANDLE hCustomTableFile = NULL;
-	DWORD lpNumberOfBytesWritten = 0;
-	WCHAR byteOrder = 0xFEFF;
-
-	dwDataLen = GetWindowTextLength(GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE));
-	customText = new (std::nothrow) WCHAR[dwDataLen + 1];
-	if (customText == nullptr)
+	DWORD dwDataLen = GetWindowTextLength(GetDlgItem(hDlg, IDC_EDIT_CUSTOM_TABLE));
+	LPWSTR customText = new (std::nothrow) WCHAR[dwDataLen + 1];
+	BOOL success = FALSE;
+	if (customText != nullptr)
 	{
-		// Error
-		success = FALSE;
-		goto Cleanup;
+		ZeroMemory(customText, (dwDataLen + 1)*sizeof(WCHAR));
+		GetDlgItemText(hDlg, IDC_EDIT_CUSTOM_TABLE, customText, dwDataLen + 1);
+		success = SafeFile::WriteUtf16(pathToWrite, customText, dwDataLen);
+		delete[]customText;
 	}
-	ZeroMemory(customText, (dwDataLen + 1)*sizeof(WCHAR));
-	GetDlgItemText(hDlg, IDC_EDIT_CUSTOM_TABLE, customText, dwDataLen + 1);
-
-	// Create a file to save custom table
-	if ((hCustomTableFile = CreateFile(pathToWrite, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL)) == INVALID_HANDLE_VALUE)
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
-
-	//Write Byte order mark to the file if the first byte of buf is not BOM
-
-	if (customText[0] != byteOrder && !WriteFile(hCustomTableFile, (LPCVOID)&byteOrder, (DWORD)sizeof(WCHAR), &lpNumberOfBytesWritten, NULL))
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
-	// Write the custom table text to the file
-	if (!WriteFile(hCustomTableFile, (LPCVOID)customText, (DWORD)dwDataLen*sizeof(WCHAR), &lpNumberOfBytesWritten, NULL))
-	{	// Error
-		success = FALSE;
-		goto Cleanup;
-	}
-Cleanup:
-	if (hCustomTableFile) CloseHandle(hCustomTableFile);
-	if (customText) delete[]customText;
+	if (!success)
+		MessageBox(hDlg, SafeFile::FailureMessage, L"DIME 自建詞庫", MB_ICONERROR);
 
 	return success;
 }

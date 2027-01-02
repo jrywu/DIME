@@ -37,6 +37,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <MLang.h>
 #include <shellscalingapi.h>
 #include "Globals.h"
+#include "SafeFile.h"
+#include <io.h>
 #include "DIME.h"
 #include "DictionarySearch.h"
 #include "File.h"
@@ -1011,8 +1013,9 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 	}
 	else
 	{
-		if (_wfopen_s(&fpw, pathToWrite, L"w+, ccs=UTF-16LE") == 0)
-		{
+		// The old table stays until the whole new table is on the disk.
+		success = SafeFile::Replace(pathToWrite, [&](const wchar_t* fresh) -> bool {
+			if (_wfopen_s(&fpw, fresh, L"w+, ccs=UTF-16LE") != 0) return false;
 			WCHAR line[MAX_COMMIT_LENGTH] = { 0 }, key[MAX_KEY_LENGTH] = { 0 }, value[MAX_VALUE_LENGTH] = { 0 }, escapedKey[MAX_KEY_LENGTH] = { 0 },
 				escapedValue[MAX_VALUE_LENGTH] = { 0 },	sep[MAX_KEY_LENGTH] = { 0 }, others[MAX_COMMIT_LENGTH] = { 0 };
 			BOOL doEscape = FALSE;
@@ -1120,14 +1123,11 @@ BOOL CConfig::parseCINFile(_In_ LPCWSTR pathToLoad, _In_ LPCWSTR pathToWrite, _I
 
 		}
 		if (customTableMode) fwprintf_s(fpw, L"%s", L"%chardef end\n");
-		fclose(fpw);
-
-
-	}
-		else
-		{
-			success = FALSE;
-		}
+		bool good = !ferror(fpr) && !ferror(fpw) && fflush(fpw) == 0 &&
+			SafeFile::Flush(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(fpw))));
+		if (fclose(fpw) != 0) good = false;
+		return good;
+		}) ? TRUE : FALSE;
 }
 fclose(fpr);
 return success;
