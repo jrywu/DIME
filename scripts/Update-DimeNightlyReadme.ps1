@@ -75,7 +75,7 @@ $offset = if ($bom) { 3 } else { 0 }
 $text = $utf8.GetString($bytes, $offset, $bytes.Length - $offset)
 $eol = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
 
-$title = '最新 DIME 2.0 夜間建置 (nightly build pre-release)'
+$title = '最新 DIME 2.0 夜間建置 (nightly build)'
 $title += if ($Version) { " $Version" } else { '（尚未發布）' }
 $updated = if ($Version) { " (更新日期: $Date)" } else { '' }
 

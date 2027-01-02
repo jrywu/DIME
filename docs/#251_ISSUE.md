@@ -60,13 +60,13 @@ Comparison of the notices with this checkout:
 
 ### Nightly build
 
-`deploy-wix-installer.ps1 -Nightly` shows the label `(nightly build pre-release) 2.0.<count>.<date>` in these places.
+`deploy-wix-installer.ps1 -Nightly` shows the label `(nightly build) 2.0.<count>.<date>` in these places.
 
 | Place | Text |
 |---|---|
-| Windows Apps list | `DIME 輸入法 (nightly build pre-release) 2.0.<count>.<date>`, the product name |
+| Windows Apps list | `DIME 輸入法 (nightly build) 2.0.<count>.<date>`, the product name |
 | Titles of the installer windows | the same product name, without a second version |
-| Caption of DIME Settings | `DIME 設定 (nightly build pre-release) 2.0.<count>.<date>` |
+| Caption of DIME Settings | `DIME 設定 (nightly build) 2.0.<count>.<date>` |
 
 - The numeric fields (`ProductVersion`, `FileVersion`) do not change.
 - The list of Windows Apps also shows its own version column. It comes from `ProductVersion` and stays numeric.

@@ -784,7 +784,7 @@ function Test-DimePackageFolder([string]$Folder, [bool]$IsNightly) {
         $base = if ($arch -eq '32bit') { 'DIME 輸入法 (x86)' } else { 'DIME 輸入法' }
         Assert-True ($version -match '^\d+\.\d+\.\d+\.\d+$') "$arch -- numeric ProductVersion" "ProductVersion: $version"
         if ($IsNightly) {
-            Assert-True ($product -ceq "$base (nightly build pre-release) $version") "$arch -- nightly ProductName" "ProductName: $product"
+            Assert-True ($product -ceq "$base (nightly build) $version") "$arch -- nightly ProductName" "ProductName: $product"
             Assert-True (!$display) "$arch -- no second version in the titles" "DisplayVersion: $display"
         } else {
             $short = ($version -split '\.')[0..2] -join '.'

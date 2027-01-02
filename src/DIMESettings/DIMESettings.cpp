@@ -580,7 +580,7 @@ static void showIMESettings(HWND hDlg, IME_MODE imeMode)
     CConfig::LoadConfig(imeMode);
     // Show version on caption of IME settings dialog
 #ifdef DIME_NIGHTLY
-    StringCchPrintf(dialogCaption, MAX_PATH, L"%s (nightly build pre-release) %d.%d.%d.%d", dialogCaption,
+    StringCchPrintf(dialogCaption, MAX_PATH, L"%s (nightly build) %d.%d.%d.%d", dialogCaption,
         BUILD_VER_MAJOR, BUILD_VER_MINOR, BUILD_COMMIT_COUNT, BUILD_DATE_1);
 #else
     StringCchPrintf(dialogCaption, MAX_PATH, L"%s v%d.%d.%d.%d", dialogCaption,
