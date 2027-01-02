@@ -19,7 +19,7 @@
 # Without -Stage, the script does all the work and signs nothing.
 #
 # -Nightly marks a test build: the product name, the windows of the installer, and the caption of DIME Settings
-# show "(nightly build pre-release) 2.0.<count>.<date>". The numeric version fields do not change. A nightly build
+# show "(nightly build) 2.0.<count>.<date>". The numeric version fields do not change. A nightly build
 # does not write into README.md. Give -Nightly to each stage.
 # A source export without Git data needs -CommitCount and -CoreRevision.
 # See docs/CODE_SIGNING_SIGNPATH.md.
@@ -292,7 +292,7 @@ $displayVersion = "v$buildVersionStrShort"                    # e.g. "v1.2.476" 
 # Active Setup compares versions that use commas, e.g. "2,0,730".
 # The MSI registers "DIMESettings.exe --rename-phrase-db" with this version, so each build runs it once for each user.
 $activeSetupVersion = $buildVersionStrShort -replace '\.', ','
-$nightlyLabel = "(nightly build pre-release) $fullVersion"
+$nightlyLabel = "(nightly build) $fullVersion"
 $labelArguments = if ($Nightly) { '-d', "NightlyLabel=$nightlyLabel" } else { @() }
 
 # Generate deterministic ProductCode GUIDs from major.minor.commitcount.
@@ -311,6 +311,23 @@ function Set-MsiPackageCode([string]$msiPath, [string]$packageCode) {
     # Explicitly release COM objects so the MSI file is unlocked before Burn build reads it
     [System.Runtime.InteropServices.Marshal]::ReleaseComObject($si)  | Out-Null
     [System.Runtime.InteropServices.Marshal]::ReleaseComObject($wi)  | Out-Null
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+}
+
+# The WiX progress dialog gives the status row a height of 10 units. This cuts off the bottom of Chinese text
+# in the installer font. WiX has no setting for it, so we change the built MSI.
+function Set-MsiStatusRowHeight([string]$msiPath) {
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $db = $wi.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $wi, @($msiPath, 1))  # 1 = transacted
+    $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db,
+        @("UPDATE ``Control`` SET ``Height``=14 WHERE ``Dialog_``='ProgressDlg' AND (``Control``='StatusLabel' OR ``Control``='ActionText')"))
+    $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+    $db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null) | Out-Null
+    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($view) | Out-Null
+    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($db)   | Out-Null
+    [System.Runtime.InteropServices.Marshal]::ReleaseComObject($wi)   | Out-Null
     [GC]::Collect()
     [GC]::WaitForPendingFinalizers()
 }
@@ -406,6 +423,7 @@ if ($LASTEXITCODE -ne 0) {
     if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
     exit 1
 }
+Set-MsiStatusRowHeight "$srcDir\DIME-64bit.msi"
 Set-MsiPackageCode "$srcDir\DIME-64bit.msi" $packageCodeGuid
 Write-Host "  DIME-64bit.msi PackageCode patched: $packageCodeGuid" -ForegroundColor Gray
 Write-Host "  DIME-64bit.msi built successfully!" -ForegroundColor Green
@@ -431,6 +449,7 @@ if ($LASTEXITCODE -ne 0) {
     if (-not $NonInteractive) { Read-Host "Press Enter to exit" }
     exit 1
 }
+Set-MsiStatusRowHeight "$srcDir\DIME-32bit.msi"
 Set-MsiPackageCode "$srcDir\DIME-32bit.msi" $packageCodeGuidX86
 Write-Host "  DIME-32bit.msi PackageCode patched: $packageCodeGuidX86" -ForegroundColor Gray
 Write-Host "  DIME-32bit.msi built successfully!" -ForegroundColor Green
@@ -635,7 +654,7 @@ Write-Host "  - DIME-64bit.msi (AMD64/ARM64 MSI, embedded in bundle)" -Foregroun
 Write-Host ""
 Write-Host "NEXT STEPS:" -ForegroundColor Yellow
 if ($Nightly) {
-    Write-Host "  Publish the files as a pre-release with the label $nightlyLabel." -ForegroundColor White
+    Write-Host "  Test build $nightlyLabel. Do not publish it as a GitHub release." -ForegroundColor White
 } else {
     Write-Host "  1. Review the updated README.md with checksums" -ForegroundColor White
     Write-Host "  2. Commit both installer files and README.md" -ForegroundColor White

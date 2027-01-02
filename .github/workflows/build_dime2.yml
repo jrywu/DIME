@@ -109,7 +109,7 @@ jobs:
           $header = Get-Content -Raw src/BuildInfo.h
           $version = [regex]::Match($header, '#define BUILD_VERSION_STR\s+"([^"]+)"').Groups[1].Value
           if (-not $version) { throw 'src/BuildInfo.h has no version.' }
-          $label = if ($env:FORM -eq 'nightly') { "(nightly build pre-release) $version" }
+          $label = if ($env:FORM -eq 'nightly') { "(nightly build) $version" }
                    else { 'v' + (($version -split '\.')[0..2] -join '.') }
           [ordered]@{
             label          = $label
