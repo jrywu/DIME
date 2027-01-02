@@ -23,6 +23,7 @@
 #pragma comment(lib, "msimg32.lib")
 #include "..\Globals.h"
 #include "..\Config.h"
+#include "..\SafeFile.h"
 #include "..\CompositionProcessorEngine.h"
 #include "..\TfInputProcessorProfile.h"
 #include "..\BuildInfo.h"
@@ -3935,21 +3936,19 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                 // Persist — UTF-16+BOM .txt then parseCINFile(customTableMode=TRUE).
                 WCHAR txtPath[MAX_PATH] = {};
                 GetCustomTableTxtPath(wd->currentMode, txtPath, MAX_PATH);
-                HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (hFile != INVALID_HANDLE_VALUE) {
-                    DWORD written = 0;
-                    WCHAR bom = 0xFEFF;
-                    WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                    WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                    CloseHandle(hFile);
+                // A failed save keeps the Save button on, so the user can try again.
+                bool saved = false;
+                if (!SafeFile::WriteUtf16(txtPath, text, dwLen))
+                    ThemedMessageBox(GetParent(hWnd), SafeFile::FailureMessage, L"DIME 自建詞庫", MB_ICONERROR);
+                else {
                     WCHAR cinPath[MAX_PATH] = {};
                     GetCustomTableCINPath(wd->currentMode, cinPath, MAX_PATH);
-                    if (!CConfig::parseCINFile(txtPath, cinPath, TRUE))
-                        ThemedMessageBox(GetParent(hWnd), L"自建詞庫載入發生錯誤！", L"DIME 自建詞庫", MB_ICONERROR);
+                    saved = CConfig::parseCINFile(txtPath, cinPath, TRUE) != FALSE;
+                    if (!saved)
+                        ThemedMessageBox(GetParent(hWnd), SafeFile::TableFailureMessage, L"DIME 自建詞庫", MB_ICONERROR);
                 }
                 delete[] text;
-                EnableSaveButton(wd, FALSE);   // not dirty until next edit
+                if (saved) EnableSaveButton(wd, FALSE);   // not dirty until next edit
                 break;
             }
             case RowAction::ExportCustomTable:
@@ -4003,15 +4002,8 @@ LRESULT CALLBACK SettingsWindow::ContentWndProc(HWND hWnd, UINT msg, WPARAM wPar
                                 if (text) {
                                     ZeroMemory(text, (dwLen + 1) * sizeof(WCHAR));
                                     GetWindowTextW(hRE, text, dwLen + 1);
-                                    HANDLE hFile = CreateFileW(pathToWrite, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-                                    if (hFile != INVALID_HANDLE_VALUE) {
-                                        DWORD written = 0;
-                                        WCHAR bom = 0xFEFF;
-                                        WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr);
-                                        WriteFile(hFile, text, dwLen * sizeof(WCHAR), &written, nullptr);
-                                        CloseHandle(hFile);
-                                    }
+                                    if (!SafeFile::WriteUtf16(pathToWrite, text, dwLen))
+                                        ThemedMessageBox(GetParent(hWnd), SafeFile::FailureMessage, L"DIME 自建詞庫", MB_ICONERROR);
                                     delete[] text;
                                 }
                             }

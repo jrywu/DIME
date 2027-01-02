@@ -5,6 +5,7 @@
 #include "CppUnitTest.h"
 #include "Config.h"
 #include "Globals.h"
+#include "SafeFile.h"
 #include <fstream>
 #include <vector>
 #include <string>
@@ -371,6 +372,95 @@ namespace DIMEUnitTests
             // After chardef end: plain again
             Assert::IsTrue(output.find(L"footer\tvalue3") != std::wstring::npos,
                 L"Post-chardef line should be plain again");
+        }
+
+        // UT-07 #306: a failed save keeps the old file.
+        std::wstring ReadBytes(const std::wstring& filename)
+        {
+            std::ifstream file(filename, std::ios::binary);
+            std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            return std::wstring(bytes.begin(), bytes.end());
+        }
+
+        // The test folder must hold only the files that the test made.
+        int FileCount()
+        {
+            WIN32_FIND_DATAW data;
+            HANDLE find = FindFirstFileW((testDir + L"*").c_str(), &data);
+            int count = 0;
+            if (find == INVALID_HANDLE_VALUE) return count;
+            do if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) ++count;
+            while (FindNextFileW(find, &data));
+            FindClose(find);
+            return count;
+        }
+
+        TEST_METHOD(SafeFile_FailedWrite_KeepsOldFile)
+        {
+            const std::wstring target = testDir + L"write.txt";
+            CreateUTF16LECINFile(target, L"old\tvalue\n");
+            const std::wstring before = ReadBytes(target);
+
+            const bool result = SafeFile::Replace(target.c_str(), [](const wchar_t* fresh) {
+                std::ofstream(fresh, std::ios::binary) << "partial";
+                SetLastError(ERROR_DISK_FULL);
+                return false;
+            });
+
+            Assert::IsFalse(result);
+            Assert::AreEqual((DWORD)ERROR_DISK_FULL, GetLastError());
+            Assert::IsTrue(before == ReadBytes(target), L"The old file must not change");
+            Assert::AreEqual(1, FileCount(), L"No temporary file must stay");
+        }
+
+        TEST_METHOD(SafeFile_FailedReplace_KeepsOldFile)
+        {
+            const std::wstring target = testDir + L"replace.txt";
+            CreateUTF16LECINFile(target, L"old\tvalue\n");
+            const std::wstring before = ReadBytes(target);
+            // Without delete sharing, Windows cannot replace the file.
+            HANDLE hold = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(hold != INVALID_HANDLE_VALUE);
+
+            const bool result = SafeFile::WriteUtf16(target.c_str(), L"new", 3);
+            CloseHandle(hold);
+
+            Assert::IsFalse(result);
+            Assert::IsTrue(before == ReadBytes(target), L"The old file must not change");
+            Assert::AreEqual(1, FileCount(), L"No temporary file must stay");
+        }
+
+        TEST_METHOD(ParseCIN_FailedReplace_KeepsOldTable)
+        {
+            const std::wstring input = testDir + L"custom.txt", target = testDir + L"custom.cin";
+            createdFiles.push_back(target);
+            CreateUTF16LECINFile(input, L"b\tnew\n");
+            CreateUTF16LECINFile(target, L"old table\n");
+            const std::wstring before = ReadBytes(target);
+            HANDLE hold = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(hold != INVALID_HANDLE_VALUE);
+
+            const BOOL result = CConfig::parseCINFile(input.c_str(), target.c_str(), TRUE, TRUE);
+            CloseHandle(hold);
+
+            Assert::IsFalse(result);
+            Assert::IsTrue(before == ReadBytes(target), L"The old table must not change");
+            Assert::AreEqual(2, FileCount(), L"No temporary file must stay");
+        }
+
+        TEST_METHOD(SafeFile_Save_ReplacesFileAndKeepsAttributes)
+        {
+            const std::wstring target = testDir + L"save.txt";
+            createdFiles.push_back(target);
+            Assert::IsTrue(SafeFile::WriteUtf16(target.c_str(), L"one", 3), L"A new file must be saved");
+            SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_HIDDEN);
+
+            Assert::IsTrue(SafeFile::WriteUtf16(target.c_str(), L"two", 3));
+
+            Assert::IsTrue(ReadOutputFile(target) == L"two");
+            Assert::IsTrue((GetFileAttributesW(target.c_str()) & FILE_ATTRIBUTE_HIDDEN) != 0);
+            Assert::AreEqual(1, FileCount(), L"No temporary or backup file must stay");
+            SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
         }
     };
 }

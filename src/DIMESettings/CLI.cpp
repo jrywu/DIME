@@ -11,6 +11,7 @@
 #include "CLI.h"
 #include "..\define.h"
 #include "..\Config.h"
+#include "..\SafeFile.h"
 #include "..\Globals.h"
 #include "..\CompositionProcessorEngine.h"
 #include "SettingsController.h"
@@ -842,25 +843,13 @@ static int HandleImportCustom(const CLIArgs& args, FILE* out, FILE* err)
     SettingsModel::GetCustomTableTxtPath(args.mode, txtPath, MAX_PATH);
     SettingsModel::GetCustomTableCINPath(args.mode, cinPath, MAX_PATH);
 
-    HANDLE hFile = CreateFileW(txtPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (hFile == INVALID_HANDLE_VALUE)
-    {
-        fwprintf_s(err, L"Error: could not open %s for writing (error %lu)\n",
-            txtPath, GetLastError());
-        delete[] text;
-        return 2;
-    }
-    DWORD written = 0;
-    WCHAR bom = 0xFEFF;
-    BOOL writeOk = WriteFile(hFile, &bom, sizeof(WCHAR), &written, nullptr)
-                && WriteFile(hFile, text, (DWORD)(wlen * sizeof(WCHAR)), &written, nullptr);
-    CloseHandle(hFile);
+    const bool writeOk = SafeFile::WriteUtf16(txtPath, text, wlen);
+    const DWORD error = GetLastError();
     delete[] text;
 
     if (!writeOk)
     {
-        fwprintf_s(err, L"Error: failed to write %s\n", txtPath);
+        fwprintf_s(err, L"Error: failed to write %s (error %lu). The old file is not changed.\n", txtPath, error);
         return 2;
     }
 
@@ -888,7 +877,7 @@ static int HandleExportCustom(const CLIArgs& args, FILE* out, FILE* err)
         fwprintf_s(err, L"Error: no custom table found for mode '%s'.\n", ModeName(args.mode));
         return 2;
     }
-    if (!CopyFileW(srcPath, args.filePath, FALSE))
+    if (!SafeFile::Copy(srcPath, args.filePath))
     {
         fwprintf_s(err, L"Error: could not write to %s (error %lu)\n",
             args.filePath, GetLastError());
