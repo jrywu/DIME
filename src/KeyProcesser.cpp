@@ -32,6 +32,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 //#define DEBUG_PRINT
 #include "DIME.h"
+#include "LimeCore.h"
 #include "CompositionProcessorEngine.h"
 #include "PhoneticComposition.h"
 
@@ -779,7 +780,7 @@ BOOL CCompositionProcessorEngine::IsVirtualKeyNeed(UINT uCode, _In_reads_(1) WCH
 	{
 		if ((candidateMode == CANDIDATE_MODE::CANDIDATE_NONE))
 		{
-			if (CConfig::GetPreselectCandidate() == 2 && CConfig::GetAutoCompose() &&
+			if (LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2 && CConfig::GetAutoCompose() &&
 				uCode == VK_OEM_7 && Global::imeMode == IME_MODE::IME_MODE_ARRAY &&
 				!CConfig::FourCodeMode(Global::imeMode) && CConfig::GetArrayScope() != ARRAY_SCOPE::ARRAY40_BIG5)
 			{

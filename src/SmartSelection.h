@@ -32,6 +32,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 #pragma once
+#include "LimeCore.h"
 #include <winsqlite/winsqlite3.h>
 #include "SmartBuffer.h"
 #include "NextWords.h"
@@ -1388,7 +1389,7 @@ inline void CALLBACK upgrade(PTP_CALLBACK_INSTANCE instance, void* data)
         }
         catch (...) {}
     }
-    const int result = LimeStore::lime_model_upgrade({job->file.data(),job->file.size()},{job->seed.data(),job->seed.size()});
+    const int result = ::LimeCore::usable() ? LimeStore::lime_model_upgrade({job->file.data(),job->file.size()},{job->seed.data(),job->seed.size()}) : 0;
     auto& state = Upgrade::get();
     std::lock_guard<std::mutex> lock(state.guard);
     state.result = result;

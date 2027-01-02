@@ -82,7 +82,7 @@ def client(work, name, commit):
     program = work / name / 'table_parity.exe'
     if program.exists():
         return program
-    root = ROOT
+    root, number = ROOT, None
     if commit:
         root = work / f'tree-{name}'
         subprocess.run(['git', '-C', str(ROOT), 'worktree', 'add', '--detach', str(root), commit], check=True, capture_output=True)
@@ -91,8 +91,11 @@ def client(work, name, commit):
         subprocess.run(['git', '-C', str(ROOT / 'src/rust'), 'archive', '--format=zip', '-o', str(archive), core], check=True)
         with zipfile.ZipFile(archive) as file:
             file.extractall(root / 'src/rust')
+        # The copy has no .git, so the number of its commit comes from the submodule.
+        number = subprocess.run(['git', '-C', str(ROOT / 'src/rust'), 'rev-list', '--count', core], check=True, capture_output=True,
+                                text=True).stdout.strip()
     try:
-        build(work / name, root, 'table_parity')
+        build(work / name, root, 'table_parity', number)
     finally:
         if commit:
             subprocess.run(['git', '-C', str(ROOT), 'worktree', 'remove', '--force', str(root)], check=True)

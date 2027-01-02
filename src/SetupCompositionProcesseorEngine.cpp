@@ -37,6 +37,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "CompositionProcessorEngine.h"
 #include "BaseStructure.h"
 #include "Globals.h"
+#include "LimeCore.h"
 #include "KeyHandlerEditSession.h"
 #include <memory>
 #ifdef DIME_RUST_STORE
@@ -250,7 +251,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
             _punctuation = nullptr;
         }
         // 智慧選字需要全部讀音。反查輸入字根時，注音不是目前的輸入法。
-        const int scope = CConfig::GetCharsetScope() == 0 && CConfig::GetPreselectCandidate() != 2 && imeMode == Global::imeMode ?
+        const int scope = CConfig::GetCharsetScope() == 0 && LimeCore::preselect(CConfig::GetPreselectCandidate()) != 2 && imeMode == Global::imeMode ?
             CPhoneticFile::FirstReadings : CConfig::GetCharsetScope();
 		const UINT slot = (UINT)imeMode;
 		StringCchPrintf(pwszCINFileName, MAX_PATH, L"%s\\DIME\\Phone.cin", pwszAppData);
@@ -277,7 +278,7 @@ BOOL CCompositionProcessorEngine::SetupDictionaryFile(IME_MODE imeMode, LCID loc
 					InstalledTable(L"bpmf-ext.cin"), imeMode, SuppliedTable::Filter::Phonetic, scope }, locale);
 			*pwszCINFileName = L'\0'; // The table is ready.
 			// 智慧選字需要讀音的比例。先準備，避免第一次按鍵等待。
-			if (_pTableDictionaryEngine[slot] && imeMode == Global::imeMode && CConfig::GetPreselectCandidate() == 2)
+			if (_pTableDictionaryEngine[slot] && imeMode == Global::imeMode && LimeCore::preselect(CConfig::GetPreselectCandidate()) == 2)
 				_pTableDictionaryEngine[slot]->ReadingShare(L"\x4E00", 1, L"u", 1);
 		}
 	}
@@ -1550,6 +1551,7 @@ static std::unique_ptr<WCHAR[]> ConvertWithCore(const WCHAR* text, size_t length
 {
 	const auto* const units = reinterpret_cast<const uint16_t*>(text);
 	size = 0;
+	if (!LimeCore::usable()) return nullptr;
 	lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, nullptr, 0, &size);
 	std::unique_ptr<WCHAR[]> result(size ? new (std::nothrow) WCHAR[size + 1] : nullptr);
 	if (result && lime_han_convert_utf16(LIME_HAN_TO_SIMPLIFIED, units, length, reinterpret_cast<uint16_t*>(result.get()), size, &size).code != LIME_OK)

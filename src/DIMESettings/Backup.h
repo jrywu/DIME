@@ -40,7 +40,7 @@ public:
     Package() = default;
     Package(const Package&) = delete;
     Package& operator=(const Package&) = delete;
-    ~Package() { LimeStore::lime_restore_close(handle); }
+    ~Package() { if (handle) LimeStore::lime_restore_close(handle); }
     Code open(const std::wstring& file, Entries& entries);
     // 每次還原前都會建立新的備份。entries 的 Part::Safety 是這次備份的位置。
     Code apply(Entries& entries);

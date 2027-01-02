@@ -2,6 +2,7 @@
 
 #include "framework.h"
 #include "Backup.h"
+#include "../LimeCore.h"
 
 #ifdef DIME_BACKUP
 #include <shlobj.h>

@@ -6,11 +6,24 @@
 #include "CppUnitTest.h"
 #include "BaseStructure.h"
 #include "Globals.h"
+#include "LimeCore.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
 namespace DIMEUnitTests
 {
+#ifdef DIME_RUST_STORE
+    TEST_CLASS(LimeCoreVersionTest)
+    {
+    public:
+        TEST_METHOD(LibraryAndHeaders_HaveTheSameVersion)
+        {
+            Assert::AreEqual(static_cast<int>(LIME_CORE_VERSION), static_cast<int>(lime_core_version()));
+            Assert::IsTrue(LimeCore::usable());
+        }
+    };
+
+#endif
     TEST_CLASS(StringTest)
     {
     public:

@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Write rust\include\lime_build.h and print the version and the commit of lime-core. -->
+  <!-- See rust\docs\BUILD_NUMBER.md. The target runs in each build. -->
+  <!-- The program has a new folder in %TEMP% each time, so parallel builds do not use the same file. -->
+  <Target Name="WriteLimeBuildHeader">
+    <Error Condition="!Exists('$(MSBuildThisFileDirectory)rust\scripts\build_number.rs')" Text="The Rust core is missing or too old: $(MSBuildThisFileDirectory)rust\scripts\build_number.rs. Run 'git submodule update --init' in the repository root." />
+    <PropertyGroup>
+      <LimeBuildNumberFolder>$([System.IO.Path]::GetTempPath())lime_build_number_$([System.Guid]::NewGuid().ToString('N'))</LimeBuildNumberFolder>
+    </PropertyGroup>
+    <MakeDir Directories="$(LimeBuildNumberFolder)" />
+    <Exec Command="rustc --edition 2024 &quot;$(MSBuildThisFileDirectory)rust\scripts\build_number.rs&quot; -o &quot;$(LimeBuildNumberFolder)\lime_build_number.exe&quot;" />
+    <Exec Command="&quot;$(LimeBuildNumberFolder)\lime_build_number.exe&quot; &quot;$(MSBuildThisFileDirectory)rust&quot;" StandardOutputImportance="High" />
+    <RemoveDir Directories="$(LimeBuildNumberFolder)" />
+  </Target>
+</Project>

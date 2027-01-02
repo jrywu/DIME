@@ -3,6 +3,7 @@
   <!-- Build the Rust core with backup and restore for DIMESettings. DIME.dll does not use this file. -->
   <!-- This feature has crate dependencies, so Cargo builds it. The first build downloads the crates in Cargo.lock. -->
   <!-- DIME_BACKUP shows the backup page and enables the commands. DIME_RUST_STORE stays off here. -->
+  <Import Project="LimeBuildHeader.targets" />
   <PropertyGroup>
     <RustBackupSource>$(MSBuildThisFileDirectory)rust\</RustBackupSource>
     <RustBackupTarget>$(IntDir)lime-core\</RustBackupTarget>
@@ -12,9 +13,6 @@
     <!-- Error messages in Release contain a short path of the source file. A list in the Cargo configuration permits spaces in a path. -->
     <RustBackupFlags Condition="'$(Configuration)'=='Release'">--config &quot;build.rustflags=['-Ctarget-feature=+crt-static','--remap-path-prefix=$(CargoHome)=cargo','--remap-path-prefix=$(RustBackupSource.TrimEnd('\'))=lime-core']&quot;</RustBackupFlags>
   </PropertyGroup>
-  <ItemGroup>
-    <RustBackupInputs Include="$(RustBackupSource)src\**\*.rs;$(RustBackupSource)src\**\*.sql;$(RustBackupSource)src\**\*.bin;$(RustBackupSource)Cargo.toml;$(RustBackupSource)Cargo.lock;$(MSBuildThisFileFullPath)" />
-  </ItemGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>DIME_BACKUP;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -26,8 +24,8 @@
   <Target Name="CheckRustBackupSource">
     <Error Condition="!Exists('$(RustBackupSource)Cargo.toml')" Text="The Rust core is missing: $(RustBackupSource)Cargo.toml. Run 'git submodule update --init' in the repository root. Only a build of the old C++ engine (DimeRustSession=false) does not need it." />
   </Target>
-  <Target Name="CompileRustBackup" BeforeTargets="ClCompile" DependsOnTargets="CheckRustBackupSource" Inputs="@(RustBackupInputs)" Outputs="$(RustBackupLib)">
+  <!-- Cargo runs in each build and finds the changes itself, also a new commit. -->
+  <Target Name="CompileRustBackup" BeforeTargets="ClCompile" DependsOnTargets="CheckRustBackupSource;WriteLimeBuildHeader">
     <Exec Command="cargo rustc --locked --lib --crate-type staticlib --features backup $(RustBackupFlags) --release --target i686-pc-windows-msvc --manifest-path &quot;$(RustBackupSource)Cargo.toml&quot; --target-dir &quot;$(RustBackupTarget.TrimEnd('\'))&quot;" />
-    <Touch Files="$(RustBackupLib)" />
   </Target>
 </Project>

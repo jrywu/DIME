@@ -41,6 +41,7 @@ void Font::Use(bool emoji)
 #include <memory>
 #include <mutex>
 #include "SmartSelection.h"
+#include "LimeCore.h"
 #include "rust/include/lime_emoji.h"
 
 namespace Emoji
@@ -60,7 +61,7 @@ struct Store
     bool failed = false;
     ULONGLONG tried = 0; // The time of the last attempt to open the data.
     std::vector<std::wstring> uses;
-    ~Store() { lime_emoji_close(session); }
+    ~Store() { if (session) lime_emoji_close(session); }
     static Store& get() { static Store store; return store; }
 };
 
@@ -82,6 +83,7 @@ std::wstring Utf16(const LimeUtf8& text)
 
 LimeEmoji* Open()
 {
+    if (!LimeCore::usable()) return nullptr;
     // The installed lime.db always has the rows of this version. The personal one of an earlier version has none.
     // The session keeps a copy of the rows, so the file does not stay open.
     const std::wstring path = Smart::installedDatabase();
